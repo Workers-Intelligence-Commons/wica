@@ -16,6 +16,7 @@ import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
 import { sqliteSyncLog } from '../src/sync/adapters/sqlite/log.ts'
 import { databases } from './storage.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
+import { closed } from './auth/fake-sign-in.ts'
 
 const at = new Date('2026-12-05T10:00:00.000Z')
 const closing: (() => Promise<void>)[] = []
@@ -78,7 +79,7 @@ async function queuedByBob() {
     files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
-    auth: { mode: { kind: 'sign-in', methods: [] } },
+    auth: { mode: { kind: 'sign-in', signIn: closed } },
     now: () => new Date(),
     defaultModel: { id: 'scripted', port: model },
     quotas: { kind: 'none' },
@@ -197,7 +198,7 @@ test('nobody is asked about a command on the computer of Wica while its terminal
         files: memoryFiles(),
         wake: inProcessWake(),
         upgradeWebSocket,
-        auth: { mode: { kind: 'sign-in', methods: [] } },
+        auth: { mode: { kind: 'sign-in', signIn: closed } },
         now: () => new Date(),
         defaultModel: {
           id: 'scripted',

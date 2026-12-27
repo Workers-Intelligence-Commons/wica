@@ -330,6 +330,13 @@
       "when": 1798376113720,
       "tag": "0046_military_bishop",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1798389543185,
+      "tag": "0047_accounts_of_wica",
+      "breakpoints": true
     }
   ]
 }

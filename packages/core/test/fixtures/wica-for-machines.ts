@@ -8,6 +8,7 @@ import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { defaultSuite, type Suite } from '../../src/protocol/suites/index.ts'
 import { databases } from '../storage.ts'
 import { arrive } from './signed-in.ts'
+import { closed } from '../auth/fake-sign-in.ts'
 
 const now = () => new Date()
 
@@ -30,7 +31,7 @@ export async function startWica(options: {
       websocket,
       fetch: createWica({
         ports,
-        auth: { mode: { kind: 'sign-in', methods: [] } },
+        auth: { mode: { kind: 'sign-in', signIn: closed } },
         now,
         machines: {
           links,

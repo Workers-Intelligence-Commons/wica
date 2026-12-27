@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { SESSION_TTL_MS } from '../../src/auth/authenticator.ts'
 import { ALL_RIGHTS, type Principal } from '../../src/auth/port.ts'
 import { SOLE_PERSON } from '../../src/auth/routes.ts'
-import { signInAs, trustingMethod } from './fake-method.ts'
+import { signInAs, trusting } from './fake-sign-in.ts'
 import { browserOf, WICA, type Site, testWica } from './harness.ts'
 
 const get = (path: string, headers: Record<string, string> = {}) =>
@@ -22,7 +22,7 @@ async function principal(fetch: Site, request: Request) {
 
 describe('sessions', () => {
   test('a sign-in opens a session until the person signs out', async () => {
-    const { fetch } = await testWica([trustingMethod()])
+    const { fetch } = await testWica(trusting)
     const browser = browserOf({ 'wica.test': fetch })
     expect(await principal(browser.fetch, get('/auth/session'))).toBe(401)
     const { personId } = (await (await browser.fetch(signInAs('ada'))).json()) as {
@@ -40,80 +40,29 @@ describe('sessions', () => {
 
   test('a session ends when it expires', async () => {
     let now = new Date('2026-12-05T10:00:00Z')
-    const { fetch } = await testWica([trustingMethod()], () => now)
+    const { fetch } = await testWica(trusting, () => now)
     const browser = browserOf({ 'wica.test': fetch })
     await browser.fetch(signInAs('ada'))
     now = new Date(now.getTime() + SESSION_TTL_MS)
     expect(await principal(browser.fetch, get('/auth/session'))).toBe(401)
   })
 
-  test('the same subject at two methods signs in two people', async () => {
-    const { fetch } = await testWica([trustingMethod('one'), trustingMethod('two')])
-    const a = (await (await fetch(signInAs('ada', 'one'))).json()) as { personId: string }
-    const b = (await (await fetch(signInAs('ada', 'two'))).json()) as { personId: string }
-    expect(a.personId).not.toBe(b.personId)
-  })
-
   test('a deactivated person is not signed in, by their session or anew', async () => {
-    const { fetch, stores } = await testWica([trustingMethod()])
+    const { fetch, stores } = await testWica(trusting)
     const browser = browserOf({ 'wica.test': fetch })
     const { personId } = (await (await browser.fetch(signInAs('ada'))).json()) as {
       personId: string
     }
-    await stores.people.setDeactivated(personId, new Date())
+    await stores.people.setDeactivated(personId, { at: new Date(), by: 'sso' })
     expect(await principal(browser.fetch, get('/auth/session'))).toBe(401)
     const again = await browser.fetch(signInAs('ada'))
     expect(await again.json()).toEqual({ error: 'PersonDeactivated' })
   })
 })
 
-describe('linking', () => {
-  test('needs a session, and links only the method it names', async () => {
-    const { fetch, stores } = await testWica([trustingMethod('one'), trustingMethod('two')])
-    const browser = browserOf({ 'wica.test': fetch })
-    expect((await browser.fetch(send('POST', '/auth/link/two'))).status).toBe(401)
-    const { personId } = (await (await browser.fetch(signInAs('ada', 'one'))).json()) as {
-      personId: string
-    }
-    expect((await browser.fetch(send('POST', '/auth/link/nothing'))).status).toBe(404)
-    expect((await browser.fetch(send('POST', '/auth/link/two'))).status).toBe(204)
-    const linked = (await (await browser.fetch(signInAs('ada-at-two', 'two'))).json()) as {
-      personId: string
-    }
-    expect(linked.personId).toBe(personId)
-    const listed = (await (await browser.fetch(get('/auth/identities'))).json()) as {
-      identities: { provider: string; subject: string }[]
-    }
-    expect(listed.identities.map((i) => `${i.provider}:${i.subject}`)).toEqual([
-      'one:ada',
-      'two:ada-at-two',
-    ])
-    // The link was used: the next sign-in with `two` signs in, it does not link.
-    const other = (await (await browser.fetch(signInAs('eve', 'two'))).json()) as {
-      personId: string
-    }
-    expect(other.personId).not.toBe(personId)
-    expect(await stores.people.owner({ provider: 'two', subject: 'eve' })).toEqual({
-      ok: true,
-      value: other.personId,
-    })
-  })
-
-  test('a person removes an identity, but not their last', async () => {
-    const { fetch } = await testWica([trustingMethod('one'), trustingMethod('two')])
-    const browser = browserOf({ 'wica.test': fetch })
-    await browser.fetch(signInAs('ada', 'one'))
-    await browser.fetch(send('POST', '/auth/link/two'))
-    await browser.fetch(signInAs('ada', 'two'))
-    expect((await browser.fetch(send('DELETE', '/auth/identities/one/ada'))).status).toBe(204)
-    expect((await browser.fetch(send('DELETE', '/auth/identities/one/ada'))).status).toBe(404)
-    expect((await browser.fetch(send('DELETE', '/auth/identities/two/ada'))).status).toBe(409)
-  })
-})
-
 describe('API keys', () => {
   test('act for their person with their rights until revoked', async () => {
-    const { fetch } = await testWica([trustingMethod()])
+    const { fetch } = await testWica(trusting)
     const browser = browserOf({ 'wica.test': fetch })
     const { personId } = (await (await browser.fetch(signInAs('ada'))).json()) as {
       personId: string
@@ -146,7 +95,7 @@ describe('API keys', () => {
   })
 
   test('a request with a bad bearer token acts as no one, even with a session cookie', async () => {
-    const { fetch } = await testWica([trustingMethod()])
+    const { fetch } = await testWica(trusting)
     const browser = browserOf({ 'wica.test': fetch })
     await browser.fetch(signInAs('ada'))
     expect(
@@ -160,7 +109,7 @@ describe('API keys', () => {
 
 describe('guests', () => {
   test('anyone takes a guest key, which then authenticates as that guest', async () => {
-    const { fetch } = await testWica([])
+    const { fetch } = await testWica(trusting)
     const created = await fetch(send('POST', '/auth/guests'))
     expect(created.status).toBe(201)
     const { id, secret } = (await created.json()) as { id: string; secret: string }
@@ -201,12 +150,11 @@ describe('single-person instance', () => {
     })
   })
 
-  test('has no sign-in method, and keeps guests', async () => {
+  test('has no way in, and keeps guests', async () => {
     const { fetch } = await testWica(mode)
-    expect(await (await fetch(get('/auth/methods'))).json()).toEqual({
-      mode: 'single-person',
-      methods: [],
-    })
+    expect(await (await fetch(get('/auth/way'))).json()).toEqual({ mode: 'single-person' })
+    for (const path of ['/auth/wica/password/enter', '/auth/sso/start', '/scim/v2/Users'])
+      expect((await fetch(send('POST', path, {}))).status).toBe(404)
     expect((await fetch(send('POST', '/auth/guests'))).status).toBe(201)
   })
 
@@ -225,8 +173,8 @@ describe('single-person instance', () => {
     })
   })
 
-  test('a server with sign-in methods has no launch', async () => {
-    const { fetch } = await testWica([trustingMethod()])
+  test('a server people sign in to has no launch', async () => {
+    const { fetch } = await testWica(trusting)
     expect((await fetch(get('/auth/launch?token=launch-secret'))).status).toBe(404)
   })
 })

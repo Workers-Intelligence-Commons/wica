@@ -16,6 +16,7 @@ import { folderObjects } from '@workers-intelligence-commons/wica-core/platform/
 import { environmentMasterKey } from '@workers-intelligence-commons/wica-core/platform/secrets'
 import { fakeSmtp } from '../../../../packages/core/test/email/fake-smtp.ts'
 import { signedIn } from '../../../../packages/core/test/fixtures/signed-in.ts'
+import type { NodeConfig } from '../../src/node/config.ts'
 import { nodeWica } from '../../src/node/wica.ts'
 
 const migrations = fileURLToPath(
@@ -24,11 +25,11 @@ const migrations = fileURLToPath(
 
 const folder = await fs.mkdtemp(join(tmpdir(), 'wica-server-files-'))
 const objects = folderObjects({ folder, fs })
-const config = {
+const config: NodeConfig = {
   url: 'https://wica.example.org',
   interfaceAddress: '',
   masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
-  variables: {},
+  signIn: { way: 'wica' },
 }
 afterAll(() => fs.rm(folder, { recursive: true, force: true }))
 
@@ -64,18 +65,9 @@ test('an administrator sets the email server, which sends the sign-in links and 
   const pg = new PGlite()
   const db = drizzle(pg)
   await migrate(db, { migrationsFolder: migrations })
-  const wica = await nodeWica(
-    {
-      ...config,
-      variables: { WICA_ACCOUNTS_SECRET: 'a-test-secret-of-at-least-thirty-two-characters' },
-    },
-    db,
-    notificationsOf(pg),
-    objects,
-  )
-  const methods = async () =>
-    ((await (await wica.app.request('/auth/methods')).json()) as { methods: object[] }).methods
-  expect(await methods()).toMatchObject([{ id: 'accounts', emailLinks: false }])
+  const wica = await nodeWica(config, db, notificationsOf(pg), objects)
+  const way = async () => (await wica.app.request('/auth/way')).json()
+  expect(await way()).toMatchObject({ way: 'wica', emailLinks: false })
   const ports = postgresPorts(db)
   const at = new Date()
   await ports.auth.people.create({ id: 'root', name: 'Root', at })
@@ -91,20 +83,22 @@ test('an administrator sets the email server, which sends the sign-in links and 
     }),
   })
   expect(saved.status).toBe(200)
-  expect(await methods()).toMatchObject([{ id: 'accounts', emailLinks: true }])
+  expect(await way()).toMatchObject({ way: 'wica', emailLinks: true })
   await ports.auth.signUp.invite({ email: 'ada@example.org', invitedBy: 'root', invitedAt: at })
-  const asked = await wica.app.request('/auth/methods/accounts/sign-in/magic-link', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', origin: 'https://wica.example.org' },
-    body: JSON.stringify({ email: 'ada@example.org', callbackURL: '/' }),
-  })
-  expect(asked.status).toBe(200)
-  expect(smtp.delivered.map((d) => [d.recipients, d.subject])).toEqual([
-    [['ada@example.org'], 'Your sign-in link'],
-  ])
+  const post = (path: string, body: object) =>
+    wica.app.request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://wica.example.org' },
+      body: JSON.stringify(body),
+    })
+  expect((await post('/auth/wica/link', { email: 'ada@example.org' })).status).toBe(202)
+  // The answer never waits for the email, which would tell who has an account.
+  for (let i = 0; i < 100 && smtp.delivered.length === 0; i++) await Bun.sleep(20)
+  expect(smtp.delivered.map((d) => d.recipients)).toEqual([['ada@example.org']])
   const link = new URL(smtp.delivered[0]?.text.match(/https:\/\/\S+/u)?.[0] ?? '')
   expect(link.origin).toBe('https://wica.example.org')
-  const opened = await wica.app.request(`${link.pathname}${link.search}`)
+  const opened = await post('/auth/wica/link/enter', { token: link.hash.slice(1), name: 'Ada' })
+  expect(opened.status).toBe(204)
   const cookie = opened.headers
     .getSetCookie()
     .map((line) => line.split(';')[0])

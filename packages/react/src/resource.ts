@@ -11,7 +11,7 @@ import type {
   MembersView,
   OrganizationLimitsView,
   OrganizationView,
-  SignInMethods,
+  WayInView,
   SkillView,
   WicaClient,
 } from '@workers-intelligence-commons/wica-client'
@@ -134,6 +134,6 @@ export const useOrganizationLimits = (organizationId: string): Resource<Organiza
 export const useInstanceLimits = (): Resource<InstanceLimitsView> =>
   useResource((client) => client.instanceLimits())
 
-/** How people sign in to this Wica, and whether it runs for one person. */
-export const useSignInMethods = (): Resource<SignInMethods> =>
-  useResource((client) => client.signInMethods(), undefined, 'sign-in-methods')
+/** How people come in to this Wica, and whether it runs for one person. */
+export const useWayIn = (): Resource<WayInView> =>
+  useResource((client) => client.wayIn(), undefined, 'way-in')

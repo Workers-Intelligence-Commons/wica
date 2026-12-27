@@ -24,6 +24,7 @@ import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { createInstanceSettings } from '../../src/platform/settings.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
+import { closed } from '../auth/fake-sign-in.ts'
 
 type Dialect = 'sqlite' | 'postgres'
 type Sql = (statement: string) => Promise<unknown>
@@ -170,7 +171,7 @@ const model = () => ({
       : reply('Noted.'),
   ),
 })
-const auth = { mode: { kind: 'sign-in', methods: [] } } as const
+const auth = { mode: { kind: 'sign-in', signIn: closed } } as const
 
 function assembled(
   ports: Upgraded['ports'],

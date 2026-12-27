@@ -17,6 +17,7 @@ import { signedIn } from '../fixtures/signed-in.ts'
 import { databases } from '../storage.ts'
 import { appsServers, CALENDAR_URL, MAIL_URL, PAGE_HTML, PRIVATE_TITLE } from './apps-server.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
+import { closed } from '../auth/fake-sign-in.ts'
 
 const now = () => new Date()
 
@@ -33,7 +34,7 @@ async function setUp(script: Script) {
     files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
-    auth: { mode: { kind: 'sign-in', methods: [] } },
+    auth: { mode: { kind: 'sign-in', signIn: closed } },
     now,
     defaultModel: { id: 'scripted', port: model },
     quotas: { kind: 'none' },

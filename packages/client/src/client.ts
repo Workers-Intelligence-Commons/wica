@@ -74,7 +74,7 @@ import {
   type IndexSeat,
   type IndexCheck,
   type IndexTimer,
-  type IdentityView,
+  type LinkView,
   type LocalServerView,
   type MachineEndpointView,
   type MachineView,
@@ -89,6 +89,9 @@ import {
   type ModelServerBody,
   type ModelServerView,
   type ModelSignInBack,
+  type MyWaysInView,
+  type PasskeyView,
+  type WayInView,
   type ModelSignInEvent,
   type ModelsView,
   type NewAgentBody,
@@ -104,7 +107,9 @@ import {
   type RoleName,
   type SendBody,
   type NewSkillBody,
-  type SignInMethods,
+  type ScimGroupView,
+  type ScimTokenView,
+  type SignInLinkView,
   type SkillPatchBody,
   type SkillView,
   type StreamRead,
@@ -437,75 +442,63 @@ export function createWicaClient(options: WicaClientOptions) {
       return fail({ _tag: 'UnexpectedResponse', status: 200 })
     },
 
-    /** The ways to sign in to this server. */
-    signInMethods: () => call<SignInMethods>('GET', apiPaths.signInMethods()),
+    /** How people come in to this server. */
+    wayIn: () => call<WayInView>('GET', apiPaths.wayIn()),
+    /** The address where a browser goes to come in through the SSO. */
+    ssoAddress: () => `${base}${apiPaths.ssoSignIn()}`,
     /**
-     * Signs in with Wica's own accounts. A wrong email or password answers
-     * `UnexpectedResponse` with status 401; an address not confirmed yet answers 403, and gets a
-     * new link that confirms it.
+     * Emails a link that lets in whoever opens it. The answer is the same whether the address has an
+     * account or not; `EmailUnavailable` when no email leaves this Wica now.
      */
-    signInWithEmail: (methodId: string, email: string, password: string) =>
-      call(
-        'POST',
-        apiPaths.signInMethod(methodId, 'sign-in/email'),
-        // An address not confirmed yet gets a new link, which returns to the sign-in page.
-        { email, password, callbackURL: '/sign-in' },
-        none,
-      ),
+    sendLink: (email: string) => call('POST', apiPaths.wicaSignIn('link'), { email }, none),
+    /** What a link opens, which reading leaves as it is; `LinkEnded` once it opens nothing. */
+    readLink: (token: string) =>
+      call<LinkView>('POST', apiPaths.wicaSignIn('link/read'), { token }),
+    /** Comes in with a link, once; `name` is for the account it creates. */
+    enterByLink: (token: string, name?: string) =>
+      call('POST', apiPaths.wicaSignIn('link/enter'), { token, name }, none),
+    /** Comes in with a password; `WrongPassword`, or `TooManyTries` with how long to wait. */
+    enterByPassword: (email: string, password: string) =>
+      call('POST', apiPaths.wicaSignIn('password/enter'), { email, password }, none),
+    /** Creates an account with a password, on a Wica that sends no email. */
+    createAccount: (name: string, email: string, password: string) =>
+      call('POST', apiPaths.wicaSignIn('password/create'), { name, email, password }, none),
+    /** What a browser needs to use one of the passkeys it has here. */
+    passkeyOptions: () =>
+      call<Record<string, unknown>>('POST', apiPaths.wicaSignIn('passkey/options'), {}),
+    /** Comes in with what a passkey signed; `NotFound` when nobody has this passkey any more. */
+    enterByPasskey: (response: unknown) =>
+      call('POST', apiPaths.wicaSignIn('passkey/enter'), { response }, none),
     /**
-     * Creates an account of Wica's own accounts, and signs in with it. When the method sends
-     * links by email, it sends a link that confirms the address instead, and the browser that
-     * opens it signs in at `/sign-in`, or lands on `/sign-in?error=<code>` once it no longer works.
+     * What a browser needs to make a passkey of the person. Changing what lets someone in takes a
+     * sign-in of the last minutes or the `current` password; `SignInAgain` otherwise.
      */
-    signUpWithEmail: (methodId: string, name: string, email: string, password: string) =>
-      call(
-        'POST',
-        apiPaths.signInMethod(methodId, 'sign-up/email'),
-        { name, email, password, callbackURL: '/sign-in' },
-        none,
-      ),
+    newPasskey: (current?: string) =>
+      call<Record<string, unknown>>('POST', apiPaths.wicaSignIn('passkey/new'), { current }),
+    addPasskey: (response: unknown, name: string) =>
+      call<PasskeyView>('POST', apiPaths.wicaSignIn('passkey/add'), { response, name }),
     /**
-     * Emails a link that signs the browser that opens it in, creating the account the first
-     * time. A link that no longer works sends the browser to `/sign-in?error=<code>`.
+     * Sets the password of the person, whose other browsers are signed out. `email` is what they
+     * will type with it, for a person who has no address yet.
      */
-    sendSignInLink: (methodId: string, email: string) =>
-      call(
-        'POST',
-        apiPaths.signInMethod(methodId, 'sign-in/magic-link'),
-        { email, callbackURL: '/', errorCallbackURL: '/sign-in' },
-        none,
-      ),
-    /**
-     * Emails a link to choose a new password, if an account has this address. The link opens
-     * `/reset-password?token=<token>`, or `?error=<code>` once it no longer works.
-     */
-    requestPasswordReset: (methodId: string, email: string) =>
-      call(
-        'POST',
-        apiPaths.signInMethod(methodId, 'request-password-reset'),
-        { email, redirectTo: '/reset-password' },
-        none,
-      ),
-    /** Sets a new password with the token of a reset link; the account's sessions end. */
-    resetPassword: (methodId: string, token: string, newPassword: string) =>
-      call('POST', apiPaths.signInMethod(methodId, 'reset-password'), { token, newPassword }, none),
-    /** Signs in with a username and a password, as from a company's directory. */
-    signInWithPassword: (methodId: string, username: string, password: string) =>
-      call('POST', apiPaths.signInMethod(methodId, 'start'), { username, password }, none),
-    /** The address where a browser starts a sign-in that goes through another site. */
-    signInAddress: (methodId: string) => `${base}${apiPaths.signInMethod(methodId, 'start')}`,
+    setPassword: (body: {
+      readonly password: string
+      readonly current?: string
+      readonly email?: string
+    }) => call('POST', apiPaths.wicaSignIn('password/set'), body, none),
+    /** Emails a link that makes `email` the address of the person, once they open it here. */
+    sendConfirmation: (email: string, current?: string) =>
+      call('POST', apiPaths.wicaSignIn('email'), { email, current }, none),
+    confirmEmail: (token: string) =>
+      call('POST', apiPaths.wicaSignIn('link/confirm'), { token }, none),
+    /** What lets the person in. */
+    myWaysIn: () => call<MyWaysInView>('GET', apiPaths.myWaysIn()),
+    /** Removes a passkey; the last way in stays (`LastWayIn`). */
+    removePasskey: (passkeyId: string) =>
+      call('DELETE', apiPaths.myPasskey(passkeyId), undefined, none),
+    removePassword: () => call('DELETE', apiPaths.myPassword(), undefined, none),
     /** Ends the browser's session. */
     signOut: () => call('DELETE', apiPaths.session(), undefined, none),
-    /** The ways the person signs in; only from a browser session. */
-    identities: () => call<{ identities: IdentityView[] }>('GET', apiPaths.identities()),
-    /** Removes a way to sign in; the person keeps one at least (`LastIdentity`). */
-    removeIdentity: (identity: IdentityView) =>
-      call('DELETE', apiPaths.identity(identity.provider, identity.subject), undefined, none),
-    /**
-     * Asks that the browser's next sign-in with the method, within 10 minutes, adds its way to the
-     * person instead of signing someone in.
-     */
-    linkSignIn: (methodId: string) => call('POST', apiPaths.link(methodId), {}, none),
 
     /** What an application asks before it may act for the person (ADR 0016). */
     oauthRequest: (requestId: string) =>
@@ -1130,8 +1123,7 @@ export function createWicaClient(options: WicaClientOptions) {
     removeMember: (organizationId: string, personId: string) =>
       call('DELETE', apiPaths.member(organizationId, personId), undefined, none),
     /**
-     * Adds the person who signs in with an email address; `UnknownPerson` when nobody does, and
-     * `AmbiguousEmail` when several people do.
+     * Adds the person whose confirmed email address it is; `UnknownPerson` when it is nobody's.
      */
     addMember: (organizationId: string, body: NewMemberBody) =>
       call<MemberView>('POST', apiPaths.members(organizationId), body),
@@ -1172,12 +1164,9 @@ export function createWicaClient(options: WicaClientOptions) {
 
     /** The accounts of the instance, for its admins. */
     accounts: () => call<{ accounts: AdminAccountView[] }>('GET', apiPaths.accounts()),
-    /**
-     * Sets the password of an account, on an instance that sends no email; the account is signed
-     * out everywhere.
-     */
-    setAccountPassword: (personId: string, password: string) =>
-      call('POST', apiPaths.accountPassword(personId), { password }, none),
+    /** Makes a link that lets a person in once, on an instance that sends no email. */
+    makeSignInLink: (personId: string) =>
+      call<SignInLinkView>('POST', apiPaths.accountLink(personId), {}),
     /** The settings of the instance, for its administrators (ADR 0080). Each change answers them. */
     instanceSettings: () => call<InstanceSettingsView>('GET', apiPaths.instanceSettings()),
     setInstanceModel: (body: InstanceModelBody) =>
@@ -1206,6 +1195,12 @@ export function createWicaClient(options: WicaClientOptions) {
     removeEmail: () => call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('email')),
     sendTrialEmail: (to: string) =>
       call('POST', apiPaths.instanceSettings('email', 'trial'), { to }, none),
+    /** Makes the token of the SSO's directory (SCIM), shown once; a former one stops working. */
+    makeScimToken: () =>
+      call<ScimTokenView>('POST', apiPaths.instanceSettings('scim', 'token'), {}),
+    setScimGroups: (groups: readonly ScimGroupView[]) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('scim', 'groups'), { groups }),
+    removeScim: () => call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('scim')),
     setHistorySearch: (body: SearchBody) =>
       call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('search'), body),
     removeHistorySearch: () =>

@@ -17,13 +17,6 @@ import type { Context, MiddlewareHandler } from 'hono'
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS'])
 
-/**
- * Where an identity provider answers a sign-in from its own site, with a `form_post`: the OAuth
- * client's `callback` and SAML's `acs` under `/auth/methods/<id>/`. These routes check the
- * sign-in's own state and must take the provider's origin; the methods' other routes do not.
- */
-const SIGN_IN_ANSWER = /^\/auth\/methods\/[^/]+\/(callback|acs)$/
-
 /** What a page may ask the server to do with the person's cookie. */
 const METHODS = 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS'
 
@@ -45,7 +38,6 @@ export function sameOriginGuard(options: { readonly origins?: readonly string[] 
     if (SAFE.has(request.method) && !socket) return next()
     if (!request.headers.has('cookie')) return next()
     const url = new URL(request.url)
-    if (SIGN_IN_ANSWER.test(url.pathname)) return next()
     const origin = request.headers.get('origin')
     const site = request.headers.get('sec-fetch-site')
     const foreignOrigin = origin !== null && origin !== url.origin && !allowed.has(origin)

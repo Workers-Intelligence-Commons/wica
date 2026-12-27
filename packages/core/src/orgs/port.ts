@@ -1,3 +1,4 @@
+import { fixedFirstSegments } from '@workers-intelligence-commons/wica-client/api'
 import { fail, ok, type Result } from '../result.ts'
 
 /** Who a resource belongs to: a person, an organization or the instance itself. */
@@ -101,6 +102,16 @@ export function audienceKeys(audience: Audience): {
  */
 export const ROLES = ['owner', 'admin', 'member', 'viewer'] as const
 export type Role = (typeof ROLES)[number]
+
+const ID = /^[a-z0-9][a-z0-9-]{0,62}$/
+
+/**
+ * Whether `id` can name an organization: lowercase letters, digits and dashes, and none of the
+ * first segments of the interface's fixed addresses, since a room's address starts with its
+ * owner's id (ADR 0041).
+ */
+export const isOrganizationId = (id: string): boolean =>
+  ID.test(id) && !(fixedFirstSegments as readonly string[]).includes(id)
 
 /** A person as the rights see them: their organizations, and whether they run the instance. */
 export type Viewer = {
@@ -330,4 +341,4 @@ export async function issueSetupToken(
 
 /** How a server prints a setup token in its log, so that whoever runs it finds it. */
 export const setupTokenMessage = (token: string): string =>
-  `This Wica has no administrator yet. Sign in, open Settings, then Profile, and give this setup token to become one: ${token}`
+  `This Wica has no administrator yet. Sign in, and give this code when Wica asks for it: ${token}`

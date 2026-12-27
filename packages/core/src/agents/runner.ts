@@ -99,6 +99,12 @@ export type RunnerDeps = {
   /** The model that writes the summary of a compaction the agent asked for. */
   readonly model: (agent: Conversation) => Promise<ModelPort>
   readonly notifier: Notifier
+  /**
+   * Whether the person of the agent may still talk to it (ADR 0081): while they may not, its queue
+   * waits, and a running step is stopped within `accessWatchMs`. Without it, everyone may.
+   */
+  readonly mayWork?: (agentId: string) => Promise<Result<boolean, { readonly _tag: string }>>
+  readonly accessWatchMs?: number
   /** Called once a timer moved, for a platform that sets an alarm for its moment. */
   readonly scheduled?: () => void
   /** Counts wake-ups against each agent's daily limit; without it, there is no limit. */
@@ -315,6 +321,15 @@ function watchStop(
   }
 }
 
+/** Calls `stop` once `mayWork` says no, until the returned function. A check that fails says nothing. */
+function watchAccess(mayWork: () => Promise<boolean | null>, everyMs: number, stop: () => void) {
+  const handle = setInterval(
+    () => void mayWork().then((may) => (may === false ? stop() : undefined)),
+    everyMs,
+  )
+  return () => clearInterval(handle)
+}
+
 export function createRunner(deps: RunnerDeps): Runner {
   const leaseMs = deps.leaseMs ?? 10 * 60_000
   const maxSteps = deps.maxSteps ?? 200
@@ -327,6 +342,13 @@ export function createRunner(deps: RunnerDeps): Runner {
   const limited = new Map<string, string>()
   /** The queued wake-ups already counted against their daily limit, by agent and position. */
   const charged = new Set<string>()
+
+  /** Whether the person of the agent may talk to it now; `null` when that cannot be known. */
+  async function mayWork(agentId: string): Promise<boolean | null> {
+    if (deps.mayWork === undefined) return true
+    const may = await deps.mayWork(agentId).catch(() => null)
+    return may?.ok ? may.value : null
+  }
 
   const lease = () => new Date(deps.now().getTime() + leaseMs)
 
@@ -369,6 +391,11 @@ export function createRunner(deps: RunnerDeps): Runner {
     }
     running.set(agent.id, stopHere)
     const watching = watchStop(deps.store, agent.id, deps.stopWatchMs ?? 500, stopHere)
+    const watchingAccess = watchAccess(
+      () => mayWork(agent.id),
+      deps.accessWatchMs ?? 10_000,
+      () => stopHere({ kind: 'access' }),
+    )
     const stream = deps.streamOf(currentJournal(agent))
     let last: Item | undefined
     /** What each live channel sent: the reply's and the reasoning's, until their item is written. */
@@ -421,6 +448,7 @@ export function createRunner(deps: RunnerDeps): Runner {
       }
     } finally {
       watching()
+      watchingAccess()
       unlisten?.()
       await endLive()
       if (running.get(agent.id) === stopHere) running.delete(agent.id)
@@ -712,6 +740,8 @@ export function createRunner(deps: RunnerDeps): Runner {
       if (!found.ok) return 'blocked'
       if (found.value === null) return 'idle'
       let agent = found.value
+      // What waits stays queued until the person may again, as after a time Wica was down.
+      if ((await mayWork(agentId)) !== true) return 'blocked'
       const stop = await deps.store.takeStop(agentId)
       if (stop.ok && stop.value !== null) {
         const at = deps.now().toISOString()

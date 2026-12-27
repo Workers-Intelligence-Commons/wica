@@ -288,30 +288,23 @@ describe('administration', () => {
 
     await orgs.createOrganization({ id: 'guild', name: 'Guild', createdAt: new Date() })
     await orgs.setMember('guild', { personId: 'local', role: 'admin' })
-    for (const id of ['twin-1', 'twin-2']) {
-      const identity = { provider: 'accounts', subject: id }
-      await auth.people.createWithIdentity({ id, name: id, at: new Date() }, identity)
-      await auth.people.setEmail(identity, 'twin@example.org')
-    }
+    for (const id of ['added', 'gone'])
+      await auth.people.create({ id, name: id, email: `${id}@example.org`, at: new Date() })
     const add = (email: string) =>
       asPerson('/api/admin/organizations/guild/members', {
         method: 'POST',
         ...json({ email, role: 'member' }),
       })
-    const twins = await add('twin@example.org')
-    expect([twins.status, ((await twins.json()) as { error: string }).error]).toEqual([
-      409,
-      'AmbiguousEmail',
-    ])
-    // A deactivated account is no longer one to add.
-    await auth.people.setDeactivated('twin-2', new Date())
-    expect((await add('twin@example.org')).status).toBe(201)
+    // A deactivated account is not one to add.
+    await auth.people.setDeactivated('gone', { at: new Date(), by: 'sso' })
+    expect((await add('gone@example.org')).status).toBe(404)
+    expect((await add('Added@example.org')).status).toBe(201)
     const candidates = (await (
       await asPerson('/api/admin/organizations/guild/candidates')
     ).json()) as { candidates: { id: string }[] }
     const ids = candidates.candidates.map((c) => c.id)
-    expect(ids).not.toContain('twin-1')
-    expect(ids).not.toContain('twin-2')
+    expect(ids).not.toContain('added')
+    expect(ids).not.toContain('gone')
     expect(ids).not.toContain('local')
   })
 

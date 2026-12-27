@@ -338,6 +338,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     store: ports.models,
     authorization: ports.authorization,
     providers: live.providers,
+    known: live.knownProviders,
     instanceModel: live.model,
     now,
     newId,
@@ -633,6 +634,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.consents ? { consents: options.consents } : {}),
     refreshed: () => settings.refresh(),
     administration: live.administration,
+    scim: () => settings.current().scim,
     connectors: {
       ...options.connectors,
       clients: live.clients,

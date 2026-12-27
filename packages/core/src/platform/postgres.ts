@@ -50,7 +50,6 @@ export function postgresPorts(
   }
 }
 
-export { postgresAccountsDatabase } from '../auth/adapters/postgres/accounts.ts'
 export { postgresSyncLog } from '../sync/adapters/postgres/log.ts'
 export { postgresWake, type PostgresNotifications } from '../sync/adapters/postgres-notify/wake.ts'
 export { postgresLinks } from '../machines/adapters/postgres-notify/links.ts'

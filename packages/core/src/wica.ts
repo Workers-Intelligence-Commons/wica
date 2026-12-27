@@ -60,6 +60,7 @@ export function createWica(options: WicaOptions): Hono {
     orgs: ports.orgs,
     now,
     ...auth,
+    ...(options.scim ? { scim: options.scim } : {}),
     pages: { home: pages.home, signIn: pages.signIn, consent: pages.consent, ...auth.pages },
     ...(interfaceAddress === '' ? {} : { interfaceAddress }),
   })
@@ -105,7 +106,14 @@ export function createWica(options: WicaOptions): Hono {
       app.route('/api/admin/instance/settings', settingRoutes({ authenticator, entry }))
     // Before `/api/me`, whose routes would answer first.
     app.route('/api/me/spending', spendingRoutes({ authenticator, entry }))
-    app.route('/auth', identityRoutes({ authenticator, entry }))
+    app.route(
+      '/auth',
+      identityRoutes({
+        authenticator,
+        entry,
+        own: auth.mode.kind === 'sign-in' && auth.mode.signIn.way === 'wica',
+      }),
+    )
   }
   if (agents) {
     app.route('/agents', agentsRoutes(agents.agents, agents.newId))

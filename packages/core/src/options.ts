@@ -11,6 +11,7 @@ import type { SyncLog } from './sync/port.ts'
 import type { AuthStores } from './auth/port.ts'
 import type { AuthPages } from './auth/pages.ts'
 import type { AuthMode } from './auth/routes.ts'
+import type { ScimSetting } from './auth/port.ts'
 import type { ConsentStore } from './consent/port.ts'
 import type { HealthStore } from './health/port.ts'
 import type { Consents } from './consent/port.ts'
@@ -82,7 +83,7 @@ export type MachinesOptions = Omit<
 
 export type WicaOptions = {
   readonly ports: WicaPorts
-  /** How people prove who they are: a single-person instance, or the sign-in methods turned on. */
+  /** How people prove who they are: a single-person instance, or the one way in it was given. */
   readonly auth: { readonly mode: AuthMode; readonly pages?: Partial<AuthPages> }
   /** Wica's clock. */
   readonly now: () => Date
@@ -124,6 +125,8 @@ export type WicaOptions = {
    * each request starts; absent, nothing here depends on them.
    */
   readonly refreshed?: () => Promise<void>
+  /** What the administrators set about the directory of the SSO (ADR 0081), read at each request. */
+  readonly scim?: () => ScimSetting | null
   /** Lets the administrators change the settings of the instance (ADR 0080). */
   readonly administration?: SettingAdministration
   /** The people's secrets, which the API writes and lists; absent, the API offers none. */

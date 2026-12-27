@@ -14,7 +14,6 @@ import {
   createConsents,
   type Instance,
   repeatForever,
-  type SignInMethod,
   tickForever,
 } from '@workers-intelligence-commons/wica-core'
 import { Database } from 'bun:sqlite'
@@ -34,9 +33,9 @@ import {
   type Settings,
 } from '@workers-intelligence-commons/wica-core/platform/settings'
 import { smtpSender } from '@workers-intelligence-commons/wica-core/platform/smtp'
-import { accountsSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
+import { announceSetupToken } from '@workers-intelligence-commons/wica-core/platform/administrators'
+import { chosenSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
 import {
-  sqliteAccountsDatabase,
   sqliteAgentsStorage,
   sqlitePorts,
 } from '@workers-intelligence-commons/wica-core/platform/sqlite'
@@ -48,6 +47,7 @@ import { appsServers } from '../../../../packages/core/test/connectors/apps-serv
 import { fakeConnectorServer } from '../../../../packages/core/test/connectors/fake-server.ts'
 import { out } from '../../scripts/out.ts'
 import { demoModel, type DemoScript, demoTools, openTools, VAULT_SECRET } from './demo-model.ts'
+import { fakeSmtp } from '../../../../packages/core/test/email/fake-smtp.ts'
 import { memoryFiles } from '../../../../packages/core/test/fixtures/memory-files.ts'
 import { scriptsHere } from '../../../../packages/core/test/scripts/engine.ts'
 
@@ -180,6 +180,9 @@ function pretendComputer(): ThisComputer {
   }
 }
 
+const sender = ({ from, smtp }: { from: string; smtp?: object }) =>
+  smtpSender({ host: '', ...smtp, from })
+
 export async function startDemoWica(
   mode: DemoMode,
   port = 0,
@@ -210,6 +213,13 @@ export async function startDemoWica(
     readonly clients?: Settings['clients']
     /** Whether this server is one person's own, which offers fewer settings (ADR 0080). */
     readonly alone?: boolean
+    /**
+     * Takes the emails, which a server on this computer receives in place of a real one; absent, no
+     * administrator set how emails leave.
+     */
+    readonly emails?: (email: { readonly to: string; readonly text: string }) => void
+    /** Takes the line that gives the code of the first administrator, as a server's log does. */
+    readonly announce?: (line: string) => void
     /** Wica's clock, the computer's when absent, such as one a test moves on. */
     readonly now?: () => Date
     /**
@@ -226,7 +236,7 @@ export async function startDemoWica(
   migrate(db, { migrationsFolder: migrations })
   const ports = sqlitePorts(db)
   // The single person administers Wica, so the members and roles can be tried.
-  await ports.orgs.setInstanceAdmin('local', true)
+  if (mode !== 'accounts') await ports.orgs.setInstanceAdmin('local', true)
   // The server listens first, so the accounts know Wica's address when they are made.
   let handle: (request: Request, bun: unknown) => Response | Promise<Response> = notReady
   const server = Bun.serve({
@@ -235,7 +245,8 @@ export async function startDemoWica(
     websocket,
     fetch: (request, bun) => handle(request, bun),
   })
-  const origin = `http://127.0.0.1:${server.port}`
+  // A passkey goes with a name, never with a number.
+  const origin = `http://${mode === 'accounts' ? 'localhost' : '127.0.0.1'}:${server.port}`
   // The interface's own origin, which is Wica's when the build is not served elsewhere.
   const build = Bun.file(`${web.folder}/index.html`)
   // The headers the build's host sends, as Cloudflare's `_headers` file holds them (ADR 0042), so
@@ -275,13 +286,6 @@ export async function startDemoWica(
         })
       : null
   const interfaceOrigin = pages === null ? origin : `http://127.0.0.1:${pages.port}`
-  const methods: SignInMethod[] = [
-    accountsSignIn({
-      database: sqliteAccountsDatabase(db),
-      wicaUrl: origin,
-      secret: 'a-secret-for-the-demonstration-wica-only',
-    }),
-  ]
   const instance: Instance =
     mode === 'official' ? { kind: 'official', texts: [terms] } : { kind: 'self-hosted' }
   const machineLinks = inProcessLinks()
@@ -310,6 +314,27 @@ export async function startDemoWica(
   const settings = createInstanceSettings({ store: ports.settings, secrets, now: clock })
   const { clients } = options
   if (clients) await settings.change('clients', () => clients)
+  const mail = options.emails ? await fakeSmtp({ security: 'none' }, options.emails) : null
+  if (mail)
+    await settings.change('email', () => ({
+      from: 'Wica <wica@example.org>',
+      smtp: { host: mail.host, port: mail.port, security: 'none' },
+    }))
+  const signIn = await chosenSignIn(
+    { way: 'wica' },
+    {
+      stores: ports.auth,
+      secrets,
+      now: clock,
+      wicaUrl: origin,
+      interfaceAddress: `${interfaceOrigin}${web.base}`,
+      email: () => {
+        const setting = settings.current().email
+        return setting && sender(setting)
+      },
+    },
+  )
+  if (options.announce) await announceSetupToken(ports.orgs, clock(), options.announce)
   // Assembled as every platform assembles it, so that a Wicamarade has here all it has there.
   const wica = assembleWica({
     ports,
@@ -320,7 +345,7 @@ export async function startDemoWica(
     auth: {
       mode:
         mode === 'accounts'
-          ? { kind: 'sign-in', methods }
+          ? { kind: 'sign-in', signIn }
           : { kind: 'single-person', launchToken: LAUNCH_TOKEN, name: 'Ada' },
     },
     now: clock,
@@ -339,7 +364,7 @@ export async function startDemoWica(
     // An administrator tries the email and the S3 service they set, which are on this computer.
     instance: {
       several: options.alone !== true,
-      email: { kind: 'smtp', sender: ({ from, smtp }) => smtpSender({ host: '', ...smtp, from }) },
+      email: { kind: 'smtp', sender },
     },
     machines: {
       links: machineLinks,
@@ -387,6 +412,7 @@ export async function startDemoWica(
       stopMoving()
       await server.stop(true)
       await wica.close()
+      await mail?.close()
       client.close()
     },
   }
@@ -401,6 +427,12 @@ if (import.meta.main) {
   const wica = await startDemoWica(mode, Number(process.env.PORT ?? 0), {
     ...(outside ? { push: fetch } : {}),
     ...(folder ? { web: { folder, base: '' } } : {}),
+    ...(mode === 'accounts'
+      ? {
+          announce: console.log,
+          emails: ({ to, text }) => console.log(`\n--- An email to ${to}\n${text}\n---`),
+        }
+      : {}),
   })
   console.log(mode === 'accounts' ? `Open ${wica.url}` : `Open ${wica.launch}`)
 }

@@ -29,7 +29,7 @@ export type AccountOptions = {
   /** Decides every call before it acts. */
   readonly authorization: Authorization
   readonly people: Pick<PeopleStore, 'get' | 'endSetup' | 'setTheme' | 'erase'>
-  readonly orgs: Pick<OrgStore, 'viewer' | 'organization'>
+  readonly orgs: Pick<OrgStore, 'viewer' | 'organization' | 'instanceAdmins'>
   readonly agents: Pick<
     Agents,
     'everything' | 'notificationSettings' | 'permissionRules' | 'takeGuestConversations'

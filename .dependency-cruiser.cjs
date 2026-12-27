@@ -59,10 +59,10 @@ module.exports = {
     {
       name: 'signing-in-stays-in-adapters',
       comment:
-        'ADR 0010, 0080: the libraries that check what an identity or model provider signed are the choice of an adapter, so nothing else of the core imports them.',
+        'ADR 0010, 0080, 0081: the libraries that check what an identity or model provider signed are the choice of an adapter, so nothing else of the core imports them.',
       severity: 'error',
       from: { path: coreSrc, pathNot: `${coreSrc}[^/]+/adapters/` },
-      to: { path: 'node_modules/(jose|better-auth|samlify|ldapts|@better-auth/[^/]+)/' },
+      to: { path: 'node_modules/(jose|@simplewebauthn/server)/' },
     },
     {
       name: 'packages-without-apps',

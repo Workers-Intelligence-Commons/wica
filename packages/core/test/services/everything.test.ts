@@ -12,6 +12,7 @@ import { cloudflareFront } from '../../src/platform/cloudflare.ts'
 import { Refusal } from '../../src/services/port.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
+import { closed } from '../auth/fake-sign-in.ts'
 
 /** Each route as `GET /path`, with the service it reaches. */
 const routesOf = (app: Hono) =>
@@ -41,7 +42,7 @@ const WITHOUT_SERVICE: Readonly<Record<string, string>> = {
   'GET /api/files/:file': 'the bytes of a file pass as a stream',
   'DELETE /api/files/:file': 'the files of a conversation, no tool of an agent',
   'ALL /mcp': 'the Wica MCP, whose tools reach the services',
-  'GET /auth/methods': 'signing in',
+  'GET /auth/way': 'signing in',
   'GET /auth/session': 'signing in',
   'DELETE /auth/session': 'signing out',
   'POST /auth/guests': 'starting as a guest',
@@ -82,7 +83,7 @@ test("on Cloudflare, every route of a service is answered where the person's age
   const forwarded: string[] = []
   const front = cloudflareFront({
     db: t.db,
-    auth: { mode: { kind: 'sign-in', methods: [] } },
+    auth: { mode: { kind: 'sign-in', signIn: closed } },
     settings: createInstanceSettings({ store: t.ports.settings, now: t.now }),
     now: t.now,
     machines: {
@@ -242,7 +243,8 @@ test('what an agent always asks is what the decision lists, with a rule that all
       'sign_out_connector_account',
       'disconnect_model',
       'remove_model_server',
-      'remove_sign_in_method',
+      'remove_passkey',
+      'remove_password',
       'withdraw_invitation',
       'remove_notification_device',
       // Its saved secret goes with it.
@@ -256,6 +258,9 @@ test('what an agent always asks is what the decision lists, with a rule that all
       'change_place_without_missing_files',
       'leave_files_service',
     ],
+    // ADR 0081: "Letting a directory say who has access, and which roles its groups give, always needs
+    // the administrator."
+    'letting a directory decide': ['make_scim_token', 'set_scim_groups', 'remove_scim'],
     'rewriting a conversation': ['rewrite_conversation'],
     'accepting a legal text': ['accept_text'],
     // ADR 0080: "What sends something of the people to another service, and what declares that the

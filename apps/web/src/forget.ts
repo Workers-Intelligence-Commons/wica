@@ -31,8 +31,8 @@ function forgetStored() {
     }
 }
 
-/** Forgets the person here, and opens the sign-in page. */
-async function clear() {
+/** Forgets the person in this tab and in what the browser keeps. */
+export async function forgetHere() {
   // What the page writes as it closes, such as the words of a field, goes too.
   window.addEventListener('pagehide', forgetStored)
   document.addEventListener('visibilitychange', forgetStored)
@@ -40,6 +40,11 @@ async function clear() {
   forgetSecrets()
   await replicas?.forgetAll().catch(() => undefined)
   await removeWorker().catch(() => undefined)
+}
+
+/** Forgets the person here, and opens the sign-in page. */
+async function clear() {
+  await forgetHere()
   location.assign(pathOf({ page: 'sign-in', error: null }))
 }
 

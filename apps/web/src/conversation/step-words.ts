@@ -279,4 +279,6 @@ export const beginning = (text: string) => oneLine(text.replaceAll(/[*_`#>]+/gu,
 export const stoppedWords = (by: Stopper, nameOf: (conversationId: string) => string | null) =>
   by.kind === 'person'
     ? 'Stopped by you'
-    : `Stopped by ${nameOf(by.agentId) ?? 'another Wicamarade'}`
+    : by.kind === 'access'
+      ? 'Stopped, because the access to this Wica ended'
+      : `Stopped by ${nameOf(by.agentId) ?? 'another Wicamarade'}`

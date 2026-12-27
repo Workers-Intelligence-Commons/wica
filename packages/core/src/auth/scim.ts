@@ -1,42 +1,27 @@
 import { type Context, Hono } from 'hono'
 import { type DirectoryGroup, type OrgStore, ROLES, type Role } from '../orgs/port.ts'
+import { isOneAddress } from '../email/port.ts'
 import type { Clock } from './authenticator.ts'
-import type { AuthStores, Person } from './port.ts'
-import { bearer, sameSecret } from './tokens.ts'
+import type { AuthStores, GroupRole, Person, ScimSetting, ScimUser as KnownUser } from './port.ts'
+import { ok } from '../result.ts'
+import { bearer, hashToken, sameSecret } from './tokens.ts'
 
 // SCIM 2.0 provisioning of people (RFC 7643, RFC 7644), Users and Groups. A company's directory
-// creates a person together with their identity at the company's sign-in method, so that the
-// person's first sign-in through SAML, LDAP or OIDC finds them. Removing a user deactivates the
-// person: their sessions end, and their API keys and OAuth tokens stop working while they stay
-// deactivated. A group the instance's setting maps to a role in an organization gives that role to
-// its members (ADR 0020): in such an organization, the directory decides who is a member.
-
-export type ScimOptions = {
-  /** The bearer token the directory sends, configured on both sides. */
-  readonly token: string
-  /**
-   * The sign-in method whose identities the directory provisions; SCIM's `userName` is the
-   * subject that method proves (the SAML NameID, the LDAP username, the OIDC `sub`).
-   */
-  readonly method: string
-  /**
-   * The role each group gives, by the group's display name, in an organization created on first
-   * use. A person in several groups of one organization takes the widest role. Absent, groups are
-   * kept and give no role.
-   */
-  readonly groups?: Readonly<Record<string, GroupRole>>
-}
-
-/** The role a group of the directory gives its members in an organization. */
-export type GroupRole = { readonly organization: string; readonly role: Role }
+// creates people before they come in through its SSO, which then finds them by the identifier the
+// directory gives them or by their address. Removing a user deactivates the person: their sessions
+// end, and their API keys, OAuth tokens and Wicamarades stop working while they stay deactivated.
+// A group the instance's setting maps to a role in an organization gives that role to its members
+// (ADR 0020): in such an organization, the directory decides who is a member.
 
 const USER = 'urn:ietf:params:scim:schemas:core:2.0:User'
 const LIST = 'urn:ietf:params:scim:api:messages:2.0:ListResponse'
 const ERROR = 'urn:ietf:params:scim:api:messages:2.0:Error'
 const PATCH = 'urn:ietf:params:scim:api:messages:2.0:PatchOp'
 
-type ScimUser = {
+type GivenUser = {
   userName?: unknown
+  externalId?: unknown
+  emails?: unknown
   displayName?: unknown
   name?: { formatted?: unknown; givenName?: unknown; familyName?: unknown }
   active?: unknown
@@ -45,7 +30,7 @@ type ScimUser = {
 const text = (value: unknown) =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : null
 
-function displayName(user: ScimUser, fallback: string): string {
+function displayName(user: GivenUser, fallback: string): string {
   const given = text(user.name?.givenName)
   const family = text(user.name?.familyName)
   return (
@@ -55,14 +40,27 @@ function displayName(user: ScimUser, fallback: string): string {
   )
 }
 
+/** The first address of the user, or its `userName` when that is one, as directories often send. */
+function emailOf(user: GivenUser, userName: string): string | null {
+  const emails = Array.isArray(user.emails)
+    ? (user.emails as { value?: unknown; primary?: unknown }[])
+    : []
+  const given = text((emails.find((it) => it?.primary === true) ?? emails[0])?.value) ?? userName
+  return isOneAddress(given) ? given.toLowerCase() : null
+}
+
 const error = (c: Context, status: 400 | 401 | 404 | 409 | 503, detail: string) =>
   c.json({ schemas: [ERROR], status: String(status), detail }, status)
 
-const resource = (c: Context, person: Person, userName: string) => ({
+type Provisioned = { readonly person: Person; readonly user: KnownUser }
+
+const resource = (c: Context, { person, user }: Provisioned) => ({
   schemas: [USER],
   id: person.id,
-  userName,
+  userName: user.userName,
+  ...(user.externalId === null ? {} : { externalId: user.externalId }),
   displayName: person.name,
+  ...(person.email === null ? {} : { emails: [{ value: person.email, primary: true }] }),
   active: person.deactivatedAt === null,
   meta: {
     resourceType: 'User',
@@ -74,32 +72,58 @@ const resource = (c: Context, person: Person, userName: string) => ({
 export function scimRoutes(
   stores: AuthStores,
   now: Clock,
-  options: ScimOptions,
+  setting: () => ScimSetting | null,
   orgs?: OrgStore,
 ): Hono {
   const app = new Hono()
-  /** The person `id` and the userName the directory gave them, or `null`. */
+  /** The person `id`, when the directory takes care of them. */
   async function provisioned(id: string) {
-    const person = await stores.people.get(id)
+    const [person, user] = [await stores.people.get(id), await stores.scimUsers.get(id)]
     if (!person.ok) return person
-    if (person.value === null) return { ok: true as const, value: null }
-    const identities = await stores.people.identities(id)
-    if (!identities.ok) return identities
-    const identity = identities.value.find((i) => i.provider === options.method)
-    if (identity === undefined) return { ok: true as const, value: null }
-    return { ok: true as const, value: { person: person.value, userName: identity.subject } }
+    if (!user.ok) return user
+    return ok(
+      person.value === null || user.value === null
+        ? null
+        : { person: person.value, user: user.value },
+    )
   }
 
   /** Sets whether the person is active; a deactivated person loses every way in. */
-  async function setActive(personId: string, active: boolean) {
-    const changed = await stores.people.setDeactivated(personId, active ? null : now())
-    if (!changed.ok || active) return changed
-    return stores.sessions.closeAll(personId)
+  async function setActive(person: Person, active: boolean) {
+    // What the SSO took away, the person gets back by coming in through it.
+    if (active)
+      return person.deactivatedBy === 'scim'
+        ? stores.people.setDeactivated(person.id, null)
+        : ok(true)
+    const changed = await stores.people.setDeactivated(person.id, { at: now(), by: 'scim' })
+    return changed.ok ? stores.sessions.closeAll(person.id) : changed
+  }
+
+  /** The new values of `user` that Wica keeps, or why they cannot be. */
+  async function change(
+    { person, user }: Provisioned,
+    given: { userName?: string; externalId?: string | null; email?: string | null },
+  ): Promise<'taken' | 'failed' | null> {
+    const put = await stores.scimUsers.put({
+      personId: person.id,
+      userName: given.userName ?? user.userName,
+      externalId: given.externalId === undefined ? user.externalId : given.externalId,
+    })
+    if (!put.ok) return 'failed'
+    if (!put.value) return 'taken'
+    // An address fills an empty one and never replaces it: the person may have chosen another.
+    if (person.email === null && given.email) {
+      const set = await stores.people.setEmail(person.id, given.email)
+      if (!set.ok && set.failure._tag !== 'EmailTaken') return 'failed'
+    }
+    return null
   }
 
   app.use('*', async (c, next) => {
     const token = bearer(c.req.raw)
-    if (token === undefined || !(await sameSecret(token, options.token))) {
+    const kept = setting()
+    if (kept === null) return error(c, 404, 'This Wica takes no directory.')
+    if (token === undefined || !(await sameSecret(await hashToken(token), kept.tokenHash))) {
       return error(c, 401, 'A valid bearer token was expected.')
     }
     await next()
@@ -107,18 +131,17 @@ export function scimRoutes(
   })
 
   app.get('/Users', async (c) => {
-    const listed = await stores.people.byProvider(options.method)
-    if (!listed.ok) return error(c, 503, 'Storage unavailable.')
     // The filter directories send before creating a user: `userName eq "..."`.
     const filter = c.req.query('filter')
     const match = filter?.match(/^userName eq "([^"]*)"$/i)
     if (filter !== undefined && !match) return error(c, 400, 'Only `userName eq` is supported.')
-    const wanted = listed.value.filter((i) => !match || i.subject === match[1])
+    const listed = await stores.scimUsers.list(match?.[1])
+    if (!listed.ok) return error(c, 503, 'Storage unavailable.')
     const resources = []
-    for (const identity of wanted) {
-      const person = await stores.people.get(identity.personId)
+    for (const user of listed.value) {
+      const person = await stores.people.get(user.personId)
       if (!person.ok) return error(c, 503, 'Storage unavailable.')
-      if (person.value) resources.push(resource(c, person.value, identity.subject))
+      if (person.value) resources.push(resource(c, { person: person.value, user }))
     }
     return c.json({
       schemas: [LIST],
@@ -130,32 +153,58 @@ export function scimRoutes(
   })
 
   app.post('/Users', async (c) => {
-    const user = (await c.req.json().catch(() => ({}))) as ScimUser
+    const user = (await c.req.json().catch(() => ({}))) as GivenUser
     const userName = text(user.userName)
     if (userName === null) return error(c, 400, 'userName is required.')
-    const created = await stores.people.createWithIdentity(
-      { id: crypto.randomUUID(), name: displayName(user, userName), at: now() },
-      { provider: options.method, subject: userName },
-    )
-    if (!created.ok) {
-      return created.failure._tag === 'IdentityTaken'
+    const email = emailOf(user, userName)
+    const named = await stores.scimUsers.list(userName)
+    const owner = email === null ? ok(null) : await stores.people.byEmail(email)
+    if (!named.ok || !owner.ok) return error(c, 503, 'Storage unavailable.')
+    if (named.value.length > 0) return error(c, 409, 'A user with this userName exists.')
+    // Someone who had an account before the directory took care of them keeps it.
+    let id = owner.value
+    if (id !== null) {
+      const already = await stores.scimUsers.get(id)
+      if (!already.ok) return error(c, 503, 'Storage unavailable.')
+      if (already.value !== null) return error(c, 409, 'Another user has this email address.')
+    } else {
+      id = crypto.randomUUID()
+      const created = await stores.people.create({
+        id,
+        name: displayName(user, userName),
+        email,
+        at: now(),
+      })
+      if (!created.ok)
+        return created.failure._tag === 'EmailTaken'
+          ? error(c, 409, 'Another user has this email address.')
+          : error(c, 503, 'Storage unavailable.')
+    }
+    const put = await stores.scimUsers.put({
+      personId: id,
+      userName,
+      externalId: text(user.externalId),
+    })
+    if (!put.ok || !put.value) {
+      // The person made above is nobody's yet.
+      if (owner.value === null) await stores.people.erase(id)
+      return put.ok
         ? error(c, 409, 'A user with this userName exists.')
         : error(c, 503, 'Storage unavailable.')
     }
-    if (user.active === false) {
-      const deactivated = await setActive(created.value.id, false)
-      if (!deactivated.ok) return error(c, 503, 'Storage unavailable.')
-    }
-    const found = await provisioned(created.value.id)
+    const made = await provisioned(id)
+    if (!made.ok || made.value === null) return error(c, 503, 'Storage unavailable.')
+    const active = await setActive(made.value.person, user.active !== false)
+    const found = active.ok ? await provisioned(id) : active
     if (!found.ok || found.value === null) return error(c, 503, 'Storage unavailable.')
-    return c.json(resource(c, found.value.person, userName), 201)
+    return c.json(resource(c, found.value), 201)
   })
 
   app.get('/Users/:id', async (c) => {
     const found = await provisioned(c.req.param('id'))
     if (!found.ok) return error(c, 503, 'Storage unavailable.')
     if (found.value === null) return error(c, 404, 'No such user.')
-    return c.json(resource(c, found.value.person, found.value.userName))
+    return c.json(resource(c, found.value))
   })
 
   app.put('/Users/:id', async (c) => {
@@ -163,16 +212,23 @@ export function scimRoutes(
     const found = await provisioned(id)
     if (!found.ok) return error(c, 503, 'Storage unavailable.')
     if (found.value === null) return error(c, 404, 'No such user.')
-    const user = (await c.req.json().catch(() => ({}))) as ScimUser
-    const renamed = await stores.people.rename(id, displayName(user, found.value.userName))
-    if (!renamed.ok) return error(c, 503, 'Storage unavailable.')
+    const user = (await c.req.json().catch(() => ({}))) as GivenUser
+    const userName = text(user.userName) ?? found.value.user.userName
+    const changed = await change(found.value, {
+      userName,
+      externalId: text(user.externalId),
+      email: emailOf(user, userName),
+    })
+    if (changed === 'taken') return error(c, 409, 'A user with this userName exists.')
+    const renamed = await stores.people.rename(id, displayName(user, userName))
+    if (changed === 'failed' || !renamed.ok) return error(c, 503, 'Storage unavailable.')
     if (typeof user.active === 'boolean') {
-      const changed = await setActive(id, user.active)
-      if (!changed.ok) return error(c, 503, 'Storage unavailable.')
+      const set = await setActive(found.value.person, user.active)
+      if (!set.ok) return error(c, 503, 'Storage unavailable.')
     }
     const updated = await provisioned(id)
     if (!updated.ok || updated.value === null) return error(c, 503, 'Storage unavailable.')
-    return c.json(resource(c, updated.value.person, updated.value.userName))
+    return c.json(resource(c, updated.value))
   })
 
   // The operations directories send: `active` and the display name, with or without a path.
@@ -199,10 +255,20 @@ export function scimRoutes(
         const active = value === true || value === 'True' || value === 'true'
         const inactive = value === false || value === 'False' || value === 'false'
         if (path === 'active' && (active || inactive)) {
-          const changed = await setActive(id, active)
+          const changed = await setActive(found.value.person, active)
           if (!changed.ok) return error(c, 503, 'Storage unavailable.')
         }
         const name = text(value)
+        if ((path === 'userName' && name !== null) || path === 'externalId') {
+          const latest = await provisioned(id)
+          if (!latest.ok || latest.value === null) return error(c, 503, 'Storage unavailable.')
+          const changed = await change(
+            latest.value,
+            path === 'externalId' ? { externalId: name } : { userName: name as string },
+          )
+          if (changed === 'taken') return error(c, 409, 'A user with this userName exists.')
+          if (changed === 'failed') return error(c, 503, 'Storage unavailable.')
+        }
         if (path === 'displayName' && name !== null) {
           const renamed = await stores.people.rename(id, name)
           if (!renamed.ok) return error(c, 503, 'Storage unavailable.')
@@ -211,17 +277,17 @@ export function scimRoutes(
     }
     const updated = await provisioned(id)
     if (!updated.ok || updated.value === null) return error(c, 503, 'Storage unavailable.')
-    return c.json(resource(c, updated.value.person, updated.value.userName))
+    return c.json(resource(c, updated.value))
   })
 
-  if (orgs) groupRoutes(app, orgs, now, options.groups ?? {})
+  if (orgs) groupRoutes(app, orgs, now, () => setting()?.groups ?? {})
 
   app.delete('/Users/:id', async (c) => {
     const id = c.req.param('id')
     const found = await provisioned(id)
     if (!found.ok) return error(c, 503, 'Storage unavailable.')
     if (found.value === null) return error(c, 404, 'No such user.')
-    const removed = await setActive(id, false)
+    const removed = await setActive(found.value.person, false)
     if (!removed.ok) return error(c, 503, 'Storage unavailable.')
     return c.body(null, 204)
   })
@@ -265,12 +331,12 @@ function groupRoutes(
   app: Hono,
   orgs: OrgStore,
   now: Clock,
-  mapping: Readonly<Record<string, GroupRole>>,
+  roles: () => Readonly<Record<string, GroupRole>>,
 ): void {
-  const organizations = [...new Set(Object.values(mapping).map((m) => m.organization))]
-
   /** Sets the role of each person in each mapped organization from the groups they are in. */
   async function settle(people: Iterable<string>): Promise<boolean> {
+    const mapping = roles()
+    const organizations = [...new Set(Object.values(mapping).map((m) => m.organization))]
     for (const organization of organizations) {
       const found = await orgs.organization(organization)
       if (!found.ok) return false
@@ -287,12 +353,12 @@ function groupRoutes(
       const groups = await orgs.groupsOf(personId)
       if (!groups.ok) return false
       for (const organization of organizations) {
-        const roles = groups.value
+        const given = groups.value
           .map((g) => mapping[g.name])
           .filter((m) => m !== undefined && m.organization === organization)
           .map((m) => m!.role)
           .toSorted((a, b) => rank(a) - rank(b))
-        const role = roles[0]
+        const role = given[0]
         // A role the directory confirms changes nothing, so it ends no temporary one (ADR 0056).
         const lasting = await orgs.lastingRole(organization, personId)
         if (lasting.ok && lasting.value === (role ?? null)) continue

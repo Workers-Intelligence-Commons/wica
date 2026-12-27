@@ -5,7 +5,7 @@ import type {
   ExecutionContext,
   ScheduledController,
 } from '@cloudflare/workers-types'
-import type { AuthMode, SignInMethod } from '@workers-intelligence-commons/wica-core'
+import type { SignIn } from '@workers-intelligence-commons/wica-core'
 import {
   cloudflareSender,
   type SendEmailBinding,
@@ -29,18 +29,15 @@ import type {
   InstanceSettings,
 } from '@workers-intelligence-commons/wica-core/platform/settings'
 import {
-  providerSignIns,
-  scimSetting,
-} from '@workers-intelligence-commons/wica-core/platform/sign-in-variables'
-import {
   type ReadVariables,
   readVariables,
   type Variables,
   wrongStart,
 } from '@workers-intelligence-commons/wica-core/platform/variables'
 import { inPlaceScripts } from '@workers-intelligence-commons/wica-core/platform/scripts'
-import { accountsSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
-import { sqliteAccountsDatabase } from '@workers-intelligence-commons/wica-core/platform/sqlite'
+import { chosenSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
+import { createSecrets } from '@workers-intelligence-commons/wica-core/platform/secrets'
+import { sqlitePorts } from '@workers-intelligence-commons/wica-core/platform/sqlite'
 import { drizzle as d1 } from 'drizzle-orm/d1'
 import { drizzle as durableSqlite } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
@@ -55,8 +52,6 @@ type Env = {
   readonly FILES?: R2Binding
   /** Cloudflare's email service, through the `send_email` binding; absent, Wica sends no email. */
   readonly EMAIL?: SendEmailBinding
-  /** Better Auth's signing secret; absent, Wica's own accounts are off. */
-  readonly WICA_ACCOUNTS_SECRET?: string
 }
 
 /** The header that tells a person's object whose it is, set only by the Worker. */
@@ -81,7 +76,9 @@ const machineObjects = (env: Env): MachineObjects => ({
 /** The text variables of the Worker, its secrets included. */
 const variablesOf = (env: Env): Variables =>
   Object.fromEntries(
-    Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+    Object.entries<unknown>(env).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
   )
 
 const machinesOf = (env: Env): CloudflareMachines => ({ objects: machineObjects(env) })
@@ -95,9 +92,9 @@ export function emailOf(env: Pick<Env, 'EMAIL'>): InstancePlatform['email'] {
 /** What an isolate builds once from the variables, which do not change while it lives. */
 type Started = ReadVariables & {
   readonly files: { readonly objects: ReturnType<typeof r2Objects> }
-  /** The settings of the instance, as the sign-in methods read them. */
+  /** The settings of the instance, as the way in reads them. */
   readonly settings: InstanceSettings
-  readonly auth: AuthMode
+  readonly way: SignIn
 }
 
 let startedOf: { env: Env; started: Promise<Started> } | null = null
@@ -122,28 +119,23 @@ async function read(env: Env): Promise<Started> {
   const { url, masterKey } = found.value
   const settings = cloudflareSettings({ db: d1(env.DB), masterKey, now })
   const email = emailOf(env)
-  const methods: SignInMethod[] = [
-    ...(env.WICA_ACCOUNTS_SECRET
-      ? [
-          accountsSignIn({
-            database: sqliteAccountsDatabase(d1(env.DB)),
-            wicaUrl: url,
-            secret: env.WICA_ACCOUNTS_SECRET,
-            email: () => {
-              const setting = settings.current().email
-              return setting && email ? email.sender(setting) : null
-            },
-          }),
-        ]
-      : []),
-    ...providerSignIns(variables),
-  ]
-  const scim = scimSetting(variables)
+  const { auth: stores, secrets } = sqlitePorts(d1(env.DB))
+  const way = await chosenSignIn(found.value.signIn, {
+    stores,
+    secrets: createSecrets({ store: secrets, masterKey, now }),
+    now,
+    wicaUrl: url,
+    interfaceAddress: found.value.interfaceAddress,
+    email: () => {
+      const setting = settings.current().email
+      return setting && email ? email.sender(setting) : null
+    },
+  })
   return {
     ...found.value,
     files: { objects: r2Objects(env.FILES) },
     settings,
-    auth: { kind: 'sign-in', methods, ...(scim ? { scim } : {}) },
+    way,
   }
 }
 
@@ -159,10 +151,10 @@ async function toPerson(env: Env, personId: string, original: Request): Promise<
 // Wica on Cloudflare: storage on D1, and each person's agents in their own Durable Object.
 export default {
   async fetch(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
-    const { auth, interfaceAddress, settings } = await start(env)
+    const { way, interfaceAddress, settings } = await start(env)
     const wica = cloudflareFront({
       db: d1(env.DB),
-      auth: { mode: auth },
+      auth: { mode: { kind: 'sign-in', signIn: way } },
       interfaceAddress,
       settings,
       now,
@@ -175,7 +167,8 @@ export default {
   /**
    * The cron trigger of `wrangler.jsonc`, each hour: forgets the guests idle for 30 days, and
    * while this Wica has no administrator, prints a new setup token in the Worker's logs, which
-   * `wrangler tail` and the dashboard's Workers Logs show (ADR 0040). It also tidies the files.
+   * `wrangler tail` and the dashboard's Workers Logs show (ADR 0040). It also tidies the files, and
+   * asks the SSO, when people come in through one, whether they still have access.
    */
   scheduled(_controller: ScheduledController, env: Env, context: ExecutionContext): void {
     context.waitUntil(
@@ -206,6 +199,13 @@ export default {
         )
         .then((tidied) => {
           if (!tidied.ok) console.error('could not tidy the files', tidied.failure)
+        }),
+    )
+    context.waitUntil(
+      start(env)
+        .then(({ way }) => way.recheck?.())
+        .then((asked) => {
+          if (asked && !asked.ok) console.error('could not ask who has access', asked.failure)
         }),
     )
   },
@@ -244,14 +244,14 @@ export class PersonObject {
     if (person === null) return null
     if (stored === undefined) await this.#state.storage.put('person', person)
     const env = this.#env
-    const { auth, files, masterKey, url } = await start(env)
+    const { way, files, masterKey, url } = await start(env)
     const email = emailOf(env)
     return personAgents({
       wicaDb: d1(env.DB),
       agentsDb: durableSqlite(this.#state.storage),
       personId: person,
       files,
-      auth,
+      auth: { kind: 'sign-in', signIn: way },
       ...(email ? { email } : {}),
       scripts,
       masterKey,
@@ -271,6 +271,8 @@ export class PersonObject {
   }
 
   async fetch(request: Request): Promise<Response> {
+    // Whether emails leave is asked of the way in, which reads the settings of this isolate.
+    await (await start(this.#env)).settings.refresh()
     const agents = await this.#ready(request.headers.get(PERSON_HEADER))
     if (agents === null) return new Response(null, { status: 404 })
     return agents.fetch(request)

@@ -28,6 +28,7 @@ import {
   type LinkedBillingSetting,
   type NotWorking,
   type PlaceProof,
+  PROVIDER_WAYS,
   type Prices,
   type S3Setting,
   type SettingAdministration,
@@ -67,6 +68,8 @@ export type LiveInstance = {
   readonly model: () => InstanceModel | null
   readonly prices: () => Prices
   readonly providers: () => readonly OfferedProvider[]
+  /** Those of a Wica that offers all of them, left out or not. */
+  readonly knownProviders: () => readonly OfferedProvider[]
   readonly clients: () => ConnectorClients
   readonly email: () => EmailSender | null
   readonly embeddings: () => Embeddings | null
@@ -165,6 +168,11 @@ export function liveInstance(options: {
       offeredProviders({ setting, linkedBilling, fetch: options.fetch, now }),
     ),
   )
+  const everyOne = everyProvider({
+    setting: { off: [], ways: PROVIDER_WAYS },
+    fetch: options.fetch,
+    now,
+  })
   const servicesOf = kept(
     (services: Settings['files']['services']) =>
       new Map(Object.entries(services).map(([place, service]) => [place, bucketOf(service)])),
@@ -223,6 +231,7 @@ export function liveInstance(options: {
     model: () => modelOf(current().model),
     prices: () => current().model?.prices ?? { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
     providers: () => providersOf(current().providers)(billingOf(current().linkedBilling)),
+    knownProviders: () => everyOne,
     clients: () => clientsOf(current().clients),
     email: () => senderOf(current().email),
     embeddings: () => embeddingsOf(current().search),
@@ -235,11 +244,11 @@ export function liveInstance(options: {
         email: platform.email?.kind ?? null,
         linkedBilling: platform.linkedBilling !== undefined,
       },
-      providers: everyProvider({
-        setting: { off: [], ways: ['chatgpt-plan', 'opencode-go'] },
-        fetch: options.fetch,
-        now,
-      }).map(({ provider, logo }) => ({ id: provider.id, name: provider.name, logo })),
+      providers: everyOne.map(({ provider, logo }) => ({
+        id: provider.id,
+        name: provider.name,
+        logo,
+      })),
       ways: WAY_CONDITIONS,
       vendors,
       tries: {

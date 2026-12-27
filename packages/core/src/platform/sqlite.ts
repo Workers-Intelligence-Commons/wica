@@ -47,7 +47,6 @@ export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings 
   }
 }
 
-export { sqliteAccountsDatabase } from '../auth/adapters/sqlite/accounts.ts'
 export { sqliteSyncLog } from '../sync/adapters/sqlite/log.ts'
 export { sqliteAgentStore } from '../agents/adapters/sqlite/store.ts'
 export { sqliteJournal } from '../agents/adapters/sqlite/journal.ts'

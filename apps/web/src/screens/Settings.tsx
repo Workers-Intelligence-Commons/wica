@@ -11,7 +11,7 @@ import {
   type Resource,
   useAccount,
   useResource,
-  useSignInMethods,
+  useWayIn,
 } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
 import { useEffect, useRef, useState } from 'react'
@@ -50,6 +50,7 @@ import { Files, FileSize } from '../settings/instance/Files.tsx'
 import type { InstanceSection } from '../settings/instance/frame.tsx'
 import { HistorySearch } from '../settings/instance/HistorySearch.tsx'
 import { Limits } from '../settings/instance/Limits.tsx'
+import { PeopleSignIn } from '../settings/instance/PeopleSignIn.tsx'
 import { OfferedProviders, OwnModel, Subscriptions } from '../settings/instance/Providers.tsx'
 import { UsageLimits } from '../settings/UsageLimits.tsx'
 import { Wicamarades } from '../settings/Wicamarades.tsx'
@@ -87,7 +88,7 @@ export function Settings(props: {
   const narrow = width !== null && width < SIDE_BY_SIDE
   const account = useAccount()
   // Whether Wica runs for one person without sign-in.
-  const methods = useSignInMethods()
+  const way = useWayIn()
   const opened = props.place.group === 'organization' ? props.place.organizationId : null
   // An administrator may open an organization they do not belong to: its name comes from it.
   const organization = useResource(
@@ -109,7 +110,7 @@ export function Settings(props: {
   // The line of the section shown is in sight in the list, even far down it.
   const nav = useRef<unknown>(null)
   const at = JSON.stringify(props.place)
-  const ready = account.state === 'ready' && methods.state === 'ready' && box !== null
+  const ready = account.state === 'ready' && way.state === 'ready' && box !== null
   useEffect(() => {
     const list = nav.current as HTMLElement | null
     const line = list?.querySelector<HTMLElement>('.wica-nav-current')
@@ -124,7 +125,7 @@ export function Settings(props: {
   const unknown = administers && instance.state === 'ready' && instance.value === null
   if (
     account.state === 'loading' ||
-    methods.state === 'loading' ||
+    way.state === 'loading' ||
     instance.state === 'loading' ||
     unknown
   )
@@ -141,7 +142,7 @@ export function Settings(props: {
     )
   const context: SettingsContext = {
     account: account.value,
-    singlePerson: methods.state === 'ready' && methods.value.mode === 'single-person',
+    singlePerson: way.state === 'ready' && way.value.mode === 'single-person',
     several: !(instance.state === 'ready' && instance.value?.offers.several === false),
     opened:
       organization.state === 'ready' && organization.value !== null
@@ -211,7 +212,6 @@ export function Settings(props: {
                     await account.reload()
                     navigate({ page: 'settings', place: PROFILE })
                   }}
-                  onBecameAdministrator={account.reload}
                 />
               </HeadingRise.Provider>
             </>
@@ -359,8 +359,6 @@ function Section(props: {
   readonly instance: Resource<InstanceSettingsView | null>
   readonly onSignOut: (() => void) | null
   readonly onLeftAdministration: () => Promise<void>
-  /** The person gave the setup token: this Wica's group joins the menu. */
-  readonly onBecameAdministrator: () => Promise<void>
 }) {
   const { place, context } = props
   const account: AccountView = context.account
@@ -374,13 +372,12 @@ function Section(props: {
               account={account}
               onSignOut={props.onSignOut}
               singlePerson={context.singlePerson}
-              onBecameAdministrator={props.onBecameAdministrator}
             />
           )
         case 'appearance':
           return <Appearance />
         case 'sign-in':
-          return <SignInWays name={account.name} />
+          return <SignInWays account={account} />
         case 'wicamarades':
           return <Wicamarades key={props.agentId} opened={props.agentId} />
         case 'models':
@@ -445,6 +442,8 @@ function Section(props: {
       switch (place.section) {
         case 'accounts':
           return <Accounts self={account.id} onLeft={props.onLeftAdministration} />
+        case 'sign-in':
+          return set((it) => <PeopleSignIn {...it} />)
         case 'organizations':
           return <Organizations />
         case 'models':

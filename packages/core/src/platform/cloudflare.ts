@@ -469,7 +469,7 @@ export function cloudflareFront(
   options: Pick<WicaOptions, 'auth' | 'now' | 'interfaceAddress'> & {
     readonly db: SqliteDatabase
     readonly forward: Forward
-    /** The settings of the instance, which the sign-in methods read too. */
+    /** The settings of the instance, which the way in reads too. */
     readonly settings: InstanceSettings
     readonly machines?: CloudflareMachines
   },
@@ -480,6 +480,7 @@ export function cloudflareFront(
       guestDailyMessages: () => options.settings.current().limits.guestDailyMessages,
     }),
     refreshed: () => options.settings.refresh(),
+    scim: () => options.settings.current().scim,
     auth: options.auth,
     now: options.now,
     ...(machines
@@ -525,7 +526,7 @@ export function machineObject(options: {
   }
 }
 
-/** The settings of the instance on D1, for the Worker, which reads them for its sign-in methods. */
+/** The settings of the instance on D1, for the Worker, which reads them for its way in. */
 export function cloudflareSettings(options: {
   readonly db: SqliteDatabase
   readonly masterKey: MasterKey

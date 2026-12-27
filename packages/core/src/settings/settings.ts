@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
     witness: null,
     gaveUp: null,
   },
+  scim: null,
 }
 
 const NAMES = Object.keys(DEFAULT_SETTINGS) as SettingName[]

@@ -14,6 +14,7 @@ import { savedSettings } from '../fixtures/settings.ts'
 import type { ClientsSetting } from '../../src/settings/port.ts'
 import { databases } from '../storage.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
+import { closed } from '../auth/fake-sign-in.ts'
 
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)))
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token'
@@ -80,7 +81,7 @@ export async function setUp(clients: ClientsSetting = GOOGLE_CLIENT) {
     files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
-    auth: { mode: { kind: 'sign-in', methods: [] } },
+    auth: { mode: { kind: 'sign-in', signIn: closed } },
     now: () => new Date(),
     defaultModel: { id: 'scripted', port: scriptedModel(() => reply('Ok.')) },
     quotas: { kind: 'none' },

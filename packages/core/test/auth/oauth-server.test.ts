@@ -2,13 +2,13 @@ import { describe, expect, test } from 'bun:test'
 import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
 import { acceptableRedirect, redirectMatches } from '../../src/auth/oauth-server.ts'
 import { pkceChallenge } from '../../src/auth/tokens.ts'
-import { signInAs, trustingMethod } from './fake-method.ts'
+import { signInAs, trusting } from './fake-sign-in.ts'
 import { browserOf, WICA, testWica } from './harness.ts'
 
 const verifier = 'a-verifier-of-forty-three-characters-or-more-0123'
 
 async function setup() {
-  const { fetch } = await testWica([trustingMethod()])
+  const { fetch } = await testWica(trusting)
   const browser = browserOf({ 'wica.test': fetch })
   const { personId } = (await (await browser.fetch(signInAs('ada'))).json()) as { personId: string }
   return { fetch, browser, personId }
@@ -345,7 +345,7 @@ describe('OAuth server', () => {
 
   test('with the interface at another address, its pages are the pages of Wica a client names', async () => {
     // An interface reached without TLS, as on a private network, apart from the server.
-    const { fetch } = await testWica([trustingMethod()], undefined, {
+    const { fetch } = await testWica(trusting, undefined, {
       interfaceAddress: 'http://wica.lan/space',
     })
     const named = async (uri: string) =>

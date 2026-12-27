@@ -67,7 +67,7 @@ test('every page reads back from its address', () => {
       { page: 'sign-in-code', code: null, error: id },
       { page: 'model-sign-in', state: id },
       { page: 'sign-in', error: id },
-      { page: 'reset-password', token: id },
+      { page: 'enter' },
     )
   // An organization's id has no slash, which Expo Router reads as a new segment of Settings.
   for (const id of [...identifiers()].filter((one) => !one.includes('/')))
@@ -179,13 +179,9 @@ test('the pages Wica names are the ones it sends a browser to', () => {
   }
   expect(read(`${pages.notifications}?confirmed=email`)).toEqual(notifications)
   expect(read(`${pages.notifications}?error=UnknownConfirmation`)).toEqual(notifications)
-  // Better Auth's links: the reset of a password, or the sign-in page when a link no longer works.
-  expect(read('/reset-password?token=t1')).toEqual({ page: 'reset-password', token: 't1' })
-  expect(read('/reset-password?error=INVALID_TOKEN')).toEqual({
-    page: 'sign-in',
-    error: 'INVALID_TOKEN',
-  })
-  expect(read('/sign-in?error=EXPIRED_TOKEN')).toEqual({ page: 'sign-in', error: 'EXPIRED_TOKEN' })
+  // The links of an email, whose token stays after `#`, and what an SSO that failed leads to.
+  expect(read(`${pages.enter}`)).toEqual({ page: 'enter' })
+  expect(read('/sign-in?error=SsoFailed')).toEqual({ page: 'sign-in', error: 'SsoFailed' })
 })
 
 test('under a base path, every address holds it, and reads back without it', () => {

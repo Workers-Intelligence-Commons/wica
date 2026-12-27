@@ -8,16 +8,10 @@ import { fail, ok, type Result } from '../result.ts'
 import { environmentMasterKey } from '../secrets/adapters/environment/master-key.ts'
 import type { MasterKey } from '../secrets/port.ts'
 import { sentence } from '../told.ts'
-import {
-  ldapSetting,
-  samlSetting,
-  scimSetting,
-  signInReaders,
-  type Variables,
-  WrongVariable,
-} from './sign-in-variables.ts'
+import type { SignInChoice } from './sign-in.ts'
 
-export type { Variables }
+/** The environment variables Wica was started with. */
+export type Variables = Readonly<Record<string, string | undefined>>
 
 /** Each variable, with what it is for. */
 export const VARIABLES = {
@@ -29,36 +23,12 @@ export const VARIABLES = {
   PORT: 'The port Wica listens on; 3000 when it is not set.',
   WICA_INTERFACE_URL:
     'The address of the interface when it is not at the root of WICA_URL, such as https://wica.app/space.',
-  WICA_ACCOUNTS_SECRET:
-    "Turns on Wica's own accounts, with email and password: a random text of at least 32 characters, which signs their sessions.",
-  WICA_GOOGLE_CLIENT_ID: 'Sign-in with Google: the client registered with it.',
-  WICA_GOOGLE_CLIENT_SECRET: 'Sign-in with Google: the secret of that client.',
-  WICA_MICROSOFT_CLIENT_ID: 'Sign-in with Microsoft: the client registered with it.',
-  WICA_MICROSOFT_CLIENT_SECRET: 'Sign-in with Microsoft: the secret of that client.',
-  WICA_MICROSOFT_TENANT: 'Sign-in with Microsoft: the one directory that may sign in.',
-  WICA_GITHUB_CLIENT_ID: 'Sign-in with GitHub: the client registered with it.',
-  WICA_GITHUB_CLIENT_SECRET: 'Sign-in with GitHub: the secret of that client.',
-  WICA_APPLE_CLIENT_ID: 'Sign-in with Apple: the service registered with it.',
-  WICA_APPLE_TEAM_ID: 'Sign-in with Apple: the team of the developer account.',
-  WICA_APPLE_KEY_ID: 'Sign-in with Apple: the identifier of the key.',
-  WICA_APPLE_PRIVATE_KEY: 'Sign-in with Apple: the private key.',
-  WICA_OIDC_ISSUER: "Sign-in with a company's OpenID Connect provider: its address.",
-  WICA_OIDC_CLIENT_ID: "Sign-in with a company's OpenID Connect provider: the client.",
-  WICA_OIDC_CLIENT_SECRET: "Sign-in with a company's OpenID Connect provider: its secret.",
-  WICA_OIDC_LABEL: "Sign-in with a company's OpenID Connect provider: its name on the button.",
-  WICA_OIDC_ORGS_CLAIM: 'The claim that lists the organizations of the person who signs in.',
-  WICA_OIDC_ROLES_CLAIM: 'The claim that lists their roles in those organizations.',
-  WICA_LDAP_URL: "Sign-in with a company's LDAP directory: its address.",
-  WICA_LDAP_BIND_DN: "Sign-in with a company's LDAP directory: the account that searches it.",
-  WICA_LDAP_BIND_PASSWORD: "Sign-in with a company's LDAP directory: the password of that account.",
-  WICA_LDAP_BASE_DN: "Sign-in with a company's LDAP directory: where people are searched.",
-  WICA_LDAP_USER_ATTRIBUTE: 'The attribute of the directory that holds the username.',
-  WICA_LDAP_LABEL: "Sign-in with a company's LDAP directory: its name on the button.",
-  WICA_SAML_METADATA: "Sign-in with a company's SAML provider: its metadata, in XML.",
-  WICA_SAML_LABEL: "Sign-in with a company's SAML provider: its name on the button.",
-  WICA_SCIM_TOKEN: 'Lets a directory create and remove accounts (SCIM): the token it sends.',
-  WICA_SCIM_METHOD: 'SCIM: the way to sign in that its people use: oidc, ldap or saml.',
-  WICA_SCIM_GROUPS: 'SCIM: the role each group of the directory gives, as JSON.',
+  WICA_SIGN_IN:
+    'How people come in: wica, the default, where Wica lets them in itself with a passkey, a password or a link by email, or sso, through one OpenID Connect provider.',
+  WICA_SSO_URL:
+    'With WICA_SIGN_IN=sso: the address of the provider, its issuer, such as https://id.example.org/realms/team.',
+  WICA_SSO_CLIENT_ID: 'With WICA_SIGN_IN=sso: the identifier of the client made for Wica there.',
+  WICA_SSO_CLIENT_SECRET: 'With WICA_SIGN_IN=sso: the secret of that client.',
 } as const satisfies Readonly<Record<string, string>>
 
 export type VariableName = keyof typeof VARIABLES
@@ -71,6 +41,8 @@ export type ReadVariables = {
   readonly masterKey: MasterKey
   /** The interface's address, its origin and base path (ADR 0041); `''` at the root of `url`. */
   readonly interfaceAddress: string
+  /** How people come in (ADR 0081). */
+  readonly signIn: SignInChoice
 }
 
 const parsed = (value: string): URL | null => (URL.canParse(value) ? new URL(value) : null)
@@ -158,27 +130,39 @@ const rules = (platform: 'node' | 'cloudflare'): readonly Rule[] => [
     needed: false,
   },
   {
-    name: 'WICA_ACCOUNTS_SECRET',
-    schema: checked((value) => value.length >= 32),
+    name: 'WICA_SIGN_IN',
+    schema: checked((value) => value === 'wica' || value === 'sso'),
     accepted:
-      'at least 32 random characters, which the command "openssl rand -hex 32" makes, or remove it to turn off the accounts with an email and a password',
+      'wica, where Wica lets people in itself, or sso, through an OpenID Connect provider, or remove it, which means wica',
     needed: false,
   },
 ]
 
-/** The ways to sign in, each by a variable it does not go without. */
-const WAYS_IN: readonly VariableName[] = [
-  'WICA_ACCOUNTS_SECRET',
-  'WICA_GOOGLE_CLIENT_ID',
-  'WICA_MICROSOFT_CLIENT_ID',
-  'WICA_GITHUB_CLIENT_ID',
-  'WICA_APPLE_CLIENT_ID',
-  'WICA_OIDC_ISSUER',
-  'WICA_LDAP_URL',
-  'WICA_SAML_METADATA',
+/** What an SSO needs, all of it: without one of them nobody could come in. */
+const ssoRules: readonly Rule[] = [
+  {
+    name: 'WICA_SSO_URL',
+    schema: checked((value) => {
+      const url = parsed(value)
+      return isWeb(url) && !url.search && !url.hash && !url.username
+    }),
+    accepted:
+      'the address of the OpenID Connect provider, the one before /.well-known/openid-configuration, such as https://id.example.org/realms/team',
+    needed: true,
+  },
+  {
+    name: 'WICA_SSO_CLIENT_ID',
+    schema: checked((value) => value.trim() !== ''),
+    accepted: 'the identifier of the client made for Wica at the provider',
+    needed: true,
+  },
+  {
+    name: 'WICA_SSO_CLIENT_SECRET',
+    schema: checked((value) => value.trim() !== ''),
+    accepted: 'the secret of the client made for Wica at the provider',
+    needed: true,
+  },
 ]
-const NO_WAY_IN =
-  'WICA_ACCOUNTS_SECRET is not set, and no other way to sign in is, so nobody could come in. Give at least 32 random characters, which the command "openssl rand -hex 32" makes, or set the variables of another way to sign in, such as WICA_GOOGLE_CLIENT_ID and WICA_GOOGLE_CLIENT_SECRET.'
 
 /** The sentence of a variable that is not set, or whose value is not taken. It never says the value. */
 const wrong = ({ name, accepted }: Rule, set: boolean) =>
@@ -201,16 +185,12 @@ export async function readVariables(
     string
   >
   const provider = ConfigProvider.fromUnknown(given)
-  const asked = rules(platform).filter((rule) => rule.needed || rule.name in given)
-  const signIns = [...signInReaders, scimSetting, ldapSetting, samlSetting].map((read) =>
-    Effect.try({
-      try: () => void read(given),
-      catch: (cause) => {
-        if (cause instanceof WrongVariable) return cause.message
-        throw cause
-      },
-    }),
+  const sso = given.WICA_SIGN_IN === 'sso'
+  const asked = [...rules(platform), ...(sso ? ssoRules : [])].filter(
+    (rule) => rule.needed || rule.name in given,
   )
+  // Whoever set them expects people to come in through the SSO.
+  const idle = ssoRules.map(({ name }) => name).filter((name) => !sso && name in given)
   const checks = [
     ...asked.map((rule) =>
       Config.schema(rule.schema, rule.name)
@@ -220,8 +200,11 @@ export async function readVariables(
           Effect.mapError(() => wrong(rule, rule.name in given)),
         ),
     ),
-    ...signIns,
-    WAYS_IN.some((name) => name in given) ? Effect.void : Effect.fail(NO_WAY_IN),
+    ...idle.map((name) =>
+      Effect.fail(
+        `${name} is set, but Wica lets people in itself. Set WICA_SIGN_IN to sso, or remove ${name}.`,
+      ),
+    ),
   ]
   const outcome = await Effect.runPromise(
     Effect.result(Effect.validate(checks, (check) => check, { discard: true })),
@@ -236,6 +219,14 @@ export async function readVariables(
     interfaceAddress: interfaceUrl
       ? `${interfaceUrl.origin}${interfaceUrl.pathname.replace(/\/+$/u, '')}`
       : '',
+    signIn: sso
+      ? {
+          way: 'sso',
+          url: given.WICA_SSO_URL as string,
+          clientId: (given.WICA_SSO_CLIENT_ID as string).trim(),
+          clientSecret: (given.WICA_SSO_CLIENT_SECRET as string).trim(),
+        }
+      : { way: 'wica' },
   })
 }
 

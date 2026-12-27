@@ -157,6 +157,7 @@ const account: AccountView = {
   id: 'ada',
   name: 'Ada',
   administrator: false,
+  awaitsAdministrator: false,
   signedInAt: null,
   setupEndedAt: null,
   theme: null,

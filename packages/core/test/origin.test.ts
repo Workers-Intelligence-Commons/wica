@@ -66,12 +66,9 @@ const foreignPost = (path: string) =>
     body: '{}',
   })
 
-describe("a sign-in method's routes", () => {
-  test("take an identity provider's answer from its own site, and nothing else", async () => {
-    expect((await foreignPost('/auth/methods/ldap/start')).status).toBe(403)
-    expect((await foreignPost('/auth/methods/apple/callback')).status).not.toBe(403)
-    expect((await foreignPost('/auth/methods/saml/acs')).status).not.toBe(403)
-  })
+test('no route of the sign-in takes a post of another site', async () => {
+  for (const path of ['/auth/wica/password/enter', '/auth/wica/link/enter', '/auth/sso/callback'])
+    expect((await foreignPost(path)).status).toBe(403)
 })
 
 describe('a malformed credential', () => {

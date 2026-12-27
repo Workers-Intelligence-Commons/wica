@@ -22,16 +22,21 @@ import { WebText } from '../ui/web.ts'
 import { Loaded, useChanges } from './frame.tsx'
 import { dateText } from './tree.ts'
 
-export function SignUp() {
+export function SignUp(props: { readonly bySso: boolean }) {
   const rule = useResource((c) => c.signUp())
   return (
     <Loaded resource={rule} label="Loading who may create an account">
-      {(value) => <SignUpRule rule={value} reload={rule.reload} />}
+      {(value) => <SignUpRule {...props} rule={value} reload={rule.reload} />}
     </Loaded>
   )
 }
 
-function SignUpRule(props: { readonly rule: SignUpView; readonly reload: () => Promise<void> }) {
+function SignUpRule(props: {
+  /** People come in through an SSO, which has its own accounts. */
+  readonly bySso: boolean
+  readonly rule: SignUpView
+  readonly reload: () => Promise<void>
+}) {
   const client = useWicaClient()
   const changes = useChanges(props.reload)
   const [email, setEmail] = useState('')
@@ -45,10 +50,16 @@ function SignUpRule(props: { readonly rule: SignUpView; readonly reload: () => P
     <Stack>
       <Heading level={3}>Who may create an account</Heading>
       <Switch
-        label="Anyone who reaches this Wica can create an account"
+        label={
+          props.bySso
+            ? 'Everyone your SSO signs in can have an account'
+            : 'Anyone who reaches this Wica can create an account'
+        }
         hint={
           mode === 'open'
-            ? 'Anyone who finds the address of this Wica can join and use its models.'
+            ? props.bySso
+              ? 'Fit for the SSO of your company. Turn it off if anyone can make an account there.'
+              : 'Anyone who finds the address of this Wica can join and use its models.'
             : 'Only the addresses you invite below can create an account, once each.'
         }
         // It turns at once, and turns back if Wica could not do it.

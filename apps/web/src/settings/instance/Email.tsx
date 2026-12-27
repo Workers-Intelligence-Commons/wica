@@ -50,7 +50,7 @@ export function Email({ settings, reload }: InstanceSection) {
       )}
       <Description>
         {several
-          ? 'With an email address of its own, this Wica sends sign-in links, helps people who forgot their password, and writes to those who asked to be told by email.'
+          ? 'With an email address of its own, this Wica sends the links that bring people in, and writes to those who asked to be told by email.'
           : 'With an email address to send from, Wica can write to you when a Wicamarade needs you.'}
       </Description>
       {offers.email === null ? (
@@ -89,7 +89,7 @@ export function Email({ settings, reload }: InstanceSection) {
         action="Stop sending"
         question={
           several
-            ? 'Stop sending emails? Sign-in links and notifications by email stop at once. People who sign in with a password still can.'
+            ? 'Stop sending emails? The links that bring people in and the notifications by email stop at once. People who have a passkey or a password still come in; for the others, you make a link by hand under Accounts.'
             : 'Stop sending emails? Wica stops writing to you by email.'
         }
       />
@@ -201,8 +201,8 @@ function EmailForm(
       ) : null}
       {email === null && offers.several ? (
         <Help>
-          Once emails leave, a new account confirms its address before its first sign-in. People who
-          already sign in with a password go on doing so.
+          Once emails leave, people come in with a link sent to their address, and new accounts are
+          made that way. People who already have a password go on using it.
         </Help>
       ) : null}
     </SettingForm>

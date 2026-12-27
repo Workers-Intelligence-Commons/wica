@@ -1,0 +1,33 @@
+// The links that let someone in or confirm an address, once and for a short time (ADR 0081). Wica
+// keeps the hash of a link's token alone, and the token stands after `#`, which browsers send to no
+// server and no log.
+
+import { interfacePagesAt } from '@workers-intelligence-commons/wica-client/api'
+import { ok, type Result } from '../result.ts'
+import type { SignInProof, SignInProofStore, StorageFailure } from './port.ts'
+import { hashToken, PREFIX, randomToken } from './tokens.ts'
+
+/** How long a link sent by email serves, which leaves the time to open one's mail. */
+export const EMAILED_LINK_MS = 30 * 60_000
+/** How long a link serves that someone passes on by hand. */
+export const GIVEN_LINK_MS = 24 * 60 * 60_000
+
+/** Makes a link of the interface at `address`, and keeps what it proves. */
+export async function makeLink(
+  proofs: SignInProofStore,
+  address: string,
+  proof: Pick<SignInProof, 'personId' | 'email'> & {
+    readonly kind: 'enter' | 'confirm'
+    readonly lastsMs: number
+  },
+  now: Date,
+): Promise<Result<{ readonly url: string; readonly until: Date }, StorageFailure>> {
+  const token = randomToken(PREFIX.link)
+  const { lastsMs, ...rest } = proof
+  const until = new Date(now.getTime() + lastsMs)
+  const forgotten = await proofs.forgetEnded(now)
+  if (!forgotten.ok) return forgotten
+  const kept = await proofs.keep({ ...rest, hash: await hashToken(token), expiresAt: until })
+  if (!kept.ok) return kept
+  return ok({ url: `${interfacePagesAt(address).enter}#${token}`, until })
+}

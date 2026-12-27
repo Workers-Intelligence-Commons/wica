@@ -29,7 +29,6 @@ const env = {
   POSTGRES_PASSWORD: token(16),
   WICA_URL: WICA,
   WICA_MASTER_KEY: randomBytes(32).toString('base64'),
-  WICA_ACCOUNTS_SECRET: token(32),
 }
 
 // Running commands
@@ -343,25 +342,15 @@ async function suite() {
 
   const password = token(12)
   await scenario('2. A person signs up, and `wica login` signs the command line in', async () => {
-    const signedUp = await browser('POST', '/auth/methods/accounts/sign-up/email', {
+    const address = { email: 'ada@wica.internal', password }
+    const signedUp = await browser('POST', '/auth/wica/password/create', {
+      ...address,
       name: 'Ada',
-      email: 'ada@wica.internal',
-      password,
     })
-    expectStatus(signedUp, 200, 'the sign-up')
-    let session = await browser('GET', '/auth/session')
-    if (session.status !== 200) {
-      expectStatus(
-        await browser('POST', '/auth/methods/accounts/sign-in/email', {
-          email: 'ada@wica.internal',
-          password,
-        }),
-        200,
-        'the sign-in',
-      )
-      session = await browser('GET', '/auth/session')
-    }
-    expectStatus(session, 200, 'the session')
+    expectStatus(signedUp, 204, 'the sign-up')
+    expectStatus(await browser('DELETE', '/auth/session'), 204, 'the sign-out')
+    expectStatus(await browser('POST', '/auth/wica/password/enter', address), 204, 'the sign-in')
+    const session = expectStatus(await browser('GET', '/auth/session'), 200, 'the session')
     const personId = String(session.body.principal?.personId)
     detail(`the person Ada exists and has a browser session (${personId})`)
 
@@ -372,7 +361,7 @@ async function suite() {
       throw new Failure('the first person administers this Wica before giving the setup token')
     const setupToken = await eventually('the setup token in the log of Wica', async () => {
       const out = await run(compose('logs', '--no-color', 'wica'))
-      const tokens = [...out.stdout.matchAll(/give this setup token to become one: (\S+)/g)]
+      const tokens = [...out.stdout.matchAll(/give this code when Wica asks for it: (\S+)/g)]
       return tokens.at(-1)?.[1] ?? null
     })
     detail('the log of Wica holds a setup token')

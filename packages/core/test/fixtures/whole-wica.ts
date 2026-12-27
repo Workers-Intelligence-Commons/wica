@@ -21,6 +21,7 @@ import type { Scripts } from '../../src/scripts/port.ts'
 import { scriptsHere } from '../scripts/engine.ts'
 import { databases } from '../storage.ts'
 import { memoryFiles } from './memory-files.ts'
+import { closed } from '../auth/fake-sign-in.ts'
 
 const now = () => new Date()
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
@@ -97,7 +98,7 @@ export async function whole(
       files: kept,
       wake: inProcessWake(),
       upgradeWebSocket,
-      auth: { mode: { kind: 'sign-in', methods: [] } },
+      auth: { mode: { kind: 'sign-in', signIn: closed } },
       now,
       defaultModel: { id: 'scripted', port: model },
       quotas: { kind: 'none' },

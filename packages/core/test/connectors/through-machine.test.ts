@@ -21,6 +21,7 @@ import { signedIn } from '../fixtures/signed-in.ts'
 import { databases } from '../storage.ts'
 import { type FakeServerOptions, fakeConnectorServer, MCP_URL } from './fake-server.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
+import { closed } from '../auth/fake-sign-in.ts'
 
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
 const at = new Date('2026-12-16T10:00:00.000Z')
@@ -78,7 +79,7 @@ async function setUp(script: Script, serverOptions: FakeServerOptions = { auth: 
     files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
-    auth: { mode: { kind: 'sign-in', methods: [] } },
+    auth: { mode: { kind: 'sign-in', signIn: closed } },
     now: () => new Date(),
     defaultModel: { id: 'scripted', port: model },
     quotas: { kind: 'none' },

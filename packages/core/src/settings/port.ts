@@ -1,7 +1,9 @@
 // The settings of the instance (ADR 0080), which its administrators change on the screen and which
 // apply without a restart: the instance's own model, the providers offered, the clients registered
-// for Connectors, email, search by meaning, limits, and where the files are kept.
+// for Connectors, email, search by meaning, limits, the directory of an SSO, and where the files are
+// kept.
 
+import type { ScimSetting } from '../auth/port.ts'
 import type { Result } from '../result.ts'
 
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
@@ -150,6 +152,8 @@ export type Settings = {
   readonly search: SearchSetting | null
   readonly limits: LimitsSetting
   readonly files: FilesSetting
+  /** The directory of the SSO, which SCIM lets in (ADR 0081). */
+  readonly scim: ScimSetting | null
 }
 export type SettingName = keyof Settings
 

@@ -23,8 +23,6 @@ export function describe(failure: ClientFailure): string {
       return 'Give a name of 1 to 100 characters.'
     case 'RightsTooWide':
       return 'A key cannot do more than you can.'
-    case 'UnknownMethod':
-      return 'This Wica has no such way to sign in.'
     case 'NotFound':
       return 'This does not exist any more.'
     case 'UnknownRequest':
@@ -128,13 +126,27 @@ export function describe(failure: ClientFailure): string {
     case 'NotInTrash':
       return 'Only a conversation in the trash can be erased. Delete it first.'
     case 'SignInAgain':
-      return 'Sign in again, then delete your account within 5 minutes.'
+      return 'Sign in again first, so that Wica knows it is you.'
     case 'UnknownPerson':
       return 'No account on this Wica uses this address.'
-    case 'AmbiguousEmail':
-      return 'Several accounts use this address. Pick the person from the list instead.'
-    case 'LastIdentity':
-      return 'This is your only way to sign in. Add another one before you remove it.'
+    case 'LastWayIn':
+      return 'Nothing else lets you in. Add another way first, then remove this one.'
+    case 'WrongPassword':
+      return failure.reason ?? 'This is not your password.'
+    case 'PasskeyRefused':
+      return failure.reason ?? 'This passkey did not work. Try again, or come in another way.'
+    case 'TooManyTries':
+      return failure.reason ?? 'Too many wrong passwords were tried. Wait a few minutes.'
+    case 'PasswordRefused':
+      return failure.reason ?? 'Choose another password.'
+    case 'LinkEnded':
+      return 'This link was used already, or it is too old.'
+    case 'OtherPerson':
+      return 'This link is for another account than the one signed in here.'
+    case 'PersonDeactivated':
+      return 'This account has no access to this Wica any more. Ask an administrator of this Wica.'
+    case 'EmailUnavailable':
+      return 'This Wica cannot send emails now. Try again later, or tell its administrator.'
     case 'NotWorking':
       return failure.reason ?? 'This does not work yet: check what you typed.'
     case 'StorageUnavailable':

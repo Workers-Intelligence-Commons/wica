@@ -1,10 +1,13 @@
-import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
+import { COMMAND_LINE_CLIENT, type WayInView } from '@workers-intelligence-commons/wica-client/api'
 import type { Hono } from 'hono'
+import type { Role } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
-// The contract of the authentication module (ADR 0016). The rest of Wica sees only a
+export { newScimToken } from './tokens.ts'
+
+// The contract of the authentication module (ADR 0016, 0081). The rest of Wica sees only a
 // `Principal`, from `Authenticator`; the authorization narrows what agents may do. The stores
-// and `SignInMethod` are the ports the module's own adapters implement.
+// and `SignIn` are the ports the module's own adapters implement.
 
 // ---------------------------------------------------------------------------------------------
 // Principal and rights
@@ -132,36 +135,62 @@ export type StorageFailure = { readonly _tag: 'StorageUnavailable'; readonly cau
 export const THEMES = ['light', 'dark', 'system'] as const
 export type Theme = (typeof THEMES)[number]
 
+/**
+ * Who said that a person left: the SSO, which says the contrary by letting them in again, or a
+ * directory through SCIM, which alone can bring them back.
+ */
+export type Leaver = 'sso' | 'scim'
+
 export type Person = {
   readonly id: string
   readonly name: string
+  /** Their address, in lowercase, once it is confirmed that it is theirs. */
+  readonly email: string | null
   readonly createdAt: Date
-  /** Set when the directory removed the person: nothing signs them in any more. */
+  /** Set when the person left: nothing signs them in, and none of their agents works. */
   readonly deactivatedAt: Date | null
+  /** Who said so; `null` while they have access. */
+  readonly deactivatedBy: Leaver | null
   /** When the person finished or skipped the setup of their first visit; `null` until then. */
   readonly setupEndedAt: Date | null
   /** The theme the person chose, `system` for their system's; `null` while they never chose. */
   readonly theme: Theme | null
 }
 
-/** A way to sign in, at a provider: Wica's own accounts, an OIDC issuer, a SAML directory. */
+/** The provider of the identity of a person who may enter by Wica itself, whose subject is their id. */
+export const WICA_IDENTITY = 'wica'
+
+/**
+ * A way a person is known (ADR 0081): `wica` with their own id, or the address of an SSO with the
+ * subject it gives them. The subject means nothing without the provider.
+ */
 export type Identity = { readonly provider: string; readonly subject: string }
 
+/** The identity is someone else's, or the person has another one at this provider. */
 export type IdentityTaken = { readonly _tag: 'IdentityTaken'; readonly personId: string }
-export type LastIdentity = { readonly _tag: 'LastIdentity' }
+/** Someone else confirmed this address. */
+export type EmailTaken = { readonly _tag: 'EmailTaken' }
 
-/** People and the identities that sign them in. Never links two identities by their email. */
+export type NewPerson = {
+  readonly id: string
+  readonly name: string
+  /** The address, when it is confirmed. */
+  readonly email?: string | null
+  readonly at: Date
+}
+
+/** People, and the ways they are known: one at each provider. */
 export interface PeopleStore {
   /** Creates a person with no identity, as the single-person instance does. */
-  create(person: { id: string; name: string; at: Date }): Promise<Result<Person, StorageFailure>>
+  create(person: NewPerson): Promise<Result<Person, StorageFailure | EmailTaken>>
   /**
-   * Creates a person signed in by `identity`. When the identity already belongs to someone, fails
-   * with `IdentityTaken` and creates nothing.
+   * Creates a person known by `identity`. When the identity or the address already belongs to
+   * someone, creates nothing.
    */
   createWithIdentity(
-    person: { id: string; name: string; at: Date },
+    person: NewPerson,
     identity: Identity,
-  ): Promise<Result<Person, StorageFailure | IdentityTaken>>
+  ): Promise<Result<Person, StorageFailure | IdentityTaken | EmailTaken>>
   get(personId: string): Promise<Result<Person | null, StorageFailure>>
   /** Every person, oldest first. */
   list(): Promise<Result<readonly Person[], StorageFailure>>
@@ -173,45 +202,177 @@ export interface PeopleStore {
   endSetup(personId: string, at: Date): Promise<Result<boolean, StorageFailure>>
   /** Keeps the theme the person chose; false when the person is unknown. */
   setTheme(personId: string, theme: Theme): Promise<Result<boolean, StorageFailure>>
-  /** Sets or clears `deactivatedAt`; false when the person does not exist. */
-  setDeactivated(personId: string, at: Date | null): Promise<Result<boolean, StorageFailure>>
-  /** The person `identity` signs in, or `null`. */
+  /** Says that the person left, or with `null` that they are back; false when they do not exist. */
+  setDeactivated(
+    personId: string,
+    left: { readonly at: Date; readonly by: Leaver } | null,
+  ): Promise<Result<boolean, StorageFailure>>
+  /** The person known by `identity`, or `null`. */
   owner(identity: Identity): Promise<Result<string | null, StorageFailure>>
-  /** Adds `identity` to the person. Fails with `IdentityTaken` when it belongs to anyone. */
+  /** Adds `identity` to the person. Fails when it is taken, or when they have one there already. */
   link(
     personId: string,
     identity: Identity,
     at: Date,
   ): Promise<Result<void, StorageFailure | IdentityTaken>>
-  /** Removes `identity` from the person; refuses to remove their last one. False when absent. */
-  unlink(
-    personId: string,
-    identity: Identity,
-  ): Promise<Result<boolean, StorageFailure | LastIdentity>>
   /** The person's identities, oldest first. */
   identities(
     personId: string,
   ): Promise<Result<readonly (Identity & { linkedAt: Date })[], StorageFailure>>
-  /**
-   * Keeps the email address the provider vouched for at the identity's last sign-in, or forgets
-   * it with `null`. Addresses compare without case. Nothing changes for an unknown identity.
-   */
-  setEmail(identity: Identity, email: string | null): Promise<Result<void, StorageFailure>>
-  /**
-   * The people one of whose identities has `email`, compared without case, ordered by id. Two
-   * people may share an address, since Wica never joins identities by their email.
-   */
-  byEmail(email: string): Promise<Result<readonly string[], StorageFailure>>
-  /** The identities of `provider`, with their person, ordered by subject. */
-  byProvider(
+  /** The people known at `provider` who have access, whom it is to be asked about by `now`. */
+  toAsk(
     provider: string,
-  ): Promise<Result<readonly (Identity & { personId: string })[], StorageFailure>>
+    now: Date,
+    limit: number,
+  ): Promise<Result<readonly (Identity & { readonly personId: string })[], StorageFailure>>
+  /** Says when the provider is to be asked about the identity again. */
+  askAgain(identity: Identity, at: Date): Promise<Result<void, StorageFailure>>
+  /** Makes `email`, which is confirmed, the person's; it takes the place of an earlier one. */
+  setEmail(personId: string, email: string): Promise<Result<void, StorageFailure | EmailTaken>>
+  /** The person whose confirmed address is `email`, compared without case, or `null`. */
+  byEmail(email: string): Promise<Result<string | null, StorageFailure>>
   /**
-   * Erases the person, with their identities, sessions, API keys, and the OAuth requests and
+   * Erases the person, with their ways in, sessions, API keys, and the OAuth requests and
    * tokens they hold (ADR 0027). Erasing a person who does not exist changes nothing, so an
    * erasure that failed half way finishes when it runs again.
    */
   erase(personId: string): Promise<Result<void, StorageFailure>>
+}
+
+/** A person's password, as the hash that checks it. */
+export type StoredPassword = {
+  readonly personId: string
+  /**
+   * The address typed with it, in lowercase. It proves nothing unless it is the person's email, so
+   * two people may have given the same one.
+   */
+  readonly address: string
+  readonly hash: string
+}
+
+export interface PasswordStore {
+  /** Every password that goes with the address, compared without case. */
+  ofAddress(address: string): Promise<Result<readonly StoredPassword[], StorageFailure>>
+  of(personId: string): Promise<Result<StoredPassword | null, StorageFailure>>
+  /** Keeps the person's one password, in the place of the earlier one. */
+  set(password: StoredPassword, at: Date): Promise<Result<void, StorageFailure>>
+  /** Changes the address typed with the person's password, if they have one. */
+  readdress(personId: string, address: string): Promise<Result<void, StorageFailure>>
+  /** False when the person has none. */
+  remove(personId: string): Promise<Result<boolean, StorageFailure>>
+}
+
+export type Passkey = {
+  /** The identifier the browser gives it, in base64url. */
+  readonly id: string
+  readonly personId: string
+  readonly name: string
+  /** In base64. */
+  readonly publicKey: string
+  /** How many times it signed, for a device that counts. */
+  readonly counter: number
+  /** How a browser reaches it, such as `internal` or `usb`. */
+  readonly transports: readonly string[]
+  readonly createdAt: Date
+  readonly usedAt: Date | null
+}
+
+export interface PasskeyStore {
+  /** False, keeping nothing, when a passkey has this id already. */
+  add(passkey: Passkey): Promise<Result<boolean, StorageFailure>>
+  find(id: string): Promise<Result<Passkey | null, StorageFailure>>
+  /** The person's passkeys, oldest first. */
+  list(personId: string): Promise<Result<readonly Passkey[], StorageFailure>>
+  /** Records that it signed. */
+  used(id: string, counter: number, at: Date): Promise<Result<void, StorageFailure>>
+  /** False when the person has no such passkey. */
+  remove(personId: string, id: string): Promise<Result<boolean, StorageFailure>>
+}
+
+/**
+ * What serves once and soon ends: a link that lets someone in (`enter`), one that confirms an
+ * address (`confirm`), and the challenge a passkey signs to be added or to let in.
+ */
+export type SignInProof = {
+  readonly hash: string
+  readonly kind: 'enter' | 'confirm' | 'add-passkey' | 'use-passkey'
+  /** Whom it serves; `null` when that is not known yet. */
+  readonly personId: string | null
+  /** The address it was sent to; `null` when it was not sent. */
+  readonly email: string | null
+  readonly expiresAt: Date
+}
+
+export interface SignInProofStore {
+  keep(proof: SignInProof): Promise<Result<void, StorageFailure>>
+  /** The proof while it still serves, which leaves it as it is. */
+  read(
+    hash: string,
+    kinds: readonly SignInProof['kind'][],
+    now: Date,
+  ): Promise<Result<SignInProof | null, StorageFailure>>
+  /** Takes the proof, once: of two calls at the same time, one finds nothing. */
+  take(
+    hash: string,
+    kinds: readonly SignInProof['kind'][],
+    now: Date,
+  ): Promise<Result<SignInProof | null, StorageFailure>>
+  /** Ends every proof that serves the person. */
+  forgetOf(personId: string): Promise<Result<void, StorageFailure>>
+  /** Forgets those that ended at `now`. */
+  forgetEnded(now: Date): Promise<Result<void, StorageFailure>>
+}
+
+/** How many times something was tried in a row, and when last. */
+export type Tries = { readonly count: number; readonly at: Date }
+
+/** Counts what is tried, such as the password of an address, by the hash of what it is about. */
+export interface SignInTryStore {
+  read(key: string): Promise<Result<Tries | null, StorageFailure>>
+  /**
+   * Writes the count `next`, while the count is still `counted`, 0 for none. False, writing
+   * nothing, when it is not: of several tries at once, one goes on.
+   */
+  count(
+    key: string,
+    counted: number,
+    next: number,
+    at: Date,
+  ): Promise<Result<boolean, StorageFailure>>
+  forget(key: string): Promise<Result<void, StorageFailure>>
+  /** Forgets what was last tried before `before`. */
+  forgetBefore(before: Date): Promise<Result<void, StorageFailure>>
+}
+
+/** A person a directory takes care of through SCIM, under the names it gives them. */
+export type ScimUser = {
+  readonly personId: string
+  readonly userName: string
+  /** The identifier the directory has for them, which its SSO may give as their subject. */
+  readonly externalId: string | null
+}
+
+/** What the administrators set about SCIM (ADR 0081). */
+export type ScimSetting = {
+  /** The hash of the bearer token the directory sends. */
+  readonly tokenHash: string
+  /**
+   * The role each group gives, by the group's display name, in an organization created on first
+   * use. A person in several groups of one organization takes the widest role.
+   */
+  readonly groups: Readonly<Record<string, GroupRole>>
+}
+
+/** The role a group of the directory gives its members in an organization. */
+export type GroupRole = { readonly organization: string; readonly role: Role }
+
+export interface ScimUserStore {
+  /** False, keeping nothing, when someone else has this `userName`. */
+  put(user: ScimUser): Promise<Result<boolean, StorageFailure>>
+  get(personId: string): Promise<Result<ScimUser | null, StorageFailure>>
+  byExternalId(externalId: string): Promise<Result<ScimUser | null, StorageFailure>>
+  /** All of them, or the one of `userName`, ordered by `userName`. */
+  list(userName?: string): Promise<Result<readonly ScimUser[], StorageFailure>>
 }
 
 /** Browser sessions, stored by the hash of their token. */
@@ -435,133 +596,87 @@ export type AuthStores = {
   readonly guests: GuestStore
   readonly oauth: OAuthStore
   readonly signUp: SignUpStore
+  readonly passwords: PasswordStore
+  readonly passkeys: PasskeyStore
+  readonly proofs: SignInProofStore
+  readonly tries: SignInTryStore
+  readonly scimUsers: ScimUserStore
 }
 
 // ---------------------------------------------------------------------------------------------
-// Ways to sign in
-
-/**
- * What a sign-in method proved about the person in front of it. The identity's provider is the
- * method's `id`, so two methods never hand out the same identity.
- */
-export type ProvedIdentity = {
-  readonly subject: string
-  /** The name to give a person created by this sign-in. */
-  readonly name: string
-  /**
-   * The email address the provider vouches for, such as a confirmed one; absent when it vouches
-   * for none. An organization's admins add a person by it.
-   */
-  readonly email?: string
-  /**
-   * The organizations the provider says the person belongs to, with their role in each (ADR
-   * 0030); absent when the provider says nothing about them.
-   */
-  readonly organizations?: readonly ClaimedMembership[]
-  /**
-   * The address the person gave when the method created their account, confirmed or not, which
-   * the sign-up rule checks against the invitations (ADR 0036); absent, `email` is checked.
-   */
-  readonly signUpAddress?: string
-}
-
-/** A membership a sign-in claims: the organization's name, as the provider gives it, and a role. */
-export type ClaimedMembership = {
-  readonly name: string
-  readonly role: 'owner' | 'admin' | 'member' | 'viewer'
-}
+// The way in
 
 export type SignInFailure =
   | StorageFailure
-  /** The identity belongs to another person than the one linking it. */
-  | IdentityTaken
-  /** The identity belongs to a person the directory removed. */
+  /** The person left, so nothing lets them in. */
   | { readonly _tag: 'PersonDeactivated' }
-  /** A link was asked without a session, or the session ended during the sign-in. */
-  | { readonly _tag: 'LinkWithoutSession' }
-  /** The identity has no account, and the instance's sign-up rule lets it create none (ADR 0036). */
+  /** They have no account, and the instance's sign-up rule lets them create none (ADR 0036). */
   | { readonly _tag: 'SignUpClosed' }
 
-/** What the module gives a sign-in method to finish a proof. */
+/** What the module gives the way in, to finish what it proved. */
 export interface SignInContext {
   /**
-   * Finishes a successful proof made in the browser of `request`: when the browser asked to link
-   * a way to sign in, adds `identity` to its signed-in person; otherwise signs in the person of
-   * `identity`, created on first use. Returns the `Set-Cookie` values to send back.
+   * Opens a session of the person in the browser of `request`, in the place of its earlier one,
+   * unless they left. Returns the `Set-Cookie` value to send back.
    */
-  complete(
+  enter(
     request: Request,
-    identity: ProvedIdentity,
-  ): Promise<Result<{ personId: string; setCookies: readonly string[] }, SignInFailure>>
-  /**
-   * Whether the instance's sign-up rule lets someone who gives `address` create an account (ADR
-   * 0036), for a method that creates its own account before `complete`, such as Wica's own
-   * accounts.
-   */
+    personId: string,
+    options?: { readonly lastsMs?: number },
+  ): Promise<Result<string, SignInFailure>>
+  /** Who the browser of `request` is signed in as, and since when. */
+  session(
+    request: Request,
+  ): Promise<
+    Result<{ readonly personId: string; readonly signedInAt: Date } | null, StorageFailure>
+  >
+  /** Whether the sign-up rule lets someone who gives `address` create an account (ADR 0036). */
   admits(address: string): Promise<Result<boolean, StorageFailure>>
-  /**
-   * Whether someone signed in already with this method's identity `subject`, which is then a person
-   * of Wica.
-   */
-  knows(subject: string): Promise<Result<boolean, StorageFailure>>
-  /**
-   * Ends every server session of the person this method's identity `subject` signs in, as after the
-   * proof changed, such as a reset password. Nothing to do when no person has the identity.
-   */
-  endSessions(subject: string): Promise<Result<void, StorageFailure>>
-  /** The page the browser returns to after a sign-in. */
-  readonly returnTo: string
-  /** The page the browser returns to after a failed sign-in, with `?error=<tag>`. */
-  readonly failedTo: string
+  /** An account was created for `address`: its invitation, if there was one, has served. */
+  arrived(address: string): Promise<Result<void, StorageFailure>>
+  /** The page a sign-in leads to, and the one a refused sign-in comes back to, with `?error=<tag>`. */
+  readonly pages: { readonly home: string; readonly signIn: string }
 }
 
-/** One way to sign in that the operator turns on. */
-export interface SignInMethod {
+/** The way in as the sign-in page shows it. */
+export type WayIn = WayInView extends infer View
+  ? View extends { readonly mode: 'sign-in' }
+    ? Omit<View, 'mode'>
+    : never
+  : never
+
+/** The one way people enter this Wica, which whoever hosts it chose (ADR 0081). */
+export interface SignIn {
+  readonly way: WayIn['way']
+  view(): WayIn
   /**
-   * The method's address under `/auth/methods/`, and the provider of the identities it proves.
-   * Renaming it orphans those identities.
+   * A link that lets the person in once, which someone passes on to them by hand, within a day
+   * unless `lastsMs` says otherwise; absent where Wica lets nobody in itself.
    */
-  readonly id: string
-  /** The name the sign-in page shows. */
-  readonly label: string
-  /**
-   * How the sign-in page starts it: `redirect` sends the browser to `GET start`, `password` posts
-   * a username and password to `POST start`, `accounts` uses Wica's own accounts' routes.
-   */
-  readonly flow: 'redirect' | 'password' | 'accounts'
-  /**
-   * Whether the method sends links by email (ADR 0021): sign-in links, address confirmations and
-   * password resets. Only Wica's own accounts do, while the instance has an email sender.
-   */
-  readonly emailLinks?: boolean
-  /**
-   * The method signs people in from a company's directory, such as LDAP or SAML, which decides who
-   * has an account: the instance's sign-up rule does not apply to it (ADR 0036).
-   */
-  readonly directory?: true
-  /** The method's routes, mounted under `/auth/methods/<id>`. */
+  readonly linkFor?: (
+    personId: string,
+    lastsMs?: number,
+  ) => Promise<Result<{ readonly url: string; readonly until: Date }, StorageFailure>>
+  /** The SSO as the administrators see it, whose variables set it. */
+  readonly sso?: { readonly url: string; readonly clientId: string; readonly returnAddress: string }
+  /** Its routes, under `/auth/<way>`. */
   routes(context: SignInContext): Hono
   /**
-   * For a method that keeps passwords: sets a new password for its identity `subject` and ends
-   * that identity's sessions with the method, as an administrator does when the instance sends no
-   * email. `false` when the method has no such identity. Works once `routes` was called.
+   * Asks again whether people still have access, for a way that can be asked; the server calls it
+   * on a timer. Someone who has none any more is out. No answer changes nothing.
    */
-  readonly setPassword?: (
-    subject: string,
-    password: string,
-  ) => Promise<Result<boolean, StorageFailure | InvalidPassword>>
-  /**
-   * For a method that keeps an account for each identity, such as Wica's own accounts: erases the
-   * account of identity `subject` and everything the method keeps of it, as when its person
-   * deletes their account. Erasing an account that does not exist changes nothing. Works once
-   * `routes` was called.
-   */
-  readonly forget?: (subject: string) => Promise<Result<void, StorageFailure>>
+  readonly recheck?: () => Promise<Result<void, StorageFailure>>
 }
 
-/** A password shorter or longer than the method takes. */
-export type InvalidPassword = {
-  readonly _tag: 'InvalidPassword'
-  readonly min: number
-  readonly max: number
+/** Checks passwords and makes their hashes, slowly on purpose. */
+export interface PasswordHasher {
+  /** A hash of `password`; `beside` are the ones already kept for the same address. */
+  hash(password: string, beside?: readonly string[]): Promise<string>
+  /**
+   * Whether each of `hashes` is one of `password`. Without any, it takes as long as with one, so
+   * that the time says nothing of who has an account.
+   */
+  verify(password: string, hashes: readonly string[]): Promise<readonly boolean[]>
+  /** Whether `hash` was made with other settings than the ones used now. */
+  outdated(hash: string): boolean
 }

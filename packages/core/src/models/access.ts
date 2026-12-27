@@ -88,6 +88,8 @@ export type ModelAccessOptions = {
   readonly authorization: Pick<Authorization, 'may'>
   /** The providers people connect now, the preferred first (ADR 0050). */
   readonly providers: () => readonly OfferedProvider[]
+  /** Every provider this Wica knows, for the name of one it no longer offers and the end of its sign-in. */
+  readonly known?: () => readonly OfferedProvider[]
   /** The instance's own model now, which its access reaches; `null` when it has none. */
   readonly instanceModel?: () => InstanceModel | null
   /** What the instance's own model costs now; nothing when absent. */
@@ -389,6 +391,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   const sleep = options.sleep ?? defaultSleep
   const signInMs = options.signInMs ?? 10 * 60_000
   const send = withoutEcho(options.fetch ?? fetch)
+  const knownNow = (id: string) => options.known?.().find((p) => p.provider.id === id)
   const offeredNow = (id: string) => options.providers().find((p) => p.provider.id === id)
   const instanceNow = () => options.instanceModel?.() ?? null
   const defaultName = () => {
@@ -905,8 +908,23 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       if (!found.ok) return found
       const servers = await store.servers(ownerKey(owner))
       if (!servers.ok) return servers
+      const inUse = new Set([
+        ...options.providers().map((p) => p.provider.id),
+        ...servers.value.map((s) => s.id),
+      ])
       return ok({
         notice: TERMS_NOTICE,
+        withdrawn: [...found.value]
+          .filter(([id]) => !inUse.has(id))
+          .map(([id, { createdAt }]) => {
+            const known = knownNow(id)
+            return {
+              id,
+              name: known?.provider.name ?? id,
+              logo: known?.logo ?? null,
+              since: createdAt.toISOString(),
+            }
+          }),
         providers: [
           ...(instanceNow() ? [always(INSTANCE_PROVIDER, 'Wica')] : []),
           ...options.providers().map((p) => accessView(p, found.value.get(p.provider.id))),
@@ -959,11 +977,18 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     },
 
     async disconnect(owner, providerId) {
-      const offered = offeredNow(providerId)
-      if (!offered) return fail({ _tag: 'UnknownProvider', provider: providerId })
       if (!secrets) return fail({ _tag: 'NoSecrets' })
+      // Whoever gave a key takes it back, whether Wica still offers its provider or not.
+      const offered = offeredNow(providerId) ?? knownNow(providerId)
+      if (!offered) {
+        const [kept, servers] = [await connected(owner), await store.servers(ownerKey(owner))]
+        if (!kept.ok) return kept
+        if (!servers.ok) return servers
+        if (!kept.value.has(providerId) || servers.value.some((s) => s.id === providerId))
+          return fail({ _tag: 'UnknownProvider', provider: providerId })
+      }
       // A sign-in ends at the provider too, as far as it can; the secret goes whatever happens.
-      const { signIn } = offered
+      const signIn = offered?.signIn
       if (signIn?.revoke) {
         const material = await secrets.material({ owner, name: modelSecretName(providerId) })
         if (material.ok && wayOf(material.value) === signIn.way)

@@ -62,7 +62,7 @@ export function adminRoutes(options: {
   app.delete('/sign-up/invitations/:email', serve('withdraw_invitation'))
   app.get('/accounts', serve('list_accounts'))
   app.delete('/accounts/:person', serve('erase_account'))
-  app.post('/accounts/:person/password', serve('set_account_password'))
+  app.post('/accounts/:person/link', serve('make_sign_in_link', 201))
   return app
 }
 

@@ -779,14 +779,17 @@ describe("an agent's tools", () => {
     await fx.close()
   })
 
-  test("an agent whose person may use nothing receives none of Wica's own tools", async () => {
+  test("an agent whose person may only talk to it receives none of Wica's own tools", async () => {
     const fx = await agentsFixture({
       script: () => reply('Hi.'),
       toolSources: () => [
         toolsFromPromise({ list: () => [tool('outside')], run: async () => ({ type: 'running' }) }),
       ],
       authorization: {
-        may: async (_principal, action) => ({ ok: true, value: action.endsWith('.see') }),
+        may: async (_principal, action) => ({
+          ok: true,
+          value: action.endsWith('.see') || action === 'conversation.talk',
+        }),
         limits: () => ({ dailyMessages: null }),
       },
     })

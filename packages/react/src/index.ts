@@ -45,7 +45,7 @@ export {
   useOrganizationCandidates,
   useOrganizationLimits,
   useResource,
-  useSignInMethods,
+  useWayIn,
   useSkills,
   useTrash,
 } from './resource.ts'

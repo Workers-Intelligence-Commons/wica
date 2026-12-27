@@ -330,6 +330,13 @@
       "when": 1798376113417,
       "tag": "0046_vengeful_hex",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798389542885,
+      "tag": "0047_accounts_of_wica",
+      "breakpoints": true
     }
   ]
 }

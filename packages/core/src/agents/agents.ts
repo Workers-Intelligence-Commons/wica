@@ -374,10 +374,20 @@ export function createAgents(deps: AgentsDeps): Agents & {
   /** Each conversation's current journal, under the conversation's identifier. */
   const journal = currentJournals(deps.journal, store)
   const background = deps.background ?? ((work: Promise<unknown>) => void work.catch(() => {}))
+  const asksStill = stillWaits({ store, seen: deps.seen, read: (id) => deps.journal.read(id) })
+  /** Nothing goes to the devices of a person who has no access to this Wica any more (ADR 0081). */
+  const mayBeTold = async (personId: string) => {
+    const may = await deps.authorization.may(asPerson(personId), 'conversation.see', {
+      kind: 'person',
+      id: personId,
+    })
+    return !may.ok || may.value
+  }
   const notifier = createNotifier({
     store,
     channels: deps.channels,
-    waits: stillWaits({ store, seen: deps.seen, read: (id) => deps.journal.read(id) }),
+    waits: async (notification) =>
+      (await mayBeTold(notification.personId)) && asksStill(notification),
     now: deps.now,
     newId: deps.newId,
     later:
@@ -432,6 +442,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     model: assembled.model,
     notifier,
     ...(deps.scheduled ? { scheduled: deps.scheduled } : {}),
+    mayWork: (agentId) => mayWake(agentId),
     quotas: deps.quotas,
     streamOf: deps.streamOf,
     now: deps.now,

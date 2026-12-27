@@ -1,6 +1,6 @@
 # 0016. Authentication is a module of adapters, and Wica is its clients' OAuth server
 
-Status: accepted, 2026-12-05. Its sentence on guests' loose threads is replaced by [ADR 0023](0023-conversations-with-or-without-agent.md), where a guest's conversations have no agent. Its section "Guests are part of every server" is replaced by [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), where a guest is a person without an account who goes through the one authorization port. Its rule that a sub-agent's rights are no wider than its parent's is replaced by [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md).
+Status: accepted, 2026-12-05. Its sentence on guests' loose threads is replaced by [ADR 0023](0023-conversations-with-or-without-agent.md), where a guest's conversations have no agent. Its section "Guests are part of every server" is replaced by [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), where a guest is a person without an account who goes through the one authorization port. Its rule that a sub-agent's rights are no wider than its parent's is replaced by [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md). Its section "Ways to sign in are adapters" is replaced by [ADR 0081](0081-one-way-in-at-a-time-and-accounts-that-belong-to-wica.md).
 
 ## Context
 

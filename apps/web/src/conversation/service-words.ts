@@ -72,11 +72,6 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Deleting an account for good',
     icon: 'trash',
   },
-  set_account_password: {
-    done: "Set someone's password",
-    doing: "Setting someone's password",
-    icon: 'lock-simple',
-  },
   list_programs: {
     done: 'Looked at the programs connected to Wica',
     doing: 'Looking at the programs connected to Wica',
@@ -88,14 +83,34 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     icon: 'coins',
   },
   rename_person: { done: 'Changed your name', doing: 'Changing your name', icon: 'user-circle' },
-  list_sign_in_methods: {
+  list_ways_in: {
     done: 'Looked at how you sign in',
     doing: 'Looking at how you sign in',
     icon: 'key',
   },
-  remove_sign_in_method: {
-    done: 'Removed a way to sign in',
-    doing: 'Removing a way to sign in',
+  remove_passkey: {
+    done: 'Removed one of your passkeys',
+    doing: 'Removing one of your passkeys',
+    icon: 'key',
+  },
+  remove_password: {
+    done: 'Removed your password',
+    doing: 'Removing your password',
+    icon: 'key',
+  },
+  make_scim_token: {
+    done: 'Made the token of your directory',
+    doing: 'Making the token of your directory',
+    icon: 'key',
+  },
+  set_scim_groups: {
+    done: 'Set what the groups of your directory give',
+    doing: 'Setting what the groups of your directory give',
+    icon: 'key',
+  },
+  remove_scim: {
+    done: 'Ended the link with your directory',
+    doing: 'Ending the link with your directory',
     icon: 'key',
   },
   list_api_keys: { done: 'Looked at your keys', doing: 'Looking at your keys', icon: 'key' },

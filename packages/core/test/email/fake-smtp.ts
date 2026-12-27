@@ -31,7 +31,11 @@ export type FakeSmtp = {
   close(): Promise<void>
 }
 
-export async function fakeSmtp(options: FakeSmtpOptions): Promise<FakeSmtp> {
+/** Starts one; `take` hears of each message as it is accepted. */
+export async function fakeSmtp(
+  options: FakeSmtpOptions,
+  take: (message: Delivered) => void = () => {},
+): Promise<FakeSmtp> {
   const delivered: Delivered[] = []
   const encrypted: boolean[] = []
   let refuse = false
@@ -65,7 +69,9 @@ export async function fakeSmtp(options: FakeSmtpOptions): Promise<FakeSmtp> {
             refuse = false
             return reply('554 5.7.1 Message refused')
           }
-          delivered.push(decode(message, envelope?.to ?? []))
+          const received = decode(message, envelope?.to ?? [])
+          delivered.push(received)
+          take(received)
           encrypted.push(tls)
           envelope = null
           return reply('250 2.0.0 Accepted')

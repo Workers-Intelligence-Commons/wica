@@ -12,6 +12,14 @@
   // search and limits. Never remove `files`, without which Wica finds no file any more.
   //
   //   wrangler d1 execute wica --remote --command "DELETE FROM settings WHERE name = 'email'; DELETE FROM secrets WHERE owner_kind = 'instance' AND name LIKE 'setting:email:%'"
+  //
+  // When nobody can administer Wica or come in any more, whoever deploys it runs one of these from the
+  // repository, signed in to Wrangler. The first makes an account an administrator (ADR 0040), the
+  // second gives a link that lets that person in once, without any email (ADR 0081). `--local` acts on
+  // the database `wrangler dev` keeps on this computer instead.
+  //
+  //   bun apps/server/src/rescue/cloudflare.ts admin grant <email or account id>
+  //   bun apps/server/src/rescue/cloudflare.ts sign-in link <email or account id>
   "d1_databases": [
     {
       "binding": "DB",
@@ -37,9 +45,9 @@
     { "tag": "v1", "new_sqlite_classes": ["PersonObject"] },
     { "tag": "v2", "new_sqlite_classes": ["MachineObject"] },
   ],
-  // Every hour, the Worker forgets the guests that sent no message for 30 days (ADR 0029), and
-  // removes the files that nothing holds (ADR 0072). Each
-  // person's object empties its own trash from its alarm.
+  // Every hour, the Worker forgets the guests that sent no message for 30 days (ADR 0029), removes
+  // the files that nothing holds (ADR 0072), and asks the SSO, when people come in through one,
+  // whether they still have access (ADR 0081). Each person's object empties its own trash from its alarm.
   "triggers": { "crons": ["17 * * * *"] },
   // The interface is served from the CDN; Wica's own paths go to the Worker first, except the
   // interface's page /oauth/consent.
@@ -64,15 +72,19 @@
   // "send_email": [{ "name": "EMAIL" }],
   // The Durable Objects migrate their own SQLite from these files.
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
-  // WICA_MASTER_KEY, which Wica needs to start, WICA_ACCOUNTS_SECRET and the secrets of the other
-  // ways to sign in are set as secrets (`wrangler secret put`), never here. The ways to sign in are
-  // those of packaging/docker/.env.example, except LDAP and SAML. An administrator sets the rest on
-  // the screen (ADR 0080).
+  // WICA_MASTER_KEY, which Wica needs to start, is set as a secret (`wrangler secret put`), never
+  // here, and so is WICA_SSO_CLIENT_SECRET with an SSO. An administrator sets the rest on the screen
+  // (ADR 0080).
   "vars": {
     // The address people open Wica at, such as https://wica.example.org.
     "WICA_URL": "",
     // The interface's address when it is not at the root of WICA_URL, such as
     // https://wica.app/space (ADR 0041); Wica sends browsers to its pages there.
     "WICA_INTERFACE_URL": "",
+    // How people come in (ADR 0081): `wica`, where Wica lets them in itself with a passkey, a
+    // password or a link by email, or `sso`, through one OpenID Connect provider. With `sso`, add
+    // here WICA_SSO_URL, its address, and WICA_SSO_CLIENT_ID; packaging/docker/.env.example says
+    // what the provider needs to know of Wica.
+    "WICA_SIGN_IN": "wica",
   },
 }

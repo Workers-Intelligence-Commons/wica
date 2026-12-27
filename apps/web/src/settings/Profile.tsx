@@ -10,7 +10,6 @@ import {
   Failure,
   Heading,
   Help,
-  P,
   Row,
   RowItem,
   Rows,
@@ -19,7 +18,7 @@ import {
 } from '../ui/kit.tsx'
 import { text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
-import { Panel, useChanges } from './frame.tsx'
+import { useChanges } from './frame.tsx'
 import { ROLE_TITLES } from './tree.ts'
 
 export function Profile(props: {
@@ -28,7 +27,6 @@ export function Profile(props: {
   readonly onSignOut: (() => void) | null
   /** On a Wica for one person, nobody else sees the name. */
   readonly singlePerson: boolean
-  readonly onBecameAdministrator: () => Promise<void>
 }) {
   const client = useWicaClient()
   const { account } = props
@@ -84,9 +82,6 @@ export function Profile(props: {
           label="Save"
         />
       </Row>
-      {account.administrator || props.singlePerson ? null : (
-        <SetupToken onDone={props.onBecameAdministrator} />
-      )}
       {account.organizations.length === 0 ? null : (
         <>
           <Heading level={3}>Your organizations</Heading>
@@ -118,51 +113,5 @@ export function Profile(props: {
         </Row>
       )}
     </Stack>
-  )
-}
-
-/**
- * The setup token a new Wica prints in its log until someone administers it (ADR 0040): whoever
- * runs the server gives it here, once, and becomes this Wica's administrator.
- */
-function SetupToken(props: { readonly onDone: () => Promise<void> }) {
-  const client = useWicaClient()
-  const [token, setToken] = useState('')
-  const changes = useChanges()
-  const send = () => {
-    if (changes.busy || !token.trim()) return
-    void changes
-      .run(
-        () => client.useSetupToken(token.trim()),
-        (failure) =>
-          failure._tag === 'InvalidSetupToken'
-            ? 'This setup token is not valid, or it was used already. A new Wica prints a new one in its log when it starts.'
-            : null,
-      )
-      .then((done) => (done === null ? undefined : props.onDone()))
-  }
-  return (
-    <Panel label="Set up this Wica">
-      <Heading level={3}>Set up this Wica</Heading>
-      <P>
-        If you run this Wica, its log shows a setup token until someone administers it. Give it here
-        to become its administrator.
-      </P>
-      <TextInput
-        label="Setup token"
-        value={token}
-        onChange={(e) => setToken(e.target.value)}
-        {...submitOnEnter(send)}
-      />
-      <Failure>{changes.failure}</Failure>
-      <Row>
-        <Button
-          busy={changes.busy}
-          disabled={!token.trim()}
-          onClick={send}
-          label="Become the administrator"
-        />
-      </Row>
-    </Panel>
   )
 }

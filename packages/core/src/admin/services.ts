@@ -6,16 +6,17 @@
 import {
   type AdminAccountView,
   type CandidateView,
-  fixedFirstSegments,
   type InstanceAdminsView,
   type MemberView,
   type OwnSpendingView,
+  type SignInLinkView,
   type SignUpView,
   type SpendingView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { isInterface, type Person, SIGN_UP_MODES, type SignUpMode } from '../auth/port.ts'
 import { type Action, isGuest, type Principal, type Resource, rightsOf } from '../authz/port.ts'
 import {
+  isOrganizationId,
   type Member,
   type Organization,
   type OrgFailure,
@@ -44,18 +45,10 @@ import {
   text,
   UNTIL_INPUT,
   untilOf,
+  WithSecret,
 } from '../services/port.ts'
 import type { AdminOptions } from './port.ts'
 
-const ID = /^[a-z0-9][a-z0-9-]{0,62}$/
-
-/**
- * Whether `id` can name an organization: lowercase letters, digits and dashes, and none of the
- * first segments of the interface's fixed addresses, since a room's address starts with its
- * owner's id (ADR 0041).
- */
-const isOrganizationId = (id: string) =>
-  ID.test(id) && !(fixedFirstSegments as readonly string[]).includes(id)
 const isRole = (value: unknown): value is Role => ROLES.includes(value as Role)
 const EMAIL_MAX = 320
 /** An address with one `@` between two parts without spaces, as forms check it. */
@@ -112,7 +105,7 @@ const capRefusal = (failure: QuotaFailure) =>
     : new Refusal('InvalidLimit', failure._tag)
 
 export function adminServices(options: AdminOptions): readonly Service[] {
-  const { orgs, quotas, now, sessions, passwords, signUp } = options
+  const { orgs, quotas, now, signIn, signUp } = options
   const { deny } = rightsOf(options.authorization, orgs)
   /**
    * The accounts: a guest is a person without an account yet (ADR 0040), so the lists of the
@@ -247,18 +240,24 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         ? `Make ${who} an administrator of this Wica, who manages everyone's accounts, limits and rules.`
         : `Make ${who} no longer an administrator of this Wica.`
     }
-  /** The one account that signs in with an address, or why there is none to name. */
+  /** Whether an admin gives people links by hand: only while Wica cannot send them itself. */
+  const givesLinks = () => {
+    const view = signIn?.view()
+    return view?.way === 'wica' && !view.emailLinks
+  }
+  /** The account whose confirmed address it is, or why there is none to name. */
   const personOfEmail = async (value: unknown): Promise<string | Refusal> => {
     const email = typeof value === 'string' ? value.trim() : ''
     if (email === '' || email.length > EMAIL_MAX || !email.includes('@'))
-      return new Refusal('InvalidRequest', 'Give the email address the person signs in with.')
+      return new Refusal('InvalidRequest', 'Give the email address of the person.')
     const found = await people.byEmail(email)
     if (!found.ok) return new Refusal('StorageUnavailable')
+    if (found.value === null) return new Refusal('UnknownPerson')
     const accounts = await everyone()
     if (accounts === null) return new Refusal('StorageUnavailable')
-    const [personId, other] = found.value.filter((id) => accounts.get(id)?.deactivatedAt === null)
-    if (personId === undefined) return new Refusal('UnknownPerson')
-    return other === undefined ? personId : new Refusal('AmbiguousEmail')
+    return accounts.get(found.value)?.deactivatedAt === null
+      ? found.value
+      : new Refusal('UnknownPerson')
   }
 
   return [
@@ -399,11 +398,11 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       kind: 'permission',
       right: runs,
       description:
-        'Add to an organization the person who signs in with an email address, for good or until a moment.',
+        'Add to an organization the person whose confirmed email address it is, for good or until a moment.',
       input: object(
         {
           organization: ORGANIZATION_ID,
-          email: text('The email address the person signs in with.'),
+          email: text('The email address of the person.'),
           role: ROLE,
           until: UNTIL_INPUT,
         },
@@ -603,10 +602,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         if (!used.ok) return failed(used.failure)
         return used.value
           ? null
-          : new Refusal(
-              'InvalidSetupToken',
-              'This setup token is not valid, or it was used already.',
-            )
+          : new Refusal('InvalidSetupToken', 'This code is not valid, or it was used already.')
       },
     },
     {
@@ -690,22 +686,16 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         const accounts: AdminAccountView[] = []
         const admins = await orgs.instanceAdmins()
         if (!admins.ok) return failed(admins.failure)
-        const kept = passwords()
-        for (const person of listed.value) {
-          const identities = await people.identities(person.id)
-          if (!identities.ok) return new Refusal('StorageUnavailable')
+        for (const person of listed.value)
           accounts.push({
             id: person.id,
             name: person.name,
+            email: person.email,
             createdAt: person.createdAt.toISOString(),
             deactivatedAt: person.deactivatedAt?.toISOString() ?? null,
             administrator: admins.value.includes(person.id),
-            signIn: [...new Set(identities.value.map((identity) => identity.provider))],
-            passwordReset:
-              kept !== undefined &&
-              identities.value.some((identity) => identity.provider === kept.id),
+            linkOffered: givesLinks() && person.deactivatedAt === null,
           })
-        }
         return { accounts }
       },
     },
@@ -733,44 +723,32 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       },
     },
     {
-      name: 'set_account_password',
-      kind: 'change',
+      name: 'make_sign_in_link',
+      kind: 'permission',
       administers: true,
       right: administers,
+      makesSecret: true,
       description:
-        'For an administrator of this Wica: set a new password for someone who forgot theirs, on a Wica that sends no email.',
-      input: object({ person: PERSON_ID, password: text('The new password.') }, [
-        'person',
-        'password',
-      ]),
-      secrets: [{ name: 'password', label: 'New password' }],
-      async run({ secrets }, input) {
-        const personId = idOf(input.person)
-        const kept = passwords()
-        if (!kept?.setPassword)
-          return new Refusal(
-            'NotOffered',
-            'People choose a new password from a link sent by email.',
-          )
-        const password = secrets?.password
-        if (password === undefined) return new Refusal('InvalidRequest')
-        const identities = await people.identities(personId)
-        if (!identities.ok) return new Refusal('StorageUnavailable')
-        const identity = identities.value.find((it) => it.provider === kept.id)
-        if (!identity) return new Refusal('NotOffered', 'This account signs in without a password.')
-        const set = await kept.setPassword(identity.subject, password)
-        if (!set.ok)
-          return set.failure._tag === 'InvalidPassword'
-            ? new Refusal(
-                'InvalidRequest',
-                `A password has ${set.failure.min} to ${set.failure.max} characters.`,
-              )
-            : new Refusal('StorageUnavailable')
-        if (!set.value)
-          return new Refusal('NotOffered', 'This account signs in without a password.')
-        // Whoever signed in with the old password is signed out.
-        const closed = await sessions.closeAll(personId)
-        return closed.ok ? null : new Refusal('StorageUnavailable')
+        'For an administrator of this Wica: make a link that lets one person in again, once, within a day, on a Wica that sends no email. It is shown to the administrator alone, who gives it to that person.',
+      input: object({ person: PERSON_ID }, ['person']),
+      async says(_call, input) {
+        const who = await personNamed(idOf(input.person))
+        return who instanceof Refusal
+          ? who
+          : `Make a link that lets whoever opens it in as ${who}, once, within a day.`
+      },
+      async run(_call, input) {
+        if (!givesLinks() || !signIn?.linkFor)
+          return new Refusal('NotOffered', 'People ask for a link by email themselves.')
+        const accounts = await everyone()
+        if (accounts === null) return new Refusal('StorageUnavailable')
+        const person = accounts.get(idOf(input.person))
+        if (person === undefined || person.deactivatedAt !== null)
+          return new Refusal('UnknownPerson')
+        const made = await signIn.linkFor(person.id)
+        if (!made.ok) return new Refusal('StorageUnavailable')
+        const until = made.value.until.toISOString()
+        return new WithSecret({ until }, { url: made.value.url, until } satisfies SignInLinkView)
       },
     },
     {

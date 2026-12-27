@@ -74,13 +74,21 @@ export const API_PREFIX = '/api'
  * - `SignInAgain` (403): the action needs a sign-in of the last minutes, such as deleting the
  *   account: the person signs in again first;
  * - `UnknownPerson` (404): no account on this Wica signs in with this email address;
- * - `AmbiguousEmail` (409): several accounts sign in with this email address, so the person is
- *   picked by name instead;
- * - `LastIdentity` (409): the way to sign in is the person's only one, which they keep;
+ * - `LastWayIn` (409): the passkey or the password is the only way the person has to come in, so
+ *   they keep it;
+ * - `WrongPassword` (401): the email address and the password do not go together, which says
+ *   nothing of whether the address has an account;
+ * - `PasskeyRefused` (401): no account has this passkey, or it did not sign what it was asked to;
+ * - `TooManyTries` (429): too many passwords were tried for this address; `reason` says until when;
+ * - `PasswordRefused` (422): the new password is too short, too long or too easy to guess, as
+ *   `reason` says;
+ * - `LinkEnded` (404): the link was used, is too old, or never was;
+ * - `OtherPerson` (409): the link confirms the address of someone else than who is signed in;
+ * - `PersonDeactivated` (403): the person has no access to this Wica any more;
+ * - `EmailUnavailable` (503): this Wica cannot send an email now;
  * - `InvalidName` (400): the name is empty or too long;
  * - `RightsTooWide` (403): the key asks for rights its person does not hold;
- * - `UnknownMethod` (404): the instance has no such way to sign in;
- * - `NotFound` (404): the person has no such key or way to sign in;
+ * - `NotFound` (404): the person has no such key or passkey;
  * - `SignUpClosed` (403): this Wica creates accounts on invitation, and the address is not
  *   invited (ADR 0036);
  * - `InvalidSetupToken` (403): the setup token is not the one this Wica issued, or it was used
@@ -147,11 +155,17 @@ export type ApiErrorTag =
   | 'NotInTrash'
   | 'SignInAgain'
   | 'UnknownPerson'
-  | 'AmbiguousEmail'
-  | 'LastIdentity'
+  | 'LastWayIn'
+  | 'WrongPassword'
+  | 'PasskeyRefused'
+  | 'TooManyTries'
+  | 'PasswordRefused'
+  | 'LinkEnded'
+  | 'OtherPerson'
+  | 'PersonDeactivated'
+  | 'EmailUnavailable'
   | 'InvalidName'
   | 'RightsTooWide'
-  | 'UnknownMethod'
   | 'NotFound'
   | 'SignUpClosed'
   | 'InvalidSetupToken'
@@ -213,11 +227,17 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   NotInTrash: 409,
   SignInAgain: 403,
   UnknownPerson: 404,
-  AmbiguousEmail: 409,
-  LastIdentity: 409,
+  LastWayIn: 409,
+  WrongPassword: 401,
+  PasskeyRefused: 401,
+  TooManyTries: 429,
+  PasswordRefused: 422,
+  LinkEnded: 404,
+  OtherPerson: 409,
+  PersonDeactivated: 403,
+  EmailUnavailable: 503,
   InvalidName: 400,
   RightsTooWide: 403,
-  UnknownMethod: 404,
   NotFound: 404,
   SignUpClosed: 403,
   InvalidSetupToken: 403,
@@ -602,6 +622,11 @@ export type ModelAccessView = {
   readonly notice: string
   readonly providers: readonly ProviderAccessView[]
   readonly servers: readonly ModelServerView[]
+  /**
+   * The providers this Wica no longer offers whose key or sign-in it still keeps for this level: no
+   * model of them answers, and disconnecting one makes Wica forget it.
+   */
+  readonly withdrawn: readonly (ModelProviderView & { readonly since: string })[]
 }
 
 /**
@@ -847,6 +872,8 @@ export type AccountView = {
   readonly name: string
   /** Whether the person administers the instance. */
   readonly administrator: boolean
+  /** Nobody administers the instance yet: the code its server printed makes the person the first. */
+  readonly awaitsAdministrator: boolean
   /**
    * When the person signed in to the session that asks, as an ISO 8601 date; `null` for a key
    * or a token. Deleting the account takes a sign-in of the last 5 minutes.
@@ -916,14 +943,21 @@ export type InstanceAdminsView = {
 export type AdminAccountView = {
   readonly id: string
   readonly name: string
-  /** ISO 8601 dates; `deactivatedAt` is set when the directory removed the person. */
+  /** The confirmed address of the person; `null` when they confirmed none. */
+  readonly email: string | null
+  /** ISO 8601 dates; `deactivatedAt` is set once the person has no access any more. */
   readonly createdAt: string
   readonly deactivatedAt: string | null
   readonly administrator: boolean
-  /** The sign-in methods of the account's identities. */
-  readonly signIn: readonly string[]
-  /** Whether an admin may set its password, on an instance that sends no email. */
-  readonly passwordReset: boolean
+  /** Whether an admin may make a link that lets the person in, on an instance that sends no email. */
+  readonly linkOffered: boolean
+}
+
+/** A link that lets one person in once, which an administrator gives them. */
+export type SignInLinkView = {
+  readonly url: string
+  /** An ISO 8601 date. */
+  readonly until: string
 }
 
 /**
@@ -973,6 +1007,8 @@ export type InstanceSettingsView = {
     readonly several: boolean
     readonly email: 'smtp' | 'platform' | null
     readonly linkedBilling: boolean
+    /** Whether a directory may create and remove people, which goes with an SSO. */
+    readonly scim: boolean
   }
   /** The instance's own model; `null` when it has none. */
   readonly model: {
@@ -1026,6 +1062,18 @@ export type InstanceSettingsView = {
     readonly model: string
     readonly key: boolean
   } | null
+  /** How people come in, which the variables of the server set; `null` on a Wica of one person. */
+  readonly signIn: {
+    readonly way: 'wica' | 'sso'
+    readonly sso: {
+      readonly url: string
+      readonly clientId: string
+      /** Where the SSO sends the browser back, which its page asks for. */
+      readonly returnAddress: string
+    } | null
+  } | null
+  /** The directory of the SSO, when it may create and remove people. */
+  readonly scim: { readonly groups: readonly ScimGroupView[] } | null
   readonly limits: {
     readonly dailyWakes: number
     readonly guestDailyMessages: number
@@ -1089,33 +1137,60 @@ export type FilesServiceBody = {
   readonly secretAccessKey?: string
 }
 
-/** A way to sign in that Wica's operator turned on (ADR 0016). */
-export type SignInMethodView = {
+/** The token a directory sends to Wica, shown once. */
+export type ScimTokenView = { readonly token: string }
+
+/** The role a group of the directory gives in an organization. */
+export type ScimGroupView = {
+  readonly group: string
+  readonly organization: string
+  readonly role: RoleName
+}
+
+/** How people come in (ADR 0081): nobody signs in on a Wica of one person (ADR 0003). */
+export type WayInView =
+  | { readonly mode: 'single-person' }
+  | {
+      readonly mode: 'sign-in'
+      readonly way: 'wica'
+      /** Whether Wica sends emails, so that a link lets people in; else they use a password. */
+      readonly emailLinks: boolean
+      /** Whether browsers take passkeys at the address of this Wica. */
+      readonly passkeys: boolean
+    }
+  | {
+      readonly mode: 'sign-in'
+      readonly way: 'sso'
+      /** The name of the server that signs people in, such as `id.example.org`. */
+      readonly name: string
+    }
+
+export type PasskeyView = {
   readonly id: string
-  readonly label: string
-  /**
-   * `redirect`: the browser goes to the method's start address; `password`: a username and a
-   * password; `accounts`: Wica's own accounts, with an email and a password.
-   */
-  readonly flow: 'redirect' | 'password' | 'accounts'
-  /**
-   * Whether the method sends links by email: a link to sign in without a password, the
-   * confirmation of a new account's address, and a link to choose a new password.
-   */
-  readonly emailLinks: boolean
+  readonly name: string
+  /** ISO 8601 dates. */
+  readonly createdAt: string
+  readonly usedAt: string | null
 }
 
-/** How people sign in: one person without sign-in (ADR 0003), or the methods turned on. */
-export type SignInMethods = {
-  readonly mode: 'single-person' | 'sign-in'
-  readonly methods: readonly SignInMethodView[]
+/** What lets the person in, on a Wica that signs people in itself. */
+export type MyWaysInView = {
+  /** Their confirmed address; `null` when they confirmed none. */
+  readonly email: string | null
+  /** The address they type with their password; `null` when they have no password. */
+  readonly password: { readonly address: string } | null
+  /** Oldest first. */
+  readonly passkeys: readonly PasskeyView[]
 }
 
-/**
- * A way the person signs in: the sign-in method that vouches for them, and who they are for it,
- * such as their email address or their account at the company.
- */
-export type IdentityView = { readonly provider: string; readonly subject: string }
+/** What a link opens, which the page says before the person uses it. */
+export type LinkView = {
+  /** `enter` lets someone in; `confirm` makes `email` the address of the person signed in. */
+  readonly kind: 'enter' | 'confirm'
+  readonly email: string | null
+  /** Whom it is for; `null` when it creates an account, which needs a name. */
+  readonly name: string | null
+}
 
 /** A machine Wica reaches at its address, such as one that runs in the cloud (ADR 0012). */
 export type MachineEndpointView = {
@@ -1832,11 +1907,13 @@ export const STOPPED_BY_META = 'stoppedBy'
 
 /**
  * Who stopped a reply, under `STOPPED_BY_META` on the item of the reply that carries `stopped`: the
- * person, or another agent such as the one that started this one.
+ * person, another agent such as the one that started this one, or Wica, because the person has no
+ * access any more (ADR 0081).
  */
 export type Stopper =
   | { readonly kind: 'person' }
   | { readonly kind: 'agent'; readonly agentId: string }
+  | { readonly kind: 'access' }
 
 /** The key of the item metadata in which Wica records what it measured of a tool's run. */
 export const TOOL_RUN_META = 'run'
@@ -2087,6 +2164,8 @@ export const interfacePages = {
    * into the program, or `?error=` when the person refused.
    */
   signInCode: '/sign-in/code',
+  /** Where a link that lets in or confirms an address leads, with its token after `#`. */
+  enter: '/enter',
   /**
    * Where the browser lands after a model provider's sign-in, which receives `?state=`, the
    * sign-in's state: the page asks Wica how the sign-in ended.
@@ -2133,7 +2212,7 @@ export const fixedFirstSegments = [
   'trash',
   'sign-in',
   'pair',
-  'reset-password',
+  'enter',
   'new',
   'new-wicamarade',
   'a',
@@ -2453,9 +2532,8 @@ export const apiPaths = {
   instanceAdmins: () => `${API_PREFIX}/admin/instance/admins`,
   /** The accounts of the instance, for its admins. */
   accounts: () => `${API_PREFIX}/admin/accounts`,
-  /** Sets the password of an account, on an instance that sends no email. */
-  accountPassword: (personId: string) =>
-    `${API_PREFIX}/admin/accounts/${segment(personId)}/password`,
+  /** Makes a link that lets the person of an account in, on an instance that sends no email. */
+  accountLink: (personId: string) => `${API_PREFIX}/admin/accounts/${segment(personId)}/link`,
   instanceAdmin: (personId: string) => `${API_PREFIX}/admin/instance/admins/${segment(personId)}`,
   /** Makes the signed-in person an administrator with the setup token (ADR 0040). */
   instanceSetup: () => `${API_PREFIX}/admin/setup`,
@@ -2476,14 +2554,16 @@ export const apiPaths = {
   guests: () => '/auth/guests',
   /** The authentication module's answer: who the request acts as. */
   session: () => '/auth/session',
-  signInMethods: () => '/auth/methods',
-  /** The ways the person signs in, and one of them, which removing unlinks. */
-  identities: () => '/auth/identities',
-  identity: (provider: string, subject: string) =>
-    `/auth/identities/${segment(provider)}/${segment(subject)}`,
-  /** Asks that the browser's next sign-in with the method adds its way to the person. */
-  link: (methodId: string) => `/auth/link/${segment(methodId)}`,
-  signInMethod: (methodId: string, path: string) => `/auth/methods/${segment(methodId)}/${path}`,
+  /** How people come in to this server. */
+  wayIn: () => '/auth/way',
+  /** A step of the sign-in by Wica itself, such as `password/enter`. */
+  wicaSignIn: (step: string) => `/auth/wica/${step}`,
+  /** Where a browser starts the sign-in through the SSO. */
+  ssoSignIn: () => '/auth/sso/start',
+  /** What lets the person in. */
+  myWaysIn: () => '/auth/ways',
+  myPasskey: (passkeyId: string) => `/auth/ways/passkeys/${segment(passkeyId)}`,
+  myPassword: () => '/auth/ways/password',
   oauthRequest: (requestId: string) => `/oauth/requests/${segment(requestId)}`,
   machines: () => '/machines',
   machine: (machineId: string) => `/machines/${segment(machineId)}`,

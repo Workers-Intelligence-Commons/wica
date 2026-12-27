@@ -17,6 +17,7 @@ const account = (roles: readonly RoleName[] = [], administrator = false): Accoun
   id: 'p1',
   name: 'Ada',
   administrator,
+  awaitsAdministrator: false,
   signedInAt: null,
   setupEndedAt: null,
   theme: null,
@@ -101,6 +102,7 @@ test('an administrator sees This Wica, and manages every organization as an owne
     [
       'This Wica Instance',
       'Accounts',
+      'How people sign in',
       'Organizations',
       'Everyone’s models',
       'Everyone’s Connectors',

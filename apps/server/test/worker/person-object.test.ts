@@ -41,7 +41,6 @@ const env = {
   FILES: {},
   WICA_URL: 'https://wica.example.org',
   WICA_MASTER_KEY: btoa('k'.repeat(32)),
-  WICA_ACCOUNTS_SECRET: 'a'.repeat(32),
 }
 
 test('builds the agents of the person once for requests that arrive together', async () => {
@@ -68,12 +67,12 @@ test('answers nothing without the bucket of the files, and names what is missing
 })
 
 test('tells every wrong variable at once, with the missing bucket', async () => {
-  const wrong = { DB: {}, PEOPLE: {}, WICA_URL: 'wica.example.org', WICA_GITHUB_CLIENT_ID: 'x' }
+  const wrong = { DB: {}, PEOPLE: {}, WICA_URL: 'wica.example.org', WICA_SIGN_IN: 'sso' }
   const object = new PersonObject(fakeState() as never, wrong as never)
   const told = await object.fetch(request()).then(
     () => '',
     (cause: unknown) => String(cause),
   )
-  for (const name of ['WICA_URL', 'WICA_MASTER_KEY', 'WICA_GITHUB_CLIENT_SECRET', 'FILES'])
+  for (const name of ['WICA_URL', 'WICA_MASTER_KEY', 'WICA_SSO_URL', 'FILES'])
     expect(told).toContain(name)
 })

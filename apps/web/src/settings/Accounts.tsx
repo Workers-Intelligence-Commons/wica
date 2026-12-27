@@ -1,27 +1,22 @@
 // Every account on this Wica, for its administrators (ADR 0030): who may create one (ADR 0036),
-// who administers it, and a new password for someone who lost theirs on a Wica that sends no
-// email.
+// who administers it, and a link that lets someone in again on a Wica that sends no email.
 
 import type { AdminAccountView } from '@workers-intelligence-commons/wica-client'
-import {
-  useResource,
-  useSignInMethods,
-  useWicaClient,
-} from '@workers-intelligence-commons/wica-react'
-import { Badge, Button, Dialog, NewPasswordField } from '@workers-intelligence-commons/components'
+import { useResource, useWayIn, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { Badge, Button, Dialog } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import {
   Aside,
   Failure,
   Heading,
+  Ledger,
   P,
   Row,
   RowItem,
   Rows,
   Spacer,
   Stack,
-  submitOnEnter,
 } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
@@ -42,7 +37,8 @@ export function Accounts(props: {
   const accounts = useResource((c) => c.accounts())
   // The administrators named here; those the configuration names stay administrators.
   const admins = useResource((c) => c.instanceAdmins())
-  const methods = useSignInMethods()
+  const way = useWayIn()
+  const bySso = way.state === 'ready' && way.value.mode === 'sign-in' && way.value.way === 'sso'
   const reload = async () => {
     await Promise.all([accounts.reload(), admins.reload()])
   }
@@ -53,17 +49,13 @@ export function Accounts(props: {
     return changed
   }, reload)
   const asked = adminChange.asked
-  const [password, setPassword] = useState<AdminAccountView | null>(null)
-  const labelOf = (method: string) =>
-    methods.state === 'ready'
-      ? (methods.value.methods.find((m) => m.id === method)?.label ?? method)
-      : method
+  const [letIn, setLetIn] = useState<AdminAccountView | null>(null)
   const named = admins.state === 'ready' ? admins.value.admins : []
   const temporary = admins.state === 'ready' ? admins.value.temporary : []
   return (
     <Stack>
       <Description>Every account on this Wica, and who may create one.</Description>
-      <SignUp />
+      <SignUp bySso={bySso} />
       <Heading level={3}>Accounts</Heading>
       <Loaded resource={accounts} label="Loading the accounts of this Wica">
         {({ accounts: list }) => (
@@ -75,7 +67,7 @@ export function Accounts(props: {
                 <RowItem key={account.id}>
                   <View style={styles.account}>
                     <WebText style={text.cue}>{account.name}</WebText>
-                    <Aside>{account.signIn.map(labelOf).join(', ')}</Aside>
+                    {account.email === null ? null : <Aside>{account.email}</Aside>}
                     <Aside>Created on {dateText(account.createdAt)}</Aside>
                     {ends === undefined ? null : (
                       <Aside>
@@ -91,8 +83,7 @@ export function Accounts(props: {
                       ) : null}
                       {account.deactivatedAt ? (
                         <Badge status="refused">
-                          Deactivated by your company's directory on{' '}
-                          {dateText(account.deactivatedAt)}
+                          No longer has access, since {dateText(account.deactivatedAt)}
                         </Badge>
                       ) : null}
                     </Row>
@@ -109,11 +100,11 @@ export function Accounts(props: {
                         }
                       />
                     )}
-                    {account.passwordReset ? (
+                    {account.linkOffered ? (
                       <Button
                         variant="quiet"
-                        onClick={() => setPassword(account)}
-                        label="Set a new password"
+                        onClick={() => setLetIn(account)}
+                        label="Let them in"
                       />
                     ) : null}
                   </Row>
@@ -138,55 +129,58 @@ export function Accounts(props: {
                 : `Remove ${asked.account.name} as an administrator? They lose access to the settings of this Wica.`
         }
       />
-      {password ? <NewPassword account={password} onClose={() => setPassword(null)} /> : null}
+      {letIn ? <LetIn account={letIn} onClose={() => setLetIn(null)} /> : null}
     </Stack>
   )
 }
 
-function NewPassword(props: { readonly account: AdminAccountView; readonly onClose: () => void }) {
+/** A link for someone who lost what lets them in, which the administrator gives them by hand. */
+function LetIn(props: { readonly account: AdminAccountView; readonly onClose: () => void }) {
   const client = useWicaClient()
-  const [password, setPassword] = useState('')
-  const [done, setDone] = useState(false)
+  const { account } = props
+  const [link, setLink] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
   const changes = useChanges()
-  const set = async () => {
-    if (changes.busy || !password) return
-    const changed = await changes.run(
-      () => client.setAccountPassword(props.account.id, password),
-      (failure) =>
-        failure._tag === 'NotOffered'
-          ? 'Wica sends password links by email, so the person can choose a new password themselves.'
-          : null,
-    )
-    if (changed !== null) setDone(true)
+  const make = async () => {
+    if (changes.busy) return
+    const made = await changes.run(() => client.makeSignInLink(account.id))
+    if (made !== null) setLink(made.url)
   }
   return (
-    <Dialog
-      open
-      onClose={props.onClose}
-      title={`Set a new password for ${props.account.name}`}
-      closeLabel="Close"
-    >
+    <Dialog open onClose={props.onClose} title={`Let ${account.name} in again`} closeLabel="Close">
       <View style={styles.window}>
-        {done ? (
-          <WebView role="status">
-            <P>Password changed. Send it to the person yourself.</P>
-          </WebView>
-        ) : (
+        {link === null ? (
           <>
-            <NewPasswordField
-              label="New password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              {...submitOnEnter(() => void set())}
-            />
+            <P>
+              For someone who lost their password or their device: a link that brings them in, once,
+              within a day. Whoever opens it comes in as {account.name}, so give it to them alone.
+            </P>
             <Failure>{changes.failure}</Failure>
             <Row>
               <Button
                 variant="primary"
                 busy={changes.busy}
-                disabled={!password}
-                onClick={() => void set()}
-                label="Set"
+                onClick={() => void make()}
+                label="Make the link"
+              />
+            </Row>
+          </>
+        ) : (
+          <>
+            <WebView role="status">
+              <P>Copy this link now and give it to {account.name}. Wica will not show it again.</P>
+            </WebView>
+            <Ledger style={styles.link}>{link}</Ledger>
+            <Row>
+              <Button
+                variant="primary"
+                onClick={() =>
+                  void navigator.clipboard?.writeText(link).then(
+                    () => setCopied(true),
+                    () => undefined,
+                  )
+                }
+                label={copied ? 'Copied' : 'Copy the link'}
               />
             </Row>
           </>
@@ -198,5 +192,6 @@ function NewPassword(props: { readonly account: AdminAccountView; readonly onClo
 
 const styles = StyleSheet.create({
   account: { flexShrink: 1, gap: space[1] },
-  window: { gap: space[4], minWidth: 280 },
+  window: { gap: space[4], minWidth: 280, maxWidth: 560 },
+  link: { wordBreak: 'break-all' } as never,
 })

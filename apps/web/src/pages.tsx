@@ -10,7 +10,7 @@ import { Consent, Pair, SignInCode } from './screens/Approvals.tsx'
 import { SignInBack } from './screens/SignInBack.tsx'
 import { ConversationScreen, NewConversation } from './screens/ConversationScreen.tsx'
 import { Settings } from './screens/Settings.tsx'
-import { ResetPassword } from './screens/SignIn.tsx'
+import { Enter } from './screens/Enter.tsx'
 import { Trash } from './screens/Trash.tsx'
 import { HouseAgain } from './setup/Setup.tsx'
 import { NewWicamarade } from './newcomer/NewWicamarade.tsx'
@@ -116,10 +116,10 @@ export function ConsentPage() {
   return route.page === 'consent' ? <Consent requestId={route.requestId} /> : <NotFoundPage />
 }
 
-/** The page of a reset link, the same whether a session is open or not, without the frame. */
-export function ResetPasswordPage() {
+/** The page of a link that lets someone in, the same whether a session is open or not. */
+export function EnterPage() {
   const route = useRoute()
-  return route.page === 'reset-password' ? <ResetPassword token={route.token} /> : <HallPage />
+  return route.page === 'enter' ? <Enter /> : <NotFoundPage />
 }
 
 /** The code to paste, which shows whether a session is open or not: it is the application's. */

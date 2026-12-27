@@ -1,18 +1,16 @@
-// The instance's admins list its accounts, and set a forgotten password when the instance sends no
-// email, which signs the account out everywhere.
+// The instance's admins list its accounts, and make a link that lets someone in again while the
+// instance sends no email.
 
 import { issueSetupToken } from '../src/orgs/port.ts'
 import { expect, test } from 'bun:test'
-import { accountsSignIn } from '../src/auth/adapters/accounts/method.ts'
-import { sqliteAccountsDatabase } from '../src/auth/adapters/sqlite/accounts.ts'
+import { scryptPasswords } from '../src/auth/adapters/wica/node/passwords.ts'
+import { wicaSignIn } from '../src/auth/adapters/wica/sign-in.ts'
 import type { SignUpMode } from '../src/auth/port.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
 import { createWica } from '../src/wica.ts'
 import { browserOf, WICA } from './auth/harness.ts'
 import { signedIn } from './fixtures/signed-in.ts'
 import { databases } from './storage.ts'
-
-const secret = 'a-test-secret-of-at-least-thirty-two-characters'
 
 const post = (path: string, body: unknown) =>
   new Request(`${WICA}${path}`, {
@@ -21,39 +19,37 @@ const post = (path: string, body: unknown) =>
     body: JSON.stringify(body),
   })
 
+const list = () => new Request(`${WICA}/api/admin/accounts`)
+
 async function setUp(email: boolean, signUpMode: SignUpMode = 'open') {
   const { db } = await databases.sqlite()
   const ports = sqlitePorts(db)
-  const method = accountsSignIn({
-    database: sqliteAccountsDatabase(db),
-    secret,
-    wicaUrl: WICA,
-    ...(email
-      ? {
-          email: () => ({
+  const signIn = wicaSignIn({
+    stores: ports.auth,
+    now: () => new Date(),
+    interfaceAddress: WICA,
+    passwords: scryptPasswords,
+    email: () =>
+      email
+        ? {
             send: async () => ({ ok: true, value: undefined }),
             check: async () => ({ ok: true, value: undefined }),
-          }),
-        }
-      : {}),
+          }
+        : null,
   })
   // Anyone creates an account here unless the test says otherwise, so that the tests sign up
   // several people (ADR 0036).
   if (signUpMode === 'open') await ports.auth.signUp.setMode('open', new Date())
   const app = createWica({
     ports,
-    auth: { mode: { kind: 'sign-in', methods: [method] } },
+    auth: { mode: { kind: 'sign-in', signIn } },
     now: () => new Date(),
   })
   /** A browser that signs `who` up with `password`, and the id Wica gave them. */
   async function signUp(who: string, password = `${who}-long-password`) {
     const browser = browserOf({ 'wica.test': (request) => app.fetch(request) })
     const answer = await browser.fetch(
-      post('/auth/methods/accounts/sign-up/email', {
-        email: `${who}@example.com`,
-        password,
-        name: who,
-      }),
+      post('/auth/wica/password/create', { email: `${who}@example.com`, password, name: who }),
     )
     const session = await browser.fetch(new Request(`${WICA}/auth/session`))
     const { principal } = (await session.json()) as { principal?: { personId: string } }
@@ -62,50 +58,41 @@ async function setUp(email: boolean, signUpMode: SignUpMode = 'open') {
   return { app, ports, signUp }
 }
 
-test('an admin lists the accounts and sets a password, which signs the account out', async () => {
+test('an admin lists the accounts and makes a link that lets one person in, once', async () => {
   const { ports, signUp } = await setUp(false)
-  const ada = await signUp('ada')
-  const bob = await signUp('bob')
+  const [ada, bob] = [await signUp('ada'), await signUp('bob')]
   await ports.orgs.setInstanceAdmin(ada.id, true)
-
-  const listed = await ada.browser.fetch(new Request(`${WICA}/api/admin/accounts`))
+  const listed = await ada.browser.fetch(list())
   expect(listed.status).toBe(200)
   const { accounts } = (await listed.json()) as { accounts: Record<string, unknown>[] }
+  // An address nobody confirmed is not shown as theirs.
   expect(accounts).toEqual([
-    expect.objectContaining({
-      id: ada.id,
-      name: 'ada',
-      administrator: true,
-      signIn: ['accounts'],
-      passwordReset: true,
-    }),
-    expect.objectContaining({ id: bob.id, name: 'bob', administrator: false }),
+    expect.objectContaining({ id: ada.id, name: 'ada', administrator: true, email: null }),
+    expect.objectContaining({ id: bob.id, name: 'bob', administrator: false, linkOffered: true }),
   ])
-  expect((await bob.browser.fetch(new Request(`${WICA}/api/admin/accounts`))).status).toBe(403)
+  expect((await bob.browser.fetch(list())).status).toBe(403)
 
-  const set = (password: string) =>
-    ada.browser.fetch(post(`/api/admin/accounts/${bob.id}/password`, { password }))
-  expect((await set('short')).status).toBe(400)
-  expect((await set('a-brand-new-password')).status).toBe(204)
-  expect((await bob.browser.fetch(new Request(`${WICA}/auth/session`))).status).toBe(401)
-
-  const signIn = (password: string) =>
-    bob.browser.fetch(
-      post('/auth/methods/accounts/sign-in/email', { email: 'bob@example.com', password }),
-    )
-  expect((await signIn('bob-long-password')).status).toBe(401)
-  expect((await signIn('a-brand-new-password')).status).toBe(200)
+  const make = (browser: typeof ada.browser) =>
+    browser.fetch(post(`/api/admin/accounts/${bob.id}/link`, {}))
+  expect((await make(bob.browser)).status).toBe(403)
+  const made = (await (await make(ada.browser)).json()) as { url: string }
+  const token = new URL(made.url).hash.slice(1)
+  const enter = () => ada.browser.fetch(post('/auth/wica/link/enter', { token }))
+  expect((await enter()).status).toBe(204)
+  const session = await ada.browser.fetch(new Request(`${WICA}/auth/session`))
+  expect(await session.json()).toMatchObject({ principal: { personId: bob.id } })
+  expect((await enter()).status).toBe(404)
 })
 
-test('an instance that sends email lets people reset their password themselves', async () => {
+test('an instance that sends email lets people ask for a link themselves', async () => {
   const { app, ports } = await setUp(true)
   const at = new Date()
   await ports.auth.people.create({ id: 'root', name: 'Root', at })
   await ports.orgs.setInstanceAdmin('root', true)
-  const response = await app.request('/api/admin/accounts/root/password', {
+  const response = await app.request('/api/admin/accounts/root/link', {
     method: 'POST',
     headers: { ...(await signedIn(ports.auth, 'root')), 'content-type': 'application/json' },
-    body: JSON.stringify({ password: 'a-brand-new-password' }),
+    body: '{}',
   })
   expect(await response.json()).toMatchObject({ error: 'NotOffered' })
 })
@@ -150,7 +137,7 @@ test('the administrator of a fresh Wica invites people, or opens the sign-up to 
   expect((await setup(token)).status).toBe(403)
   expect(await (await rule()).json()).toEqual({ mode: 'invitation', invitations: [] })
 
-  expect((await signUp('bob')).status).toBe(403)
+  expect((await signUp('bob')).id).toBe('')
   const invite = (email: string) =>
     ada.browser.fetch(post('/api/admin/sign-up/invitations', { email }))
   expect((await invite('not an address')).status).toBe(400)
@@ -159,7 +146,7 @@ test('the administrator of a fresh Wica invites people, or opens the sign-up to 
     invitations: [{ email: 'bob@example.com', invitedBy: ada.id }],
   })
   const bob = await signUp('bob')
-  expect(bob.status).toBe(200)
+  expect(bob.status).toBe(204)
   // The invitation served once, and Bob does not administer this Wica.
   expect(await (await rule()).json()).toMatchObject({ invitations: [] })
   expect((await bob.browser.fetch(new Request(`${WICA}/api/admin/sign-up`))).status).toBe(403)
@@ -169,7 +156,7 @@ test('the administrator of a fresh Wica invites people, or opens the sign-up to 
     new Request(`${WICA}/api/admin/sign-up/invitations/carol%40example.com`, { method: 'DELETE' }),
   )
   expect(withdrawn.status).toBe(204)
-  expect((await signUp('carol')).status).toBe(403)
+  expect((await signUp('carol')).id).toBe('')
 
   const setMode = (mode: string) =>
     ada.browser.fetch(
@@ -181,5 +168,5 @@ test('the administrator of a fresh Wica invites people, or opens the sign-up to 
     )
   expect((await setMode('anyone')).status).toBe(400)
   expect((await setMode('open')).status).toBe(204)
-  expect((await signUp('carol')).status).toBe(200)
+  expect((await signUp('carol')).status).toBe(204)
 })

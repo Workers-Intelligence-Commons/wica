@@ -20,6 +20,7 @@ import { signedIn } from '../fixtures/signed-in.ts'
 import { databases } from '../storage.ts'
 import { chatText, fakeNet, json } from './fake-net.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
+import { closed } from '../auth/fake-sign-in.ts'
 
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
 const at = new Date('2026-12-16T10:00:00.000Z')
@@ -72,7 +73,7 @@ async function setUp() {
     files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
-    auth: { mode: { kind: 'sign-in', methods: [] } },
+    auth: { mode: { kind: 'sign-in', signIn: closed } },
     now: () => new Date(),
     defaultModel: { id: 'scripted', port: scriptedModel(() => reply('Scripted.')) },
     modelFetch: nowhere,

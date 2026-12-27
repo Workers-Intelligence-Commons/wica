@@ -5,7 +5,7 @@
 // `/<owner>/c/<conversation>` for a quick question. Wica serves its own routes under the first
 // segments `fixedFirstSegments` names, and sends the interface the pages it names: `/`,
 // `/new-wicamarade`,
-// `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent` and `/reset-password`.
+// `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent` and `/enter`.
 
 import { fixedFirstSegments } from '@workers-intelligence-commons/wica-client/api'
 import { createContext, useContext } from 'react'
@@ -47,6 +47,7 @@ export const ORGANIZATION_SECTIONS = [
 /** The sections of this Wica's settings, for its administrators. */
 export const WICA_SECTIONS = [
   'accounts',
+  'sign-in',
   'organizations',
   'models',
   'connectors',
@@ -112,8 +113,8 @@ const HOUSE_CRAB_PLACE = 'house-crab'
 export type Route =
   | { readonly page: 'home' }
   | { readonly page: 'sign-in'; readonly error: string | null }
-  /** The choice of a new password, with the token of the link Wica emailed. */
-  | { readonly page: 'reset-password'; readonly token: string }
+  /** What a link Wica gave opens; what proves it follows the `#`, which no server receives. */
+  | { readonly page: 'enter' }
   /**
    * The room of a Wicamarade. `ownerId`: the owner its address named, absent when the
    * address named none, as the earlier `/a/<agent>` did.
@@ -197,13 +198,8 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
       return { page: 'sign-in-code', code: one('code'), error: one('error') }
     case 'sign-in/model':
       return { page: 'model-sign-in', state: one('state') ?? '' }
-    case 'reset-password': {
-      // A link that no longer works comes back with an error instead of a token.
-      const token = one('token')
-      return token === null
-        ? { page: 'sign-in', error: one('error') }
-        : { page: 'reset-password', token }
-    }
+    case 'enter':
+      return { page: 'enter' }
     case '[owner]/[agent]': {
       const agentId = one('agent')
       // `c` starts the address of a quick question, and is no agent's id.
@@ -309,8 +305,8 @@ function pathAtRoot(route: Route): string {
       return '/'
     case 'sign-in':
       return route.error === null ? '/sign-in' : `/sign-in?error=${segment(route.error)}`
-    case 'reset-password':
-      return `/reset-password?token=${segment(route.token)}`
+    case 'enter':
+      return '/enter'
     case 'agent': {
       const owner = ownerFor(route.agentId, route.ownerId)
       return owner === null

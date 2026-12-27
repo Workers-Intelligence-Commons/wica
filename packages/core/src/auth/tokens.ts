@@ -17,9 +17,12 @@ export async function sha256(text: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(text)))
 }
 
+export const hex = (bytes: Uint8Array): string =>
+  [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
+
 /** The hash a store keeps for a token, in hexadecimal. */
 export async function hashToken(token: string): Promise<string> {
-  return [...(await sha256(token))].map((b) => b.toString(16).padStart(2, '0')).join('')
+  return hex(await sha256(token))
 }
 
 /** `a` equals `b`, compared in constant time over their hashes. */
@@ -48,6 +51,14 @@ export const PREFIX = {
   refreshToken: 'wica_rt',
   code: 'wica_code',
   session: 'wica_s',
+  link: 'wica_link',
+  scim: 'wica_scim',
   guest: 'wica_guest',
   clientSecret: 'wica_cs',
 } as const
+
+/** A token for the directory that manages the people (ADR 0081), with the hash Wica keeps of it. */
+export async function newScimToken(): Promise<{ readonly token: string; readonly hash: string }> {
+  const token = randomToken(PREFIX.scim)
+  return { token, hash: await hashToken(token) }
+}

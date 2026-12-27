@@ -137,7 +137,6 @@ export const callerOfProgram = (principal: Principal, callId: string): Caller =>
 /** Erasing an account reaches each person's conversations, so only where they live here. */
 export function erasureOf({
   ports,
-  auth,
   agents,
   machines,
   eraseConversations,
@@ -146,7 +145,6 @@ export function erasureOf({
   return createErasure({
     agents: eraseConversations ? { eraseOwner: eraseConversations } : agents.agents,
     people: ports.auth.people,
-    methods: auth.mode.kind === 'sign-in' ? auth.mode.methods : [],
     orgs: ports.orgs,
     skills: ports.skills,
     connectors: ports.connectors,
@@ -227,10 +225,7 @@ export function wicaServices(options: WicaOptions): Services {
   const newId = agents?.newId ?? (() => crypto.randomUUID())
   // Setting a cap and forgetting a node need neither the period nor the wake-ups' default.
   const quotas = createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: () => 0 })
-  const methods = auth.mode.kind === 'sign-in' ? auth.mode.methods : []
-  // Wica's own accounts, when they send no email: their admins set forgotten passwords.
-  const passwords = () =>
-    methods.find((it) => it.setPassword !== undefined && it.emailLinks !== true)
+  const signIn = auth.mode.kind === 'sign-in' ? auth.mode.signIn : null
   const erasure = erasureOf(options)
   const known = knownOf(options)
 
@@ -308,9 +303,8 @@ export function wicaServices(options: WicaOptions): Services {
       quotas,
       now,
       people: ports.auth.people,
-      sessions: ports.auth.sessions,
       signUp: ports.auth.signUp,
-      passwords,
+      signIn,
       ...(erasure ? { erasure } : {}),
     }),
     ...(options.administration
@@ -318,13 +312,14 @@ export function wicaServices(options: WicaOptions): Services {
           authorization,
           orgs,
           administration: options.administration,
+          signIn,
           now,
           newId,
         })
       : []),
     ...authServices({
       stores: ports.auth,
-      methods,
+      signIn,
       rights,
       now,
       ...(agents ? { rules: agents.agents } : {}),

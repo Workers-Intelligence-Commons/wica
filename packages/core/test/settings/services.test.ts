@@ -7,8 +7,8 @@ import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { upgradeWebSocket } from 'hono/bun'
-import { sqliteAccountsDatabase } from '../../src/auth/adapters/sqlite/accounts.ts'
-import { accountsSignIn } from '../../src/auth/adapters/accounts/method.ts'
+import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
+import { wicaSignIn } from '../../src/auth/adapters/wica/sign-in.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
 import { folderObjects } from '../../src/files/adapters/folder/store.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
@@ -73,17 +73,16 @@ async function start(
     auth: {
       mode: {
         kind: 'sign-in',
-        methods: [
-          accountsSignIn({
-            database: sqliteAccountsDatabase(db),
-            secret: 'a-test-secret-of-at-least-thirty-two-characters',
-            wicaUrl: 'http://localhost',
-            email: () => {
-              const setting = settings.current().email
-              return setting && email.sender(setting)
-            },
-          }),
-        ],
+        signIn: wicaSignIn({
+          stores: ports.auth,
+          now,
+          interfaceAddress: 'http://localhost',
+          passwords: scryptPasswords,
+          email: () => {
+            const setting = settings.current().email
+            return setting && email.sender(setting)
+          },
+        }),
       },
     },
     now,
@@ -153,7 +152,7 @@ test('only an administrator of the instance reads or changes a setting', async (
   const routes = t.wica.app.routes.filter(
     ({ path, method }) => path.startsWith(SETTINGS) && method !== 'ALL',
   )
-  expect(routes.length).toBe(21)
+  expect(routes.length).toBe(24)
   for (const { method, path } of routes) {
     const answer = await bob(method, path.replace(/:\w+/u, 'x'), method === 'GET' ? undefined : {})
     expect([method, path, answer.status]).toEqual([method, path, 403])
@@ -167,11 +166,7 @@ test('email is tried, kept, used at once by the sign-in page, and its password n
   const server = await fakeSmtp({ security: 'none', account })
   closing.push(server.close)
   const links = async () =>
-    (
-      (await (await t.wica.app.request('/auth/methods')).json()) as {
-        methods: { emailLinks: boolean }[]
-      }
-    ).methods[0]?.emailLinks
+    ((await (await t.wica.app.request('/auth/way')).json()) as { emailLinks: boolean }).emailLinks
   expect(await links()).toBe(false)
 
   const setting = {
@@ -411,13 +406,13 @@ test('the same bucket at another address only changes address, and keeps every f
 test('an account made before any email was set signs in while the email server is down', async () => {
   const t = await start()
   await t.ada('PUT', '/api/admin/sign-up', { mode: 'open' })
-  const proof = (path: string, email: string, password = 'a long enough password') =>
-    t.wica.app.request(`/auth/methods/accounts/${path}`, {
+  const proof = (path: string, email: string, password = 'boats under the old bridge') =>
+    t.wica.app.request(`/auth/wica/password/${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'http://localhost' },
       body: JSON.stringify({ email, password, name: 'Grace' }),
     })
-  expect((await proof('sign-up/email', 'grace@example.org')).status).toBe(200)
+  expect((await proof('create', 'grace@example.org')).status).toBe(204)
   const server = await fakeSmtp({ security: 'none' })
   closing.push(server.close)
   const setting = {
@@ -427,16 +422,15 @@ test('an account made before any email was set signs in while the email server i
     security: 'none',
   }
   expect((await t.ada('PUT', `${SETTINGS}/email`, setting)).status).toBe(200)
-  // An account made since then confirms its address first.
-  expect((await proof('sign-up/email', 'mallory@example.org')).status).toBe(200)
-  expect((await proof('sign-in/email', 'mallory@example.org')).status).toBe(403)
+  // An account made since then starts from a link, which proves the address.
+  expect((await proof('create', 'mallory@example.org')).status).toBe(404)
   await server.close()
 
-  expect((await proof('sign-in/email', 'grace@example.org', 'not the password')).status).toBe(401)
-  expect((await proof('sign-in/email', 'grace@example.org')).status).toBe(200)
+  expect((await proof('enter', 'grace@example.org', 'not the password')).status).toBe(401)
+  expect((await proof('enter', 'grace@example.org')).status).toBe(204)
   // The password proves the account and never the address.
   const named = await t.ports.auth.people.byEmail('grace@example.org')
-  expect(named.ok && named.value).toEqual([])
+  expect(named.ok && named.value).toBeNull()
 })
 
 test('a lost master key leaves the settings on the screen, and each secret can be given again', async () => {

@@ -373,8 +373,9 @@ const expectProgramRules = (rows: unknown[]) =>
     },
   ])
 
+/** Every migration since, as Wica runs them before it reads anything. */
 const addedRules = (dialect: string) =>
-  statementsUpTo(dialect, 34).slice(statementsUpTo(dialect, 33).length)
+  statementsUpTo(dialect, Infinity).slice(statementsUpTo(dialect, 33).length)
 
 describe('the migration that lets connected programs go on as they did', () => {
   test('on Postgres', async () => {

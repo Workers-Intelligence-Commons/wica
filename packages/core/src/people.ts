@@ -45,9 +45,9 @@ export function personOfToken(token: string): string | null {
 /** The paths whose routes reach the services. */
 const PERSON_PATHS = [
   '/api/*',
-  '/auth/link/*',
   '/auth/person',
-  '/auth/identities/*',
+  '/auth/ways',
+  '/auth/ways/*',
   '/auth/api-keys/*',
   '/machines/*',
 ]
@@ -55,8 +55,8 @@ const PERSON_PATHS = [
 const unauthenticated = (c: Context) => c.json({ error: 'Unauthenticated' } satisfies ApiError, 401)
 
 /**
- * The front's routes for everything that acts for a person: the API under `/api`, their sign-in
- * methods and API keys, their machines, the Wica MCP at `/mcp`, and the webhook addresses under
+ * The front's routes for everything that acts for a person: the API under `/api`, their ways
+ * in and API keys, their machines, the Wica MCP at `/mcp`, and the webhook addresses under
  * `/agents/hooks`. All of it is served where the person's agents live, because their own rules on
  * tool calls are there, which a program's call answers to (ADR 0056). A request without a person
  * gets, here, the answer Wica with agents would give it.

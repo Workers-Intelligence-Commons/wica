@@ -46,16 +46,17 @@ export async function openSession(
   request: Request,
   personId: string,
   now: Date,
+  lastsMs = SESSION_TTL_MS,
 ): Promise<Result<string, StorageFailure>> {
   const token = randomToken(PREFIX.session)
   const opened = await stores.sessions.open({
     tokenHash: await hashToken(token),
     personId,
     signedInAt: now,
-    expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+    expiresAt: new Date(now.getTime() + lastsMs),
   })
   if (!opened.ok) return opened
-  return ok(setCookie(request, SESSION_COOKIE, token, { maxAgeSeconds: SESSION_TTL_MS / 1000 }))
+  return ok(setCookie(request, SESSION_COOKIE, token, { maxAgeSeconds: lastsMs / 1000 }))
 }
 
 export const clearSession = (request: Request): string => clearCookie(request, SESSION_COOKIE)

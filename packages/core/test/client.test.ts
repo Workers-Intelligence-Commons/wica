@@ -471,12 +471,9 @@ describe('the client against a single-person instance', () => {
     await wica.ports.auth.people.create({ id: 'bob', name: 'Bob', at: new Date() })
     await wica.ports.auth.people.createWithIdentity(
       { id: 'cy', name: 'Cy', at: new Date() },
-      { provider: 'accounts', subject: 'cy' },
+      { provider: 'wica', subject: 'cy' },
     )
-    await wica.ports.auth.people.setEmail(
-      { provider: 'accounts', subject: 'cy' },
-      'cy@acme.example',
-    )
+    await wica.ports.auth.people.setEmail('cy', 'cy@acme.example')
     value(await client.setMember('acme', 'bob', 'viewer'))
     const me = value(await client.me())
     expect(value(await client.organization('acme')).members).toEqual([

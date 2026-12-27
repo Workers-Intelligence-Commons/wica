@@ -1,188 +1,365 @@
-// The ways the person signs in (ADR 0016): they add a second one, so that one that stops working
-// does not lock them out, and remove one as long as another stays.
+// What lets the person in (ADR 0081), on a Wica that signs people in itself: their address, to which
+// a link goes, their passkeys and their password. Behind an SSO, everything of this is there.
 
-import type { IdentityView, SignInMethodView } from '@workers-intelligence-commons/wica-client'
-import {
-  useResource,
-  useSignInMethods,
-  useWicaClient,
-} from '@workers-intelligence-commons/wica-react'
-import {
-  AccountField,
-  Button,
-  NewPasswordField,
-  TextInput,
-} from '@workers-intelligence-commons/components'
+import type {
+  AccountView,
+  ClientResult,
+  MyWaysInView,
+  PasskeyView,
+} from '@workers-intelligence-commons/wica-client'
+import { useResource, useWayIn, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { Button, NewPasswordField, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { useNotice } from '../notices.tsx'
+import {
+  emailWrong,
+  Form,
+  newPasswordWrong,
+  PASSWORD_HINT,
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  useFields,
+} from '../signing/form.tsx'
+import { makePasskey, takesPasskeys } from '../signing/passkeys.ts'
 import {
   Aside,
-  Empty,
   Failure,
-  OptionButton,
+  Heading,
+  Help,
+  P,
   Row,
   RowItem,
   Rows,
+  RowWords,
   Spacer,
   Stack,
   submitOnEnter,
 } from '../ui/kit.tsx'
+import { useFocusBack } from '../ui/focus.ts'
 import { text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
-import { Confirm, Description, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
+import { Confirm, Description, Loaded, useChanges, useConfirm } from './frame.tsx'
+import { saidOf, useProof } from './proof.tsx'
+import { dateText } from './tree.ts'
 
-export function SignInWays(props: { readonly name: string }) {
-  const client = useWicaClient()
-  const identities = useResource((c) => c.identities())
-  const methods = useSignInMethods()
-  const removal = useConfirm(
-    (identity: IdentityView) => client.removeIdentity(identity),
-    identities.reload,
+export function SignInWays(props: { readonly account: AccountView }) {
+  const way = useWayIn()
+  return (
+    <Loaded resource={way} label="Loading how you sign in">
+      {(value) =>
+        value.mode === 'single-person' ? null : value.way === 'sso' ? (
+          <Description>
+            You sign in through {value.name}. Your password and your devices are changed there, not
+            here.
+          </Description>
+        ) : (
+          <ByWica
+            personId={props.account.id}
+            emailLinks={value.emailLinks}
+            passkeysHere={value.passkeys}
+          />
+        )
+      }
+    </Loaded>
   )
-  const [adding, setAdding] = useState(false)
-  const labelOf = (provider: string) =>
-    methods.state === 'ready'
-      ? (methods.value.methods.find((m) => m.id === provider)?.label ?? provider)
-      : provider
+}
+
+function ByWica(props: {
+  readonly personId: string
+  readonly emailLinks: boolean
+  readonly passkeysHere: boolean
+}) {
+  const ways = useResource((c) => c.myWaysIn())
+  const proof = useProof(props.personId, ways.state === 'ready' ? ways.value : null)
+  const part = (value: MyWaysInView) => ({ ways: value, reload: ways.reload, prove: proof.run })
   return (
     <Stack>
       <Description>
-        The ways you sign in to this Wica. Add a second one so you can still sign in if one stops
-        working.
+        What lets you in to this Wica. Keep two of them, so that you can still come in if you lose
+        one.
       </Description>
-      <Loaded resource={identities} label="Loading your ways to sign in">
-        {({ identities: ways }) => (
+      <Loaded resource={ways} label="Loading what lets you in">
+        {(value) => (
           <>
-            <Rows>
-              {ways.map((identity) => (
-                <RowItem key={`${identity.provider}/${identity.subject}`}>
-                  <WebText style={text.cue}>{labelOf(identity.provider)}</WebText>
-                  <Spacer />
-                  <Button variant="quiet" onClick={() => removal.ask(identity)} label="Remove" />
-                </RowItem>
-              ))}
-            </Rows>
-            <Confirm
-              {...removal.props}
-              title="Remove a way to sign in"
-              question={`Remove ${removal.asked ? labelOf(removal.asked.provider) : ''}? You can no longer sign in with it.`}
-            />
-            {methods.state === 'ready' ? (
-              <AddWay
-                methods={methods.value.methods.filter(
-                  (m) => !ways.some((identity) => identity.provider === m.id),
-                )}
-                name={props.name}
-                open={adding}
-                onOpen={setAdding}
-              />
-            ) : null}
+            <Passkeys {...part(value)} here={props.passkeysHere} />
+            {props.emailLinks ? <Address {...part(value)} /> : null}
+            <Password {...part(value)} />
           </>
         )}
       </Loaded>
+      {proof.window}
     </Stack>
   )
 }
 
-/** Adds a way: the next sign-in with it, in this browser, adds it to the person. */
-function AddWay(props: {
-  readonly methods: readonly SignInMethodView[]
-  readonly name: string
-  readonly open: boolean
-  readonly onOpen: (open: boolean) => void
-}) {
+type Part = {
+  readonly ways: MyWaysInView
+  readonly reload: () => Promise<void>
+  readonly prove: <A>(work: (current?: string) => ClientResult<A>) => ClientResult<A>
+}
+
+function Passkeys(props: Part & { readonly here: boolean }) {
   const client = useWicaClient()
-  const changes = useChanges()
-  const [chosen, setChosen] = useState<SignInMethodView | null>(null)
-  const [account, setAccount] = useState('')
-  const [password, setPassword] = useState('')
-  const [sent, setSent] = useState(false)
-
-  if (!props.open)
-    return (
-      <Row>
-        <Button onClick={() => props.onOpen(true)} label="Add another way" />
-      </Row>
+  const notice = useNotice()
+  const changes = useChanges(props.reload)
+  const { passkeys } = props.ways
+  const removal = useConfirm(
+    (passkey: PasskeyView) => client.removePasskey(passkey.id),
+    props.reload,
+  )
+  const able = props.here && takesPasskeys()
+  const [left, setLeft] = useState(false)
+  const add = async () => {
+    if (changes.busy) return
+    setLeft(false)
+    let gaveUp = false
+    const saved = await changes.run(
+      () =>
+        props.prove(async (current) => {
+          const end = await makePasskey(client, current)
+          if (end.state === 'failed') return { ok: false, failure: end.failure }
+          gaveUp = end.state === 'left'
+          return { ok: true, value: true }
+        }),
+      saidOf,
     )
-  if (props.methods.length === 0)
-    return <Empty>You already use every way this Wica offers to sign in.</Empty>
-
-  const choose = async (method: SignInMethodView) => {
-    const linked = await changes.run(() => client.linkSignIn(method.id), undefined, method.id)
-    if (linked === null) return
-    // A sign-in on another site goes there, and comes back with the way added.
-    if (method.flow === 'redirect') location.assign(client.signInAddress(method.id))
-    else setChosen(method)
+    setLeft(gaveUp)
+    if (saved !== null && !gaveUp) notice({ text: 'Your passkey is saved.' })
   }
-  const send = async () => {
-    if (chosen === null || changes.busy || !account.trim() || !password) return
-    const signedIn = await changes.run(() =>
-      chosen.flow === 'accounts'
-        ? client.signUpWithEmail(chosen.id, props.name, account.trim(), password)
-        : client.signInWithPassword(chosen.id, account.trim(), password),
-    )
-    // The list reads again with the way added, or, after an email link, once it is opened.
-    if (signedIn !== null && !chosen.emailLinks) location.reload()
-    if (signedIn !== null && chosen.emailLinks) setSent(true)
-  }
-
   return (
-    <Panel label="Add a way to sign in">
-      {chosen === null ? (
-        props.methods.map((method) => (
-          <OptionButton
-            key={method.id}
-            label={method.label}
-            busy={changes.on(method.id)}
-            disabled={changes.busy}
-            onPress={() => void choose(method)}
+    <>
+      <Heading level={3}>Passkeys</Heading>
+      <P>
+        A passkey lets a device in with your finger, your face or the code that unlocks it, in one
+        press and with nothing to remember.
+      </P>
+      {passkeys.length === 0 ? null : (
+        <Rows>
+          {passkeys.map((passkey) => (
+            <RowItem key={passkey.id}>
+              <RowWords>
+                <WebText style={text.cue}>{passkey.name}</WebText>
+                <Aside>
+                  Saved on {dateText(passkey.createdAt)}
+                  {passkey.usedAt ? `, last used on ${dateText(passkey.usedAt)}` : ''}
+                </Aside>
+              </RowWords>
+              <Spacer />
+              <Button variant="quiet" onClick={() => removal.ask(passkey)} label="Remove" />
+            </RowItem>
+          ))}
+        </Rows>
+      )}
+      {able ? (
+        <Row>
+          <Button
+            variant={passkeys.length === 0 ? 'primary' : 'ink'}
+            busy={changes.busy}
+            onClick={() => void add()}
+            label="Save a passkey"
           />
-        ))
+        </Row>
       ) : (
-        <>
-          <WebText style={text.cue}>{chosen.label}</WebText>
-          {chosen.flow === 'accounts' ? (
-            <AccountField
-              label="Email address"
-              creating
-              value={account}
-              onChange={(e) => setAccount(e.target.value)}
+        <Help>
+          {props.here
+            ? 'This browser takes no passkeys. Open Wica in another one to save one.'
+            : 'Browsers take passkeys only from a Wica with a name and a secure address, one that starts with https.'}
+        </Help>
+      )}
+      <Failure>
+        {left ? 'No passkey was saved. Try again when you are ready.' : changes.failure}
+      </Failure>
+      <Confirm
+        {...removal.props}
+        title="Remove a passkey"
+        question={`Remove ${removal.asked?.name ?? ''}? It no longer lets you in. Remove it from your device too.`}
+      />
+    </>
+  )
+}
+
+function Address(props: Part) {
+  const client = useWicaClient()
+  const { email } = props.ways
+  const changes = useChanges()
+  const [changing, setChanging] = useState(false)
+  const [address, setAddress] = useState('')
+  const [sentTo, setSentTo] = useState<string | null>(null)
+  const button = useFocusBack(changing)
+  const fields = useFields()
+  const open = email === null || changing
+  const send = async () => {
+    if (changes.busy || !fields.check({ email: emailWrong(address) })) return
+    const to = address.trim()
+    const sent = await changes.run(
+      () => props.prove((current) => client.sendConfirmation(to, current)),
+      saidOf,
+    )
+    if (sent !== null) setSentTo(to)
+  }
+  return (
+    <>
+      <Heading level={3}>Email address</Heading>
+      <P>
+        {email === null
+          ? 'Confirm an address, and Wica can email you a link that brings you in whenever you lose the rest.'
+          : 'Wica can email a link there that brings you in, on any device.'}
+      </P>
+      {email === null ? null : (
+        <Rows>
+          <RowItem>
+            <WebText style={text.cue}>{email}</WebText>
+            <Spacer />
+            <Button
+              ref={button}
+              variant="quiet"
+              disabled={changing}
+              onClick={() => {
+                setSentTo(null)
+                setChanging(true)
+              }}
+              label="Change"
             />
-          ) : (
-            <TextInput
-              label="Username"
-              value={account}
-              onChange={(e) => setAccount(e.target.value)}
-            />
-          )}
-          <NewPasswordField
-            label="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
+          </RowItem>
+        </Rows>
+      )}
+      {!open ? null : (
+        <Form box={fields.box}>
+          <TextInput
+            type="email"
+            autoComplete="email"
+            label={email === null ? 'Your email address' : 'New email address'}
+            value={address}
+            error={fields.wrong.email}
+            onChange={(e) => {
+              fields.mend('email')
+              setAddress(e.target.value)
+            }}
             {...submitOnEnter(() => void send())}
           />
-          {chosen.emailLinks ? (
-            <Aside>
-              {sent
-                ? `Wica sent a link to ${account.trim()}. Open it in this browser to finish.`
-                : 'Wica sends a link to this address: open it to finish.'}
-            </Aside>
-          ) : null}
+          {sentTo === null ? null : (
+            <Help>
+              Wica sent a link to {sentTo}. Open it in this browser to confirm the address. It works
+              once, for 30 minutes.
+            </Help>
+          )}
+          <Failure>{changes.failure}</Failure>
           <Row>
-            <Button variant="primary" busy={changes.busy} onClick={() => void send()} label="Add" />
+            <Button
+              busy={changes.busy}
+              onClick={() => void send()}
+              label={sentTo === null ? 'Confirm this address' : 'Send it again'}
+            />
+            {email === null ? null : (
+              <Button variant="quiet" onClick={() => setChanging(false)} label="Cancel" />
+            )}
           </Row>
-        </>
+        </Form>
       )}
-      <Failure>{changes.failure}</Failure>
-      <Row>
-        <Button
-          variant="quiet"
-          onClick={() => {
-            setChosen(null)
-            props.onOpen(false)
-          }}
-          label="Cancel"
-        />
-      </Row>
-    </Panel>
+    </>
+  )
+}
+
+function Password(props: Part) {
+  const client = useWicaClient()
+  const notice = useNotice()
+  const { password: kept, email } = props.ways
+  const changes = useChanges(props.reload)
+  const [changing, setChanging] = useState(false)
+  const [password, setPassword] = useState('')
+  const [address, setAddress] = useState('')
+  const button = useFocusBack(changing)
+  const fields = useFields()
+  const removal = useConfirm<true>(() => client.removePassword(), props.reload)
+  // Without a confirmed address, the person says which one they will type with the password.
+  const known = email ?? kept?.address ?? null
+  const save = async () => {
+    if (changes.busy) return
+    const whole = fields.check({
+      ...(known === null ? { email: emailWrong(address) } : {}),
+      password: newPasswordWrong(password),
+    })
+    if (!whole) return
+    const set = await changes.run(
+      () =>
+        props.prove((current) =>
+          client.setPassword({
+            password,
+            ...(current === undefined ? {} : { current }),
+            ...(known === null ? { email: address.trim() } : {}),
+          }),
+        ),
+      saidOf,
+    )
+    if (set === null) return
+    setPassword('')
+    setChanging(false)
+    notice({ text: 'Your password is set. Your other browsers are signed out.' })
+  }
+  return (
+    <>
+      <Heading level={3}>Password</Heading>
+      <P>
+        {kept === null
+          ? 'You have no password, and you need none as long as something else here lets you in.'
+          : `You type it with ${kept.address}.`}
+      </P>
+      {changing ? (
+        <Form box={fields.box}>
+          {known === null ? (
+            <TextInput
+              type="email"
+              autoComplete="username"
+              label="Email address you will type with it"
+              value={address}
+              error={fields.wrong.email}
+              onChange={(e) => {
+                fields.mend('email')
+                setAddress(e.target.value)
+              }}
+            />
+          ) : null}
+          <NewPasswordField
+            label="New password"
+            hint={PASSWORD_HINT}
+            minLength={PASSWORD_MIN}
+            maxLength={PASSWORD_MAX}
+            value={password}
+            error={fields.wrong.password}
+            onChange={(e) => {
+              fields.mend('password')
+              setPassword(e.target.value)
+            }}
+            {...submitOnEnter(() => void save())}
+          />
+          <Failure>{changes.failure}</Failure>
+          <Row>
+            <Button busy={changes.busy} onClick={() => void save()} label="Save the password" />
+            <Button
+              variant="quiet"
+              disabled={changes.busy}
+              onClick={() => setChanging(false)}
+              label="Cancel"
+            />
+          </Row>
+        </Form>
+      ) : (
+        <Row>
+          <Button
+            ref={button}
+            onClick={() => setChanging(true)}
+            label={kept === null ? 'Choose a password' : 'Change the password'}
+          />
+          {kept === null ? null : (
+            <Button variant="quiet" onClick={() => removal.ask(true)} label="Remove" />
+          )}
+        </Row>
+      )}
+      <Confirm
+        {...removal.props}
+        title="Remove your password"
+        question="Remove your password? It no longer lets you in."
+      />
+    </>
   )
 }

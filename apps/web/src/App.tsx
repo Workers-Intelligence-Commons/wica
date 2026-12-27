@@ -15,7 +15,7 @@ import {
   useChannels,
   useConversations,
   useModels,
-  useSignInMethods,
+  useWayIn,
   useSession,
   useWicaClient,
   useResource,
@@ -37,6 +37,7 @@ import { type Notice as NoticeValue, NoticesProvider, useNotice } from './notice
 import { Consents } from './screens/Consents.tsx'
 import { Guest } from './screens/Guest.tsx'
 import { Shell, withRooms } from './screens/Shell.tsx'
+import { Arrival } from './screens/Arrival.tsx'
 import { SignIn } from './screens/SignIn.tsx'
 import { Blocking } from './rooms/HouseCrab.tsx'
 import { startsWorkFor } from './settings/tree.ts'
@@ -132,8 +133,8 @@ function Session(props: { readonly page: ReactNode }) {
   const session = useSession()
   const client = useWicaClient()
   // A Wica that runs for one person opens signed in from the command line, with no way back in.
-  const methods = useSignInMethods()
-  const singlePerson = methods.state === 'ready' && methods.value.mode === 'single-person'
+  const way = useWayIn()
+  const singlePerson = way.state === 'ready' && way.value.mode === 'single-person'
   const route = useRoute()
   if (session.state === 'loading')
     return (
@@ -142,14 +143,10 @@ function Session(props: { readonly page: ReactNode }) {
         <Skeleton lines={6} label="Loading" />
       </View>
     )
-  // A reset link opens the same page whether a session is open or not, and so does the code to
+  // A link that lets someone in opens the same page whether a session is open or not, and so does the code to
   // paste, which is the application's, and the page a model provider sends the browser back to,
   // which may come on another address than the session's, such as 127.0.0.1.
-  if (
-    route.page === 'reset-password' ||
-    route.page === 'sign-in-code' ||
-    route.page === 'model-sign-in'
-  )
+  if (route.page === 'enter' || route.page === 'sign-in-code' || route.page === 'model-sign-in')
     return (
       <>
         <PageTitle route={route} />
@@ -192,8 +189,8 @@ function Session(props: { readonly page: ReactNode }) {
       )
     // A Wica that runs for one person has no guests: whoever comes without its session learns how
     // its person opens it, rather than being offered to try it.
-    if (singlePerson || methods.state === 'loading')
-      return methods.state === 'loading' ? (
+    if (singlePerson || way.state === 'loading')
+      return way.state === 'loading' ? (
         <View style={styles.fill}>
           <PageTitle route={null} />
           <Skeleton lines={6} label="Loading" />
@@ -219,27 +216,29 @@ function Session(props: { readonly page: ReactNode }) {
   const signOut = () => void leave(client)
   return (
     <Consents onSignOut={signOut}>
-      <SetupFirst>
-        <OrganizationProvider>
-          <RoomsProvider currentRoom={roomOf(route)}>
-            <WordsLeft />
-            <FollowTheme client={client} />
-            <FollowNotifications person={session.session.personId} />
-            <TakeGuestConversations client={client} />
-            <ExplainProvider>
-              <OnceProvider>
-                <SignedIn
-                  route={route}
-                  name={name}
-                  personId={session.session.personId}
-                  onSignOut={singlePerson ? null : signOut}
-                  page={props.page}
-                />
-              </OnceProvider>
-            </ExplainProvider>
-          </RoomsProvider>
-        </OrganizationProvider>
-      </SetupFirst>
+      <Arrival>
+        <SetupFirst route={route}>
+          <OrganizationProvider>
+            <RoomsProvider currentRoom={roomOf(route)}>
+              <WordsLeft />
+              <FollowTheme client={client} />
+              <FollowNotifications person={session.session.personId} />
+              <TakeGuestConversations client={client} />
+              <ExplainProvider>
+                <OnceProvider>
+                  <SignedIn
+                    route={route}
+                    name={name}
+                    personId={session.session.personId}
+                    onSignOut={singlePerson ? null : signOut}
+                    page={props.page}
+                  />
+                </OnceProvider>
+              </ExplainProvider>
+            </RoomsProvider>
+          </OrganizationProvider>
+        </SetupFirst>
+      </Arrival>
     </Consents>
   )
 }
@@ -249,9 +248,10 @@ function Session(props: { readonly page: ReactNode }) {
  * person's pages otherwise. Whether it shows is decided once per page, so that a model connected
  * during setup does not end it, and only on what Wica answers now. The device's copy of the agents
  * may come from another Wica that ran at this address, and going on without an answer would skip
- * setup without a word, so a request that failed is asked again.
+ * setup without a word, so a request that failed is asked again. The settings of this Wica come first
+ * where they are open: whoever has just become its administrator chooses them before anything else.
  */
-function SetupFirst(props: { readonly children: ReactNode }) {
+function SetupFirst(props: { readonly route: Route; readonly children: ReactNode }) {
   const account = useAccount()
   const agents = useResource((client) => client.listAgents())
   const { house, isLoading: housesLoading } = useConversations()
@@ -268,7 +268,9 @@ function SetupFirst(props: { readonly children: ReactNode }) {
         models: models.value,
       })
   }
-  if (ended || decided.current === false) return props.children
+  const { route } = props
+  const settings = route.page === 'settings' && route.place.group === 'wica'
+  if (ended || settings || decided.current === false) return props.children
   // Once setup shows, only the account still matters to it.
   const asked = decided.current === null ? [account, models, agents] : [account]
   const failed = asked.find((answer) => answer.state === 'failed')

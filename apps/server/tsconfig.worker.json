@@ -5,6 +5,6 @@
     "lib": ["ES2023", "WebWorker"],
     "types": []
   },
-  "include": ["src/worker"],
+  "include": ["src/worker", "../../packages/core/src/auth/adapters/wica/crypto.d.ts"],
   "exclude": ["src/**/conformance.ts"]
 }

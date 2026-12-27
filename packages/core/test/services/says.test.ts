@@ -53,9 +53,7 @@ test('each field of a change of permission is in its sentence, or is refused', a
     key: { id: string }
   }
   for (const personId of ['bob', 'ada']) {
-    const identity = { provider: 'password', subject: personId }
-    await t.ports.auth.people.link(personId, identity, t.now())
-    await t.ports.auth.people.setEmail(identity, `${personId}@example.com`)
+    await t.ports.auth.people.setEmail(personId, `${personId}@example.com`)
   }
   await t.ports.orgs.createOrganization({ id: 'spare', name: 'Spare', createdAt: t.now() })
   await t.ports.orgs.setMember('spare', { personId: 'ada', role: 'owner' })
@@ -101,6 +99,7 @@ test('each field of a change of permission is in its sentence, or is refused', a
     ],
     add_administrator: [{ person: 'bob' }, { person: 'ada', until: later }],
     remove_administrator: [{ person: 'bob' }, { person: 'ada', until: later }],
+    make_sign_in_link: [{ person: 'bob' }, { person: 'ada' }],
     // The code is the person's to give, in a field Wica shows them.
     use_setup_token: [{}, { token: 'given' }],
     create_api_key: [

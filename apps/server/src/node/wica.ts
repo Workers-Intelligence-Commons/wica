@@ -1,25 +1,14 @@
 // The Node entry of Wica: Postgres for every port, `LISTEN/NOTIFY` to wake streams across
-// processes, Node's WebSocket for the streams and the machines, the ways to sign in that its
-// variables turn on, and what the settings of the instance may choose here: email over SMTP and an
+// processes, Node's WebSocket for the streams and the machines, the one way in that its variables
+// choose, and what the settings of the instance may choose here: email over SMTP and an
 // S3 service (ADR 0080).
 
 import { lookup } from 'node:dns/promises'
 import * as fs from 'node:fs/promises'
 import { upgradeWebSocket } from '@hono/node-server'
-import {
-  createConsents,
-  type PostgresDatabase,
-  type SignInMethod,
-} from '@workers-intelligence-commons/wica-core'
+import { createConsents, type PostgresDatabase } from '@workers-intelligence-commons/wica-core'
 import { assembleWica } from '@workers-intelligence-commons/wica-core/platform/assemble'
 import {
-  type Directory,
-  ldapSignIn,
-  ldaptsDirectory,
-  samlSignIn,
-} from '@workers-intelligence-commons/wica-core/platform/directory'
-import {
-  postgresAccountsDatabase,
   postgresAgentsStorage,
   type PostgresNotifications,
   postgresPorts,
@@ -40,17 +29,10 @@ import {
   instanceAt,
   linkedBillingApp,
 } from '@workers-intelligence-commons/wica-core/platform/official'
-import {
-  ldapSetting,
-  providerSignIns,
-  samlSetting,
-  scimSetting,
-} from '@workers-intelligence-commons/wica-core/platform/sign-in-variables'
-import type { Variables } from '@workers-intelligence-commons/wica-core/platform/variables'
 import type { ObjectStore } from '@workers-intelligence-commons/wica-core/platform/files'
 import { withEndpointLinks } from '@workers-intelligence-commons/wica-core/platform/links'
 import { publicOnlyFetch } from '@workers-intelligence-commons/wica-core/platform/public-fetch'
-import { accountsSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
+import { chosenSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
 import { smtpSender } from '@workers-intelligence-commons/wica-core/platform/smtp'
 import {
   defaultSuite,
@@ -88,36 +70,13 @@ export type ComposedWica = {
   readonly tidyFiles: () => Promise<unknown>
   /** Goes on with a change of the files' place; the process calls it every few seconds. */
   readonly moveFiles: () => Promise<unknown>
+  /** Asks the SSO whether people still have access; the process calls it on a timer. */
+  readonly askAgain: () => Promise<unknown>
   readonly close: () => Promise<void>
 }
 
 /** The suites of machine keys this server runs: those of WebCrypto, and SLH-DSA on Node. */
 const SUITES: readonly Suite[] = [...webSuites, slhDsaSuite]
-
-/**
- * The sign-in methods through a company's directory, which need Node: LDAP when `WICA_LDAP_URL`
- * is set, SAML when `WICA_SAML_METADATA` holds the identity provider's metadata.
- */
-function directorySignIns(settings: Variables, publicUrl: string): SignInMethod[] {
-  const methods: SignInMethod[] = []
-  const ldap = ldapSetting(settings)
-  if (ldap !== null) {
-    const { label, ...connection } = ldap
-    const directory: Directory = ldaptsDirectory(connection)
-    methods.push(ldapSignIn({ id: 'ldap', label, directory }))
-  }
-  const saml = samlSetting(settings)
-  if (saml !== null)
-    methods.push(
-      samlSignIn({
-        id: 'saml',
-        label: saml.label,
-        identityProviderMetadata: saml.metadata,
-        wicaUrl: publicUrl,
-      }),
-    )
-  return methods
-}
 
 /** Wica over a Postgres database and its notifications, already migrated. */
 export async function nodeWica(
@@ -127,7 +86,7 @@ export async function nodeWica(
   /** Where the files are while no S3 service keeps them. */
   objects: ObjectStore,
 ): Promise<ComposedWica> {
-  const { variables, url: publicUrl, masterKey } = config
+  const { url: publicUrl, masterKey, interfaceAddress } = config
   const ports = postgresPorts(db, {
     guestDailyMessages: () => settings.current().limits.guestDailyMessages,
   })
@@ -159,25 +118,17 @@ export async function nodeWica(
     kind: 'smtp',
     sender: ({ from, smtp }) => smtpSender({ host: '', ...smtp, from }),
   }
-  const { WICA_ACCOUNTS_SECRET: accountsSecret } = variables
-  const methods: SignInMethod[] = [
-    ...(accountsSecret
-      ? [
-          accountsSignIn({
-            database: postgresAccountsDatabase(db),
-            wicaUrl: publicUrl,
-            secret: accountsSecret,
-            email: () => {
-              const setting = settings.current().email
-              return setting && email.sender(setting)
-            },
-          }),
-        ]
-      : []),
-    ...providerSignIns(variables),
-    ...directorySignIns(variables, publicUrl),
-  ]
-  const scim = scimSetting(variables)
+  const signIn = await chosenSignIn(config.signIn, {
+    stores: ports.auth,
+    secrets,
+    now,
+    wicaUrl: publicUrl,
+    interfaceAddress,
+    email: () => {
+      const setting = settings.current().email
+      return setting && email.sender(setting)
+    },
+  })
   const instance = instanceAt(publicUrl)
   const wica = assembleWica({
     ports,
@@ -200,7 +151,7 @@ export async function nodeWica(
     },
     wake,
     upgradeWebSocket,
-    auth: { mode: { kind: 'sign-in', methods, ...(scim ? { scim } : {}) } },
+    auth: { mode: { kind: 'sign-in', signIn } },
     now,
     modelFetch: outward,
     ...(config.testTools ? { testModels: { namedCalls: true } } : {}),
@@ -221,7 +172,7 @@ export async function nodeWica(
     secrets,
     scripts: nodeScripts(),
     consents: createConsents(ports.consent, instance),
-    interfaceAddress: config.interfaceAddress,
+    interfaceAddress,
     ownAddress: () => publicUrl,
     // Caddy writes the address each request came from, over anything the request said.
     clientAddress: (request) => request.headers.get('x-wica-client-address') ?? undefined,
@@ -232,6 +183,7 @@ export async function nodeWica(
     forgetIdleGuests: wica.forgetIdleGuests,
     tidyFiles: wica.tidyFiles,
     moveFiles: wica.moveFiles,
+    askAgain: async () => signIn.recheck?.(),
     close,
   }
 }

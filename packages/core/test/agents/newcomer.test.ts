@@ -16,6 +16,7 @@ import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage } from '../../src/platform/sqlite.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
+import { closed } from '../auth/fake-sign-in.ts'
 
 const CONTEXT = 'It keeps the papers of a bakery. The person speaks French.'
 const PROPOSED = { name: 'Fournil', context: CONTEXT }
@@ -345,7 +346,7 @@ test('where only the Test provider would answer, nothing is said and the page is
     files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
-    auth: { mode: { kind: 'sign-in', methods: [] } },
+    auth: { mode: { kind: 'sign-in', signIn: closed } },
     now: t.now,
     quotas: { kind: 'none' },
   })

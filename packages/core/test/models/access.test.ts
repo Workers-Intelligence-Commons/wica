@@ -11,7 +11,7 @@ import type { Conversation } from '../../src/agents/port.ts'
 import type { Principal } from '../../src/auth/port.ts'
 import type { Authorization } from '../../src/authz/port.ts'
 import { createModelAccess } from '../../src/models/access.ts'
-import { offeredProviders } from '../../src/platform/providers.ts'
+import { everyProvider, offeredProviders } from '../../src/platform/providers.ts'
 import {
   type LinkedBillingApp,
   workloadIdentityToken,
@@ -86,6 +86,12 @@ async function setUp(
       offeredProviders({
         setting: waysOn(options.ways),
         linkedBilling: options.linkedBilling ?? null,
+        fetch: net.fetch,
+        now: () => new Date(),
+      }),
+    known: () =>
+      everyProvider({
+        setting: waysOn(['chatgpt-plan', 'opencode-go']),
         fetch: net.fetch,
         now: () => new Date(),
       }),
@@ -437,5 +443,25 @@ test("an organization's server keeps the machine its adder named, by identifier,
     t.access.modelOf({ ...agentOf(name), owner: 'bob', organizationId: 'team' } as Conversation),
   )
   expect(through).toEqual(['bob m-ada'])
+  await t.close()
+})
+
+test('a key given for a provider this Wica no longer offers can still be erased', async () => {
+  const t = await setUp({})
+  const name = 'model:opencode-go'
+  await t.secrets.write({ owner: ada, name }, { kind: 'key', key: 'a-key' })
+  const access = async () => {
+    const found = await t.access.access(ada)
+    if (!found.ok) throw new Error(found.failure._tag)
+    return found.value
+  }
+  const before = await access()
+  expect(before.providers.map(({ id }) => id)).not.toContain('opencode-go')
+  expect(before.withdrawn).toMatchObject([{ id: 'opencode-go', name: 'OpenCode Go' }])
+  expect((await t.access.disconnect(ada, 'opencode-go')).ok).toBe(true)
+  expect((await access()).withdrawn).toEqual([])
+  expect(await t.secrets.list(ada)).toEqual({ ok: true, value: [] })
+  // One nobody has a key of, and a name nobody knows, are still refused or change nothing.
+  expect((await t.access.disconnect(ada, 'nowhere')).ok).toBe(false)
   await t.close()
 })

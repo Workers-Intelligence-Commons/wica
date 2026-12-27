@@ -2,8 +2,9 @@ import { count } from 'drizzle-orm'
 import { sqliteAuthStores } from '../../src/auth/adapters/sqlite/store.ts'
 import { people } from '../../src/auth/adapters/sqlite/schema.ts'
 import type { Browser, WicaRoutes } from '../../src/auth/conformance.ts'
-import type { AuthStores, SignInMethod, SignUpMode } from '../../src/auth/port.ts'
+import type { AuthStores, SignIn, SignUpMode } from '../../src/auth/port.ts'
 import { type AuthMode, authentication, identityRoutes } from '../../src/auth/routes.ts'
+import type { ScimSetting } from '../../src/auth/port.ts'
 import { authServices } from '../../src/auth/services.ts'
 import { Hono } from 'hono'
 import { fixedRolesAuthorization } from '../../src/authz/adapters/fixed-roles/authorization.ts'
@@ -78,6 +79,8 @@ export type TestWica = {
   readonly orgs: OrgStore
   readonly db: SqliteDatabase
   readonly fetch: Site
+  /** How people come in; `null` on a Wica of one person. */
+  readonly signIn: SignIn | null
 }
 
 /**
@@ -85,33 +88,41 @@ export type TestWica = {
  * creates an account on it unless `signUp` says otherwise (ADR 0036).
  */
 export async function testWica(
-  mode: AuthMode | readonly SignInMethod[],
+  mode:
+    | Extract<AuthMode, { kind: 'single-person' }>
+    | ((stores: AuthStores, db: SqliteDatabase, now: () => Date) => SignIn),
   now: () => Date = () => new Date(),
-  signUp: {
-    mode?: SignUpMode
+  options: {
+    signUp?: SignUpMode
+    /** What the administrators set about the directory of an SSO. */
+    scim?: ScimSetting
+    /** The storage of a server that ran before, instead of an empty one. */
+    db?: SqliteDatabase
     /** The interface's public address, when it is not at Wica's root (ADR 0041). */
     interfaceAddress?: string
   } = {},
 ): Promise<TestWica> {
-  const { db } = await databases.sqlite()
+  const db = options.db ?? (await databases.sqlite()).db
   const stores = sqliteAuthStores(db)
-  await stores.signUp.setMode(signUp.mode ?? 'open', now())
-  const resolved: AuthMode = 'kind' in mode ? mode : { kind: 'sign-in', methods: mode }
+  await stores.signUp.setMode(options.signUp ?? 'open', now())
+  const resolved: AuthMode =
+    typeof mode === 'function' ? { kind: 'sign-in', signIn: mode(stores, db, now) } : mode
   const orgs = sqliteOrgStore(db)
   const { routes, authenticator } = authentication({
     stores,
     orgs,
     mode: resolved,
     now,
-    ...(signUp.interfaceAddress ? { interfaceAddress: signUp.interfaceAddress } : {}),
+    ...(options.scim ? { scim: () => options.scim ?? null } : {}),
+    ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
   })
-  const methods = resolved.kind === 'sign-in' ? resolved.methods : []
+  const signIn = resolved.kind === 'sign-in' ? resolved.signIn : null
   const rights = rightsOf(
     fixedRolesAuthorization({ orgs, deactivated: async () => ok(false) }),
     orgs,
   )
   const services = createServices({
-    services: authServices({ stores, methods, rights, now }),
+    services: authServices({ stores, signIn, rights, now }),
     calls: sqliteCallStore(db),
     rights,
     callerOf: async () => null,
@@ -121,7 +132,9 @@ export async function testWica(
     newId: () => crypto.randomUUID(),
   })
   const entry = serviceEntry(services, callerOfProgram)
-  const app = new Hono().route('/auth', identityRoutes({ authenticator, entry })).route('/', routes)
+  const app = new Hono()
+    .route('/auth', identityRoutes({ authenticator, entry, own: signIn?.way === 'wica' }))
+    .route('/', routes)
   const fetch: Site = (request) => app.fetch(request)
   const wica: WicaRoutes = {
     fetch: async (request) => fetch(request),
@@ -131,18 +144,14 @@ export async function testWica(
       const body = (await response.json()) as { principal: { personId?: string } }
       return body.principal.personId ?? null
     },
-    async startLink(browser) {
-      const method = methods[0]
-      if (method === undefined) throw new Error('no method to link')
-      const response = await browser.fetch(
-        new Request(`${WICA}/auth/link/${method.id}`, { method: 'POST' }),
-      )
-      if (response.status !== 204) throw new Error(`link refused (${response.status})`)
+    async deactivate(personId) {
+      await stores.people.setDeactivated(personId, { at: now(), by: 'scim' })
+      await stores.sessions.closeAll(personId)
     },
     async countPeople() {
       const [row] = await db.select({ n: count() }).from(people)
       return row?.n ?? 0
     },
   }
-  return { wica, stores, orgs, db, fetch }
+  return { wica, stores, orgs, db, fetch, signIn }
 }

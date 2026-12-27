@@ -106,7 +106,8 @@ export function Models(props: {
   const [addingServer, setAddingServer] = useState(false)
   const machines = useResource((c) => c.machines())
   const disconnect = useConfirm(
-    (provider: ProviderAccessView) => client.disconnectModel(provider.id, owner),
+    (provider: Pick<ProviderAccessView, 'id' | 'name'>) =>
+      client.disconnectModel(provider.id, owner),
     access.reload,
     organization,
   )
@@ -124,7 +125,7 @@ export function Models(props: {
         label={loading(props.scope)}
         {...(organization ? { organization } : {})}
       >
-        {({ notice, providers, servers }) => {
+        {({ notice, providers, servers, withdrawn }) => {
           const row = (provider: ProviderAccessView) => (
             <RowItem key={provider.id} named={provider.id}>
               <View style={styles.logo} aria-hidden>
@@ -148,6 +149,34 @@ export function Models(props: {
           return (
             <>
               <Rows>{providers.map(row)}</Rows>
+              {withdrawn.length === 0 ? null : (
+                <>
+                  <Heading level={3}>No longer offered here</Heading>
+                  <P>
+                    This Wica stopped offering these providers, so none of their models answers. It
+                    still keeps the key or the sign-in you gave, until you disconnect it.
+                  </P>
+                  <Rows>
+                    {withdrawn.map((provider) => (
+                      <RowItem key={provider.id} named={provider.id}>
+                        <View style={styles.logo} aria-hidden>
+                          <ProviderLogo provider={provider} />
+                        </View>
+                        <View style={styles.provider}>
+                          <WebText style={text.cue}>{provider.name}</WebText>
+                          <Help>{`Kept since ${dateText(provider.since)}.`}</Help>
+                        </View>
+                        <Spacer />
+                        <Button
+                          variant="quiet"
+                          onClick={() => disconnect.ask(provider)}
+                          label="Disconnect"
+                        />
+                      </RowItem>
+                    ))}
+                  </Rows>
+                </>
+              )}
               <Heading level={3}>Your own model servers</Heading>
               <P>
                 A model server runs models on a computer of yours, such as llama.cpp or vLLM. Wica

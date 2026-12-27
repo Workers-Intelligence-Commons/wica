@@ -10,6 +10,7 @@ import { inProcessLinks, withEndpointLinks } from '../src/platform/links.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
 import { arrive } from './fixtures/signed-in.ts'
 import { databases } from './storage.ts'
+import { closed } from './auth/fake-sign-in.ts'
 
 const now = () => new Date()
 
@@ -35,7 +36,7 @@ async function setUp(allow: (url: URL) => boolean) {
   })
   const wica = createWica({
     ports,
-    auth: { mode: { kind: 'sign-in', methods: [] } },
+    auth: { mode: { kind: 'sign-in', signIn: closed } },
     now,
     machines: {
       links,

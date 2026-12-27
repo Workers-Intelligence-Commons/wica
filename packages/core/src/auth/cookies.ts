@@ -1,8 +1,6 @@
 // The cookies of the module: the session, and the short-lived ones of a sign-in in progress.
 
 export const SESSION_COOKIE = 'wica_session'
-/** Names the method whose next sign-in links to the signed-in person. */
-export const LINK_COOKIE = 'wica_link'
 
 export function readCookie(request: Request, name: string): string | undefined {
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {
@@ -21,11 +19,6 @@ export function readCookie(request: Request, name: string): string | undefined {
 export type CookieOptions = {
   readonly maxAgeSeconds: number
   readonly path?: string
-  /**
-   * `none` lets the cookie come back on a cross-site POST, as an identity provider's `form_post`
-   * answer is; it needs HTTPS.
-   */
-  readonly sameSite?: 'lax' | 'none'
 }
 
 /**
@@ -36,16 +29,15 @@ export function setCookie(
   request: Request,
   name: string,
   value: string,
-  { maxAgeSeconds, path = '/', sameSite = 'lax' }: CookieOptions,
+  { maxAgeSeconds, path = '/' }: CookieOptions,
 ): string {
   const secure = new URL(request.url).protocol === 'https:'
-  const site = sameSite === 'none' && secure ? 'None' : 'Lax'
   return [
     `${name}=${encodeURIComponent(value)}`,
     `Path=${path}`,
     'HttpOnly',
     ...(secure ? ['Secure'] : []),
-    `SameSite=${site}`,
+    'SameSite=Lax',
     `Max-Age=${maxAgeSeconds}`,
   ].join('; ')
 }

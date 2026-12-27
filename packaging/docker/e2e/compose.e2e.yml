@@ -14,7 +14,6 @@ services:
     env_file: !reset []
     environment:
       WICA_MASTER_KEY: ${WICA_MASTER_KEY:?}
-      WICA_ACCOUNTS_SECRET: ${WICA_ACCOUNTS_SECRET:?}
     # The Test provider calls the tool a message names.
     command: ['node', 'main.js', '--test-tools']
     networks: [wica]

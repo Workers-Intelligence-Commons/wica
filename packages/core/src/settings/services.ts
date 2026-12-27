@@ -7,10 +7,13 @@
 import type {
   FilesPlaceView,
   InstanceSettingsView,
+  ScimTokenView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Authorization, rightsOf } from '../authz/port.ts'
 import { movingTo } from './places.ts'
-import type { OrgStore } from '../orgs/port.ts'
+import type { SignIn } from '../auth/port.ts'
+import { type GroupRole, newScimToken } from '../auth/port.ts'
+import { isOrganizationId, type OrgStore, ROLES } from '../orgs/port.ts'
 import {
   flag,
   idOf,
@@ -24,6 +27,7 @@ import {
   type Service,
   type ServiceCall,
   text,
+  WithSecret,
 } from '../services/port.ts'
 import {
   EMAIL_SECURITY,
@@ -48,6 +52,8 @@ export type SettingServicesOptions = {
   readonly authorization: Authorization
   readonly orgs: Pick<OrgStore, 'viewer'>
   readonly administration: SettingAdministration
+  /** How people come in, which the variables of the server choose; `null` on a Wica of one person. */
+  readonly signIn: Pick<SignIn, 'way' | 'sso'> | null
   readonly now: () => Date
   readonly newId: () => string
 }
@@ -135,7 +141,9 @@ const keyField = (saved: boolean, label: string) => ({
 
 export function settingServices(options: SettingServicesOptions): readonly Service[] {
   const { administration, now, newId } = options
-  const { settings, offers, tries } = administration
+  const { settings, tries } = administration
+  const { signIn } = options
+  const offers = { ...administration.offers, scim: signIn?.way === 'sso' }
   const { deny } = rightsOf(options.authorization, options.orgs)
   const right = ({ principal }: ServiceCall) =>
     deny(principal, 'instance.administer', { kind: 'instance' })
@@ -197,6 +205,19 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         key: Boolean(search.apiKey),
       },
       limits: current.limits,
+      signIn: signIn && { way: signIn.way, sso: signIn.sso ?? null },
+      scim:
+        current.scim === null || !offers.scim
+          ? null
+          : {
+              groups: Object.entries(current.scim.groups).map(
+                ([group, { organization, role }]) => ({
+                  group,
+                  organization,
+                  role,
+                }),
+              ),
+            },
       files: {
         use: placeView(current, files.use),
         next:
@@ -228,7 +249,9 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
   /** A service of this module: for administrators, and refused where this Wica has no use of it. */
   const service = (
     given: Pick<Service, 'name' | 'description' | 'run'> &
-      Partial<Pick<Service, 'kind' | 'input' | 'secrets'>> & { readonly offered?: boolean },
+      Partial<Pick<Service, 'kind' | 'input' | 'secrets' | 'makesSecret'>> & {
+        readonly offered?: boolean
+      },
   ): Service => {
     const { offered = true, run, description, ...rest } = given
     return {
@@ -478,7 +501,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       name: 'set_email',
       offered: offers.email !== null,
       description:
-        'set how this Wica sends its emails: sign-in links, address confirmations, forgotten passwords and notifications. Wica signs in to the server first, sends nothing, and keeps nothing when that fails. Offer send_trial_email after it.',
+        'set how this Wica sends its emails: sign-in links, address confirmations and notifications. Wica signs in to the server first, sends nothing, and keeps nothing when that fails. Offer send_trial_email after it.',
       input: object(
         {
           from: text('The address the emails come from, such as Wica <wica@example.org>.'),
@@ -539,7 +562,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       kind: 'always',
       offered: offers.email !== null,
       description:
-        'stop sending emails. People then sign in with a password or another way, and an administrator sets a forgotten password.',
+        'stop sending emails. People then come in with a passkey or a password, and an administrator makes a link for whoever lost both.',
       run: (call) => changed(call, 'email', () => null),
     }),
     service({
@@ -627,6 +650,75 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         )
         return changed(call, 'limits', (limits) => ({ ...limits, ...given }))
       },
+    }),
+    service({
+      name: 'make_scim_token',
+      offered: offers.scim,
+      makesSecret: true,
+      description:
+        'let the directory behind the SSO create and remove people (SCIM), with a new token that is shown once, to the administrator alone. A former token stops working at once.',
+      async run(_call) {
+        const { token, hash: tokenHash } = await newScimToken()
+        const kept = await settings.change('scim', (scim) => ({
+          groups: scim?.groups ?? {},
+          tokenHash,
+        }))
+        return kept.ok
+          ? new WithSecret(null, { token } satisfies ScimTokenView)
+          : done(kept.failure)
+      },
+    }),
+    service({
+      name: 'set_scim_groups',
+      offered: offers.scim,
+      description:
+        'set the role that each group of the directory gives its members in an organization, which is created when it does not exist. In such an organization the directory alone decides who is a member. The list takes the place of the former one, and applies as the directory next sends a group.',
+      input: object(
+        {
+          groups: {
+            type: 'array',
+            description: 'Each group with what it gives.',
+            items: object(
+              {
+                group: text('The name of the group in the directory.'),
+                organization: text('The id of the organization.'),
+                role: oneOf(ROLES, 'The role.'),
+              },
+              ['group', 'organization', 'role'],
+            ),
+          },
+        },
+        ['groups'],
+      ),
+      async run(call, input) {
+        const given = Array.isArray(input.groups) ? (input.groups as unknown[]) : null
+        if (given === null || given.length > 200) return new Refusal('InvalidRequest')
+        const groups: Record<string, GroupRole> = {}
+        for (const it of given) {
+          if (!isRecord(it)) return new Refusal('InvalidRequest')
+          const group = textIn(it, 'group')
+          const organization = textIn(it, 'organization')
+          const role = ROLES.find((known) => known === it.role)
+          if (group === '' || group.length > TEXT_MAX) return wrong('Give the name of each group.')
+          if (group in groups) return wrong(`The group ${group} is there twice.`)
+          if (!isOrganizationId(organization))
+            return wrong(
+              'An organization has an id of lowercase letters, digits and dashes, such as sales.',
+            )
+          if (role === undefined) return wrong(`A role is one of ${ROLES.join(', ')}.`)
+          groups[group] = { organization, role }
+        }
+        if (settings.current().scim === null)
+          return new Refusal('NotOffered', 'Make a token for the directory first.')
+        return changed(call, 'scim', (scim) => scim && { ...scim, groups })
+      },
+    }),
+    service({
+      name: 'remove_scim',
+      offered: offers.scim,
+      description:
+        'stop the directory from creating and removing people. Those it made stay, and come in through the SSO.',
+      run: (call) => changed(call, 'scim', () => null),
     }),
     service({
       name: 'set_files_service',

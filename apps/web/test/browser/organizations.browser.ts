@@ -79,12 +79,12 @@ beforeAll(async () => {
     const context = await browser.newContext()
     const page = await context.newPage()
     await page.goto(`${wica.url}/sign-in`)
-    const made = await api(page, 'POST', '/auth/methods/accounts/sign-up/email', {
+    const made = await api(page, 'POST', '/auth/wica/password/create', {
       name: person,
       email,
-      password: 'a-long-test-password',
+      password: 'paper boats on a river',
     })
-    expect(made.status).toBe(200)
+    expect(made.status).toBe(204)
     ids[person] = (await api(page, 'GET', '/api/me')).body.id
     // Setup is still to come for the one who just arrived.
     if (person !== 'newcomer')

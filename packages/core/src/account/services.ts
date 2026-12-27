@@ -78,12 +78,13 @@ export function accountServices(options: AccountOptions): readonly Service[] {
 
   /** The account as the person sees it. */
   const account = async ({ principal, person }: ServiceCall): Promise<AccountView | null> => {
-    const [found, viewer, administrator] = await Promise.all([
+    const [found, viewer, administrator, admins] = await Promise.all([
       people.get(person),
       orgs.viewer(person),
       may(principal, 'instance.administer', { kind: 'instance' }),
+      orgs.instanceAdmins(),
     ])
-    if (!found.ok || !viewer.ok || administrator === null) return null
+    if (!found.ok || !viewer.ok || administrator === null || !admins.ok) return null
     const organizations: { id: string; name: string; role: RoleName }[] = []
     for (const [id, role] of viewer.value.organizations) {
       const organization = await orgs.organization(id)
@@ -94,6 +95,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       id: person,
       name: found.value?.name ?? '',
       administrator,
+      awaitsAdministrator: !administrator && admins.value.length === 0,
       signedInAt:
         principal.kind === 'person' ? (principal.signedInAt?.toISOString() ?? null) : null,
       setupEndedAt: found.value?.setupEndedAt?.toISOString() ?? null,

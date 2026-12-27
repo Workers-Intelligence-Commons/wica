@@ -3,7 +3,7 @@
 // half way leaves the person able to sign in and run the erasure again.
 
 import { type Agents, TRASH_DAYS } from '../agents/port.ts'
-import type { GuestStore, PeopleStore, SignInMethod } from '../auth/port.ts'
+import type { GuestStore, PeopleStore } from '../auth/port.ts'
 import { guestOwnerId, isGuest } from '../authz/port.ts'
 import type { ConnectorStore } from '../connectors/port.ts'
 import type { ConsentStore } from '../consent/port.ts'
@@ -38,9 +38,7 @@ export type ErasureFailure =
 
 export type ErasureDeps = {
   readonly agents: Pick<Agents, 'eraseOwner'>
-  readonly people: Pick<PeopleStore, 'identities' | 'erase' | 'list'>
-  /** The sign-in methods, which forget the accounts they keep for the person's identities. */
-  readonly methods: readonly Pick<SignInMethod, 'id' | 'forget'>[]
+  readonly people: Pick<PeopleStore, 'erase' | 'list'>
   readonly orgs: Pick<
     OrgStore,
     | 'viewer'
@@ -231,14 +229,6 @@ export function createErasure(deps: ErasureDeps): Erasure {
             return fail({ _tag: 'LastAdministrator' } as const)
           return step('organizations', removed)
         },
-        each(
-          'identities',
-          () => deps.people.identities(personId),
-          async (identity) => {
-            const method = deps.methods.find((m) => m.id === identity.provider)
-            return method?.forget ? method.forget(identity.subject) : ok(undefined)
-          },
-        ),
         async () => step('person', await deps.people.erase(personId)),
       ])
     },

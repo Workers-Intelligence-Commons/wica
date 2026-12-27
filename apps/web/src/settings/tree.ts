@@ -34,6 +34,7 @@ export const ORGANIZATION_TITLES: Record<OrganizationSection, string> = {
  */
 export const WICA_TITLES: Record<WicaSection, string> = {
   accounts: 'Accounts',
+  'sign-in': 'How people sign in',
   organizations: 'Organizations',
   models: 'Everyone’s models',
   connectors: 'Everyone’s Connectors',

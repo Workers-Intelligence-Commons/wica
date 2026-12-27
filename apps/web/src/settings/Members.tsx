@@ -10,7 +10,7 @@ import {
 import {
   useOrganization,
   useResource,
-  useSignInMethods,
+  useWayIn,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
@@ -200,15 +200,15 @@ function AddMember(props: {
   const client = useWicaClient()
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<RoleName>('member')
-  // Wica finds a person by an address they confirmed, by email or through a provider that vouches
-  // for it. Accounts with a password on a Wica that sends no email confirm none, so the list of
-  // people shows at once there.
-  const methods = useSignInMethods()
+  // Wica finds a person by the address they confirmed. On a Wica that sends no email nobody
+  // confirms any, so the list of people shows at once there.
+  const way = useWayIn()
   const unconfirmed =
-    methods.state === 'ready' &&
-    methods.value.methods.some((m) => m.flow === 'accounts' && !m.emailLinks)
-  // No account, or several, use the address as one confirmed it: the admin picks the person by
-  // name instead.
+    way.state === 'ready' &&
+    way.value.mode === 'sign-in' &&
+    way.value.way === 'wica' &&
+    !way.value.emailLinks
+  // An address nobody confirmed: the admin picks the person by name instead.
   const [asked, setPicking] = useState(false)
   const picking = asked || unconfirmed
   const candidates = useResource(
@@ -223,10 +223,6 @@ function AddMember(props: {
     if (f._tag === 'UnknownPerson') {
       setPicking(true)
       return 'No account on this Wica has confirmed this address. Pick the person in the list below.'
-    }
-    if (f._tag === 'AmbiguousEmail') {
-      setPicking(true)
-      return 'Several accounts use this address. Pick the person in the list below.'
     }
     return f._tag === 'Forbidden' ? 'Only an owner can make or remove an owner.' : null
   }
@@ -246,7 +242,7 @@ function AddMember(props: {
         type="email"
         hint={
           unconfirmed
-            ? 'An address the person confirmed through a sign-in provider. For someone who signs in with a password, pick them in the list below.'
+            ? 'This Wica sends no email, so new accounts confirm no address: pick the person in the list below.'
             : 'An address the person confirmed on their account. They need an account on this Wica first.'
         }
         value={email}

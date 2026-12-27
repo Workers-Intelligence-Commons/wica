@@ -1,10 +1,7 @@
 // What the Node entry of Wica starts from: its environment variables, checked together (ADR 0080),
 // and what its image fixes.
 
-import type {
-  ReadVariables,
-  Variables,
-} from '@workers-intelligence-commons/wica-core/platform/variables'
+import type { ReadVariables } from '@workers-intelligence-commons/wica-core/platform/variables'
 
 /** Where the image of Wica holds what the server reads and keeps, as its Dockerfile makes them. */
 export const IMAGE = {
@@ -15,8 +12,6 @@ export const IMAGE = {
 } as const
 
 export type NodeConfig = Omit<ReadVariables, 'databaseUrl' | 'port'> & {
-  /** Every variable, from which Wica turns on its ways to sign in and SCIM. */
-  readonly variables: Variables
   /**
    * The Test provider calls the tool a message names, so that a test picks it: the argument
    * `--test-tools`, which only the end-to-end suite gives.

@@ -41,7 +41,7 @@ export {
   type AuthStores,
   type Principal,
   type Right,
-  type SignInMethod,
+  type SignIn,
   within,
 } from './auth/port.ts'
 export type { AuthPages } from './auth/pages.ts'

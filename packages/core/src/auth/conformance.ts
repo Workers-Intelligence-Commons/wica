@@ -2,12 +2,30 @@ import { describe, expect, test } from 'bun:test'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresAuthStores } from './adapters/postgres/store.ts'
 import { sqliteAuthStores } from './adapters/sqlite/store.ts'
-import type { AuthStores, SignInMethod } from './port.ts'
+import type { AuthStores, Passkey, SignInProof, WayIn } from './port.ts'
 
 type OpenStores = () => Promise<{ stores: AuthStores; close: () => Promise<void> }>
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 5, 10, minute))
-const google = { provider: 'google', subject: 'g-1' }
+const sso = { provider: 'https://id.example.org', subject: 's-1' }
+
+const passkey: Passkey = {
+  id: 'pk',
+  personId: 'p1',
+  name: 'Laptop',
+  publicKey: 'cHVi',
+  counter: 0,
+  transports: ['internal', 'hybrid'],
+  createdAt: at(0),
+  usedAt: null,
+}
+const proof: SignInProof = {
+  hash: 'l',
+  kind: 'enter',
+  personId: null,
+  email: 'ada@example.org',
+  expiresAt: at(15),
+}
 
 /** Runs the behavior the stores of `AuthStores` promise against every adapter of the port. */
 export function authStoresConformance(databases: ConformanceDatabases): void {
@@ -39,23 +57,22 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       test(
         'creates a person with an identity and finds them by it',
         withStores(async ({ people }) => {
-          const created = await people.createWithIdentity(
-            { id: 'p1', name: 'Ada', at: at(0) },
-            google,
-          )
+          const created = await people.createWithIdentity({ id: 'p1', name: 'Ada', at: at(0) }, sso)
           expect(created).toEqual({
             ok: true,
             value: {
               id: 'p1',
               name: 'Ada',
+              email: null,
               createdAt: at(0),
               deactivatedAt: null,
+              deactivatedBy: null,
               setupEndedAt: null,
               theme: null,
             },
           })
-          expect(await people.owner(google)).toEqual({ ok: true, value: 'p1' })
-          expect(await people.owner({ provider: 'google', subject: 'other' })).toEqual({
+          expect(await people.owner(sso)).toEqual({ ok: true, value: 'p1' })
+          expect(await people.owner({ ...sso, subject: 'other' })).toEqual({
             ok: true,
             value: null,
           })
@@ -65,14 +82,11 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       test(
         'refuses an identity that is taken, and creates no one',
         withStores(async ({ people }) => {
-          await people.createWithIdentity({ id: 'p1', name: 'Ada', at: at(0) }, google)
-          const again = await people.createWithIdentity(
-            { id: 'p2', name: 'Eve', at: at(1) },
-            google,
-          )
+          await people.createWithIdentity({ id: 'p1', name: 'Ada', at: at(0) }, sso)
+          const again = await people.createWithIdentity({ id: 'p2', name: 'Eve', at: at(1) }, sso)
           expect(again).toEqual({ ok: false, failure: { _tag: 'IdentityTaken', personId: 'p1' } })
           expect(await people.get('p2')).toEqual({ ok: true, value: null })
-          expect(await people.link('p2', google, at(1))).toEqual({
+          expect(await people.link('p2', sso, at(1))).toEqual({
             ok: false,
             failure: { _tag: 'IdentityTaken', personId: 'p1' },
           })
@@ -80,28 +94,57 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       )
 
       test(
-        'links a second identity, lists them, and never unlinks the last one',
+        'links one identity of each provider to a person, and lists them',
         withStores(async ({ people }) => {
-          await people.createWithIdentity({ id: 'p1', name: 'Ada', at: at(0) }, google)
-          const accounts = { provider: 'accounts', subject: 'u-1' }
-          expect(await people.link('p1', accounts, at(1))).toEqual({ ok: true, value: undefined })
+          await people.createWithIdentity({ id: 'p1', name: 'Ada', at: at(0) }, sso)
+          const wica = { provider: 'wica', subject: 'p1' }
+          expect(await people.link('p1', wica, at(1))).toEqual({ ok: true, value: undefined })
           expect(await people.identities('p1')).toEqual({
             ok: true,
             value: [
-              { ...google, linkedAt: at(0) },
-              { ...accounts, linkedAt: at(1) },
+              { ...sso, linkedAt: at(0) },
+              { ...wica, linkedAt: at(1) },
             ],
           })
-          expect(await people.unlink('p1', google)).toEqual({ ok: true, value: true })
-          expect(await people.unlink('p1', google)).toEqual({ ok: true, value: false })
-          expect(await people.unlink('p1', accounts)).toEqual({
+          // A second subject at a provider that knows the person already is someone else.
+          expect(await people.link('p1', { ...sso, subject: 's-2' }, at(2))).toMatchObject({
             ok: false,
-            failure: { _tag: 'LastIdentity' },
+            failure: { _tag: 'IdentityTaken' },
           })
-          expect(await people.byProvider('accounts')).toEqual({
+          expect(await people.owner({ ...sso, subject: 's-2' })).toEqual({ ok: true, value: null })
+        }),
+      )
+
+      test(
+        'says whom a provider is to be asked about, the longest ago first',
+        withStores(async ({ people }) => {
+          for (const [id, minute] of [
+            ['p1', 5],
+            ['p2', 3],
+            ['p3', 20],
+            ['p4', 1],
+          ] as const) {
+            const identity = { ...sso, subject: id }
+            await people.createWithIdentity({ id, name: id, at: at(0) }, identity)
+            await people.askAgain(identity, at(minute))
+          }
+          await people.setDeactivated('p4', { at: at(2), by: 'scim' })
+          await people.createWithIdentity(
+            { id: 'p5', name: 'p5', at: at(0) },
+            { ...sso, subject: 'p5' },
+          )
+          const asked = async (minute: number, limit = 10) => {
+            const found = await people.toAsk(sso.provider, at(minute), limit)
+            return found.ok && found.value.map((it) => it.personId)
+          }
+          expect(await asked(10)).toEqual(['p2', 'p1'])
+          expect(await asked(10, 1)).toEqual(['p2'])
+          expect(await people.toAsk('https://other.example.org', at(10), 10)).toEqual({
             ok: true,
-            value: [{ ...accounts, personId: 'p1' }],
+            value: [],
           })
+          await people.askAgain({ ...sso, subject: 'p2' }, at(30))
+          expect(await asked(10)).toEqual(['p1'])
         }),
       )
 
@@ -110,17 +153,26 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
         withStores(async ({ people }) => {
           await people.create({ id: 'p1', name: 'Ada', at: at(0) })
           expect(await people.rename('p1', 'Ada L.')).toEqual({ ok: true, value: true })
-          expect(await people.setDeactivated('p1', at(2))).toEqual({ ok: true, value: true })
+          expect(await people.setDeactivated('p1', { at: at(2), by: 'sso' })).toEqual({
+            ok: true,
+            value: true,
+          })
           expect(await people.get('p1')).toEqual({
             ok: true,
             value: {
               id: 'p1',
               name: 'Ada L.',
+              email: null,
               createdAt: at(0),
               deactivatedAt: at(2),
+              deactivatedBy: 'sso',
               setupEndedAt: null,
               theme: null,
             },
+          })
+          await people.setDeactivated('p1', null)
+          expect(await people.get('p1')).toMatchObject({
+            value: { deactivatedAt: null, deactivatedBy: null },
           })
           expect(await people.setDeactivated('nobody', null)).toEqual({ ok: true, value: false })
         }),
@@ -152,15 +204,13 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
 
       test(
         'erases a person with what signs them in, and leaves the others',
-        withStores(async ({ people, sessions, apiKeys, oauth }) => {
+        withStores(async (stores) => {
+          const { people, sessions, apiKeys, oauth } = stores
           for (const [id, subject] of [
             ['p1', 'g-1'],
             ['p2', 'g-2'],
           ] as const) {
-            await people.createWithIdentity(
-              { id, name: id, at: at(0) },
-              { provider: 'google', subject },
-            )
+            await people.createWithIdentity({ id, name: id, at: at(0) }, { ...sso, subject })
             await sessions.open({
               tokenHash: `s-${id}`,
               personId: id,
@@ -176,6 +226,10 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
               createdAt: at(0),
               expiresAt: null,
             })
+            await stores.passwords.set({ personId: id, address: `${id}@x.org`, hash: 'h' }, at(0))
+            await stores.passkeys.add({ ...passkey, id: `pk-${id}`, personId: id })
+            await stores.proofs.keep({ ...proof, hash: `l-${id}`, personId: id })
+            await stores.scimUsers.put({ personId: id, userName: id, externalId: null })
           }
           await oauth.register({
             id: 'c1',
@@ -194,26 +248,36 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           })
           expect(await people.erase('p1')).toEqual({ ok: true, value: undefined })
           expect(await people.get('p1')).toEqual({ ok: true, value: null })
-          expect(await people.owner({ provider: 'google', subject: 'g-1' })).toEqual({
+          expect(await people.owner({ ...sso, subject: 'g-1' })).toEqual({
             ok: true,
             value: null,
           })
           expect(await sessions.find('s-p1', at(1))).toEqual({ ok: true, value: null })
           expect(await apiKeys.find('t-p1', at(1))).toEqual({ ok: true, value: null })
           expect(await oauth.access('a1', at(1))).toEqual({ ok: true, value: null })
+          const left = async (id: string) => [
+            await stores.passwords.of(id),
+            await stores.passkeys.find(`pk-${id}`),
+            await stores.proofs.read(`l-${id}`, ['enter'], at(1)),
+            await stores.scimUsers.get(id),
+          ]
+          expect(await left('p1')).toEqual(
+            Array.from({ length: 4 }, () => ({ ok: true, value: null })),
+          )
+          for (const kept of await left('p2')) expect(kept).not.toEqual({ ok: true, value: null })
           // The same identity signs in a new person afterwards.
           expect(
             (
               await people.createWithIdentity(
                 { id: 'p3', name: 'p3', at: at(2) },
                 {
-                  provider: 'google',
+                  ...sso,
                   subject: 'g-1',
                 },
               )
             ).ok,
           ).toBe(true)
-          expect(await people.owner({ provider: 'google', subject: 'g-2' })).toEqual({
+          expect(await people.owner({ ...sso, subject: 'g-2' })).toEqual({
             ok: true,
             value: 'p2',
           })
@@ -224,27 +288,37 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       )
 
       test(
-        'finds people by the email of an identity, without case, until it is forgotten',
+        'gives a confirmed address to one person at most, without case',
         withStores(async ({ people }) => {
-          const accounts = { provider: 'accounts', subject: 'u-2' }
-          await people.createWithIdentity({ id: 'p1', name: 'Ada', at: at(0) }, google)
-          await people.createWithIdentity({ id: 'p2', name: 'Bob', at: at(1) }, accounts)
-          expect(await people.byEmail('ada@example.org')).toEqual({ ok: true, value: [] })
-          expect(await people.setEmail(google, 'Ada@Example.org')).toEqual({
+          await people.create({ id: 'p1', name: 'Ada', email: 'Ada@Example.org', at: at(0) })
+          await people.create({ id: 'p2', name: 'Bob', at: at(1) })
+          await people.create({ id: 'p3', name: 'Cy', at: at(1) })
+          expect(await people.byEmail('ADA@example.org')).toEqual({ ok: true, value: 'p1' })
+          expect(await people.byEmail('bob@example.org')).toEqual({ ok: true, value: null })
+          expect(await people.setEmail('p2', 'ada@EXAMPLE.org')).toEqual({
+            ok: false,
+            failure: { _tag: 'EmailTaken' },
+          })
+          const taken = { id: 'p4', name: 'Eve', email: 'ada@example.org', at: at(2) }
+          expect(await people.create(taken)).toEqual({
+            ok: false,
+            failure: { _tag: 'EmailTaken' },
+          })
+          expect(await people.createWithIdentity(taken, { ...sso, subject: 'e' })).toEqual({
+            ok: false,
+            failure: { _tag: 'EmailTaken' },
+          })
+          expect(await people.get('p4')).toEqual({ ok: true, value: null })
+          expect(await people.setEmail('p1', 'ada@new.example')).toEqual({
             ok: true,
             value: undefined,
           })
-          await people.setEmail(accounts, 'ada@example.org')
-          expect(await people.byEmail('ADA@example.org')).toEqual({
+          expect(await people.setEmail('p2', 'Ada@Example.org')).toEqual({
             ok: true,
-            value: ['p1', 'p2'],
+            value: undefined,
           })
-          await people.setEmail(accounts, null)
-          expect(await people.byEmail('ada@example.org')).toEqual({ ok: true, value: ['p1'] })
-          expect(
-            await people.setEmail({ provider: 'nobody', subject: 'x' }, 'x@example.org'),
-          ).toEqual({ ok: true, value: undefined })
-          expect(await people.byEmail('x@example.org')).toEqual({ ok: true, value: [] })
+          expect(await people.byEmail('ada@example.org')).toEqual({ ok: true, value: 'p2' })
+          expect(await people.get('p2')).toMatchObject({ value: { email: 'ada@example.org' } })
         }),
       )
 
@@ -595,6 +669,131 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       )
     })
 
+    describe(`the stores of what lets people in on ${name}`, () => {
+      test(
+        'keep one password for a person, and all those of an address',
+        withStores(async ({ people, passwords }) => {
+          for (const id of ['p1', 'p2']) await people.create({ id, name: id, at: at(0) })
+          const ada = { personId: 'p1', address: 'ada@example.org', hash: 'h1' }
+          await passwords.set({ ...ada, address: 'Ada@Example.org' }, at(0))
+          await passwords.set({ ...ada, personId: 'p2', hash: 'h2' }, at(1))
+          expect(await passwords.ofAddress('ADA@example.org')).toEqual({
+            ok: true,
+            value: [ada, { ...ada, personId: 'p2', hash: 'h2' }],
+          })
+          await passwords.set({ ...ada, hash: 'h3' }, at(2))
+          expect(await passwords.of('p1')).toEqual({ ok: true, value: { ...ada, hash: 'h3' } })
+          await passwords.readdress('p1', 'New@Example.org')
+          await passwords.readdress('nobody', 'x@example.org')
+          expect(await passwords.of('p1')).toMatchObject({ value: { address: 'new@example.org' } })
+          expect(await passwords.remove('p1')).toEqual({ ok: true, value: true })
+          expect(await passwords.remove('p1')).toEqual({ ok: true, value: false })
+          expect(await passwords.of('p1')).toEqual({ ok: true, value: null })
+        }),
+      )
+
+      test(
+        'keep passkeys, each once, and what they signed',
+        withStores(async ({ people, passkeys }) => {
+          for (const id of ['p1', 'p2']) await people.create({ id, name: id, at: at(0) })
+          expect(await passkeys.add(passkey)).toEqual({ ok: true, value: true })
+          expect(await passkeys.add({ ...passkey, personId: 'p2' })).toEqual({
+            ok: true,
+            value: false,
+          })
+          await passkeys.add({ ...passkey, id: 'pk2', transports: [], createdAt: at(1) })
+          expect(await passkeys.find('pk')).toEqual({ ok: true, value: passkey })
+          await passkeys.used('pk', 7, at(3))
+          expect(await passkeys.list('p1')).toEqual({
+            ok: true,
+            value: [
+              { ...passkey, counter: 7, usedAt: at(3) },
+              { ...passkey, id: 'pk2', transports: [], createdAt: at(1) },
+            ],
+          })
+          expect(await passkeys.remove('p2', 'pk')).toEqual({ ok: true, value: false })
+          expect(await passkeys.remove('p1', 'pk')).toEqual({ ok: true, value: true })
+          expect(await passkeys.find('pk')).toEqual({ ok: true, value: null })
+        }),
+      )
+
+      test(
+        'give a proof once, for what it is, until it ends',
+        withStores(async ({ people, proofs }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          await proofs.keep(proof)
+          expect(await proofs.read('l', ['enter'], at(1))).toEqual({ ok: true, value: proof })
+          expect(await proofs.take('l', ['confirm'], at(1))).toEqual({ ok: true, value: null })
+          expect(await proofs.take('l', ['enter'], at(15))).toEqual({ ok: true, value: null })
+          const taken = await Promise.all([
+            proofs.take('l', ['enter'], at(1)),
+            proofs.take('l', ['enter'], at(1)),
+          ])
+          expect(taken.map((it) => it.ok && it.value).filter(Boolean)).toEqual([proof])
+          await proofs.keep({ ...proof, hash: 'of p1', personId: 'p1' })
+          await proofs.keep({ ...proof, hash: 'old', expiresAt: at(2) })
+          await proofs.keep({ ...proof, hash: 'new' })
+          await proofs.forgetOf('p1')
+          await proofs.forgetEnded(at(3))
+          for (const [hash, there] of [
+            ['of p1', false],
+            ['old', false],
+            ['new', true],
+          ] as const) {
+            const found = await proofs.read(hash, ['enter'], at(1))
+            expect(found.ok && found.value !== null).toBe(there)
+          }
+        }),
+      )
+
+      test(
+        'count tries one at a time',
+        withStores(async ({ tries }) => {
+          expect(await tries.read('k')).toEqual({ ok: true, value: null })
+          const first = await Promise.all([
+            tries.count('k', 0, 1, at(0)),
+            tries.count('k', 0, 1, at(0)),
+          ])
+          expect(first.map((it) => it.ok && it.value).toSorted()).toEqual([false, true])
+          expect(await tries.count('k', 0, 1, at(1))).toEqual({ ok: true, value: false })
+          expect(await tries.count('k', 1, 2, at(2))).toEqual({ ok: true, value: true })
+          expect(await tries.read('k')).toEqual({ ok: true, value: { count: 2, at: at(2) } })
+          await tries.count('other', 0, 1, at(5))
+          await tries.forgetBefore(at(3))
+          expect(await tries.read('k')).toEqual({ ok: true, value: null })
+          await tries.forget('other')
+          expect(await tries.read('other')).toEqual({ ok: true, value: null })
+        }),
+      )
+
+      test(
+        'keep the people of a directory under one name each',
+        withStores(async ({ people, scimUsers }) => {
+          for (const id of ['p1', 'p2']) await people.create({ id, name: id, at: at(0) })
+          const ada = { personId: 'p1', userName: 'ada', externalId: 'x-1' }
+          expect(await scimUsers.put(ada)).toEqual({ ok: true, value: true })
+          expect(await scimUsers.put({ ...ada, personId: 'p2' })).toEqual({
+            ok: true,
+            value: false,
+          })
+          const bob = { personId: 'p2', userName: 'bob', externalId: null }
+          await scimUsers.put(bob)
+          expect(await scimUsers.put({ ...ada, userName: 'ada.l' })).toEqual({
+            ok: true,
+            value: true,
+          })
+          expect(await scimUsers.list()).toEqual({
+            ok: true,
+            value: [{ ...ada, userName: 'ada.l' }, bob],
+          })
+          expect(await scimUsers.list('bob')).toEqual({ ok: true, value: [bob] })
+          expect(await scimUsers.get('p2')).toEqual({ ok: true, value: bob })
+          expect(await scimUsers.byExternalId('x-1')).toMatchObject({ value: { personId: 'p1' } })
+          expect(await scimUsers.byExternalId('x-2')).toEqual({ ok: true, value: null })
+        }),
+      )
+    })
+
     describe(`stores on ${name}`, () => {
       test('fail with StorageUnavailable when the database is gone', async () => {
         const { stores, close } = await open()
@@ -607,7 +806,7 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Sign-in methods
+// The way in
 
 /** A browser that keeps the cookies Wica sets, as a person's browser does. */
 export type Browser = {
@@ -617,55 +816,51 @@ export type Browser = {
   cookie(): string
 }
 
-/** What a sign-in method's test gives the conformance suite. */
-export type SignInDriver = {
-  readonly method: SignInMethod
-  /**
-   * Proves `who` (`ada` or `bob`, two people of the method's fake provider) in `browser`, through
-   * `wica`, Wica's sign-in routes; returns the last answer of the flow.
-   */
-  signIn(wica: WicaRoutes, browser: Browser, who: 'ada' | 'bob'): Promise<Response>
-  /** Runs the flow of `ada` with a proof the method must refuse. */
-  failedSignIn(wica: WicaRoutes, browser: Browser): Promise<Response>
-}
-
-/** The routes of a server using the method, and who its requests act as. */
+/** The routes of a server with one way in, and who its requests act as. */
 export type WicaRoutes = {
   readonly fetch: (request: Request) => Promise<Response>
   /** The person the browser's session signs in, or `null`. */
   readonly personOf: (browser: Browser) => Promise<string | null>
-  /** Asks, from the browser's session, to link the method's next sign-in to its person. */
-  readonly startLink: (browser: Browser) => Promise<void>
   readonly countPeople: () => Promise<number>
+  /** The person has no access any more. */
+  readonly deactivate: (personId: string) => Promise<void>
+}
+
+/** How the test of a way in goes through it. */
+export type SignInDriver = {
+  readonly way: WayIn['way']
+  /** Comes in as `who` in `browser`, through the routes of Wica. */
+  enter(browser: Browser, who: 'ada' | 'bob'): Promise<unknown>
+  /** Tries to come in as `ada` with a proof that must be refused. */
+  fail(browser: Browser): Promise<unknown>
 }
 
 /**
- * Runs the behavior every `SignInMethod` promises. `open` builds a fresh server with only the
- * method under test, the browser that uses it, and the method's driver.
+ * Runs the behavior every `SignIn` promises. `open` builds a fresh server with only the way under
+ * test, whose accounts anyone may create.
  */
-export function signInMethodConformance(
+export function signInConformance(
   name: string,
   open: () => Promise<{ wica: WicaRoutes; browser: () => Browser; driver: SignInDriver }>,
 ): void {
-  describe(`SignInMethod ${name}`, () => {
-    test('signs a new person in, then the same person again', async () => {
+  describe(`SignIn ${name}`, () => {
+    test('lets a new person in, then the same person again', async () => {
       const { wica, browser, driver } = await open()
-      const first = browser()
-      await driver.signIn(wica, first, 'ada')
+      const [first, second] = [browser(), browser()]
+      await driver.enter(first, 'ada')
       const ada = await wica.personOf(first)
       expect(ada).not.toBeNull()
-      const second = browser()
-      await driver.signIn(wica, second, 'ada')
+      await driver.enter(second, 'ada')
       expect(await wica.personOf(second)).toBe(ada)
       expect(await wica.countPeople()).toBe(1)
     })
 
-    test('signs two identities in as two people', async () => {
+    test('lets two people in as two people', async () => {
       const { wica, browser, driver } = await open()
-      const a = browser()
-      const b = browser()
-      await driver.signIn(wica, a, 'ada')
-      await driver.signIn(wica, b, 'bob')
+      const [a, b] = [browser(), browser()]
+      await driver.enter(a, 'ada')
+      await driver.enter(b, 'bob')
+      expect(await wica.personOf(b)).not.toBeNull()
       expect(await wica.personOf(b)).not.toBe(await wica.personOf(a))
       expect(await wica.countPeople()).toBe(2)
     })
@@ -673,40 +868,43 @@ export function signInMethodConformance(
     test('refuses a failed proof: no session, no person', async () => {
       const { wica, browser, driver } = await open()
       const b = browser()
-      await driver.failedSignIn(wica, b)
+      await driver.fail(b)
       expect(await wica.personOf(b)).toBeNull()
       expect(await wica.countPeople()).toBe(0)
     })
 
-    test('links its identity to the signed-in person only when they ask', async () => {
+    test('ends the session the browser had, as it opens another', async () => {
       const { wica, browser, driver } = await open()
       const b = browser()
-      await driver.signIn(wica, b, 'bob')
-      const bob = await wica.personOf(b)
-      // Bob links Ada's identity of the provider, as one person holding two accounts would.
-      await wica.startLink(b)
-      await driver.signIn(wica, b, 'ada')
-      expect(await wica.personOf(b)).toBe(bob)
-      const other = browser()
-      await driver.signIn(wica, other, 'ada')
-      expect(await wica.personOf(other)).toBe(bob)
+      await driver.enter(b, 'ada')
+      const before = b.cookie()
+      await driver.enter(b, 'bob')
+      const old = { ...browser(), cookie: () => before }
+      expect(await wica.personOf(old)).toBeNull()
+      expect(await wica.personOf(b)).not.toBeNull()
+    })
+
+    test('lets nobody in who has no access any more', async () => {
+      const { wica, browser, driver } = await open()
+      const b = browser()
+      await driver.enter(b, 'ada')
+      await wica.deactivate((await wica.personOf(b)) as string)
+      expect(await wica.personOf(b)).toBeNull()
+      const again = browser()
+      await driver.enter(again, 'ada')
+      expect(await wica.personOf(again)).toBeNull()
       expect(await wica.countPeople()).toBe(1)
     })
 
-    test('refuses to link an identity that belongs to someone else', async () => {
-      const { wica, browser, driver } = await open()
-      const a = browser()
-      await driver.signIn(wica, a, 'ada')
-      const ada = await wica.personOf(a)
-      const b = browser()
-      await driver.signIn(wica, b, 'bob')
-      const bob = await wica.personOf(b)
-      await wica.startLink(b)
-      await driver.signIn(wica, b, 'ada')
-      expect(await wica.personOf(b)).toBe(bob)
-      const again = browser()
-      await driver.signIn(wica, again, 'ada')
-      expect(await wica.personOf(again)).toBe(ada)
+    test('says which way it is, and keeps its routes to itself', async () => {
+      const { wica, driver } = await open()
+      const said = await wica.fetch(new Request('https://wica.test/auth/way'))
+      expect(await said.json()).toMatchObject({ mode: 'sign-in', way: driver.way })
+      const other = driver.way === 'wica' ? '/auth/sso/start' : '/auth/wica/password/enter'
+      for (const method of ['GET', 'POST'])
+        expect(
+          (await wica.fetch(new Request(`https://wica.test${other}`, { method }))).status,
+        ).toBe(404)
     })
   })
 }

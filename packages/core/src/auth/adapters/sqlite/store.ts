@@ -1,18 +1,28 @@
-import { and, asc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { SqliteDatabase } from '../../../storage.ts'
 import { DEFAULT_SIGN_UP_MODE, SIGN_UP_MODES, type SignUpMode, THEMES } from '../../port.ts'
 import type {
   ApiKeyStore,
   EarlierProgramStore,
+  EmailTaken,
   AuthStores,
   GuestStore,
   Identity,
+  IdentityTaken,
+  NewPerson,
   OAuthStore,
+  Passkey,
+  PasskeyStore,
+  PasswordStore,
   PeopleStore,
   Person,
   RefreshOutcome,
+  ScimUserStore,
   SessionStore,
+  SignInProof,
+  SignInProofStore,
+  SignInTryStore,
   SignUpStore,
   StorageFailure,
 } from '../../port.ts'
@@ -26,8 +36,13 @@ import {
   oauthAuthorizations,
   oauthClients,
   oauthTokens,
+  passkeys,
+  passwords,
   people,
+  scimUsers,
   sessions,
+  signInProofs,
+  signInTries,
   signUpInvitations,
 } from './schema.ts'
 
@@ -49,6 +64,7 @@ const rights = (text: string) => text.split(' ').filter((right) => right.length 
 const personOf = (row: typeof people.$inferSelect): Person => ({
   ...row,
   theme: THEMES.find((theme) => theme === row.theme) ?? null,
+  deactivatedBy: row.deactivatedBy === 'sso' ? 'sso' : row.deactivatedAt === null ? null : 'scim',
 })
 const identityIs = ({ provider, subject }: Identity) =>
   and(eq(identities.provider, provider), eq(identities.subject, subject))
@@ -61,28 +77,38 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
       .where(identityIs(identity))
     return row?.personId ?? null
   }
+  /** The new person, or `undefined` when someone else has the address. */
+  const insert = async ({ id, name, email, at }: NewPerson) => {
+    const [row] = await db
+      .insert(people)
+      .values({ id, name, email: email?.toLowerCase() ?? null, createdAt: at })
+      .onConflictDoNothing({ target: people.email })
+      .returning()
+    return row && personOf(row)
+  }
   return {
-    create: ({ id, name, at }) =>
-      attempt(async () => {
-        await db.insert(people).values({ id, name, createdAt: at })
-        return ok({ id, name, createdAt: at, deactivatedAt: null, setupEndedAt: null, theme: null })
+    create: (person) =>
+      attempt<Person, EmailTaken>(async () => {
+        const created = await insert(person)
+        return created ? ok(created) : fail({ _tag: 'EmailTaken' })
       }),
-    createWithIdentity: ({ id, name, at }, identity) =>
-      attempt(async () => {
+    createWithIdentity: (person, identity) =>
+      attempt<Person, IdentityTaken | EmailTaken>(async () => {
         const taken = await owner(identity)
         if (taken !== null) return fail({ _tag: 'IdentityTaken', personId: taken })
-        await db.insert(people).values({ id, name, createdAt: at })
+        const created = await insert(person)
+        if (!created) return fail({ _tag: 'EmailTaken' })
         const linked = await db
           .insert(identities)
-          .values({ ...identity, personId: id, linkedAt: at })
+          .values({ ...identity, personId: person.id, linkedAt: person.at })
           .onConflictDoNothing()
           .returning({ personId: identities.personId })
         if (linked.length === 0) {
           // Another sign-in took the identity in between: the person created here goes.
-          await db.delete(people).where(eq(people.id, id))
+          await db.delete(people).where(eq(people.id, person.id))
           return fail({ _tag: 'IdentityTaken', personId: (await owner(identity)) ?? '' })
         }
-        return ok({ id, name, createdAt: at, deactivatedAt: null, setupEndedAt: null, theme: null })
+        return ok(created)
       }),
     get: (personId) =>
       attempt(async () => {
@@ -124,11 +150,11 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
         const [row] = await db.select({ id: people.id }).from(people).where(eq(people.id, personId))
         return ok(row !== undefined)
       }),
-    setDeactivated: (personId, at) =>
+    setDeactivated: (personId, left) =>
       attempt(async () => {
         const updated = await db
           .update(people)
-          .set({ deactivatedAt: at })
+          .set({ deactivatedAt: left?.at ?? null, deactivatedBy: left?.by ?? null })
           .where(eq(people.id, personId))
           .returning({ id: people.id })
         return ok(updated.length > 0)
@@ -144,22 +170,6 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
         if (linked.length > 0) return ok(undefined)
         return fail({ _tag: 'IdentityTaken', personId: (await owner(identity)) ?? '' })
       }),
-    unlink: (personId, identity) =>
-      attempt(async () => {
-        const all = await db
-          .select({ provider: identities.provider, subject: identities.subject })
-          .from(identities)
-          .where(eq(identities.personId, personId))
-        const found = all.some(
-          (i) => i.provider === identity.provider && i.subject === identity.subject,
-        )
-        if (!found) return ok(false)
-        if (all.length === 1) return fail({ _tag: 'LastIdentity' })
-        await db
-          .delete(identities)
-          .where(and(identityIs(identity), eq(identities.personId, personId)))
-        return ok(true)
-      }),
     identities: (personId) =>
       attempt(async () =>
         ok(
@@ -174,24 +184,7 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
             .orderBy(asc(identities.linkedAt), asc(identities.provider)),
         ),
       ),
-    setEmail: (identity, email) =>
-      attempt(async () => {
-        await db
-          .update(identities)
-          .set({ email: email === null ? null : email.toLowerCase() })
-          .where(identityIs(identity))
-        return ok(undefined)
-      }),
-    byEmail: (email) =>
-      attempt(async () => {
-        const rows = await db
-          .selectDistinct({ personId: identities.personId })
-          .from(identities)
-          .where(eq(identities.email, email.toLowerCase()))
-          .orderBy(asc(identities.personId))
-        return ok(rows.map((row) => row.personId))
-      }),
-    byProvider: (provider) =>
+    toAsk: (provider, now, limit) =>
       attempt(async () =>
         ok(
           await db
@@ -201,10 +194,48 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
               personId: identities.personId,
             })
             .from(identities)
-            .where(eq(identities.provider, provider))
-            .orderBy(asc(identities.subject)),
+            .innerJoin(people, eq(people.id, identities.personId))
+            .where(
+              and(
+                eq(identities.provider, provider),
+                isNull(people.deactivatedAt),
+                lte(identities.askAgainAt, now),
+              ),
+            )
+            .orderBy(asc(identities.askAgainAt), asc(identities.subject))
+            .limit(limit),
         ),
       ),
+    askAgain: (identity, at) =>
+      attempt(async () => {
+        await db.update(identities).set({ askAgainAt: at }).where(identityIs(identity))
+        return ok(undefined)
+      }),
+    setEmail: (personId, email) =>
+      attempt(async () => {
+        const address = email.toLowerCase()
+        const others = db
+          .select({ id: people.id })
+          .from(people)
+          .where(and(eq(people.email, address), ne(people.id, personId)))
+        if ((await others).length > 0) return fail({ _tag: 'EmailTaken' })
+        try {
+          await db.update(people).set({ email: address }).where(eq(people.id, personId))
+        } catch (cause) {
+          // Someone confirmed the same address in between.
+          if ((await others).length > 0) return fail({ _tag: 'EmailTaken' })
+          throw cause
+        }
+        return ok(undefined)
+      }),
+    byEmail: (email) =>
+      attempt(async () => {
+        const [row] = await db
+          .select({ id: people.id })
+          .from(people)
+          .where(eq(people.email, email.toLowerCase()))
+        return ok(row?.id ?? null)
+      }),
     erase: (personId) =>
       attempt(async () => {
         // The rows that name the person go before the person, so a failure half way leaves the
@@ -214,6 +245,10 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
         await db.delete(apiKeys).where(eq(apiKeys.personId, personId))
         await db.delete(earlierPrograms).where(eq(earlierPrograms.personId, personId))
         await db.delete(sessions).where(eq(sessions.personId, personId))
+        await db.delete(signInProofs).where(eq(signInProofs.personId, personId))
+        await db.delete(passkeys).where(eq(passkeys.personId, personId))
+        await db.delete(passwords).where(eq(passwords.personId, personId))
+        await db.delete(scimUsers).where(eq(scimUsers.personId, personId))
         await db.delete(identities).where(eq(identities.personId, personId))
         await db.delete(people).where(eq(people.id, personId))
         return ok(undefined)
@@ -653,6 +688,237 @@ function signUpStore(db: SqliteDatabase): SignUpStore {
   }
 }
 
+const storedPassword = {
+  personId: passwords.personId,
+  address: passwords.address,
+  hash: passwords.hash,
+}
+
+function passwordStore(db: SqliteDatabase): PasswordStore {
+  return {
+    ofAddress: (address) =>
+      attempt(async () =>
+        ok(
+          await db
+            .select(storedPassword)
+            .from(passwords)
+            .where(eq(passwords.address, address.toLowerCase()))
+            .orderBy(asc(passwords.changedAt), asc(passwords.personId)),
+        ),
+      ),
+    of: (personId) =>
+      attempt(async () => {
+        const [row] = await db
+          .select(storedPassword)
+          .from(passwords)
+          .where(eq(passwords.personId, personId))
+        return ok(row ?? null)
+      }),
+    set: ({ personId, address, hash }, at) =>
+      attempt(async () => {
+        const kept = { address: address.toLowerCase(), hash, changedAt: at }
+        await db
+          .insert(passwords)
+          .values({ personId, ...kept })
+          .onConflictDoUpdate({ target: passwords.personId, set: kept })
+        return ok(undefined)
+      }),
+    readdress: (personId, address) =>
+      attempt(async () => {
+        await db
+          .update(passwords)
+          .set({ address: address.toLowerCase() })
+          .where(eq(passwords.personId, personId))
+        return ok(undefined)
+      }),
+    remove: (personId) =>
+      attempt(async () => {
+        const removed = await db
+          .delete(passwords)
+          .where(eq(passwords.personId, personId))
+          .returning({ personId: passwords.personId })
+        return ok(removed.length > 0)
+      }),
+  }
+}
+
+const passkeyOf = (row: typeof passkeys.$inferSelect): Passkey => ({
+  ...row,
+  transports: row.transports.split(',').filter((it) => it !== ''),
+})
+
+function passkeyStore(db: SqliteDatabase): PasskeyStore {
+  return {
+    add: (passkey) =>
+      attempt(async () => {
+        const added = await db
+          .insert(passkeys)
+          .values({ ...passkey, transports: passkey.transports.join(',') })
+          .onConflictDoNothing()
+          .returning({ id: passkeys.id })
+        return ok(added.length > 0)
+      }),
+    find: (id) =>
+      attempt(async () => {
+        const [row] = await db.select().from(passkeys).where(eq(passkeys.id, id))
+        return ok(row ? passkeyOf(row) : null)
+      }),
+    list: (personId) =>
+      attempt(async () => {
+        const rows = await db
+          .select()
+          .from(passkeys)
+          .where(eq(passkeys.personId, personId))
+          .orderBy(asc(passkeys.createdAt), asc(passkeys.id))
+        return ok(rows.map(passkeyOf))
+      }),
+    used: (id, counter, at) =>
+      attempt(async () => {
+        await db.update(passkeys).set({ counter, usedAt: at }).where(eq(passkeys.id, id))
+        return ok(undefined)
+      }),
+    remove: (personId, id) =>
+      attempt(async () => {
+        const removed = await db
+          .delete(passkeys)
+          .where(and(eq(passkeys.id, id), eq(passkeys.personId, personId)))
+          .returning({ id: passkeys.id })
+        return ok(removed.length > 0)
+      }),
+  }
+}
+
+const stillServes = (hash: string, kinds: readonly SignInProof['kind'][], now: Date) =>
+  and(
+    eq(signInProofs.hash, hash),
+    inArray(signInProofs.kind, [...kinds]),
+    gt(signInProofs.expiresAt, now),
+  )
+
+const proofIn = ([row]: readonly (typeof signInProofs.$inferSelect)[]) =>
+  ok(row ? { ...row, kind: row.kind as SignInProof['kind'] } : null)
+
+function signInProofStore(db: SqliteDatabase): SignInProofStore {
+  return {
+    keep: (proof) =>
+      attempt(async () => {
+        await db.insert(signInProofs).values(proof)
+        return ok(undefined)
+      }),
+    read: (hash, kinds, now) =>
+      attempt(async () =>
+        proofIn(
+          await db
+            .select()
+            .from(signInProofs)
+            .where(stillServes(hash, kinds, now)),
+        ),
+      ),
+    take: (hash, kinds, now) =>
+      attempt(async () =>
+        proofIn(
+          await db
+            .delete(signInProofs)
+            .where(stillServes(hash, kinds, now))
+            .returning(),
+        ),
+      ),
+    forgetOf: (personId) =>
+      attempt(async () => {
+        await db.delete(signInProofs).where(eq(signInProofs.personId, personId))
+        return ok(undefined)
+      }),
+    forgetEnded: (now) =>
+      attempt(async () => {
+        await db.delete(signInProofs).where(lte(signInProofs.expiresAt, now))
+        return ok(undefined)
+      }),
+  }
+}
+
+function signInTryStore(db: SqliteDatabase): SignInTryStore {
+  return {
+    read: (key) =>
+      attempt(async () => {
+        const [row] = await db
+          .select({ count: signInTries.count, at: signInTries.at })
+          .from(signInTries)
+          .where(eq(signInTries.key, key))
+        return ok(row ?? null)
+      }),
+    count: (key, counted, next, at) =>
+      attempt(async () => {
+        const written =
+          counted === 0
+            ? await db
+                .insert(signInTries)
+                .values({ key, count: next, at })
+                .onConflictDoNothing()
+                .returning({ key: signInTries.key })
+            : await db
+                .update(signInTries)
+                .set({ count: next, at })
+                .where(and(eq(signInTries.key, key), eq(signInTries.count, counted)))
+                .returning({ key: signInTries.key })
+        return ok(written.length > 0)
+      }),
+    forget: (key) =>
+      attempt(async () => {
+        await db.delete(signInTries).where(eq(signInTries.key, key))
+        return ok(undefined)
+      }),
+    forgetBefore: (before) =>
+      attempt(async () => {
+        await db.delete(signInTries).where(lt(signInTries.at, before))
+        return ok(undefined)
+      }),
+  }
+}
+
+function scimUserStore(db: SqliteDatabase): ScimUserStore {
+  return {
+    put: ({ personId, userName, externalId }) =>
+      attempt(async () => {
+        const other = db
+          .select({ personId: scimUsers.personId })
+          .from(scimUsers)
+          .where(and(eq(scimUsers.userName, userName), ne(scimUsers.personId, personId)))
+        if ((await other).length > 0) return ok(false)
+        try {
+          await db
+            .insert(scimUsers)
+            .values({ personId, userName, externalId })
+            .onConflictDoUpdate({ target: scimUsers.personId, set: { userName, externalId } })
+        } catch (cause) {
+          // Another request gave the name in between.
+          if ((await other).length > 0) return ok(false)
+          throw cause
+        }
+        return ok(true)
+      }),
+    get: (personId) =>
+      attempt(async () => {
+        const [row] = await db.select().from(scimUsers).where(eq(scimUsers.personId, personId))
+        return ok(row ?? null)
+      }),
+    byExternalId: (externalId) =>
+      attempt(async () => {
+        const [row] = await db.select().from(scimUsers).where(eq(scimUsers.externalId, externalId))
+        return ok(row ?? null)
+      }),
+    list: (userName) =>
+      attempt(async () =>
+        ok(
+          await db
+            .select()
+            .from(scimUsers)
+            .where(userName === undefined ? undefined : eq(scimUsers.userName, userName))
+            .orderBy(asc(scimUsers.userName)),
+        ),
+      ),
+  }
+}
+
 /** Every store of the authentication module on SQLite. */
 export function sqliteAuthStores(db: SqliteDatabase): AuthStores {
   return {
@@ -663,5 +929,10 @@ export function sqliteAuthStores(db: SqliteDatabase): AuthStores {
     guests: guestStore(db),
     oauth: oauthStore(db),
     signUp: signUpStore(db),
+    passwords: passwordStore(db),
+    passkeys: passkeyStore(db),
+    proofs: signInProofStore(db),
+    tries: signInTryStore(db),
+    scimUsers: scimUserStore(db),
   }
 }

@@ -1,14 +1,10 @@
-// Signing in with the methods Wica's operator turned on (ADR 0016). A single-person instance has no
-// sign-in: the command line opens the interface already signed in (ADR 0003).
+// Coming in to Wica, by the one way its server chose (ADR 0081): Wica itself, with a passkey, a link
+// by email or a password, or the sign-in page of an SSO. A single-person instance has no sign-in:
+// the command line opens the interface already signed in (ADR 0003).
 
-import type {
-  ClientResult,
-  SignInMethods,
-  SignInMethodView,
-} from '@workers-intelligence-commons/wica-client'
-import { useSignInMethods, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import type { ClientResult, WayInView } from '@workers-intelligence-commons/wica-client'
+import { useWayIn, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import {
-  AccountField,
   Button,
   CurrentPasswordField,
   NewPasswordField,
@@ -16,11 +12,29 @@ import {
   Skeleton,
   TextInput,
 } from '@workers-intelligence-commons/components'
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
-import { StyleSheet } from 'react-native'
+import { useEffect, useState } from 'react'
+import { View } from 'react-native'
 import { useBusy } from '../ui/busy.ts'
 import { describe, SIGN_UP_CLOSED } from '../failures.ts'
-import { LinkButton, OutButton } from '../Link.tsx'
+import { OutButton } from '../Link.tsx'
+import {
+  emailWrong,
+  Form,
+  nameWrong,
+  newPasswordWrong,
+  PASSWORD_HINT,
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  useFields,
+  useFirstField,
+} from '../signing/form.tsx'
+import {
+  enterWithPasskey,
+  offerInField,
+  type PasskeyEnd,
+  passkeyUsedHere,
+  takesPasskeys,
+} from '../signing/passkeys.ts'
 import {
   Failure,
   Heading,
@@ -33,214 +47,295 @@ import {
   WicaMark,
 } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
-import { typesHere } from '../ui/pointer.ts'
-import { WebView } from '../ui/web.ts'
+import { cameIn } from './Arrival.tsx'
 
-/** What Wica's `?error=` after a failed sign-in through another site means. */
+/** What Wica's `?error=` after a failed sign-in through the SSO means. */
 const SIGN_IN_ERRORS: Record<string, string> = {
-  AccessDenied: 'The sign-in was refused.',
-  NotLinked: 'No account on this Wica uses this identity.',
-  // A link Wica emailed that no longer works.
-  INVALID_TOKEN:
-    'This link no longer works: it was used already, or it expired. Ask for a new one.',
-  TOKEN_EXPIRED: 'This link expired. Ask for a new one.',
-  EXPIRED_TOKEN: 'This link expired. Ask for a new one.',
-  // A first sign-in through another site, on a Wica that creates accounts on invitation.
+  AccessDenied: 'The sign-in was refused there. Try again, or ask whoever manages your accounts.',
+  FlowExpired: 'The sign-in took too long, or began in another browser. Start it again.',
+  ProofRefused: 'Wica could not check what came back from there. Start again.',
+  SsoUnreachable:
+    'The server that signs people in does not answer. Try again in a moment, or tell your administrator.',
+  StorageUnavailable: 'Wica could not do this right now. Try again in a moment.',
+  PersonDeactivated:
+    'This account has no access to this Wica any more. Ask an administrator of this Wica.',
   SignUpClosed: SIGN_UP_CLOSED,
   // The session ended while the person was on a page of the settings.
   SessionEnded: 'You were signed out. Sign in again to continue.',
 }
 
+type Wica = Extract<WayInView, { readonly way: 'wica' }>
+
 export function SignIn(props: { readonly error: string | null; readonly onSignedIn: () => void }) {
-  const read = useSignInMethods()
-  const methods: SignInMethods | null = read.state === 'ready' ? read.value : null
+  const read = useWayIn()
+  const client = useWicaClient()
+  const way = read.state === 'ready' ? read.value : null
   const failure = read.state === 'failed' ? describe(read.failure) : null
 
   return (
     <Standalone>
       <WicaMark height={56} />
-      <Heading>{methods?.mode === 'single-person' ? 'Open Wica' : 'Sign in'}</Heading>
+      <Heading>{way?.mode === 'single-person' ? 'Open Wica' : 'Sign in'}</Heading>
       {props.error ? (
         <Notice title={props.error === 'SessionEnded' ? 'sign in again' : 'the sign-in failed'}>
-          {SIGN_IN_ERRORS[props.error] ?? props.error}
+          {SIGN_IN_ERRORS[props.error] ?? 'The sign-in did not finish. Start it again.'}
         </Notice>
       ) : null}
       {failure ? <Unread onRetry={read.reload}>{failure}</Unread> : null}
-      {methods === null ? (
+      {way === null ? (
         failure ? null : (
-          <Skeleton lines={4} label="Loading the ways to sign in" />
+          <Skeleton lines={4} label="Loading the way to sign in" />
         )
-      ) : methods.mode === 'single-person' ? (
+      ) : way.mode === 'single-person' ? (
         <Notice title="this Wica is for one person">
           It has no sign-in: it opens signed in on the computer it runs on. On that computer, run{' '}
           <Ledger>wica</Ledger> and it opens this page for you.
         </Notice>
-      ) : methods.methods.length === 0 ? (
-        <Notice title="no way to sign in">
-          The administrators of this Wica turned on no way to sign in yet.
-        </Notice>
+      ) : way.way === 'sso' ? (
+        <>
+          <P>You sign in with your usual account, on {way.name}. You then come back here.</P>
+          <Row>
+            <OutButton
+              href={client.ssoAddress()}
+              look="primary"
+              label={`Continue to ${way.name}`}
+            />
+          </Row>
+        </>
       ) : (
-        methods.methods.map((method, i) => (
-          <Method
-            key={method.id}
-            method={method}
-            first={i === 0}
-            alone={methods.methods.length === 1}
-            onSignedIn={props.onSignedIn}
-          />
-        ))
+        <ByWica way={way} onSignedIn={props.onSignedIn} />
       )}
     </Standalone>
   )
 }
 
-type MethodProps = {
-  readonly method: SignInMethodView
-  /** The first way of the page, whose first field takes the cursor. */
-  readonly first: boolean
-  /** The only way of the page, which the page's own title already names. */
-  readonly alone: boolean
-  readonly onSignedIn: () => void
-}
+/** What the page shows under the passkey: one form at a time. */
+type Shown = 'link' | 'password' | 'new'
 
-function Method(props: MethodProps) {
-  const { method } = props
-  const client = useWicaClient()
-  if (method.flow === 'redirect')
-    return (
-      <OutButton
-        href={client.signInAddress(method.id)}
-        look="ink"
-        label={`Sign in with ${method.label}`}
-      />
-    )
-  if (method.flow === 'password') return <PasswordForm {...props} />
-  return <AccountsForm {...props} />
-}
-
-/**
- * What each field of a form lacks, by its name, said under the field itself: `check` takes what is
- * wrong now, moves the cursor to the first such field and answers whether nothing is.
- */
-function useFields() {
-  const [wrong, setWrong] = useState<Readonly<Record<string, string>>>({})
-  const box = useRef<HTMLElement>(null)
-  const check = (found: Readonly<Record<string, string | null>>) => {
-    const left = Object.fromEntries(
-      Object.entries(found).filter((entry): entry is [string, string] => entry[1] !== null),
-    )
-    setWrong(left)
-    if (Object.keys(left).length === 0) return true
-    requestAnimationFrame(() =>
-      box.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-    )
-    return false
-  }
-  /** Writing in a field takes its message away. */
-  const mend = (name: string) =>
-    setWrong((now) => Object.fromEntries(Object.entries(now).filter(([key]) => key !== name)))
-  return { box, wrong, check, mend, clear: () => setWrong({}) }
-}
-
-/** The cursor goes to the first field of `box` as the form appears, where a keyboard is at hand. */
-function useFirstField(box: RefObject<HTMLElement | null>, on: boolean, form: string) {
-  useEffect(() => {
-    if (!on || !typesHere()) return
-    box.current?.querySelector<HTMLElement>('input')?.focus()
-  }, [box, on, form])
-}
-
-const emailWrong = (email: string) =>
-  email.trim() === ''
-    ? 'Write your email address.'
-    : /^[^\s@]+@[^\s@]+$/u.test(email.trim())
-      ? null
-      : 'This is not a whole address, such as ada@example.org.'
-
-const passwordWrong = (password: string, chosen: boolean) =>
-  password === ''
-    ? chosen
-      ? 'Choose a password.'
-      : 'Write your password.'
-    : chosen && password.length < 10
-      ? 'Use at least 10 characters.'
-      : null
-
-/** Why a request of a sign-in form failed, from the status of Wica's answer. */
-const REFUSALS: Record<number, string> = {
-  401: 'Wrong identifier or password.',
-  403: 'Confirm your address first: Wica sent you a new link to confirm it.',
-  503: 'Wica could not send the email. Try again in a moment.',
-}
-
-/**
- * Runs the requests of a sign-in form and says why one failed. By default a success signs in;
- * `then` says what a success means instead, such as an email that was sent.
- */
-function useSignIn(onSignedIn: () => void) {
-  const busy = useBusy()
-  const [failure, setFailure] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const run = (attempt: () => ClientResult<unknown>, then: string | null = null, key = 'sign-in') =>
-    busy.run(key, async () => {
-      setFailure(null)
-      setNotice(null)
-      const result = await attempt()
-      if (result.ok) return then === null ? onSignedIn() : setNotice(then)
-      const refusal =
-        result.failure._tag === 'UnexpectedResponse' ? REFUSALS[result.failure.status] : undefined
-      setFailure(refusal ?? describe(result.failure))
-    })
-  const clear = () => {
-    setFailure(null)
-    setNotice(null)
-  }
-  return { busy, failure, notice, run, clear }
-}
-
-/** The fields of one way to sign in, one under the other. */
-function Form(props: {
-  readonly box: RefObject<HTMLElement | null>
-  readonly children: ReactNode
-}) {
+function ByWica(props: { readonly way: Wica; readonly onSignedIn: () => void }) {
+  const { way, onSignedIn } = props
+  const [shown, setShown] = useState<Shown>(way.emailLinks ? 'link' : 'password')
+  const [email, setEmail] = useState('')
+  const passkeys = way.passkeys && takesPasskeys()
+  // Known once: using a passkey here must not move the button under the person's hand.
+  const [here] = useState(() => passkeys && passkeyUsedHere())
+  const passkey = usePasskey(passkeys, onSignedIn)
+  const form = { email, setEmail, leads: !here, passkeys, onSignedIn }
   return (
-    <WebView ref={props.box as never} style={styles.form}>
-      {props.children}
-    </WebView>
+    <View style={{ gap: space[6] }}>
+      {here ? (
+        <View style={{ gap: space[3] }}>
+          <Row>
+            <Button
+              variant="primary"
+              busy={passkey.busy}
+              onClick={passkey.enter}
+              label="Use your passkey"
+            />
+          </Row>
+          <Failure>{passkey.failure}</Failure>
+          <P>Or come in another way:</P>
+        </View>
+      ) : null}
+      {shown === 'link' ? (
+        <LinkForm {...form} onPassword={() => setShown('password')} />
+      ) : shown === 'password' ? (
+        <PasswordForm
+          {...form}
+          emailLinks={way.emailLinks}
+          onOther={() => setShown(way.emailLinks ? 'link' : 'new')}
+        />
+      ) : (
+        <NewAccountForm {...form} onKnown={() => setShown('password')} />
+      )}
+      {passkeys && !here && shown !== 'new' ? (
+        <View style={{ gap: space[3] }}>
+          <P>Did you save a passkey, on this device or on your phone? It brings you in at once.</P>
+          <Failure>{passkey.failure}</Failure>
+          <Row>
+            <Button busy={passkey.busy} onClick={passkey.enter} label="Use a passkey" />
+          </Row>
+        </View>
+      ) : null}
+    </View>
   )
 }
 
-function PasswordForm(props: MethodProps) {
+/** The button that uses a passkey, and those the browser offers in the field for the address. */
+function usePasskey(on: boolean, onSignedIn: () => void) {
   const client = useWicaClient()
-  const { busy, failure, run } = useSignIn(props.onSignedIn)
-  const [username, setUsername] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  /** Changes once the button was used, which ended the offer in the field: it is made again. */
+  const [round, setRound] = useState(0)
+  const ended = (end: PasskeyEnd, pressed: boolean) => {
+    if (end.state === 'done') return onSignedIn()
+    setBusy(false)
+    if (end.state === 'failed')
+      setFailure(
+        end.failure._tag === 'NotFound'
+          ? 'No account here has this passkey any more. Come in another way.'
+          : describe(end.failure),
+      )
+    else if (pressed) setFailure('No passkey was used. Try again, or come in another way.')
+  }
+  useEffect(() => {
+    if (!on) return
+    return offerInField(client, (end) => ended(end, false))
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, on, round])
+  const enter = () => {
+    if (busy) return
+    setBusy(true)
+    setFailure(null)
+    void enterWithPasskey(client).then((end) => {
+      ended(end, true)
+      setRound((now) => now + 1)
+    })
+  }
+  return { busy, failure, enter }
+}
+
+type FormProps = {
+  readonly email: string
+  readonly setEmail: (email: string) => void
+  /** The form is what the page leads to; it is not where a passkey comes first. */
+  readonly leads: boolean
+  readonly passkeys: boolean
+  readonly onSignedIn: () => void
+}
+
+/** Runs the requests of a form, one at a time, and says why one failed. */
+function useAttempt() {
+  const busy = useBusy()
+  const [failure, setFailure] = useState<string | null>(null)
+  const run = (attempt: () => ClientResult<unknown>, then: () => void) =>
+    busy.run('form', async () => {
+      setFailure(null)
+      const result = await attempt()
+      if (result.ok) then()
+      else setFailure(describe(result.failure))
+    })
+  return { busy, failure, run }
+}
+
+/** The field for the address, in which a browser also offers the passkeys it has here. */
+function EmailField(props: {
+  readonly form: FormProps
+  readonly fields: ReturnType<typeof useFields>
+  readonly hint?: string
+  readonly onEnter?: () => void
+}) {
+  const { form, fields } = props
+  return (
+    <TextInput
+      type="email"
+      name="username"
+      autoComplete={form.passkeys ? 'username webauthn' : 'username'}
+      autoCapitalize="none"
+      spellCheck={false}
+      label="Your email address"
+      {...(props.hint ? { hint: props.hint } : {})}
+      value={form.email}
+      error={fields.wrong.email}
+      onChange={(e) => {
+        fields.mend('email')
+        form.setEmail(e.target.value)
+      }}
+      required
+      {...(props.onEnter ? submitOnEnter(props.onEnter) : {})}
+    />
+  )
+}
+
+/** New here or not, an address is enough: Wica emails a link that lets its owner in. */
+function LinkForm(props: FormProps & { readonly onPassword: () => void }) {
+  const client = useWicaClient()
+  const { busy, failure, run } = useAttempt()
+  const [sentTo, setSentTo] = useState<string | null>(null)
+  const fields = useFields()
+  useFirstField(fields.box, props.leads && sentTo === null, 'link')
+  const send = () => {
+    if (busy.any || !fields.check({ email: emailWrong(props.email) })) return
+    const address = props.email.trim()
+    void run(
+      () => client.sendLink(address),
+      () => setSentTo(address),
+    )
+  }
+  if (sentTo !== null)
+    return (
+      <Form box={fields.box}>
+        <View role="status" style={{ gap: space[3] }}>
+          <Heading level={2}>Look at your emails</Heading>
+          <P>
+            If {sentTo} can come in here, a link is on its way to it. Open it on the device you want
+            to use: it brings you in. It works once, for 30 minutes.
+          </P>
+          <P>Nothing after a minute? Look among the junk mail, or check the address.</P>
+        </View>
+        <Failure>{failure}</Failure>
+        <Row>
+          <Button busy={busy.any} onClick={send} label="Send it again" />
+          <Button variant="quiet" onClick={() => setSentTo(null)} label="Change the address" />
+        </Row>
+      </Form>
+    )
+  return (
+    <Form box={fields.box}>
+      <EmailField
+        form={props}
+        fields={fields}
+        hint="Wica emails you a link that brings you in, also if you are new here."
+        onEnter={send}
+      />
+      <Failure>{failure}</Failure>
+      <Row>
+        <Button
+          variant={props.leads ? 'primary' : 'ink'}
+          busy={busy.any}
+          onClick={send}
+          label="Email me a link"
+        />
+        <Button variant="quiet" onClick={props.onPassword} label="Use a password" />
+      </Row>
+    </Form>
+  )
+}
+
+function PasswordForm(
+  props: FormProps & { readonly emailLinks: boolean; readonly onOther: () => void },
+) {
+  const client = useWicaClient()
+  const { busy, failure, run } = useAttempt()
   const [password, setPassword] = useState('')
   const fields = useFields()
-  useFirstField(fields.box, props.first, 'password')
+  useFirstField(fields.box, props.leads, 'password')
   const submit = () => {
     if (busy.any) return
     const whole = fields.check({
-      username: username.trim() === '' ? 'Write your username.' : null,
-      password: passwordWrong(password, false),
+      email: emailWrong(props.email),
+      password: password === '' ? 'Write your password.' : null,
     })
-    if (whole) void run(() => client.signInWithPassword(props.method.id, username, password))
+    if (!whole) return
+    void run(
+      () => client.enterByPassword(props.email.trim(), password),
+      () => {
+        cameIn()
+        props.onSignedIn()
+      },
+    )
   }
   return (
     <Form box={fields.box}>
-      {props.alone ? null : <Heading level={2}>{props.method.label}</Heading>}
-      <AccountField
-        type="text"
-        label="Username"
-        value={username}
-        error={fields.wrong.username}
-        onChange={(e) => {
-          fields.mend('username')
-          setUsername(e.target.value)
-        }}
-        required
-      />
+      <EmailField form={props} fields={fields} />
       <CurrentPasswordField
         label="Password"
+        hint={
+          props.emailLinks
+            ? 'Forgotten, or none yet? Have a link emailed instead.'
+            : 'Forgotten? An administrator of this Wica can give you a link that brings you in.'
+        }
         value={password}
         error={fields.wrong.password}
         onChange={(e) => {
@@ -252,275 +347,96 @@ function PasswordForm(props: MethodProps) {
       />
       <Failure>{failure}</Failure>
       <Row>
-        <Button variant="primary" busy={busy.any} onClick={submit} label="Sign in" />
-      </Row>
-    </Form>
-  )
-}
-
-function AccountsForm(props: MethodProps) {
-  const client = useWicaClient()
-  const { method } = props
-  const { busy, failure, notice, run, clear } = useSignIn(props.onSignedIn)
-  const [creating, setCreating] = useState(false)
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const fields = useFields()
-  // Back on signing in, the cursor is in the first field again, as it is in the new account's.
-  useFirstField(fields.box, props.first || creating, creating ? 'new' : 'known')
-  const submit = () => {
-    if (busy.any) return
-    const whole = fields.check({
-      ...(creating ? { name: name.trim() === '' ? 'Write the name people call you.' : null } : {}),
-      email: emailWrong(email),
-      password: passwordWrong(password, creating),
-    })
-    if (!whole) return
-    void run(
-      () =>
-        creating
-          ? client.signUpWithEmail(method.id, name, email, password)
-          : client.signInWithEmail(method.id, email, password),
-      // With email, a new account signs in from the link that confirms its address.
-      creating && method.emailLinks
-        ? `Wica sent a link to ${email}. Open it to confirm your address and sign in.`
-        : null,
-    )
-  }
-  /** Runs `ask` with the address typed, or says that it is missing. */
-  const byEmail = (ask: () => void) => () => {
-    if (busy.any || !fields.check({ email: emailWrong(email) })) return
-    ask()
-  }
-  const sendLink = byEmail(
-    () =>
-      void run(
-        () => client.sendSignInLink(method.id, email.trim()),
-        `Wica sent a sign-in link to ${email.trim()}. It works for five minutes.`,
-        'link',
-      ),
-  )
-  const forgot = byEmail(
-    () =>
-      void run(
-        () => client.requestPasswordReset(method.id, email.trim()),
-        `If an account uses ${email.trim()}, Wica sent it a link to choose a new password.`,
-        'forgot',
-      ),
-  )
-  return (
-    <Form box={fields.box}>
-      {creating || !props.alone ? (
-        <Heading level={2}>{creating ? 'Create an account' : props.method.label}</Heading>
-      ) : null}
-      {creating ? (
-        <P>
-          Some Wicas create accounts on invitation only. If yours does, use the address that was
-          invited, or ask its administrator to invite you.
-        </P>
-      ) : null}
-      {creating ? (
-        <TextInput
-          label="Your name"
-          value={name}
-          error={fields.wrong.name}
-          onChange={(e) => {
-            fields.mend('name')
-            setName(e.target.value)
-          }}
-          required
-        />
-      ) : null}
-      <AccountField
-        type="email"
-        creating={creating}
-        label="Email"
-        value={email}
-        error={fields.wrong.email}
-        onChange={(e) => {
-          fields.mend('email')
-          setEmail(e.target.value)
-        }}
-        required
-      />
-      {creating ? (
-        <NewPasswordField
-          label="Password"
-          hint="At least 10 characters."
-          minLength={10}
-          maxLength={128}
-          value={password}
-          error={fields.wrong.password}
-          onChange={(e) => {
-            fields.mend('password')
-            setPassword(e.target.value)
-          }}
-          required
-          {...submitOnEnter(submit)}
-        />
-      ) : (
-        <CurrentPasswordField
-          label="Password"
-          value={password}
-          error={fields.wrong.password}
-          onChange={(e) => {
-            fields.mend('password')
-            setPassword(e.target.value)
-          }}
-          required
-          {...submitOnEnter(submit)}
-        />
-      )}
-      <Failure>{failure}</Failure>
-      {notice ? (
-        <WebView role="status">
-          <P>{notice}</P>
-        </WebView>
-      ) : null}
-      <Row>
         <Button
-          variant="primary"
-          busy={busy.on('sign-in')}
-          disabled={busy.any}
+          variant={props.leads ? 'primary' : 'ink'}
+          busy={busy.any}
           onClick={submit}
-          label={creating ? 'Create the account' : 'Sign in'}
+          label="Sign in"
         />
         <Button
           variant="quiet"
           disabled={busy.any}
-          onClick={() => {
-            clear()
-            fields.clear()
-            setCreating((c) => !c)
-          }}
-          label={creating ? 'I have an account' : 'Create an account'}
+          onClick={props.onOther}
+          label={props.emailLinks ? 'Email me a link' : 'Create an account'}
         />
       </Row>
-      {method.emailLinks && !creating ? (
-        <Row>
-          <Button
-            variant="quiet"
-            busy={busy.on('link')}
-            disabled={busy.any}
-            onClick={sendLink}
-            label="Email a sign-in link"
-          />
-          <Button
-            variant="quiet"
-            busy={busy.on('forgot')}
-            disabled={busy.any}
-            onClick={forgot}
-            label="I forgot my password"
-          />
-        </Row>
-      ) : null}
     </Form>
   )
 }
 
-/**
- * The choice of a new password, from the link Wica emailed (`/reset-password?token=`). The
- * account's sessions end, so the person then signs in with the new password.
- */
-export function ResetPassword(props: { readonly token: string }) {
+/** A new account, on a Wica that sends no email: the person chooses a password. */
+function NewAccountForm(props: FormProps & { readonly onKnown: () => void }) {
   const client = useWicaClient()
-  const read = useSignInMethods()
+  const { busy, failure, run } = useAttempt()
+  const [name, setName] = useState('')
   const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
-  const [expired, setExpired] = useState(false)
-  const [done, setDone] = useState(false)
   const fields = useFields()
-  const methodId =
-    read.state === 'ready'
-      ? (read.value.methods.find((m) => m.flow === 'accounts' && m.emailLinks)?.id ?? null)
-      : null
-  useFirstField(fields.box, methodId !== null, 'reset')
+  useFirstField(fields.box, true, 'new')
   const submit = () => {
-    if (methodId === null || busy) return
-    if (!fields.check({ password: passwordWrong(password, true) })) return
-    setBusy(true)
-    setFailure(null)
-    void client.resetPassword(methodId, props.token, password).then((reset) => {
-      setBusy(false)
-      if (reset.ok) return setDone(true)
-      if (reset.failure._tag === 'UnexpectedResponse' && reset.failure.status === 400)
-        return setExpired(true)
-      setFailure(describe(reset.failure))
+    if (busy.any) return
+    const whole = fields.check({
+      name: nameWrong(name),
+      email: emailWrong(props.email),
+      password: newPasswordWrong(password),
     })
+    if (!whole) return
+    void run(
+      () => client.createAccount(name.trim(), props.email.trim(), password),
+      () => {
+        cameIn()
+        props.onSignedIn()
+      },
+    )
   }
-  /** What ends the page before the form: the link is done for, or this Wica cannot reset one. */
-  const ended = expired
-    ? {
-        title: 'This link no longer works',
-        text: 'It was used already, or it expired. On the sign-in page, write your address and press “I forgot my password” to get a new one.',
-      }
-    : read.state === 'ready' && methodId === null
-      ? {
-          title: 'No new password from here',
-          text: 'This Wica sends no email, so it cannot change a forgotten password. Ask its administrator to help you back in.',
-        }
-      : null
-  const toSignIn = (
-    <LinkButton look="quiet" to={{ page: 'sign-in', error: null }} label="Back to sign-in" />
-  )
   return (
-    <Standalone>
-      <WicaMark height={56} />
-      <Heading>{ended?.title ?? 'Choose a new password'}</Heading>
-      {done ? (
-        <>
-          <Notice title="your password changed">
-            You were signed out everywhere. Sign in with your new password.
-          </Notice>
-          <Row>
-            <LinkButton look="primary" to={{ page: 'sign-in', error: null }} label="Sign in" />
-          </Row>
-        </>
-      ) : ended !== null ? (
-        <>
-          <P>{ended.text}</P>
-          <Row>
-            <LinkButton
-              look="primary"
-              to={{ page: 'sign-in', error: null }}
-              label="Go to sign-in"
-            />
-          </Row>
-        </>
-      ) : read.state === 'loading' ? (
-        <Skeleton lines={3} label="Loading the form" />
-      ) : read.state === 'failed' ? (
-        <>
-          <Unread onRetry={read.reload}>{describe(read.failure)}</Unread>
-          <Row>{toSignIn}</Row>
-        </>
-      ) : (
-        <Form box={fields.box}>
-          <NewPasswordField
-            label="New password"
-            hint="At least 10 characters."
-            minLength={10}
-            maxLength={128}
-            value={password}
-            error={fields.wrong.password}
-            onChange={(e) => {
-              fields.mend('password')
-              setPassword(e.target.value)
-            }}
-            required
-            {...submitOnEnter(submit)}
-          />
-          <Failure>{failure}</Failure>
-          <Row>
-            <Button variant="primary" busy={busy} onClick={submit} label="Change the password" />
-            {toSignIn}
-          </Row>
-        </Form>
-      )}
-    </Standalone>
+    <Form box={fields.box}>
+      <Heading level={2}>Create an account</Heading>
+      <P>
+        Some Wicas create accounts on invitation only. If yours does, use the address that was
+        invited, or ask its administrator to invite you.
+      </P>
+      <TextInput
+        label="Your name"
+        autoComplete="name"
+        value={name}
+        error={fields.wrong.name}
+        onChange={(e) => {
+          fields.mend('name')
+          setName(e.target.value)
+        }}
+        maxLength={100}
+        required
+      />
+      <EmailField form={{ ...props, passkeys: false }} fields={fields} />
+      <NewPasswordField
+        label="Password"
+        hint={PASSWORD_HINT}
+        minLength={PASSWORD_MIN}
+        maxLength={PASSWORD_MAX}
+        value={password}
+        error={fields.wrong.password}
+        onChange={(e) => {
+          fields.mend('password')
+          setPassword(e.target.value)
+        }}
+        required
+        {...submitOnEnter(submit)}
+      />
+      <Failure>{failure}</Failure>
+      <Row>
+        <Button
+          variant={props.leads ? 'primary' : 'ink'}
+          busy={busy.any}
+          onClick={submit}
+          label="Create the account"
+        />
+        <Button
+          variant="quiet"
+          disabled={busy.any}
+          onClick={props.onKnown}
+          label="I have an account"
+        />
+      </Row>
+    </Form>
   )
 }
-
-const styles = StyleSheet.create({ form: { gap: space[3] } })

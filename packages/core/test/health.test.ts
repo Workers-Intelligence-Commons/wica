@@ -3,13 +3,14 @@ import { healthStoreConformance } from '../src/health/conformance.ts'
 import { createWica } from '../src/wica.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
 import { databases } from './storage.ts'
+import { closed } from './auth/fake-sign-in.ts'
 
 /** The version the repository's package.json sets, which every built Wica reports. */
 const { version } = (await Bun.file(new URL('../../../package.json', import.meta.url)).json()) as {
   version: string
 }
 
-const auth = { mode: { kind: 'sign-in', methods: [] } } as const
+const auth = { mode: { kind: 'sign-in', signIn: closed } } as const
 
 healthStoreConformance(databases)
 

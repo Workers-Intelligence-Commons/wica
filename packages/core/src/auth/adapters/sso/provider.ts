@@ -1,0 +1,266 @@
+import { createRemoteJWKSet, customFetch, type JWTPayload, jwtVerify } from 'jose'
+import { type OAuthMaterial, RefreshRefused } from '../../../secrets/port.ts'
+import { pkceChallenge } from '../../tokens.ts'
+
+// One OpenID Connect provider, reached as the OpenID Connect Core and Discovery documents say, with
+// the protections of RFC 9700: the authorization code with PKCE, a state and a nonce, and the
+// issuer checked at every place it is named. Nothing here belongs to one provider.
+
+export type SsoSettings = {
+  /** The issuer: the address its discovery document stands under. */
+  readonly url: string
+  readonly clientId: string
+  readonly clientSecret: string
+}
+
+/** What the browser keeps between the start of a sign-in and its end. */
+export type Flow = { readonly state: string; readonly nonce: string; readonly verifier: string }
+
+/** Who the SSO says someone is. */
+export type Proved = {
+  readonly subject: string
+  readonly name: string | null
+  /** Their address, when the SSO says it confirmed it. */
+  readonly email: string | null
+  /** What asks the SSO again whether they still have access; `null` when it gave nothing for it. */
+  readonly tokens: OAuthMaterial | null
+}
+
+/** The SSO did not answer, or not what it should: it says nothing about anyone. */
+export class SsoUnreachable extends Error {}
+
+const TIMEOUT_MS = 10_000
+const DISCOVERY_KEPT_MS = 60 * 60_000
+/** Signatures only the provider can make: none made with a secret Wica shares. */
+const ALGORITHMS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'EdDSA']
+
+type Metadata = {
+  readonly issuer: string
+  readonly authorization_endpoint: string
+  readonly token_endpoint: string
+  readonly jwks_uri: string
+  readonly userinfo_endpoint?: string
+  readonly scopes_supported?: readonly string[]
+  readonly token_endpoint_auth_methods_supported?: readonly string[]
+  readonly authorization_response_iss_parameter_supported?: boolean
+}
+
+type Tokens = {
+  readonly id_token?: unknown
+  readonly access_token?: unknown
+  readonly refresh_token?: unknown
+}
+
+const bare = (url: string) => url.replace(/\/+$/u, '')
+const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null)
+const formEncoded = (value: string) => new URLSearchParams([['', value]]).toString().slice(1)
+
+const read = async (response: Response): Promise<Record<string, unknown>> => {
+  const body = (await response.json().catch(() => null)) as unknown
+  if (typeof body !== 'object' || body === null)
+    throw new SsoUnreachable('the SSO answered no JSON')
+  return body as Record<string, unknown>
+}
+
+const materialOf = (tokens: Tokens, refreshToken: string | null): OAuthMaterial | null => {
+  const accessToken = text(tokens.access_token)
+  return refreshToken === null || accessToken === null
+    ? null
+    : // It is asked again each time it is used: the answer is what matters, not the token.
+      { kind: 'oauth', accessToken, refreshToken, expiresAt: new Date(0) }
+}
+
+export function ssoProvider(
+  settings: SsoSettings,
+  options: { readonly fetch: typeof fetch; readonly now: () => Date },
+) {
+  const { clientId, clientSecret } = settings
+  // A Worker's own `fetch` runs only when it is called alone.
+  const { fetch: ask, now } = options
+  const url = bare(settings.url)
+  let found: { readonly metadata: Metadata; readonly at: number } | null = null
+  let keys: { readonly uri: string; readonly get: ReturnType<typeof createRemoteJWKSet> } | null =
+    null
+
+  /** Asks the SSO; a request it does not answer throws `SsoUnreachable`. */
+  const send = async (to: string, init: RequestInit = {}): Promise<Response> => {
+    try {
+      // A provider answers at the address it names, so no answer sends the secret elsewhere.
+      return await ask(to, {
+        ...init,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      })
+    } catch (cause) {
+      throw new SsoUnreachable(`${new URL(to).host} did not answer`, { cause })
+    }
+  }
+  async function discover(): Promise<Metadata> {
+    const at = now().getTime()
+    if (found !== null && at - found.at < DISCOVERY_KEPT_MS) return found.metadata
+    const response = await send(`${url}/.well-known/openid-configuration`)
+    if (!response.ok) throw new SsoUnreachable(`the SSO describes itself with ${response.status}`)
+    const metadata = (await read(response)) as Partial<Metadata>
+    if (bare(metadata.issuer ?? '') !== url)
+      throw new SsoUnreachable(`the SSO calls itself ${metadata.issuer}, not ${url}`)
+    for (const name of ['authorization_endpoint', 'token_endpoint', 'jwks_uri'] as const)
+      if (!URL.canParse(metadata[name] ?? ''))
+        throw new SsoUnreachable(`the SSO describes no ${name}`)
+    found = { metadata: metadata as Metadata, at }
+    return found.metadata
+  }
+
+  /** Asks the token endpoint, as the client. */
+  async function token(grant: Record<string, string>): Promise<Response> {
+    const { token_endpoint, token_endpoint_auth_methods_supported: ways } = await discover()
+    // The document leaves out what it does not say, and `client_secret_basic` is then what it means.
+    const basic = ways === undefined || ways.includes('client_secret_basic')
+    return send(token_endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        accept: 'application/json',
+        ...(basic
+          ? {
+              authorization: `Basic ${btoa(`${formEncoded(clientId)}:${formEncoded(clientSecret)}`)}`,
+            }
+          : {}),
+      },
+      body: new URLSearchParams({
+        ...grant,
+        ...(basic ? {} : { client_id: clientId, client_secret: clientSecret }),
+      }).toString(),
+    })
+  }
+
+  /** The claims of an ID token the SSO signed for this client. */
+  async function claimsOf(idToken: string): Promise<JWTPayload> {
+    const { issuer, jwks_uri } = await discover()
+    if (keys?.uri !== jwks_uri)
+      keys = {
+        uri: jwks_uri,
+        get: createRemoteJWKSet(new URL(jwks_uri), {
+          [customFetch]: (to, init) => ask(to, init),
+          timeoutDuration: TIMEOUT_MS,
+        }),
+      }
+    const { payload } = await jwtVerify(idToken, keys.get, {
+      issuer,
+      audience: clientId,
+      algorithms: ALGORITHMS,
+      clockTolerance: 60,
+      currentDate: now(),
+      requiredClaims: ['sub', 'exp', 'iat'],
+    })
+    const shared = Array.isArray(payload.aud) && payload.aud.length > 1
+    if ((shared || payload.azp !== undefined) && payload.azp !== clientId)
+      throw new Error('the ID token was given to another client')
+    return payload
+  }
+  const offline = (metadata: Metadata) =>
+    metadata.scopes_supported?.includes('offline_access') === true
+
+  return {
+    /** The address to send the browser to. */
+    async start(flow: Flow, redirectUri: string): Promise<string> {
+      const metadata = await discover()
+      const to = new URL(metadata.authorization_endpoint)
+      const asked = {
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        scope: [
+          'openid',
+          'profile',
+          'email',
+          ...(offline(metadata) ? ['offline_access'] : []),
+        ].join(' '),
+        state: flow.state,
+        nonce: flow.nonce,
+        code_challenge: await pkceChallenge(flow.verifier),
+        code_challenge_method: 'S256',
+      }
+      for (const [name, value] of Object.entries(asked)) to.searchParams.set(name, value)
+      return to.href
+    },
+
+    /** Whom the SSO sent back with `answer`; throws when the answer proves nobody. */
+    async finish(answer: URLSearchParams, flow: Flow, redirectUri: string): Promise<Proved> {
+      const metadata = await discover()
+      const iss = answer.get('iss')
+      if (
+        iss === null
+          ? metadata.authorization_response_iss_parameter_supported
+          : iss !== metadata.issuer
+      )
+        throw new Error('the answer comes from another provider')
+      const code = answer.get('code')
+      if (!code) throw new Error(`the SSO gave no code: ${answer.get('error') ?? ''}`)
+      const response = await token({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: flow.verifier,
+      })
+      if (response.status >= 500) throw new SsoUnreachable(`the SSO answered ${response.status}`)
+      const tokens = (await read(response)) as Tokens & { readonly error?: unknown }
+      if (!response.ok) throw new Error(`the SSO refused the code: ${text(tokens.error) ?? ''}`)
+      const idToken = text(tokens.id_token)
+      if (idToken === null) throw new Error('the SSO gave no ID token')
+      const claims = await claimsOf(idToken)
+      if (claims.nonce !== flow.nonce) throw new Error('the ID token answers another sign-in')
+      const subject = String(claims.sub)
+      const said: Record<string, unknown>[] = [claims]
+      const accessToken = text(tokens.access_token)
+      const whole = text(claims.name) && text(claims.email) && claims.email_verified !== undefined
+      if (!whole && metadata.userinfo_endpoint && accessToken !== null) {
+        const info = await send(metadata.userinfo_endpoint, {
+          headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' },
+        })
+        // Without it the person still comes in, with what the ID token says.
+        const more = info.ok ? await read(info) : null
+        // Another subject would lend someone else's name and address.
+        if (more !== null && more.sub === subject) said.push(more)
+      }
+      const first = (name: string) =>
+        said.map((it) => text(it[name])).find((it) => it !== null) ?? null
+      // An address and whether it is confirmed are read from the same place.
+      const confirmed = said.find(
+        (it) =>
+          text(it.email) !== null && (it.email_verified === true || it.email_verified === 'true'),
+      )
+      return {
+        subject,
+        name: first('name') ?? first('preferred_username') ?? first('email'),
+        email: text(confirmed?.email)?.toLowerCase() ?? null,
+        // One that ends with the sign-in at the SSO would tell that the person signed out there,
+        // not that they left.
+        tokens: offline(metadata) ? materialOf(tokens, text(tokens.refresh_token)) : null,
+      }
+    },
+
+    /**
+     * Asks whether `subject` still has access. Throws `RefreshRefused` when the SSO says no, and
+     * anything else when it says nothing: a client it no longer takes is no word about a person.
+     */
+    async again(current: OAuthMaterial, subject: string): Promise<OAuthMaterial> {
+      if (current.refreshToken === null) throw new Error('there is nothing to ask with')
+      const response = await token({
+        grant_type: 'refresh_token',
+        refresh_token: current.refreshToken,
+      })
+      const tokens = (await read(response)) as Tokens & { readonly error?: unknown }
+      if (!response.ok) {
+        if (response.status < 500 && tokens.error === 'invalid_grant')
+          throw new RefreshRefused('the SSO refuses this person')
+        throw new SsoUnreachable(`the SSO answered ${response.status}`)
+      }
+      const idToken = text(tokens.id_token)
+      if (idToken !== null && (await claimsOf(idToken)).sub !== subject)
+        throw new Error('the SSO answered for someone else')
+      const next = materialOf(tokens, text(tokens.refresh_token) ?? current.refreshToken)
+      if (next === null) throw new SsoUnreachable('the SSO gave no token')
+      return next
+    },
+  }
+}

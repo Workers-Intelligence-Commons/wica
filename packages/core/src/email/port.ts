@@ -1,6 +1,6 @@
-// Sending email (ADR 0021): Wica's sign-in links, address confirmations, password resets and
-// email notifications all leave through one sender, which an administrator sets. Each provider is an
-// adapter: SMTP, Cloudflare's email service, and any other provider later.
+// Sending email (ADR 0021): Wica's sign-in links, address confirmations, word of a password or a
+// passkey that changed, and notifications all leave through one sender, which an administrator sets.
+// Each provider is an adapter: SMTP, Cloudflare's email service, and any other provider later.
 
 import type { Result } from '../result.ts'
 
