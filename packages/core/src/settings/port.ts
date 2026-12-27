@@ -127,6 +127,17 @@ export type FilesSetting = {
   readonly since: string
   /** Why the last work on the files' places failed; `null` when it did not. */
   readonly problem: string | null
+  /** How many files no server found whole in the place they are to be copied from. */
+  readonly missing: number
+  /** An administrator agreed to change place without the files that are missing. */
+  readonly without: boolean
+  /**
+   * The key of a small object that the server which began the change put in the next place: a
+   * server that does not find it there reaches another place under the same name.
+   */
+  readonly witness: string | null
+  /** Why Wica itself gave up the last change, told until the next one; `null` when it did not. */
+  readonly gaveUp: string | null
 }
 
 /** Every setting of the instance, with what applies where nobody set anything. */
@@ -151,7 +162,10 @@ export type SettingFailure =
 
 /** The settings as every part of Wica reads them while it runs. */
 export interface InstanceSettings {
-  /** What was last read, which is never older than `refresh` allows. */
+  /**
+   * What was last read, which is never older than `refresh` allows. A secret that no master key
+   * opens any more is an empty text: the setting stays, and needs that secret again.
+   */
   current(): Settings
   /**
    * Reads the settings again when they were read more than a few seconds ago, so that a change made
@@ -159,6 +173,8 @@ export interface InstanceSettings {
    * storage does not answer, the last settings stay.
    */
   refresh(): Promise<void>
+  /** Reads the settings now, for an administrator, who sees what was saved through any server. */
+  reload(): Promise<Result<void, StorageUnavailable>>
   /**
    * Changes a setting from what the storage holds now, its secrets apart from the rest. It applies
    * here at once. `undefined` from `change` leaves everything as it is, and `null` removes a setting
@@ -192,6 +208,17 @@ export type ClientVendor = {
   readonly opens: readonly string[]
 }
 
+/** The files that only the place left has, and those that are still being sent there. */
+export type FilesLeft = { readonly alone: number; readonly arriving: number }
+
+/** What a trial of a place showed. */
+export type PlaceProof = {
+  /** The key of the object left there; `null` when the place is one Wica already uses. */
+  readonly witness: string | null
+  /** The name of the place it is, when Wica already uses it. */
+  readonly same: string | null
+}
+
 /** How far the copy of the files went. */
 export type FilesHeld = { readonly total: number; readonly copied: number }
 
@@ -222,7 +249,6 @@ export type SettingAdministration = {
     model(setting: ModelSetting): Promise<Trial>
     email(setting: EmailSetting): Promise<Trial>
     search(setting: SearchSetting): Promise<Trial>
-    files(setting: S3Setting): Promise<Trial>
     /** Tries the place the files are in now. */
     place(place: string): Promise<Trial>
   }
@@ -230,10 +256,31 @@ export type SettingAdministration = {
   sendTrial(to: string): Promise<Trial>
   readonly files: {
     held(place: string): Promise<Result<FilesHeld, StorageUnavailable>>
+    /** What the place left still holds alone. */
+    left(place: string): Promise<Result<FilesLeft, StorageUnavailable>>
+    /**
+     * Tries a place, `null` for where Wica runs, and proves whether it is one Wica already keeps
+     * files in, whatever its address. The small object it leaves there is the witness of a change.
+     */
+    prove(place: S3Setting | null): Promise<Result<PlaceProof, NotWorking>>
+    /** Takes back the witness of a change that did not begin. */
+    withdraw(place: S3Setting | null, proof: PlaceProof): Promise<void>
     /** Goes on with the change of place, after the answer. */
     move(): void
-    /** Forgets the places left, with the copies that are still there. */
-    leave(): Promise<Result<void, StorageUnavailable>>
+    /**
+     * Forgets the places left, with the copies that are still there. Refused, with how many, when
+     * they hold alone another number of files than `without`, the one an administrator agreed to.
+     */
+    leave(
+      without: number,
+    ): Promise<
+      Result<
+        void,
+        | StorageUnavailable
+        | { readonly _tag: 'HeldAlone'; readonly count: number }
+        | { readonly _tag: 'TooSoon' }
+      >
+    >
   }
 }
 
@@ -245,4 +292,23 @@ export const switched = (setting: FilesSetting, next: string, at: Date): FilesSe
   former: [...setting.former, setting.use],
   since: at.toISOString(),
   problem: null,
+  without: false,
+  witness: null,
 })
+
+/** The setting once the change under way is given up: the place in use stays, the copies go. */
+export const stopped = (setting: FilesSetting, at: Date): FilesSetting | undefined =>
+  setting.next === null
+    ? undefined
+    : {
+        ...setting,
+        next: null,
+        former: [...setting.former, setting.next],
+        since: at.toISOString(),
+        problem: null,
+        missing: 0,
+        without: false,
+      }
+
+/** How long settings are used before they are read again, and so how late another process sees them. */
+export const SETTINGS_KEPT_MS = 5_000

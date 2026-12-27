@@ -9,7 +9,7 @@ import type {
   InstanceSettingsView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Authorization, rightsOf } from '../authz/port.ts'
-import { movingTo, sameBucket, stopped } from './places.ts'
+import { movingTo } from './places.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import {
   flag,
@@ -41,6 +41,7 @@ import {
   type SettingName,
   type Settings,
   type Trial,
+  stopped,
 } from './port.ts'
 
 export type SettingServicesOptions = {
@@ -122,8 +123,8 @@ const notWorking = (trial: Trial): Refusal | null =>
 const placeView = (settings: Settings, place: string): FilesPlaceView => {
   const service = settings.files.services[place]
   if (service === undefined) return { kind: 'here' }
-  const { endpoint, bucket, region, accessKeyId } = service
-  return { kind: 's3', endpoint, bucket, region, accessKeyId }
+  const { endpoint, bucket, region, accessKeyId, secretAccessKey } = service
+  return { kind: 's3', endpoint, bucket, region, accessKeyId, key: secretAccessKey !== '' }
 }
 
 const keyField = (saved: boolean, label: string) => ({
@@ -145,6 +146,8 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     const [left] = files.former
     const held = files.next === null ? null : await administration.files.held(files.next)
     if (held !== null && !held.ok) return new Refusal('StorageUnavailable')
+    const alone = left === undefined ? null : await administration.files.left(left)
+    if (alone !== null && !alone.ok) return new Refusal('StorageUnavailable')
     return {
       offers,
       model:
@@ -153,7 +156,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
               baseUrl: model.baseUrl,
               model: model.model,
               prices: model.prices,
-              key: model.apiKey !== undefined,
+              key: Boolean(model.apiKey),
             }
           : null,
       providers: administration.providers.map((provider) => ({
@@ -171,6 +174,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         name,
         opens,
         clientId: clients[id]?.clientId ?? null,
+        secret: Boolean(clients[id]?.clientSecret),
       })),
       clientReturnAddress:
         // A program is given the path alone, as everywhere.
@@ -183,14 +187,14 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
               port: email.smtp.port,
               security: email.smtp.security,
               user: email.smtp.user ?? null,
-              password: email.smtp.password !== undefined,
+              password: Boolean(email.smtp.password),
             }
           : null,
       },
       search: search && {
         baseUrl: search.baseUrl,
         model: search.model,
-        key: search.apiKey !== undefined,
+        key: Boolean(search.apiKey),
       },
       limits: current.limits,
       files: {
@@ -199,8 +203,14 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
           files.next === null || held === null
             ? null
             : { place: placeView(current, files.next), ...held.value },
-        leaving: left === undefined ? null : placeView(current, left),
+        leaving:
+          left === undefined || alone === null
+            ? null
+            : { place: placeView(current, left), ...alone.value },
         problem: files.problem,
+        missing: files.missing,
+        without: files.without,
+        gaveUp: files.gaveUp,
       },
     }
   }
@@ -228,25 +238,37 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       administers: true,
       right,
       description: `For an administrator of this Wica: ${description}`,
-      run: async (call, input) =>
-        offered ? run(call, input) : new Refusal('NotOffered', 'This Wica has no such setting.'),
+      async run(call, input) {
+        if (!offered) return new Refusal('NotOffered', 'This Wica has no such setting.')
+        // What was just saved through another server is what the administrator sees and changes.
+        const read = await settings.reload()
+        return read.ok ? run(call, input) : new Refusal('StorageUnavailable')
+      },
     }
   }
 
-  /** The files now go to `service`, once it was tried; the same bucket only takes its new key. */
-  async function toService(call: ServiceCall, bucket: S3Setting) {
-    const tried = notWorking(await tries.files(bucket))
-    if (tried) return tried
-    const place = newId()
+  /**
+   * The files now go to `target`, `null` for where Wica runs, once it was tried. A bucket Wica
+   * already uses only takes its new address and key, however its address is written.
+   */
+  async function toPlace(call: ServiceCall, target: S3Setting | null) {
+    const proof = await administration.files.prove(target)
+    if (!proof.ok) return new Refusal('NotWorking', proof.failure.reason)
+    const { same, witness } = proof.value
+    if (same === HERE || (same !== null && target === null))
+      return wrong('Wica already keeps the files in this place, so nothing changed.')
     let busy = false
     const kept = await settings.change('files', (setting) => {
-      const same = Object.entries(setting.services).find(([, it]) => sameBucket(it, bucket))
-      if (same && !setting.former.includes(same[0]))
-        return { ...setting, services: { ...setting.services, [same[0]]: bucket } }
-      const next = same ? undefined : movingTo(setting, place, now(), bucket)
+      const next =
+        same === null || target === null
+          ? movingTo(setting, target === null ? HERE : newId(), now(), witness, target ?? undefined)
+          : same === setting.use || same === setting.next
+            ? { ...setting, services: { ...setting.services, [same]: target } }
+            : undefined
       busy = next === undefined
       return next
     })
+    if (!kept.ok || busy) await administration.files.withdraw(target, proof.value)
     if (!kept.ok) return done(kept.failure)
     if (busy) return new Refusal('Changed', BUSY)
     administration.files.move()
@@ -290,7 +312,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       secrets: async (_call, input) => [
         keyField(
           settings.current().model?.baseUrl === textIn(input, 'baseUrl').replace(/\/+$/u, '') &&
-            settings.current().model?.apiKey !== undefined,
+            Boolean(settings.current().model?.apiKey),
           'API key',
         ),
       ],
@@ -415,7 +437,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       secrets: async (_call, input) => {
         const saved = settings.current().clients[idOf(input.vendor)]
         return [
-          saved && saved.clientId === textIn(input, 'clientId')
+          saved?.clientSecret && saved.clientId === textIn(input, 'clientId')
             ? {
                 name: 'clientSecret',
                 label: 'Client secret (leave it empty to keep the saved one)',
@@ -551,7 +573,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       secrets: async (_call, input) => [
         keyField(
           settings.current().search?.baseUrl === textIn(input, 'baseUrl').replace(/\/+$/u, '') &&
-            settings.current().search?.apiKey !== undefined,
+            Boolean(settings.current().search?.apiKey),
           'API key',
         ),
       ],
@@ -645,7 +667,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         if (accessKeyId instanceof Refusal) return accessKeyId
         const secretAccessKey = call.secrets?.secretAccessKey || keptKey(settings.current(), input)
         if (!secretAccessKey) return wrong('Give the secret access key.')
-        return toService(call, { endpoint, bucket, region, accessKeyId, secretAccessKey })
+        return toPlace(call, { endpoint, bucket, region, accessKeyId, secretAccessKey })
       },
     }),
     service({
@@ -655,17 +677,29 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       description:
         'keep the files where this Wica runs again. It copies every file back first, then stops using the S3 service.',
       async run(call) {
-        const tried = notWorking(await tries.place(HERE))
-        if (tried) return tried
-        let busy = false
+        const { use, next } = settings.current().files
+        if (next !== null) return new Refusal('Changed', BUSY)
+        return use === HERE ? view(call) : toPlace(call, null)
+      },
+    }),
+    service({
+      name: 'change_place_without_missing_files',
+      offered: offers.several,
+      description:
+        'use the new place of the files although some were found nowhere, as read_instance_settings counts them in files.missing. Tell the person first that these files cannot be opened, and that Wica goes on looking for them in the former place.',
+      input: object({ missing: number('How many files the person agreed to go without.') }, [
+        'missing',
+      ]),
+      async run(call, input) {
+        let other = false
         const kept = await settings.change('files', (setting) => {
-          if (setting.use === HERE && setting.next === null) return undefined
-          const next = movingTo(setting, HERE, now())
-          busy = next === undefined
-          return next
+          other =
+            setting.next === null || setting.missing === 0 || setting.missing !== input.missing
+          return other ? undefined : { ...setting, without: true }
         })
         if (!kept.ok) return done(kept.failure)
-        if (busy) return new Refusal('Changed', BUSY)
+        if (other)
+          return new Refusal('Changed', 'The number of missing files changed. Look at it again.')
         administration.files.move()
         return view(call)
       },
@@ -684,13 +718,26 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     }),
     service({
       name: 'leave_files_service',
-      kind: 'change',
       offered: offers.several,
       description:
-        'forget a place the files have left although copies are still there, because it no longer answers. The copies stay there, and no file is lost.',
-      async run(call) {
-        const left = await administration.files.leave()
-        return left.ok ? view(call) : new Refusal('StorageUnavailable')
+        'forget a place the files have left, because it no longer answers or never will have what is missing. The copies there stay. The files it holds alone, as read_instance_settings counts them in files.leaving.alone, are lost for good, and a file still being sent there fails: tell the person both first.',
+      input: object({
+        alone: number('How many files the person agreed to lose; none when left out.'),
+      }),
+      async run(call, input) {
+        const without = wholeIn(input.alone ?? 0, 0, Number.MAX_SAFE_INTEGER)
+        if (without === null) return new Refusal('InvalidRequest')
+        const left = await administration.files.leave(without)
+        if (left.ok) return view(call)
+        const { failure } = left
+        if (failure._tag === 'TooSoon')
+          return new Refusal('Changed', 'The files changed place a moment ago. Wait a minute.')
+        if (failure._tag === 'HeldAlone')
+          return new Refusal(
+            'Changed',
+            `Files that are only there: ${failure.count}. Nothing was forgotten. Look at it again.`,
+          )
+        return new Refusal('StorageUnavailable')
       },
     }),
     service({
@@ -711,6 +758,8 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
           search: async () => (search ? tries.search(search) : working),
           files: () => tries.place(files.use),
         }
+        const lost = lostSecret(settings.current(), idOf(input.setting))
+        if (lost !== null) return { problem: lost }
         const tried = await trials[idOf(input.setting)]?.()
         if (tried === undefined) return new Refusal('InvalidRequest')
         return { problem: tried.ok ? null : tried.failure.reason }
@@ -722,10 +771,33 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
 const BUSY =
   'The files are already changing place. Wait until they have, or stop it, then change it again.'
 
-/** The saved password of the email account, when the input names the same account and server. */
+const again = (what: string) =>
+  `Wica can no longer read the saved ${what}, because its master key is another one. Give it again.`
+
+/** What is wrong with a setting whose saved secret Wica cannot read; `null` when it can. */
+function lostSecret({ model, email, search, files }: Settings, setting: string): string | null {
+  if (setting === 'model' && model?.apiKey === '') return again('API key of this model')
+  if (setting === 'search' && search?.apiKey === '') return again('API key of this service')
+  if (setting === 'email' && email?.smtp?.password === '')
+    return again('password of the email account')
+  const bucket = files.services[files.use]
+  return setting === 'files' && bucket?.secretAccessKey === ''
+    ? again(`secret access key of the bucket ${bucket.bucket}`)
+    : null
+}
+
+/**
+ * The saved password of the email account, when the input names the same account of the same server,
+ * reached the same way.
+ */
 function keptPassword(saved: EmailSetting | null, input: Input): string | undefined {
   const smtp = saved?.smtp
-  return smtp?.host === textIn(input, 'host') && smtp.user === textIn(input, 'user')
+  const security = (input.security ?? 'starttls') as EmailSecurity
+  return smtp?.password &&
+    smtp.host === textIn(input, 'host') &&
+    smtp.security === security &&
+    smtp.port === (input.port ?? PORTS[security]) &&
+    smtp.user === textIn(input, 'user')
     ? smtp.password
     : undefined
 }
@@ -733,10 +805,11 @@ function keptPassword(saved: EmailSetting | null, input: Input): string | undefi
 /** The saved secret key of the bucket the input names, when the access key is the same. */
 function keptKey(saved: Settings, input: Input): string | undefined {
   const endpoint = textIn(input, 'endpoint').replace(/\/+$/u, '')
-  return Object.values(saved.files.services).find(
+  const found = Object.values(saved.files.services).find(
     (it) =>
       it.endpoint === endpoint &&
       it.bucket === textIn(input, 'bucket') &&
       it.accessKeyId === textIn(input, 'accessKeyId'),
-  )?.secretAccessKey
+  )
+  return found?.secretAccessKey || undefined
 }

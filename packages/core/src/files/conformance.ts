@@ -256,9 +256,10 @@ export function fileStoreConformance(databases: ConformanceDatabases): void {
         value(await store.readFrom('bucket'))
         expect(value(await store.get('a'))).toMatchObject({ place: 'bucket', copy: 'here' })
         expect(value(await store.get('b'))).toMatchObject({ place: 'here', copy: null })
-        expect(idsOf(value(await store.copiesIn('here', 10))).toSorted()).toEqual(['a', 'c'])
-        expect(value(await store.copiesIn('here', 1))).toHaveLength(1)
-        expect(value(await store.copiesIn('bucket', 10))).toEqual([])
+        expect(idsOf(value(await store.copiesIn('here', '', 10))).toSorted()).toEqual(['a', 'c'])
+        expect(value(await store.copiesIn('here', '', 1))).toHaveLength(1)
+        expect(idsOf(value(await store.copiesIn('here', 'a', 10)))).toEqual(['c'])
+        expect(value(await store.copiesIn('bucket', '', 10))).toEqual([])
 
         // A copy is forgotten only in the place it is in.
         value(await store.dropCopy('a', 'bucket'))
@@ -266,6 +267,29 @@ export function fileStoreConformance(databases: ConformanceDatabases): void {
         value(await store.dropCopy('a', 'here'))
         expect(value(await store.get('a'))).toMatchObject({ place: 'bucket', copy: null })
         expect(value(await store.held('here'))).toEqual({ total: 4, whole: 2, named: 3 })
+        await close()
+      })
+
+      test('reads the files a place holds alone from another one, once they are given up', async () => {
+        const { store, close } = await open()
+        value(await store.insert(file('alone', { state: 'kept' })))
+        value(await store.insert(file('copied', { state: 'kept' })))
+        value(await store.insert(file('arriving')))
+        value(await store.insert(file('elsewhere', { state: 'kept', place: 'attic' })))
+        value(await store.addCopy('copied', 'bucket'))
+        value(await store.giveUp('here', 'bucket'))
+        const places = async (...ids: string[]) =>
+          Promise.all(ids.map(async (id) => value(await store.get(id))?.place))
+        expect(await places('alone', 'copied', 'arriving', 'elsewhere')).toEqual([
+          'bucket',
+          'here',
+          'here',
+          'attic',
+        ])
+        // A record that begins again names one place.
+        const again = { state: 'arriving', copy: null } as const
+        expect(value(await store.move('copied', { from: ['kept'] }, again))).toBe(true)
+        expect(value(await store.get('copied'))).toMatchObject(again)
         await close()
       })
 

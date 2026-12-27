@@ -16,7 +16,7 @@ import type {
 } from './port.ts'
 
 /** How long the bytes of a file may take to arrive. */
-const ARRIVAL_MS = 3_600_000
+export const ARRIVAL_MS = 3_600_000
 /** The age from which a file that is not settled is looked at: well after its bytes may arrive. */
 export const UNSETTLED_MS = 86_400_000
 const PAGE = 100
@@ -133,7 +133,11 @@ export function createFiles(deps: {
       { from: ['arriving', 'leaving'] },
       { state: 'leaving', name: '' },
     )
-    if (put.ok && left.ok && left.value) await at(file.place).remove(file.id)
+    if (put.ok && left.ok) {
+      // The record itself is gone when the place was forgotten before the last bytes came.
+      const gone = left.value ? ok(null) : await records.get(file.id)
+      if (gone.ok && gone.value === null) await at(file.place).remove(file.id)
+    }
     if (wrong) return fail({ _tag: 'WrongSize' })
     return put.ok ? fail({ _tag: 'StorageUnavailable', cause: 'the file was removed' }) : put
   }
@@ -244,10 +248,17 @@ export function createFiles(deps: {
         )
         if (!still.ok) return still
         if (still.value) return ok({ ...found.value, state: 'waiting', createdAt: copy.createdAt })
+        // What an earlier removal left in a second place goes first: the new record names one.
+        const second = found.value.copy
+        if (second !== null) {
+          const removed = await at(second).remove(copy.id)
+          if (!removed.ok) return removed
+        }
+        const { name, createdAt, place } = copy
         const again = await records.move(
           copy.id,
           { from: ['arriving', 'leaving'] },
-          { state: 'arriving', name: copy.name, createdAt: copy.createdAt, place: copy.place },
+          { state: 'arriving', name, createdAt, place, copy: null },
         )
         if (!again.ok) return again
         if (!again.value) return fail({ _tag: 'StorageUnavailable', cause: 'the copy changed' })

@@ -10,13 +10,14 @@ import { folderObjects } from '../../src/files/adapters/folder/store.ts'
 import { s3Objects } from '../../src/files/adapters/s3/store.ts'
 import { createFiles } from '../../src/files/files.ts'
 import { createFileMoves, PLACE_GRACE_MS } from '../../src/files/moving.ts'
+import { leaveWitness, sameBytes } from '../../src/files/proof.ts'
 import type { ObjectStore, Places, StoredFile } from '../../src/files/port.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { fail } from '../../src/result.ts'
-import { movingTo, stopped } from '../../src/settings/places.ts'
-import { HERE } from '../../src/settings/port.ts'
-import { createInstanceSettings, SETTINGS_KEPT_MS } from '../../src/settings/settings.ts'
+import { movingTo } from '../../src/settings/places.ts'
+import { HERE, type S3Setting, SETTINGS_KEPT_MS, stopped } from '../../src/settings/port.ts'
+import { createInstanceSettings } from '../../src/settings/settings.ts'
 import { databases } from '../storage.ts'
 import { s3Server } from './s3-server.ts'
 
@@ -48,16 +49,17 @@ async function start() {
   })
   /** How many more files the bucket takes before it stops answering. */
   const room = { left: Number.POSITIVE_INFINITY }
-  const here = folderObjects({ folder, fs })
 
   /** One server of this Wica: another one stands for the same after a restart. */
-  function server(atOnce?: number) {
+  function server(atOnce?: number, own: string = folder) {
+    const here = folderObjects({ folder: own, fs })
     const settings = createInstanceSettings({ store: ports.settings, secrets, now })
     const service = s3Objects(bucket.settings)
     const there: ObjectStore = {
       ...service,
       async put(key, body, size) {
-        if (room.left-- > 0) return service.put(key, body, size)
+        // The witness of a change is no file of anyone.
+        if (key.startsWith('check-') || room.left-- > 0) return service.put(key, body, size)
         await body.cancel()
         return fail({ _tag: 'StorageUnavailable', cause: 'the network was cut' })
       },
@@ -66,6 +68,18 @@ async function start() {
       current: () => settings.current().files.use,
       at: (place) =>
         place === HERE ? here : settings.current().files.services[place] ? there : null,
+    }
+    /** Begins a change as the service of the administrators does, once it proved the place. */
+    const begin = async (place: string, target: ObjectStore, bucketAt?: S3Setting) => {
+      const witness = value(await leaveWitness(target))
+      let begun = false
+      const kept = await settings.change('files', (it) => {
+        const next = movingTo(it, place, now(), witness, bucketAt)
+        begun = next !== undefined
+        return next
+      })
+      if (!begun || !kept.ok) value(await target.remove(witness))
+      return kept
     }
     return {
       settings,
@@ -77,11 +91,10 @@ async function start() {
         now,
         ...(atOnce === undefined ? {} : { atOnce }),
       }),
-      toBucket: () =>
-        settings.change('files', (it) =>
-          movingTo(it, 'bucket', now(), { ...bucket.settings, region: 'eu-test-1' }),
-        ),
-      toHere: () => settings.change('files', (it) => movingTo(it, HERE, now())),
+      here,
+      there,
+      toBucket: () => begin('bucket', there, { ...bucket.settings, region: 'eu-test-1' }),
+      toHere: () => begin(HERE, here),
     }
   }
   const add = async (on: ReturnType<typeof server>, text: string) =>
@@ -113,11 +126,23 @@ async function start() {
   }
   return {
     server,
+    /** A server whose folder no other one sees. */
+    async apart() {
+      const own = await fs.mkdtemp(join(tmpdir(), 'wica-moving-'))
+      closing.push(() => fs.rm(own, { recursive: true, force: true }))
+      return server(undefined, own)
+    },
+    records: ports.files,
+    now,
     first,
     files,
     add,
     room,
-    bucket: bucket.objects,
+    /** The files the bucket holds, without the witness of a change under way. */
+    get bucket() {
+      return new Map([...bucket.objects].filter(([key]) => !key.startsWith('check-')))
+    },
+    objects: bucket.objects,
     inFolder: async () =>
       (await fs.readdir(folder, { recursive: true, withFileTypes: true })).filter((it) =>
         it.isFile(),
@@ -145,13 +170,13 @@ test('the files go to the bucket, where new ones follow, and none stays in the f
   expect(t.first.settings.current().files).toMatchObject({ use: 'bucket', next: null, former: [] })
   expect(await t.read(t.first)).toEqual(t.whole)
   await t.add(t.first, 'new')
-  expect(t.bucket.size).toBe(COUNT + 1)
+  expect(t.objects.size).toBe(COUNT + 1)
   expect(await t.inFolder()).toBe(0)
   // And back, which forgets the service and its keys.
   value(await t.first.toHere())
   await finish(t, t.first)
   expect(await t.read(t.first)).toEqual(t.whole)
-  expect(t.bucket.size).toBe(0)
+  expect(t.objects.size).toBe(0)
   expect(await t.inFolder()).toBe(COUNT + 1)
   expect(t.first.settings.current().files.services).toEqual({})
 })
@@ -160,6 +185,7 @@ test('a copy cut midway keeps every file readable, and another server finishes i
   const t = await start()
   t.room.left = 3
   value(await t.first.toBucket())
+  t.later(SETTINGS_KEPT_MS)
   expect((await t.first.moves.step()).ok).toBe(false)
   expect(t.bucket.size).toBe(3)
   // The place in use is still the folder, and the administrators read why it stopped.
@@ -227,3 +253,314 @@ test('a file erased while the files change place is gone from both', async () =>
   expect(t.bucket.size).toBe(0)
   expect(await t.inFolder()).toBe(0)
 })
+
+test('a server that does not have the files never says that they are copied', async () => {
+  const t = await start()
+  const other = await t.apart()
+  await other.settings.refresh()
+  value(await other.toBucket())
+  for (let turn = 0; turn < 6; turn++) {
+    value(await other.moves.step())
+    t.later(PLACE_GRACE_MS / 2)
+    await other.settings.refresh()
+  }
+  expect(other.settings.current().files).toMatchObject({ use: HERE, next: 'bucket' })
+  expect(value(await t.records.held('bucket')).whole).toBe(0)
+  // The server that has them goes on, and the change ends with every file there.
+  await finish(t, t.first)
+  expect(t.bucket.size).toBe(COUNT)
+  expect(await t.read(t.first)).toEqual(t.whole)
+})
+
+test('an upload that failed does not hold back the end of a change', async () => {
+  const t = await start()
+  const cut = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull: (controller) => controller.error(new Error('the sender is gone')),
+  })
+  const failed = await t.first.files.add(
+    {
+      person: 'ada',
+      conversationId: 'garden',
+      origin: 'person',
+      name: 'cut.txt',
+      mediaType: 'text/plain',
+      size: 10,
+    },
+    cut,
+  )
+  expect(failed.ok).toBe(false)
+  value(await t.first.toBucket())
+  await finish(t, t.first)
+  expect(t.first.settings.current().files).toMatchObject({ use: 'bucket', former: [] })
+})
+
+test('a file found nowhere is told, and an administrator goes on without it or gets it back', async () => {
+  const t = await start()
+  const lost = t.files[2]!.id
+  value(await t.first.here.remove(lost))
+  value(await t.first.toBucket())
+  const turns = async (count: number) => {
+    for (let turn = 0; turn < count; turn++) {
+      await t.first.settings.refresh()
+      value(await t.first.moves.step())
+      t.later(PLACE_GRACE_MS / 2)
+    }
+  }
+  await turns(6)
+  expect(t.first.settings.current().files).toMatchObject({ use: HERE, next: 'bucket', missing: 1 })
+  expect(t.bucket.size).toBe(COUNT - 1)
+
+  value(await t.first.settings.change('files', (it) => ({ ...it, without: true })))
+  await turns(8)
+  // The place it was in is kept, and only the files that were copied left it.
+  expect(t.first.settings.current().files).toMatchObject({
+    use: 'bucket',
+    former: [HERE],
+    missing: 1,
+  })
+  expect(await t.inFolder()).toBe(0)
+  const without = t.whole.map((text, n) => (n === 2 ? null : text))
+  expect(await t.read(t.first)).toEqual(without)
+  // Forgetting the place loses it for good, so only that very number is accepted.
+  expect(await t.first.moves.leave(0)).toEqual(fail({ _tag: 'HeldAlone', count: 1 }))
+
+  value(await t.first.here.put(lost, new Blob(['file 2']).stream(), 6))
+  await finish(t, t.first)
+  expect(await t.read(t.first)).toEqual(t.whole)
+  expect(t.first.settings.current().files).toMatchObject({ former: [], missing: 0 })
+})
+
+test('a former place that will never answer is forgotten with the files it holds alone', async () => {
+  const t = await start()
+  value(await t.first.here.remove(t.files[0]!.id))
+  value(await t.first.toBucket())
+  value(await t.first.settings.change('files', (it) => ({ ...it, without: true })))
+  for (let turn = 0; turn < 8; turn++) {
+    value(await t.first.moves.step())
+    t.later(PLACE_GRACE_MS / 2)
+  }
+  value(await t.first.moves.leave(1))
+  expect(t.first.settings.current().files).toMatchObject({ use: 'bucket', former: [], missing: 0 })
+  expect(await t.read(t.first)).toEqual([null, ...t.whole.slice(1)])
+  // The next change is not held back by it for ever: it is told again, as any other.
+  expect(value(await t.first.moves.step())).toBe(false)
+})
+
+test('servers that do not share a folder give up keeping the files there', async () => {
+  const t = await start()
+  value(await t.first.toBucket())
+  await finish(t, t.first)
+  const other = await t.apart()
+  value(await t.first.toHere())
+  value(await t.first.moves.step())
+  await other.settings.refresh()
+  value(await other.moves.step())
+  expect(other.settings.current().files).toMatchObject({ use: 'bucket', next: null })
+  expect(other.settings.current().files.gaveUp).toContain('several servers')
+  t.later(SETTINGS_KEPT_MS)
+  await finish(t, t.first)
+  expect(t.objects.size).toBe(COUNT)
+  expect(await t.read(other)).toEqual(t.whole)
+  expect(await t.inFolder()).toBe(0)
+})
+
+test('a server that does not see the copies left leaves them to the one that does', async () => {
+  const t = await start()
+  value(await t.first.toBucket())
+  await finish(t, t.first)
+  const other = await t.apart()
+  value(await t.first.toHere())
+  t.later(SETTINGS_KEPT_MS)
+  value(await t.first.moves.step())
+  expect(await t.inFolder()).toBe(COUNT + 1)
+  await other.settings.refresh()
+  // It gives the change up, and is the first one to empty the folder, of which it sees another.
+  for (let turn = 0; turn < 4; turn++) {
+    value(await other.moves.step())
+    t.later(PLACE_GRACE_MS / 2)
+  }
+  await finish(t, t.first)
+  expect(await t.inFolder()).toBe(0)
+  expect(await t.read(other)).toEqual(t.whole)
+})
+
+test('copies that no server finds any more do not hold the former place for ever', async () => {
+  const t = await start()
+  value(await t.first.toBucket())
+  for (let turn = 0; t.first.settings.current().files.use === HERE; turn++) {
+    value(await t.first.moves.step())
+    t.later(PLACE_GRACE_MS / 2)
+    if (turn > 10) throw new Error('the place never changes')
+  }
+  for (const { id } of t.files) value(await t.first.here.remove(id))
+  await finish(t, t.first)
+  expect(t.first.settings.current().files.former).toEqual([])
+  expect(await t.read(t.first)).toEqual(t.whole)
+})
+
+test('two names of one bucket never empty it, even when the trial did not see it', async () => {
+  const t = await start()
+  value(await t.first.toBucket())
+  await finish(t, t.first)
+  const service = t.first.settings.current().files.services['bucket']!
+  value(
+    await t.first.settings.change('files', (it) =>
+      movingTo(it, 'alias', new Date(0), null, service),
+    ),
+  )
+  await finish(t, t.first)
+  expect(t.first.settings.current().files).toMatchObject({ use: 'alias', former: [] })
+  expect(t.objects.size).toBe(COUNT)
+  expect(await t.read(t.first)).toEqual(t.whole)
+})
+
+test('a file the new place lost before the old one is emptied is copied there again', async () => {
+  const t = await start()
+  value(await t.first.toBucket())
+  for (let turn = 0; t.first.settings.current().files.use === HERE; turn++) {
+    value(await t.first.moves.step())
+    t.later(PLACE_GRACE_MS / 2)
+    if (turn > 10) throw new Error('the place never changes')
+  }
+  t.objects.delete(t.files[4]!.id)
+  await finish(t, t.first)
+  expect(await t.read(t.first)).toEqual(t.whole)
+  expect(t.bucket.size).toBe(COUNT)
+  expect(await t.inFolder()).toBe(0)
+})
+
+/** A body whose bytes come when a test says so. */
+function held(text: string) {
+  const { promise: gone, resolve: go } = Promise.withResolvers<void>()
+  const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async pull(controller) {
+      await gone
+      controller.enqueue(new TextEncoder().encode(text))
+      controller.close()
+    },
+  })
+  return { body, go }
+}
+const slow = {
+  person: 'ada',
+  conversationId: 'garden',
+  origin: 'person',
+  name: 'slow.txt',
+  mediaType: 'text/plain',
+  size: 4,
+} as const
+
+test('an upload that lasts longer than the change ends in the new place', async () => {
+  const t = await start()
+  const { body, go } = held('slow')
+  const sending = t.first.files.add(slow, body)
+  value(await t.first.toBucket())
+  for (let turn = 0; turn < 8; turn++) {
+    value(await t.first.moves.step())
+    t.later(PLACE_GRACE_MS / 2)
+  }
+  expect(value(await t.first.moves.left(HERE))).toEqual({ alone: 0, arriving: 1 })
+  go()
+  const sent = value(await sending)
+  await finish(t, t.first)
+  const found = value(await t.first.files.find(sent.id))!
+  expect(found.place).toBe('bucket')
+  expect(await new Response(value(await t.first.files.open(found))).text()).toBe('slow')
+  expect(await t.inFolder()).toBe(0)
+})
+
+test('whoever sends a file to a place that is forgotten is told, and nothing of it stays', async () => {
+  const t = await start()
+  const { body, go } = held('slow')
+  const sending = t.first.files.add(slow, body)
+  value(await t.first.toBucket())
+  for (let turn = 0; turn < 8; turn++) {
+    value(await t.first.moves.step())
+    t.later(PLACE_GRACE_MS / 2)
+  }
+  value(await t.first.moves.leave(0))
+  expect(t.first.settings.current().files.former).toEqual([])
+  go()
+  expect((await sending).ok).toBe(false)
+  expect(await t.inFolder()).toBe(0)
+  expect(await t.read(t.first)).toEqual(t.whole)
+})
+
+const stream = (...pieces: number[][]) =>
+  new ReadableStream<Uint8Array<ArrayBuffer>>({
+    start(controller) {
+      for (const piece of pieces) controller.enqueue(new Uint8Array(piece))
+      controller.close()
+    },
+  })
+
+test('two readings are the same only when every byte is, however they are cut', async () => {
+  expect(await sameBytes(stream([1, 2, 3], [], [4]), stream([1], [2, 3, 4]))).toBe(true)
+  expect(await sameBytes(stream(), stream([]))).toBe(true)
+  expect(await sameBytes(stream([1, 2, 3]), stream([1, 2]))).toBe(false)
+  expect(await sameBytes(stream([1, 2]), stream([1, 2, 3]))).toBe(false)
+  expect(await sameBytes(stream([1, 9]), stream([1, 8]))).toBe(false)
+})
+
+/** The same numbers for the same seed, so that a run that fails can be played again. */
+function numbers(seed: number) {
+  let state = seed
+  return (below: number) => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0
+    return Math.floor((state / 2 ** 32) * below)
+  }
+}
+
+for (const seed of Array.from({ length: 12 }, (_, n) => n + 1))
+  test(`whatever two servers do at once, no file is lost and none is left behind (${seed})`, async () => {
+    const t = await start()
+    const next = numbers(seed)
+    const servers = [t.server(3), t.server()]
+    /** The files that must be there, with their text. */
+    const there = new Map(t.files.map(({ id }, n) => [id, `file ${n}`]))
+    const reads = async () => {
+      for (const on of servers) {
+        await on.settings.refresh()
+        for (const [id, text] of there) {
+          const found = value(await on.files.find(id))
+          const bytes = found && value(await on.files.open(found))
+          expect([id, bytes && (await new Response(bytes).text())]).toEqual([id, text])
+        }
+      }
+    }
+    for (let turn = 0; turn < 60; turn++) {
+      const work = Array.from({ length: 1 + next(3) }, async () => {
+        const on = servers[next(2)]!
+        await on.settings.refresh()
+        const what = next(12)
+        if (what === 0) await on.toBucket()
+        else if (what === 1) await on.toHere()
+        else if (what === 2)
+          await on.settings.change('files', (it) =>
+            next(2) === 0 ? stopped(it, t.now()) : undefined,
+          )
+        else if (what <= 4) {
+          const text = `turn ${turn} ${crypto.randomUUID()}`
+          there.set((await t.add(on, text)).id, text)
+        } else if (what === 5) {
+          const id = [...there.keys()][next(there.size)]!
+          there.delete(id)
+          const found = value(await on.files.find(id))
+          if (found) value(await on.files.remove(found))
+        } else await on.moves.step()
+      })
+      await Promise.all(work)
+      await reads()
+      t.later([0, 1000, 7000, 40_000, 70_000][next(5)]!)
+    }
+    // What the last turn began is known to every server.
+    t.later(SETTINGS_KEPT_MS)
+    await finish(t, servers[0]!)
+    t.later(SETTINGS_KEPT_MS)
+    await servers[1]!.settings.refresh()
+    await reads()
+    const { use } = servers[0]!.settings.current().files
+    expect([use, t.objects.size, await t.inFolder()]).toEqual(
+      use === HERE ? [use, 0, there.size] : [use, there.size, 0],
+    )
+  })

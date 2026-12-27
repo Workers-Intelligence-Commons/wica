@@ -28,17 +28,31 @@ afterEach(async () => {
 
 const SETTINGS = '/api/admin/instance/settings'
 
-/** A Wica of several people, whose administrator is Ada, over a database another server may share. */
-async function start(options: { several?: boolean } = {}) {
+/** What the servers of one Wica share: its database, its folder, and a clock a test moves. */
+async function share() {
   const { db, close } = await databases.sqlite()
   const folder = await fs.mkdtemp(join(tmpdir(), 'wica-settings-'))
   closing.push(close, () => fs.rm(folder, { recursive: true, force: true }))
+  return { db, folder, ahead: 0 }
+}
+type Shared = Awaited<ReturnType<typeof share>>
+
+/** A Wica of several people, whose administrator is Ada, over a database another server may share. */
+async function start(
+  options: {
+    several?: boolean
+    /** Another server of the same Wica, which shares its database and its folder. */
+    beside?: Shared
+    masterKey?: string
+  } = {},
+) {
+  const shared = options.beside ?? (await share())
+  const { db, folder } = shared
   const ports = sqlitePorts(db)
-  let ahead = 0
-  const now = () => new Date(Date.now() + ahead)
+  const now = () => new Date(Date.now() + shared.ahead)
   const secrets = createSecrets({
     store: ports.secrets,
-    masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
+    masterKey: environmentMasterKey({ current: btoa((options.masterKey ?? 'k').repeat(32)) }),
     now,
   })
   const settings = createInstanceSettings({ store: ports.settings, secrets, now })
@@ -101,11 +115,12 @@ async function start(options: { several?: boolean } = {}) {
   const ada = await as('ada')
   await ports.orgs.setInstanceAdmin('ada', true)
   return {
+    shared,
     wica,
     ports,
     as,
     ada,
-    later: (ms: number) => void (ahead += ms),
+    later: (ms: number) => void (shared.ahead += ms),
     settle: async () => {
       while (pending.size > 0) await Promise.all(pending)
     },
@@ -138,7 +153,7 @@ test('only an administrator of the instance reads or changes a setting', async (
   const routes = t.wica.app.routes.filter(
     ({ path, method }) => path.startsWith(SETTINGS) && method !== 'ALL',
   )
-  expect(routes.length).toBe(20)
+  expect(routes.length).toBe(21)
   for (const { method, path } of routes) {
     const answer = await bob(method, path.replace(/:\w+/u, 'x'), method === 'GET' ? undefined : {})
     expect([method, path, answer.status]).toEqual([method, path, 403])
@@ -342,4 +357,226 @@ test('a Wica of one person offers no model for everyone, no visitor and no other
     expect([path, answer.body.error]).toEqual([path, 'NotOffered'])
   }
   expect((await t.ada('PUT', `${SETTINGS}/limits`, { dailyWakes: 3 })).status).toBe(200)
+})
+
+/** A file of Ada, brought to `t` as her browser does. */
+async function upload(t: Awaited<ReturnType<typeof start>>, text: string): Promise<string> {
+  const thread = await t.ada('POST', '/api/conversations', { title: 'A question' })
+  const response = await t.wica.app.request(
+    `/api/conversations/${thread.body.id}/files?name=${text}.txt`,
+    {
+      method: 'POST',
+      headers: {
+        ...(await arrive(t.ports.auth, 'ada')),
+        'content-type': 'text/plain',
+        'content-length': String(text.length),
+      },
+      body: text,
+    },
+  )
+  return ((await response.json()) as { id: string }).id
+}
+
+/** Does all that is left of a change of place, a minute at a time. */
+async function moved(t: Awaited<ReturnType<typeof start>>) {
+  await t.settle()
+  for (let turn = 0; turn < 10; turn++) {
+    t.later(60_000)
+    const left = await t.wica.moveFiles()
+    if (left.ok && !left.value) return
+  }
+}
+
+test('the same bucket at another address only changes address, and keeps every file', async () => {
+  const t = await start()
+  const bucket = s3Server()
+  closing.push(bucket.close)
+  const ids = [await upload(t, 'one'), await upload(t, 'two')]
+  expect((await t.ada('PUT', `${SETTINGS}/files/service`, bucket.settings)).status).toBe(200)
+  await moved(t)
+  expect([...bucket.objects.keys()].toSorted()).toEqual(ids.toSorted())
+
+  const endpoint = bucket.settings.endpoint.replace('127.0.0.1', 'localhost')
+  const again = await t.ada('PUT', `${SETTINGS}/files/service`, { ...bucket.settings, endpoint })
+  expect(again.status).toBe(200)
+  expect(again.body.files).toMatchObject({ use: { kind: 's3', endpoint }, next: null })
+  await moved(t)
+  // Nothing of the trial stays, and nothing that was there went.
+  expect([...bucket.objects.keys()].toSorted()).toEqual(ids.toSorted())
+  const headers = await arrive(t.ports.auth, 'ada')
+  for (const [at, text] of ['one', 'two'].entries())
+    expect(await (await t.wica.app.request(`/api/files/${ids[at]}`, { headers })).text()).toBe(text)
+})
+
+test('an account made before any email was set signs in while the email server is down', async () => {
+  const t = await start()
+  await t.ada('PUT', '/api/admin/sign-up', { mode: 'open' })
+  const proof = (path: string, email: string, password = 'a long enough password') =>
+    t.wica.app.request(`/auth/methods/accounts/${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://localhost' },
+      body: JSON.stringify({ email, password, name: 'Grace' }),
+    })
+  expect((await proof('sign-up/email', 'grace@example.org')).status).toBe(200)
+  const server = await fakeSmtp({ security: 'none' })
+  closing.push(server.close)
+  const setting = {
+    from: 'wica@example.org',
+    host: server.host,
+    port: server.port,
+    security: 'none',
+  }
+  expect((await t.ada('PUT', `${SETTINGS}/email`, setting)).status).toBe(200)
+  // An account made since then confirms its address first.
+  expect((await proof('sign-up/email', 'mallory@example.org')).status).toBe(200)
+  expect((await proof('sign-in/email', 'mallory@example.org')).status).toBe(403)
+  await server.close()
+
+  expect((await proof('sign-in/email', 'grace@example.org', 'not the password')).status).toBe(401)
+  expect((await proof('sign-in/email', 'grace@example.org')).status).toBe(200)
+  // The password proves the account and never the address.
+  const named = await t.ports.auth.people.byEmail('grace@example.org')
+  expect(named.ok && named.value).toEqual([])
+})
+
+test('a lost master key leaves the settings on the screen, and each secret can be given again', async () => {
+  const before = await start()
+  const bucket = s3Server()
+  const account = { user: 'wica', password: 'hunter2-email' }
+  const server = await fakeSmtp({ security: 'none', account })
+  closing.push(bucket.close, server.close)
+  const id = await upload(before, 'kept')
+  const email = {
+    from: 'wica@example.org',
+    host: server.host,
+    port: server.port,
+    security: 'none',
+    user: 'wica',
+  }
+  const google = { clientId: 'client-1', clientSecret: 's3cret-google' }
+  await before.ada('PUT', `${SETTINGS}/email`, { ...email, password: account.password })
+  await before.ada('PUT', `${SETTINGS}/clients/google`, google)
+  await before.ada('PUT', `${SETTINGS}/files/service`, bucket.settings)
+  await moved(before)
+
+  const t = await start({ beside: before.shared, masterKey: 'z' })
+  const read = await t.ada('GET', SETTINGS)
+  expect(read.status).toBe(200)
+  expect(read.body.email).toMatchObject({ from: 'wica@example.org', smtp: { password: false } })
+  expect(read.body.files.use).toMatchObject({ kind: 's3', bucket: 'wica-files' })
+  expect(read.body.clients.find((it: { vendor: string }) => it.vendor === 'google').clientId).toBe(
+    'client-1',
+  )
+  const problemOf = async (name: string) =>
+    (await t.ada('POST', `${SETTINGS}/check/${name}`)).body.problem as string
+  expect(await problemOf('email')).toContain('password')
+  expect(await problemOf('files')).toContain('secret access key')
+
+  // What was saved is not taken for kept: it is asked for, then works, for the files as well.
+  const { secretAccessKey, ...service } = bucket.settings
+  expect((await t.ada('PUT', `${SETTINGS}/email`, email)).status).toBe(400)
+  expect((await t.ada('PUT', `${SETTINGS}/files/service`, service)).status).toBe(400)
+  expect(
+    (await t.ada('PUT', `${SETTINGS}/email`, { ...email, password: account.password })).status,
+  ).toBe(200)
+  const given = await t.ada('PUT', `${SETTINGS}/files/service`, { ...service, secretAccessKey })
+  expect([given.status, given.body.files?.next]).toEqual([200, null])
+  expect((await t.ada('DELETE', `${SETTINGS}/clients/google`)).status).toBe(200)
+  expect([await problemOf('email'), await problemOf('files')]).toEqual([null, null] as never)
+  const headers = await arrive(t.ports.auth, 'ada')
+  expect(await (await t.wica.app.request(`/api/files/${id}`, { headers })).text()).toBe('kept')
+})
+
+test('the password of the email account goes to no other port, security or account', async () => {
+  const t = await start()
+  const account = { user: 'wica', password: 'hunter2-email' }
+  const [server, other] = [
+    await fakeSmtp({ security: 'none', account }),
+    await fakeSmtp({ security: 'none', account }),
+  ]
+  closing.push(server.close, other.close)
+  const setting = {
+    from: 'wica@example.org',
+    host: server.host,
+    port: server.port,
+    security: 'none',
+    user: 'wica',
+  }
+  expect(
+    (await t.ada('PUT', `${SETTINGS}/email`, { ...setting, password: account.password })).status,
+  ).toBe(200)
+  for (const change of [{ port: other.port }, { security: 'starttls' }, { user: 'other' }]) {
+    const answer = await t.ada('PUT', `${SETTINGS}/email`, { ...setting, ...change })
+    expect([change, answer.body.reason]).toEqual([
+      change,
+      'Give the password of the email account.',
+    ])
+  }
+  expect((await t.ada('PUT', `${SETTINGS}/email`, setting)).status).toBe(200)
+})
+
+test('an administrator reads on another server what they just saved on the first one', async () => {
+  const t = await start()
+  const other = await start({ beside: t.shared })
+  expect((await other.ada('GET', SETTINGS)).body.limits.dailyWakes).toBe(100)
+  await t.ada('PUT', `${SETTINGS}/limits`, { dailyWakes: 7 })
+  expect((await other.ada('GET', SETTINGS)).body.limits.dailyWakes).toBe(7)
+})
+
+test('files another server alone has keep the change open, until an administrator goes on', async () => {
+  const t = await start()
+  const bucket = s3Server()
+  closing.push(bucket.close)
+  const [lost, kept] = [await upload(t, 'lost'), await upload(t, 'kept')]
+  // As on a server that shares no folder with the one that received it.
+  for (const name of await fs.readdir(t.shared.folder))
+    if (name.includes(lost)) await fs.rm(join(t.shared.folder, name), { recursive: true })
+  await t.ada('PUT', `${SETTINGS}/files/service`, bucket.settings)
+  await moved(t)
+  const waiting = (await t.ada('GET', SETTINGS)).body.files
+  expect(waiting).toMatchObject({
+    use: { kind: 'here' },
+    next: { copied: 1, total: 2 },
+    missing: 1,
+    without: false,
+  })
+  // The number is what the administrator agreed to, so another one is refused.
+  expect((await t.ada('PUT', `${SETTINGS}/files/without`, { missing: 2 })).status).toBe(409)
+  expect((await t.ada('PUT', `${SETTINGS}/files/without`, { missing: 1 })).status).toBe(200)
+  await moved(t)
+  const files = (await t.ada('GET', SETTINGS)).body.files
+  expect(files).toMatchObject({
+    use: { kind: 's3' },
+    next: null,
+    leaving: { place: { kind: 'here' }, alone: 1, arriving: 0 },
+  })
+  expect((await t.ada('DELETE', `${SETTINGS}/files/left`)).status).toBe(409)
+  expect((await t.ada('DELETE', `${SETTINGS}/files/left`, { alone: 1 })).status).toBe(200)
+  expect((await t.ada('GET', SETTINGS)).body.files.leaving).toBeNull()
+  const headers = await arrive(t.ports.auth, 'ada')
+  expect(await (await t.wica.app.request(`/api/files/${kept}`, { headers })).text()).toBe('kept')
+  expect((await t.wica.app.request(`/api/files/${lost}`, { headers })).status).toBe(404)
+})
+
+test('a place Wica already uses is recognized when the files come back to it, or when it is silent', async () => {
+  const t = await start()
+  const bucket = s3Server()
+  closing.push(bucket.close)
+  await t.ada('PUT', `${SETTINGS}/files/service`, bucket.settings)
+  // The change under way goes to this bucket: its other address takes the place of the first.
+  const endpoint = bucket.settings.endpoint.replace('127.0.0.1', 'localhost')
+  const again = await t.ada('PUT', `${SETTINGS}/files/service`, { ...bucket.settings, endpoint })
+  expect(again.body.files.next.place).toMatchObject({ endpoint })
+  await moved(t)
+  await bucket.close()
+  // Nothing can tell whether another bucket is this one, so nothing is copied or emptied.
+  const other = s3Server()
+  closing.push(other.close)
+  const answer = await t.ada('PUT', `${SETTINGS}/files/service`, other.settings)
+  expect([answer.status, answer.body.reason]).toEqual([
+    expect.any(Number),
+    expect.stringContaining('cannot tell whether this is the same place'),
+  ])
+  expect(answer.status).toBeGreaterThanOrEqual(400)
+  expect(other.objects.size).toBe(0)
 })

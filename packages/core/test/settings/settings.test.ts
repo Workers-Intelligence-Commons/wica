@@ -4,12 +4,8 @@
 import { afterEach, expect, test } from 'bun:test'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
-import type { SettingStore } from '../../src/settings/port.ts'
-import {
-  createInstanceSettings,
-  DEFAULT_SETTINGS,
-  SETTINGS_KEPT_MS,
-} from '../../src/settings/settings.ts'
+import { type SettingStore, SETTINGS_KEPT_MS } from '../../src/settings/port.ts'
+import { createInstanceSettings, DEFAULT_SETTINGS } from '../../src/settings/settings.ts'
 import { fail } from '../../src/result.ts'
 import { databases } from '../storage.ts'
 

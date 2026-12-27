@@ -83,9 +83,22 @@ export function postgresFileStore(db: PostgresDatabase): FileStore {
           .orderBy(asc(files.id))
           .limit(limit),
       ),
-    copiesIn: (place, limit) =>
+    copiesIn: (place, after, limit) =>
       tried(async () =>
-        db.select().from(files).where(eq(files.copy, place)).orderBy(asc(files.id)).limit(limit),
+        db
+          .select()
+          .from(files)
+          .where(and(eq(files.copy, place), gt(files.id, after)))
+          .orderBy(asc(files.id))
+          .limit(limit),
+      ),
+    giveUp: (from, to) =>
+      tried(
+        async () =>
+          void (await db
+            .update(files)
+            .set({ place: to })
+            .where(and(eq(files.place, from), whole, isNull(files.copy)))),
       ),
     addCopy: (id, place) =>
       tried(async () => {

@@ -37,7 +37,9 @@ export function RegisteredServices({ settings, reload }: InstanceSection) {
               <Help>
                 {it.clientId === null
                   ? `Register this Wica there to offer ${listed(it.opens)}.`
-                  : `Offers ${listed(it.opens)}.`}
+                  : it.secret
+                    ? `Offers ${listed(it.opens)}.`
+                    : `Wica can no longer read the client secret. Give it again to offer ${listed(it.opens)}.`}
               </Help>
             </RowWords>
             <Spacer />
@@ -93,7 +95,8 @@ function ClientWindow(props: {
   const changes = useChanges(props.onSaved)
   const [clientId, setClientId] = useState(client.clientId ?? '')
   const [clientSecret, setClientSecret] = useState('')
-  const kept = client.clientId !== null && client.clientId === clean(clientId)
+  const same = client.clientId !== null && client.clientId === clean(clientId)
+  const kept = same && client.secret
   const page = REGISTRATION_PAGES[client.vendor]
   const save = async () => {
     if (changes.busy) return
@@ -141,7 +144,7 @@ function ClientWindow(props: {
         />
         <SecretField
           label="Client secret"
-          hint={secretHint(kept)}
+          hint={secretHint(kept, same && !client.secret)}
           value={clientSecret}
           onChange={(e) => setClientSecret(e.target.value)}
         />

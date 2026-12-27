@@ -113,7 +113,12 @@ function EmailForm(
   const [password, setPassword] = useState('')
   const [security, setSecurity] = useState<Security>(smtp?.security ?? 'starttls')
   const [port, setPort] = useState(String(smtp?.port ?? PORTS.starttls))
-  const kept = smtp?.password === true && smtp.host === clean(host) && smtp.user === clean(user)
+  const same =
+    smtp !== null &&
+    smtp.host === clean(host) &&
+    smtp.user === clean(user) &&
+    smtp.security === security &&
+    smtp.port === (numberOf(port) ?? Number(PORTS[security]))
   return (
     <SettingForm
       label="How this Wica sends emails"
@@ -166,7 +171,7 @@ function EmailForm(
           {clean(user) === '' ? null : (
             <SecretField
               label="Password of this account"
-              hint={secretHint(kept)}
+              hint={secretHint(same && smtp.password, same && !smtp.password)}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
@@ -196,8 +201,8 @@ function EmailForm(
       ) : null}
       {email === null && offers.several ? (
         <Help>
-          Once emails leave, a new account confirms its address first. An account whose address was
-          never confirmed is asked to at its next sign-in.
+          Once emails leave, a new account confirms its address before its first sign-in. People who
+          already sign in with a password go on doing so.
         </Help>
       ) : null}
     </SettingForm>

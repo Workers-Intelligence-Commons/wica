@@ -16,14 +16,18 @@ import { s3Objects } from '../files/adapters/s3/store.ts'
 import { checkObjects } from '../files/files.ts'
 import { createFileMoves, type FileMoves } from '../files/moving.ts'
 import type { FileStore, ObjectStore, Places } from '../files/port.ts'
+import { holds, leaveWitness } from '../files/proof.ts'
 import type { LinkedBillingApp } from '../models/adapters/linked-billing/sign-in.ts'
 import type { InstanceModel, OfferedProvider } from '../models/port.ts'
-import { fail, ok } from '../result.ts'
+import { fail, ok, type Result } from '../result.ts'
+import { sameAddress } from '../settings/places.ts'
 import {
   type EmailSetting,
   HERE,
   type InstanceSettings,
   type LinkedBillingSetting,
+  type NotWorking,
+  type PlaceProof,
   type Prices,
   type S3Setting,
   type SettingAdministration,
@@ -102,7 +106,18 @@ const vendors = CLIENT_VENDORS.map((id) => {
   }
 })
 
-const placeName = (service: S3Setting) => `The bucket ${service.bucket}`
+const placeName = (service: S3Setting | null | undefined) =>
+  service ? `The bucket ${service.bucket}` : 'The folder where this Wica runs'
+
+const needsKey = async () =>
+  fail({ _tag: 'StorageUnavailable', cause: 'NeedsSecretAgain' } as const)
+
+/** A bucket, or the store that says its secret key is needed again (ADR 0080). */
+const bucketOf = (service: S3Setting, answerMs?: number): ObjectStore => {
+  if (service.secretAccessKey !== '')
+    return s3Objects({ ...service, ...(answerMs === undefined ? {} : { answerMs }) })
+  return { put: needsKey, get: needsKey, remove: needsKey }
+}
 
 /** Tries what `work` does, which ends with the reason it failed, if it did. */
 const tried = async (
@@ -138,6 +153,10 @@ export function liveInstance(options: {
   const embeddingsOf = kept((setting: Settings['search']) =>
     setting ? openAiEmbeddings(setting) : null,
   )
+  // A client whose secret cannot be read any more signs nobody in, as one that is not set.
+  const clientsOf = kept((clients: Settings['clients']) =>
+    Object.fromEntries(Object.entries(clients).filter(([, client]) => client.clientSecret !== '')),
+  )
   const billingOf = kept((setting: Settings['linkedBilling']) =>
     setting && platform.linkedBilling ? platform.linkedBilling(setting) : null,
   )
@@ -148,7 +167,7 @@ export function liveInstance(options: {
   )
   const servicesOf = kept(
     (services: Settings['files']['services']) =>
-      new Map(Object.entries(services).map(([place, service]) => [place, s3Objects(service)])),
+      new Map(Object.entries(services).map(([place, service]) => [place, bucketOf(service)])),
   )
   const places: Places = {
     current: () => current().files.use,
@@ -163,11 +182,48 @@ export function liveInstance(options: {
     ...(platform.movedAtOnce === undefined ? {} : { atOnce: platform.movedAtOnce }),
   })
 
+  /** A place under trial, whose service answers soon or not at all. */
+  const trialOf = (service: S3Setting | null | undefined): ObjectStore =>
+    service ? bucketOf(service, trialMs) : platform.here
+
+  /**
+   * Tries `target`, then looks in each place Wica uses for a small object left there: one that
+   * shows it is the same place. A place that does not answer proves nothing, so nothing changes.
+   */
+  async function prove(target: S3Setting | null): Promise<Result<PlaceProof, NotWorking>> {
+    const store = trialOf(target)
+    const works = await tried(placeName(target), () => checkObjects(store))
+    if (!works.ok) return works
+    const { use, next, services } = current().files
+    const left = await leaveWitness(store)
+    if (!left.ok) return not(sentence(placeName(target), left.failure.cause))
+    const witness = left.value
+    const withdrawn = async <A>(answer: A) => {
+      await store.remove(witness)
+      return answer
+    }
+    for (const place of next === null ? [use] : [use, next]) {
+      const known = services[place]
+      const seen = await holds(trialOf(known), witness)
+      const same = seen.ok
+        ? seen.value
+        : target !== null && known !== undefined && sameAddress(target, known)
+      if (same) return withdrawn(ok({ witness: null, same: place }))
+      if (!seen.ok)
+        return withdrawn(
+          not(
+            `${sentence(placeName(known), seen.failure.cause)} The files are there now, so Wica cannot tell whether this is the same place, nor copy them. Make it work first.`,
+          ),
+        )
+    }
+    return ok({ witness, same: null })
+  }
+
   return {
     model: () => modelOf(current().model),
     prices: () => current().model?.prices ?? { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
     providers: () => providersOf(current().providers)(billingOf(current().linkedBilling)),
-    clients: () => current().clients,
+    clients: () => clientsOf(current().clients),
     email: () => senderOf(current().email),
     embeddings: () => embeddingsOf(current().search),
     places,
@@ -205,17 +261,9 @@ export function liveInstance(options: {
                 })) as unknown as typeof fetch,
             }).embed(['Wica']),
           ),
-        files: (setting) =>
-          tried(placeName(setting), () =>
-            checkObjects(s3Objects({ ...setting, answerMs: trialMs })),
-          ),
         place(place) {
           const service = current().files.services[place]
-          return service
-            ? tried(placeName(service), () =>
-                checkObjects(s3Objects({ ...service, answerMs: trialMs })),
-              )
-            : tried('The folder where this Wica runs', () => checkObjects(platform.here))
+          return tried(placeName(service), () => checkObjects(trialOf(service)))
         },
       },
       async sendTrial(to) {
@@ -242,14 +290,20 @@ export function liveInstance(options: {
           const held = await records.held(place)
           return held.ok ? ok({ total: held.value.total, copied: held.value.whole }) : held
         },
+        left: (place) => moves.left(place),
+        prove,
+        async withdraw(place, { witness }) {
+          if (witness !== null) await trialOf(place).remove(witness)
+        },
         move: () => options.background(moves.step()),
-        leave: () => moves.leave(),
+        leave: (without) => moves.leave(without),
       },
     },
   }
 }
 
-const not = (reason: string): Trial => fail({ _tag: 'NotWorking', reason })
+const not = (reason: string): { ok: false; failure: NotWorking } =>
+  fail({ _tag: 'NotWorking', reason })
 
 /**
  * Tries the instance's own model by listing the models of its server, which costs nothing. A

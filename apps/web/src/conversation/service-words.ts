@@ -652,6 +652,11 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Choosing to keep the files where this Wica runs',
     icon: 'file-text',
   },
+  change_place_without_missing_files: {
+    done: 'Chose to change the place of the files without the missing ones',
+    doing: 'Choosing to change the place of the files without the missing ones',
+    icon: 'file-text',
+  },
   stop_moving_files: {
     done: 'Stopped moving the files',
     doing: 'Stopping the move of the files',

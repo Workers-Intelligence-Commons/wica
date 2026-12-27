@@ -1220,8 +1220,14 @@ export function createWicaClient(options: WicaClientOptions) {
       call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('files', 'here')),
     stopMovingFiles: () =>
       call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('files', 'move')),
-    leaveFilesService: () =>
-      call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('files', 'left')),
+    /** Changes place although `missing` files were found nowhere. */
+    changePlaceWithout: (missing: number) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('files', 'without'), {
+        missing,
+      }),
+    /** Forgets the place left, where `alone` files are that no other place has. */
+    leaveFilesService: (alone: number) =>
+      call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('files', 'left'), { alone }),
     /** Tries a setting as it is saved. */
     checkInstanceSetting: (setting: CheckedSetting) =>
       call<SettingCheckView>('POST', apiPaths.instanceSettings('check', setting)),

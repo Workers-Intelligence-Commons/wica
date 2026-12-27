@@ -35,6 +35,10 @@ const KNOWN: readonly (readonly [RegExp, string])[] = [
     /\b535\b|EAUTH|AUTH exchange failed|AUTHNOTSUPPORTED|authentication|authorization\.(?:login|plain|cram)|bad credentials|status 40[13]/iu,
     'refuses the account, the password or the key.',
   ],
+  [
+    /NeedsSecretAgain/u,
+    'needs its secret access key again, because Wica can no longer read the saved one. Give it once more.',
+  ],
   [/InvalidAccessKeyId/u, 'does not know this access key ID.'],
   [/SignatureDoesNotMatch/u, 'refuses this secret access key.'],
   [/NoSuchBucket/u, 'does not exist at this address.'],

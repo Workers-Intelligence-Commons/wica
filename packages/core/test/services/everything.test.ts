@@ -251,6 +251,10 @@ test('what an agent always asks is what the decision lists, with a rule that all
       'remove_connector_client',
       'remove_email',
       'remove_history_search',
+      // ADR 0080: "Going on without files that are missing, or forgetting a place that holds some
+      // alone, always needs the administrator."
+      'change_place_without_missing_files',
+      'leave_files_service',
     ],
     'rewriting a conversation': ['rewrite_conversation'],
     'accepting a legal text': ['accept_text'],

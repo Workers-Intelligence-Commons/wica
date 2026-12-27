@@ -149,7 +149,11 @@ export function SettingForm(props: {
 }
 
 /** The hint of a field for a secret, which says whether one is kept. */
-export const secretHint = (kept: boolean) =>
-  kept ? 'One is saved. Leave this empty to keep it.' : 'Wica encrypts it and never shows it again.'
+export const secretHint = (kept: boolean, lost = false) =>
+  kept
+    ? 'One is saved. Leave this empty to keep it.'
+    : lost
+      ? 'Wica can no longer read the saved one. Give it again.'
+      : 'Wica encrypts it and never shows it again.'
 
 const styles = StyleSheet.create({ sheet: { gap: space[3] } })

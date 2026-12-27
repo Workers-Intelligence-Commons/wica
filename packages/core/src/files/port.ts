@@ -68,7 +68,9 @@ export interface FileStore {
   move(
     id: string,
     when: { readonly from: readonly FileState[]; readonly before?: Date },
-    to: Partial<Pick<StoredFile, 'name' | 'createdAt' | 'place'>> & { readonly state: FileState },
+    to: Partial<Pick<StoredFile, 'name' | 'createdAt' | 'place' | 'copy'>> & {
+      readonly state: FileState
+    },
   ): Promise<Result<boolean, StorageUnavailable>>
   /** Removes the record of a file that is `leaving`. */
   remove(id: string): Promise<Result<void, StorageUnavailable>>
@@ -97,12 +99,21 @@ export interface FileStore {
     after: string,
     limit: number,
   ): Promise<Result<StoredFile[], StorageUnavailable>>
-  /** At most `limit` files, in any state, that have their second copy in `place`. */
-  copiesIn(place: string, limit: number): Promise<Result<StoredFile[], StorageUnavailable>>
+  /**
+   * At most `limit` files, in any state, that have their second copy in `place`, by identifier,
+   * after the identifier `after`.
+   */
+  copiesIn(
+    place: string,
+    after: string,
+    limit: number,
+  ): Promise<Result<StoredFile[], StorageUnavailable>>
   /** Says that `place` holds a copy of a file that is whole and has none; whether it was said. */
   addCopy(id: string, place: string): Promise<Result<boolean, StorageUnavailable>>
   /** Forgets the copy `place` held of a file. */
   dropCopy(id: string, place: string): Promise<Result<void, StorageUnavailable>>
+  /** Has the whole files that `from` holds alone read from `to`, which does not have them. */
+  giveUp(from: string, to: string): Promise<Result<void, StorageUnavailable>>
   /** Each file with its copy in `place` is read from there, and its former place holds the copy. */
   readFrom(place: string): Promise<Result<void, StorageUnavailable>>
   /** How many files are whole, how many of them `place` holds, and how many records name `place`. */

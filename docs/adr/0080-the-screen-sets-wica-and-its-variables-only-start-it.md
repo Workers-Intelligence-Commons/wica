@@ -1,6 +1,6 @@
 # 0080. An administrator sets Wica on the screen, and its variables only start it
 
-Status: enforced, 2026-12-27, by the conformance suite of the store of the settings on each database, by tests that hold that a saved setting applies in the same process at once and in another one after a few seconds, that it is tried before it is kept, that no answer holds a secret and that nobody but an administrator reads or changes one, by tests that stop a copy of the files midway and open every file at each step, by a test of the sentences a wrong start says, by a check that refuses a variable outside the one list, and by browser tests that set the email, the files and a registered service on the screen. No check holds a real email service or a real S3 service.
+Status: enforced, 2026-12-27, by the conformance suite of the store of the settings on each database, by tests that hold that a saved setting applies in the same process at once and in another one after a few seconds, that it is tried before it is kept, that no answer holds a secret and that nobody but an administrator reads or changes one, by tests that stop a copy of the files midway and open every file at each step, by tests that play random changes, additions, removals and readings on two servers at once and find every file again, by tests of a bucket that has two addresses, of a file found nowhere, of a master key that was lost and of an email service that stopped, by a test of the sentences a wrong start says, by a check that refuses a variable outside the one list, and by browser tests that set the email, the files and a registered service on the screen. No check holds a real email service or a real S3 service.
 
 It replaces, in these records:
 
@@ -39,7 +39,9 @@ Wica reads its variables once, before anything else. When some are wrong, it doe
 
 ### The settings of the instance live in the database
 
-They have a port of their own, with an adapter for each database ([ADR 0010](0010-modules-ports-adapters.md)). Their secrets are encrypted like every other secret ([ADR 0013](0013-secrets.md)). A saved secret is never shown again, on the screen, by the API or to a model. The screen only says that there is one. A saved secret serves only the address it was given for, so that nobody sends it elsewhere by changing the address.
+They have a port of their own, with an adapter for each database ([ADR 0010](0010-modules-ports-adapters.md)). Their secrets are encrypted like every other secret ([ADR 0013](0013-secrets.md)). A saved secret is never shown again, on the screen, by the API or to a model. The screen only says that there is one. A saved secret serves only the address and the account it was given for, down to the port and the encryption, so that nobody sends it elsewhere by changing one of them.
+
+A secret that Wica can no longer read, because its master key was lost, is a missing secret. The rest of the setting stays, the screen names the secret to give again, and the setting can be changed or removed as any other.
 
 ### Only the administrators of the instance read or change them
 
@@ -49,17 +51,31 @@ An agent of an administrator has the same operations ([ADR 0056](0056-everything
 
 ### A saved setting applies without a restart, on every server
 
-The server that saves a setting uses it at once. Every other one reads the settings again before it works for someone, when what it knows is older than a few seconds. When the database does not answer, a server keeps what it last knew.
+The server that saves a setting uses it at once. Every other one reads the settings again before it works for someone, when what it knows is older than a few seconds. When the database does not answer, a server keeps what it last knew. An administrator who opens the settings always reads what was last saved, through whichever server.
 
 ### A setting that reaches a service is tried before it is kept
 
 When the service refuses it or does not answer, nothing changes, and the screen says why in a plain sentence. A service that worked and stopped is told at the top of its section when an administrator opens it, with what does not work meanwhile. An administrator can have a trial email sent to an address they give.
+
+### A setting that breaks shuts nobody out
+
+An account that already signed in with its password before any email was set goes on doing so once one is, whether the email service answers or not. Its address stays unconfirmed wherever a confirmed one counts. An account made since then confirms its address first.
+
+Whoever runs the server can remove a setting from there, when no administrator can reach the screen. The place of the files is the exception, because Wica would no longer find them.
 
 ### The files are kept where Wica runs until an administrator chooses a service
 
 Wica starts with a place for the files and asks nothing. An administrator may choose a service that speaks S3 instead, and may come back. The screen never takes the path of a folder, because it would let whoever holds an administrator's session write anywhere on the server.
 
 A change copies every file first and changes place after. Until then every file is read where it was, and a file that arrives meanwhile is copied too. The copies left in the former place are removed only once every server uses the new one. A copy that stops anywhere goes on from where it was, and an administrator can give it up at any moment without losing a file.
+
+Two addresses may lead to one place. Wica proves whether they do, by writing through one and looking through the other, before a change begins and again before it removes anything. When they are one, only the address changes. When the place in use does not answer, nothing can be proved, and the change is refused.
+
+A copy counts once it was read back whole and compared with the file it was made from. A former copy is removed only by a server that has just seen the file in its new place. A server that does not find a former copy leaves it a while to another one, which may reach it.
+
+A file that is not found is never counted as copied. The change waits, and the screen says how many are missing and what to do. An administrator may go on without them, and Wica then keeps looking for them in the former place. They may also forget a former place, with the files it holds alone. Going on without files that are missing, or forgetting a place that holds some alone, always needs the administrator. They agree to a number of files, and another number is asked again.
+
+When the servers of one Wica do not all reach the new place, such as a folder each has for itself, Wica gives the change up and says so. A file that stopped arriving holds a change back for an hour at most.
 
 ### A Wica of one person offers what makes sense for them
 
@@ -75,8 +91,10 @@ Wica starts from a handful of values, and the rest is done by someone who never 
 
 A wrong setting can no longer keep Wica from starting, but an administrator can break the sign-in links of everyone by changing the email. Trying a setting before it is kept makes this rare.
 
-Another server may use the former setting for a few seconds.
+Another server may use the former setting for a few seconds. A copy of the files begins only after them, so that every server knows the new place first.
 
 The key that encrypts the secrets is now needed to start, and whoever loses it loses every saved secret and has to give them again on the screen.
 
-A change of place needs room for all the files twice, until the former copies are removed.
+A change of place needs room for all the files twice, until the former copies are removed. Each file is read three times.
+
+A service of files that is gone for good cannot be left on the screen, since nothing can be copied from it.

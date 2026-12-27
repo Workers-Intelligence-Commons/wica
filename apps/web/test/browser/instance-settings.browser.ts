@@ -180,6 +180,15 @@ test('files: an S3 service is tried, receives every file, then keeps the new one
     expect(bucket.objects.size).toBe(1)
     expect(await page.content()).not.toContain(secretAccessKey)
     await picture(page, 'files-moved')
+    // The same bucket at another address only changes address: no file moves, and none goes.
+    await press(page.getByRole('button', { name: 'Change', exact: true }))
+    const alias = endpoint.replace('127.0.0.1', 'localhost')
+    await typeInto(page, 'Address of the service', alias)
+    await typeInto(page, 'Secret access key', secretAccessKey)
+    await press(page.getByRole('button', { name: 'Copy the files there' }))
+    await page.getByText(`At ${alias}, region ${region}.`).waitFor()
+    expect(await page.getByRole('heading', { name: 'Moving files' }).count()).toBe(0)
+    expect(bucket.objects.size).toBe(1)
     await press(page.getByRole('button', { name: 'Keep them here again' }))
     await press(page.getByRole('dialog').getByRole('button', { name: 'Copy them back' }))
     // The focus goes to what the person follows next, and never to a field a key would change.
@@ -217,6 +226,120 @@ test('a registered service shows among the Connectors at once, from the keyboard
     await close()
   }
 })
+
+const HERE = { kind: 'here' }
+const BUCKET = {
+  kind: 's3',
+  endpoint: 'https://s3.example.org',
+  bucket: 'wica-files',
+  region: 'eu-west-3',
+  accessKeyId: 'voisins',
+  key: true,
+}
+const NEXT = { place: BUCKET, copied: 38, total: 40 }
+const LEAVING = { place: HERE, alone: 0, arriving: 0 }
+/** What a change of place may show, with the sentence that says it and the button that answers. */
+const WAITS = [
+  {
+    name: 'missing',
+    files: { next: NEXT, missing: 2 },
+    says: '2 files cannot be found',
+    button: 'Go on without them',
+    asks: 'without 2 files',
+    sends: { method: 'PUT', path: 'files/without', body: { missing: 2 } },
+  },
+  {
+    name: 'alone',
+    files: { use: BUCKET, leaving: { ...LEAVING, alone: 1 }, missing: 1 },
+    says: '1 file still to find',
+    button: 'Forget that place',
+    asks: '1 file that only it holds will be lost',
+    sends: { method: 'DELETE', path: 'files/left', body: { alone: 1 } },
+  },
+  {
+    name: 'arriving',
+    files: { use: BUCKET, leaving: { ...LEAVING, arriving: 1 } },
+    says: '1 file began to arrive in the former one',
+    button: 'Forget that place',
+    asks: '1 file still on the way there will have to be added again',
+    sends: { method: 'DELETE', path: 'files/left', body: { alone: 0 } },
+  },
+  {
+    name: 'given-up',
+    files: { gaveUp: 'This Wica runs on several servers. The files stayed where they were.' },
+    says: 'The files stayed where they were',
+  },
+  {
+    name: 'unread-key',
+    files: { use: { ...BUCKET, key: false }, next: { ...NEXT, place: HERE } },
+    says: 'can no longer read the saved secret access key',
+    button: 'Change it',
+  },
+] as const
+
+test.each(WAITS)(
+  'files: what keeps a change from ending is said, with a way out ($name)',
+  async (it) => {
+    const { page, go, close } = await open()
+    try {
+      const sent: unknown[] = []
+      await page.route('**/api/admin/instance/settings/**', async (route) => {
+        const request = route.request()
+        const path = new URL(request.url()).pathname.split('/settings/')[1]
+        if (path === 'check/files')
+          return route.fulfill({
+            json: {
+              problem:
+                it.name === 'unread-key'
+                  ? 'Wica can no longer read the saved secret access key.'
+                  : null,
+            },
+          })
+        sent.push({ method: request.method(), path, body: request.postDataJSON() })
+        return route.fulfill({ status: 409, json: { error: 'Changed', reason: 'It changed.' } })
+      })
+      await page.route('**/api/admin/instance/settings', async (route) => {
+        const answer = await route.fetch()
+        const settings = (await answer.json()) as { files: object }
+        return route.fulfill({ json: { ...settings, files: { ...settings.files, ...it.files } } })
+      })
+      const wrong: string[] = []
+      for (const theme of ['light', 'dark'] as const)
+        for (const width of [360, 768, 1280, 1920]) {
+          await page.emulateMedia({ colorScheme: theme })
+          await page.setViewportSize({ width, height: 900 })
+          await go('files')
+          await page.getByText(it.says).first().waitFor()
+          const read = await page.evaluate(() => ({
+            sideways: document.documentElement.scrollWidth - window.innerWidth,
+            cut: globalThis.wicaRules.cut(),
+            reachable: globalThis.wicaRules.reachable(),
+          }))
+          if (read.sideways > 0) wrong.push(`scrolls sideways by ${read.sideways}px at ${width}`)
+          wrong.push(...read.cut, ...read.reachable)
+          await picture(page, `files-${it.name}-${width}-${theme}`)
+        }
+      expect(wrong).toEqual([])
+      if (!('button' in it)) return
+      await page.getByRole('button', { name: it.button }).focus()
+      await page.keyboard.press('Enter')
+      if (!('sends' in it)) {
+        await page.getByText('Give it again.').waitFor()
+        await picture(page, `files-${it.name}-form`)
+        return
+      }
+      const asked = page.getByRole('dialog')
+      await asked.getByText(it.asks).waitFor()
+      await picture(page, `files-${it.name}-asked`)
+      await press(asked.locator('.wica-btn-danger'))
+      // What the server answers is said in the window, in its own words.
+      await asked.getByText('It changed.').waitFor()
+      expect(sent).toEqual([it.sends])
+    } finally {
+      await close()
+    }
+  },
+)
 
 const SECTIONS = ['models', 'connectors', 'usage-limits', 'email', 'search', 'files'] as const
 

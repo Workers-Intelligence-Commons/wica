@@ -112,10 +112,10 @@ export const HAND_OVER_PATH = '/.wica/hand-over'
 export const TIDY_FILES_PATH = '/.wica/tidy-files'
 
 /**
- * How many files one alarm moves to another place, since Cloudflare counts what one run reaches, and
- * how long until the next one.
+ * How many files one alarm moves to another place, since one run reaches at most 50 addresses on
+ * Cloudflare's free plan and a file takes 4 between two S3 services, and how long until the next one.
  */
-const FILES_MOVED_AT_ONCE = 25
+const FILES_MOVED_AT_ONCE = 10
 const MOVE_AGAIN_MS = 10_000
 
 /** How long after a failed tick the alarm tries again, as `tickForever` waits at most. */

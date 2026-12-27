@@ -959,11 +959,13 @@ export type FilesPlaceView =
       readonly bucket: string
       readonly region: string
       readonly accessKeyId: string
+      /** Whether its secret key is saved, and can be read. */
+      readonly key: boolean
     }
 
 /**
  * The settings of the instance as its administrators see them (ADR 0080). A secret that was saved
- * is never sent: a boolean says that there is one.
+ * is never sent: a boolean says that there is one, which Wica can read.
  */
 export type InstanceSettingsView = {
   /** What this Wica can be set to; the rest is neither shown nor taken. */
@@ -1005,6 +1007,7 @@ export type InstanceSettingsView = {
     readonly name: string
     readonly opens: readonly string[]
     readonly clientId: string | null
+    readonly secret: boolean
   }[]
   /** Where a vendor sends the browser back, which its page asks for. */
   readonly clientReturnAddress: string
@@ -1036,8 +1039,21 @@ export type InstanceSettingsView = {
       readonly copied: number
       readonly total: number
     } | null
-    /** The place left, while copies are still removed from it. */
-    readonly leaving: FilesPlaceView | null
+    /**
+     * The place left, while something is still there: the files no other place has, and those that
+     * are still being sent there.
+     */
+    readonly leaving: {
+      readonly place: FilesPlaceView
+      readonly alone: number
+      readonly arriving: number
+    } | null
+    /** How many files are found nowhere, which keeps the change of place from ending. */
+    readonly missing: number
+    /** An administrator agreed to change place without them. */
+    readonly without: boolean
+    /** Why Wica itself gave up the last change; `null` when it did not. */
+    readonly gaveUp: string | null
     /** Why the copy or the removal cannot go on for now; `null` when it does. */
     readonly problem: string | null
   }
