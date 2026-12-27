@@ -50,11 +50,17 @@ export function Files({ settings, reload }: InstanceSection) {
   const notice = useNotice()
   const { use, next, leaving } = settings.files
   const [setting, setSetting] = useState(false)
-  /** The change was asked for on this page, whose form held the focus. */
+  /** The change was asked for on this page, whose form or window held the focus. */
   const [asked, setAsked] = useState(false)
   const button = useFocusBack(setting)
   const check = useCheck('files', use.kind === 's3', JSON.stringify(use))
-  const back = useConfirm(() => client.keepFilesHere(), reload)
+  const back = useConfirm(
+    () => client.keepFilesHere(),
+    async () => {
+      setAsked(true)
+      await reload()
+    },
+  )
   const moving = next !== null || leaving !== null
   useEffect(() => {
     if (!moving) return
@@ -77,7 +83,10 @@ export function Files({ settings, reload }: InstanceSection) {
           onChange={() => setSetting(true)}
         />
       )}
-      {moving ? <Moving settings={settings} reload={reload} focused={asked} /> : null}
+      {moving ? (
+        // Nothing behind the window takes the focus before it closes.
+        <Moving settings={settings} reload={reload} focused={asked && !back.props.open} />
+      ) : null}
       <Description>
         The files people and Wicamarades add are kept where this Wica runs, unless you choose an S3
         service, which many hosts offer and which holds more.

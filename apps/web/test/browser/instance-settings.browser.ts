@@ -180,6 +180,12 @@ test('files: an S3 service is tried, receives every file, then keeps the new one
     expect(bucket.objects.size).toBe(1)
     expect(await page.content()).not.toContain(secretAccessKey)
     await picture(page, 'files-moved')
+    await press(page.getByRole('button', { name: 'Keep them here again' }))
+    await press(page.getByRole('dialog').getByRole('button', { name: 'Copy them back' }))
+    // The focus goes to what the person follows next, and never to a field a key would change.
+    await page.waitForFunction(() =>
+      (document.activeElement as HTMLElement | null)?.innerText.startsWith('Moving files'),
+    )
   } finally {
     await close()
     await bucket.close()
