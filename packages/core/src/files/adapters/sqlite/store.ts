@@ -1,4 +1,18 @@
-import { and, asc, count, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import { chunks, type SqliteDatabase } from '../../../storage.ts'
 import type { FileStore, StorageUnavailable, StoredFile } from '../../port.ts'
@@ -100,6 +114,35 @@ export function sqliteFileStore(db: SqliteDatabase): FileStore {
             .set({ place: to })
             .where(and(eq(files.place, from), whole, isNull(files.copy)))),
       ),
+    lose: (place) =>
+      tried(async () => {
+        await db
+          .update(files)
+          .set({ place: sql`${files.copy}`, copy: null })
+          .where(and(eq(files.place, place), isNotNull(files.copy)))
+        await db.update(files).set({ copy: null }).where(eq(files.copy, place))
+        await db
+          .update(files)
+          .set({ state: 'lost' })
+          .where(and(eq(files.place, place), whole))
+        await db
+          .update(files)
+          .set({ state: 'leaving', name: '' })
+          .where(and(eq(files.place, place), eq(files.state, 'arriving')))
+      }),
+    regain: (place) =>
+      tried(
+        async () =>
+          void (await db
+            .update(files)
+            .set({ state: 'waiting' })
+            .where(and(eq(files.place, place), eq(files.state, 'lost')))),
+      ),
+    counted: (place) =>
+      tried(async () => ({
+        alone: await counted(and(eq(files.place, place), whole, isNull(files.copy))),
+        lost: await counted(and(eq(files.place, place), eq(files.state, 'lost'))),
+      })),
     addCopy: (id, place) =>
       tried(async () => {
         const added = await db

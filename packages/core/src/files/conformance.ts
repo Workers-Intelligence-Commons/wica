@@ -293,6 +293,38 @@ export function fileStoreConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
+      test('loses the files only a place holds, and finds them again', async () => {
+        const { store, close } = await open()
+        value(await store.insert(file('alone', { state: 'kept' })))
+        value(await store.insert(file('copied', { state: 'kept' })))
+        value(await store.insert(file('moved', { state: 'kept', place: 'bucket' })))
+        value(await store.insert(file('arriving')))
+        value(await store.insert(file('elsewhere', { state: 'waiting', place: 'attic' })))
+        value(await store.addCopy('copied', 'bucket'))
+        value(await store.addCopy('moved', 'here'))
+        expect(value(await store.counted('here'))).toEqual({ alone: 1, lost: 0 })
+        // Asked twice, it changes nothing more.
+        for (let time = 0; time < 2; time++) value(await store.lose('here'))
+        const now = async (id: string) => value(await store.get(id))
+        expect(await now('alone')).toMatchObject({ state: 'lost', place: 'here' })
+        expect(await now('copied')).toMatchObject({ state: 'kept', place: 'bucket', copy: null })
+        expect(await now('moved')).toMatchObject({ state: 'kept', place: 'bucket', copy: null })
+        expect(await now('arriving')).toMatchObject({ state: 'leaving', name: '' })
+        expect(await now('elsewhere')).toMatchObject({ state: 'waiting', place: 'attic' })
+        expect(value(await store.counted('here'))).toEqual({ alone: 0, lost: 1 })
+        // A lost file is no whole one, so that no change of place waits for it.
+        expect(idsOf(value(await store.missing('bucket', '', 10)))).toEqual(['elsewhere'])
+        value(await store.regain('attic'))
+        expect((await now('alone'))?.state).toBe('lost')
+        value(await store.regain('here'))
+        expect(await now('alone')).toMatchObject({
+          state: 'waiting',
+          place: 'here',
+          name: 'plan.png',
+        })
+        await close()
+      })
+
       test('counts no file when there is none', async () => {
         const { store, close } = await open()
         expect(value(await store.held('here'))).toEqual({ total: 0, whole: 0, named: 0 })

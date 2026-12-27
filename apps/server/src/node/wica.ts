@@ -5,6 +5,7 @@
 
 import { lookup } from 'node:dns/promises'
 import * as fs from 'node:fs/promises'
+import * as os from 'node:os'
 import { upgradeWebSocket } from '@hono/node-server'
 import {
   createConsents,
@@ -186,6 +187,7 @@ export async function nodeWica(
     settings,
     instance: {
       several: true,
+      server: os.hostname(),
       email,
       // Only the official instance links Claude organizations, with its own OAuth app (ADR 0050).
       ...(instance.kind === 'official'

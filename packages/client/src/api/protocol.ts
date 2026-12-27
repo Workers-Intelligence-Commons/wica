@@ -1054,6 +1054,10 @@ export type InstanceSettingsView = {
     readonly without: boolean
     /** Why Wica itself gave up the last change; `null` when it did not. */
     readonly gaveUp: string | null
+    /** How many files only the S3 service in use holds, which are lost if it stopped for good. */
+    readonly only: number
+    /** The services that were left with files, which setting one again finds. */
+    readonly left: readonly { readonly place: FilesPlaceView; readonly files: number }[]
     /** Why the copy or the removal cannot go on for now; `null` when it does. */
     readonly problem: string | null
   }
@@ -1063,7 +1067,11 @@ export type InstanceSettingsView = {
 export type CheckedSetting = 'model' | 'email' | 'search' | 'files'
 
 /** What a saved setting answers when it is tried; `problem` is `null` when it works. */
-export type SettingCheckView = { readonly problem: string | null }
+export type SettingCheckView = {
+  readonly problem: string | null
+  /** The server the problem is about, when the setting works and that server alone does not. */
+  readonly server: string | null
+}
 
 /** The instance's own model; without `key`, the one saved for this address stays. */
 export type InstanceModelBody = {

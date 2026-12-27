@@ -26,6 +26,10 @@ afterEach(async () => {
   for (const close of closing.splice(0)) await close()
 })
 
+/** The files a bucket holds, without the mark by which a server tells it. */
+const filesIn = (bucket: { readonly objects: ReadonlyMap<string, unknown> }) =>
+  [...bucket.objects.keys()].filter((key) => !key.startsWith('check-')).toSorted()
+
 const SETTINGS = '/api/admin/instance/settings'
 
 /** What the servers of one Wica share: its database, its folder, and a clock a test moves. */
@@ -44,10 +48,17 @@ async function start(
     /** Another server of the same Wica, which shares its database and its folder. */
     beside?: Shared
     masterKey?: string
+    /** The name of this server, and whether it has a folder of its own, which no other one sees. */
+    server?: string
+    ownFolder?: boolean
   } = {},
 ) {
   const shared = options.beside ?? (await share())
-  const { db, folder } = shared
+  const { db } = shared
+  const folder = options.ownFolder
+    ? await fs.mkdtemp(join(tmpdir(), 'wica-settings-'))
+    : shared.folder
+  if (options.ownFolder) closing.push(() => fs.rm(folder, { recursive: true, force: true }))
   const ports = sqlitePorts(db)
   const now = () => new Date(Date.now() + shared.ahead)
   const secrets = createSecrets({
@@ -67,7 +78,12 @@ async function start(
     agentsStorage: sqliteAgentsStorage(db),
     files: { objects: folderObjects({ folder, fs }) },
     settings,
-    instance: { several: options.several ?? true, email, trialMs: 1000 },
+    instance: {
+      several: options.several ?? true,
+      email,
+      trialMs: 1000,
+      server: options.server ?? 'one',
+    },
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: {
@@ -153,7 +169,7 @@ test('only an administrator of the instance reads or changes a setting', async (
   const routes = t.wica.app.routes.filter(
     ({ path, method }) => path.startsWith(SETTINGS) && method !== 'ALL',
   )
-  expect(routes.length).toBe(21)
+  expect(routes.length).toBe(22)
   for (const { method, path } of routes) {
     const answer = await bob(method, path.replace(/:\w+/u, 'x'), method === 'GET' ? undefined : {})
     expect([method, path, answer.status]).toEqual([method, path, 403])
@@ -338,7 +354,7 @@ test('files go to a bucket that was tried, and an administrator reads how far th
     next: null,
     leaving: null,
   })
-  expect([...bucket.objects.keys()]).toEqual([id])
+  expect(filesIn(bucket)).toEqual([id])
   const headers = await arrive(t.ports.auth, 'ada')
   expect(await (await t.wica.app.request(`/api/files/${id}`, { headers })).text()).toBe('hello')
   const second = await add('again')
@@ -394,7 +410,7 @@ test('the same bucket at another address only changes address, and keeps every f
   const ids = [await upload(t, 'one'), await upload(t, 'two')]
   expect((await t.ada('PUT', `${SETTINGS}/files/service`, bucket.settings)).status).toBe(200)
   await moved(t)
-  expect([...bucket.objects.keys()].toSorted()).toEqual(ids.toSorted())
+  expect(filesIn(bucket)).toEqual(ids.toSorted())
 
   const endpoint = bucket.settings.endpoint.replace('127.0.0.1', 'localhost')
   const again = await t.ada('PUT', `${SETTINGS}/files/service`, { ...bucket.settings, endpoint })
@@ -402,7 +418,7 @@ test('the same bucket at another address only changes address, and keeps every f
   expect(again.body.files).toMatchObject({ use: { kind: 's3', endpoint }, next: null })
   await moved(t)
   // Nothing of the trial stays, and nothing that was there went.
-  expect([...bucket.objects.keys()].toSorted()).toEqual(ids.toSorted())
+  expect(filesIn(bucket)).toEqual(ids.toSorted())
   const headers = await arrive(t.ports.auth, 'ada')
   for (const [at, text] of ['one', 'two'].entries())
     expect(await (await t.wica.app.request(`/api/files/${ids[at]}`, { headers })).text()).toBe(text)
@@ -579,4 +595,127 @@ test('a place Wica already uses is recognized when the files come back to it, or
   ])
   expect(answer.status).toBeGreaterThanOrEqual(400)
   expect(other.objects.size).toBe(0)
+})
+
+/** What the screen says of the files when it opens on this server. */
+const problemAt = async (t: Awaited<ReturnType<typeof start>>) =>
+  (await t.ada('POST', `${SETTINGS}/check/files`)).body as {
+    problem: string | null
+    server: string | null
+  }
+
+/** Does what the timer of a server does, for a while. */
+async function runs(...servers: Awaited<ReturnType<typeof start>>[]) {
+  for (let turn = 0; turn < 8; turn++) {
+    for (const t of servers) await t.wica.moveFiles()
+    servers[0]!.later(10_000)
+  }
+}
+
+test('a server that was off while the files came back to a folder it lacks is told of', async () => {
+  const t = await start({ server: 'one' })
+  const bucket = s3Server()
+  closing.push(bucket.close)
+  const id = await upload(t, 'letter')
+  await t.ada('PUT', `${SETTINGS}/files/service`, bucket.settings)
+  await moved(t)
+  // The other server is off meanwhile.
+  await t.ada('PUT', `${SETTINGS}/files/here`)
+  await moved(t)
+  expect(await problemAt(t)).toEqual({ problem: null, server: null })
+
+  const other = await start({ beside: t.shared, server: 'two', ownFolder: true })
+  const headers = await arrive(t.ports.auth, 'ada')
+  expect((await other.wica.app.request(`/api/files/${id}`, { headers })).status).toBe(404)
+  await runs(other, t)
+  // Whichever server answers the screen, it names the one that lacks the files.
+  for (const on of [t, other]) {
+    const { problem, server } = await problemAt(on)
+    expect(server).toBe('two')
+    expect(problem).toContain('two does not see the files')
+  }
+})
+
+test('a server added without the folder is told of, though no file ever moved', async () => {
+  const t = await start({ server: 'one' })
+  await upload(t, 'letter')
+  await runs(t)
+  const other = await start({ beside: t.shared, server: 'two', ownFolder: true })
+  // Even before its timer ran, when the screen opens on it.
+  expect((await problemAt(other)).server).toBe('two')
+  expect((await problemAt(t)).server).toBe('two')
+})
+
+test('a service that stopped for good is left with the number of files lost, and found again', async () => {
+  const t = await start()
+  const bucket = s3Server()
+  closing.push(bucket.close)
+  const id = await upload(t, 'letter')
+  await t.ada('PUT', `${SETTINGS}/files/service`, bucket.settings)
+  await moved(t)
+  const leave = (lost: number) => t.ada('PUT', `${SETTINGS}/files/given-up`, { lost })
+  const open = async (file: string) =>
+    t.wica.app.request(`/api/files/${file}`, { headers: await arrive(t.ports.auth, 'ada') })
+
+  // It works, so its files can be copied: it is not left.
+  expect((await leave(1)).body.reason).toContain('This service works')
+  bucket.stop(true)
+  expect((await t.ada('PUT', `${SETTINGS}/files/here`)).body.reason).toContain('leave it')
+  expect((await t.ada('GET', SETTINGS)).body.files.only).toBe(1)
+  const refused = await leave(0)
+  expect([refused.status, refused.body.reason]).toEqual([409, expect.stringContaining('1')])
+  expect((await t.ada('GET', SETTINGS)).body.files.use.kind).toBe('s3')
+
+  const left = await leave(1)
+  expect(left.status).toBe(200)
+  expect(left.body.files).toMatchObject({
+    use: { kind: 'here' },
+    leaving: null,
+    only: 0,
+    left: [{ place: { bucket: 'wica-files', key: false }, files: 1 }],
+  })
+  expect((await open(id)).status).toBe(404)
+  const later = await upload(t, 'later')
+  expect(await (await open(later)).text()).toBe('later')
+  // Nothing was erased there, not even the mark that tells the bucket.
+  expect(bucket.objects.has(id)).toBe(true)
+
+  bucket.stop(false)
+  // The service is back at another address, with another key for all Wica knows.
+  const endpoint = bucket.settings.endpoint.replace('127.0.0.1', 'localhost')
+  const back = await t.ada('PUT', `${SETTINGS}/files/service`, { ...bucket.settings, endpoint })
+  expect([back.status, back.body.files.left]).toEqual([200, []])
+  expect(await (await open(id)).text()).toBe('letter')
+  await moved(t)
+  for (const [file, text] of [
+    [id, 'letter'],
+    [later, 'later'],
+  ] as const)
+    expect(await (await open(file)).text()).toBe(text)
+  expect((await t.ada('GET', SETTINGS)).body.files).toMatchObject({ use: { endpoint }, next: null })
+})
+
+test('a bucket is known at a new address even when the former one no longer answers', async () => {
+  const t = await start()
+  const bucket = s3Server()
+  closing.push(bucket.close)
+  const id = await upload(t, 'letter')
+  // The address in use goes through another server, which stops.
+  const front = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request) => bucket.answer(request),
+  })
+  closing.push(() => front.stop(true))
+  const endpoint = `http://127.0.0.1:${front.port}`
+  await t.ada('PUT', `${SETTINGS}/files/service`, { ...bucket.settings, endpoint })
+  await moved(t)
+  await front.stop(true)
+  const again = await t.ada('PUT', `${SETTINGS}/files/service`, bucket.settings)
+  expect(again.body.files).toMatchObject({
+    use: { endpoint: bucket.settings.endpoint },
+    next: null,
+  })
+  const headers = await arrive(t.ports.auth, 'ada')
+  expect(await (await t.wica.app.request(`/api/files/${id}`, { headers })).text()).toBe('letter')
 })

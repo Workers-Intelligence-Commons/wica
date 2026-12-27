@@ -32,6 +32,7 @@ export function settingRoutes(options: {
   app.put('/files/service', serve('set_files_service'))
   app.put('/files/here', serve('keep_files_here'))
   app.put('/files/without', serve('change_place_without_missing_files'))
+  app.put('/files/given-up', serve('give_up_files_service'))
   app.delete('/files/move', serve('stop_moving_files'))
   app.delete('/files/left', serve('leave_files_service'))
   app.post('/check/:setting', serve('check_instance_setting'))

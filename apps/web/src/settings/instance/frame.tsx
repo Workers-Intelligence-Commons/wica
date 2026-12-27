@@ -7,6 +7,7 @@ import type {
   ClientFailure,
   ClientResult,
   InstanceSettingsView,
+  SettingCheckView,
 } from '@workers-intelligence-commons/wica-client'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Sheet } from '@workers-intelligence-commons/components'
@@ -39,23 +40,25 @@ export function numberOf(value: string): number | null {
   return typed === '' || !Number.isFinite(number) ? null : number
 }
 
+const WORKS: SettingCheckView = { problem: null, server: null }
+
 /** Tries a saved setting when its section opens, and again on demand. */
 export function useCheck(setting: CheckedSetting, saved: boolean, version: string) {
   const client = useWicaClient()
-  const [problem, setProblem] = useState<string | null>(null)
+  const [{ problem, server }, setFound] = useState<SettingCheckView>(WORKS)
   const [busy, setBusy] = useState(false)
   const check = useCallback(async () => {
     setBusy(true)
     const answer = await client.checkInstanceSetting(setting)
     setBusy(false)
-    if (answer.ok) setProblem(answer.value.problem)
+    if (answer.ok) setFound(answer.value)
   }, [client, setting])
   useEffect(() => {
-    setProblem(null)
+    setFound(WORKS)
     if (saved) void check()
     // `version` names what is saved: another one is tried again.
   }, [check, saved, version])
-  return { problem, busy, check }
+  return { problem, server, busy, check }
 }
 
 /** What a saved setting says when it stopped working, at the top of its section. */
@@ -63,7 +66,10 @@ export function Problem(props: {
   readonly check: ReturnType<typeof useCheck>
   /** What does not work meanwhile, in a sentence. */
   readonly meanwhile: string
-  readonly onChange: () => void
+  /** Absent where changing the setting is no answer. */
+  readonly onChange?: (() => void) | undefined
+  /** Another way out, beside the usual ones. */
+  readonly children?: ReactNode
 }) {
   const { problem, busy, check } = props.check
   if (problem === null) return null
@@ -74,8 +80,11 @@ export function Problem(props: {
           <P>{problem}</P>
           <P>{props.meanwhile}</P>
           <Row gap={space[2]}>
-            <Button onClick={props.onChange} label="Change it" />
+            {props.onChange === undefined ? null : (
+              <Button onClick={props.onChange} label="Change it" />
+            )}
             <Button variant="quiet" busy={busy} onClick={() => void check()} label="Try again" />
+            {props.children}
           </Row>
         </View>
       </Sheet>

@@ -35,8 +35,10 @@ export const DEFAULT_SETTINGS: Settings = {
     problem: null,
     missing: 0,
     without: false,
-    witness: null,
+    marks: {},
     gaveUp: null,
+    apart: {},
+    left: [],
   },
 }
 

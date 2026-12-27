@@ -47,21 +47,29 @@ const KNOWN: readonly (readonly [RegExp, string])[] = [
   [/ENOSPC|EDQUOT/u, 'is full.'],
 ]
 
+/** What a cause says, or an empty text for one that says nothing a person could read. */
+function textOf(cause: unknown): string {
+  if (cause instanceof Error) return cause.message
+  if (typeof cause !== 'object' || cause === null) return String(cause ?? '')
+  const { message } = cause as { message?: unknown }
+  return typeof message === 'string' ? message : ''
+}
+
 /** `what`, such as "The bucket archives", then why it does not work. */
 export function sentence(what: string, cause: unknown): string {
   const causes = under(cause)
-  const texts = causes.map((it) =>
-    it instanceof Error
-      ? `${(it as { code?: unknown }).code ?? ''} ${it.name} ${it.message}`
-      : String(it),
-  )
-  const all = texts.join(' ')
+  const all = causes
+    .map((it) => {
+      const { code, name } = Object(it) as { code?: unknown; name?: unknown }
+      return `${code ?? ''} ${name ?? ''} ${textOf(it)}`
+    })
+    .join(' ')
   const known = KNOWN.find(([pattern]) => pattern.test(all))
   if (known) return `${what} ${known[1]}`
-  const last = causes.at(-1)
-  const said = (last instanceof Error ? last.message : String(last))
+  const said = (causes.map(textOf).findLast((text) => text.trim() !== '') ?? '')
     .replace(/\s+/gu, ' ')
     .trim()
     .slice(0, 200)
-  return `${what} does not work. It said: ${said.replace(/[.\s]+$/u, '')}.`
+    .replace(/[.\s]+$/u, '')
+  return said === '' ? `${what} does not work.` : `${what} does not work. It said: ${said}.`
 }

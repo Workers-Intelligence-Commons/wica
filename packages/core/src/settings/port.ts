@@ -132,12 +132,34 @@ export type FilesSetting = {
   /** An administrator agreed to change place without the files that are missing. */
   readonly without: boolean
   /**
-   * The key of a small object that the server which began the change put in the next place: a
-   * server that does not find it there reaches another place under the same name.
+   * The key of a small object that is in each place, by place: a server that does not find it there
+   * reaches another place under the same name. `HERE` has none until a server that sees the files
+   * leaves it.
    */
-  readonly witness: string | null
+  readonly marks: Readonly<Record<string, string>>
   /** Why Wica itself gave up the last change, told until the next one; `null` when it did not. */
   readonly gaveUp: string | null
+  /** The servers that said they do not see the files of the place in use, by name. */
+  readonly apart: Readonly<Record<string, ServerApart>>
+  /** The services that were left although they had files, which a return to them finds again. */
+  readonly left: readonly LeftService[]
+}
+
+/** What a server that does not see the files said. */
+export type ServerApart = {
+  readonly place: string
+  /** Why it could not look, in a sentence; `null` when it looked and did not find them. */
+  readonly problem: string | null
+  /** When it last said so, as an ISO 8601 date. */
+  readonly at: string
+}
+
+/** A service that stopped for good, without its secret key, which nothing uses any more. */
+export type LeftService = Omit<S3Setting, 'secretAccessKey'> & {
+  /** The name the records of its files still give. */
+  readonly place: string
+  /** The small object that tells it again, whatever its address is then. */
+  readonly mark: string | null
 }
 
 /** Every setting of the instance, with what applies where nobody set anything. */
@@ -217,6 +239,8 @@ export type PlaceProof = {
   readonly witness: string | null
   /** The name of the place it is, when Wica already uses it. */
   readonly same: string | null
+  /** The name of the service it is, when Wica left it with files, which are then found again. */
+  readonly returned: string | null
 }
 
 /** How far the copy of the files went. */
@@ -265,6 +289,14 @@ export type SettingAdministration = {
     prove(place: S3Setting | null): Promise<Result<PlaceProof, NotWorking>>
     /** Takes back the witness of a change that did not begin. */
     withdraw(place: S3Setting | null, proof: PlaceProof): Promise<void>
+    /** The files only `place` has, and those that were lost with it. */
+    counted(
+      place: string,
+    ): Promise<Result<{ readonly alone: number; readonly lost: number }, StorageUnavailable>>
+    /** Has the records follow a service that was left, or one that is used again. */
+    follow(): Promise<Result<void, StorageUnavailable>>
+    /** Looks whether this server sees the files of the place in use, and says it when it does not. */
+    look(): Promise<void>
     /** Goes on with the change of place, after the answer. */
     move(): void
     /**
@@ -293,7 +325,6 @@ export const switched = (setting: FilesSetting, next: string, at: Date): FilesSe
   since: at.toISOString(),
   problem: null,
   without: false,
-  witness: null,
 })
 
 /** The setting once the change under way is given up: the place in use stays, the copies go. */
@@ -309,6 +340,18 @@ export const stopped = (setting: FilesSetting, at: Date): FilesSetting | undefin
         missing: 0,
         without: false,
       }
+
+/** How often a server that does not see the files says it again, and how long it is heard. */
+export const APART_AGAIN_MS = 300_000
+export const APART_HEARD_MS = 900_000
+
+/** The servers that do not see the files of the place in use, as far as is known at `at`. */
+export const serversApart = ({ use, apart }: FilesSetting, at: Date) =>
+  Object.entries(apart).flatMap(([server, it]) =>
+    it.place === use && at.getTime() - new Date(it.at).getTime() < APART_HEARD_MS
+      ? [{ server, problem: it.problem }]
+      : [],
+  )
 
 /** How long settings are used before they are read again, and so how late another process sees them. */
 export const SETTINGS_KEPT_MS = 5_000

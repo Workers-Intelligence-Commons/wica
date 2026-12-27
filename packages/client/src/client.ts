@@ -1228,6 +1228,9 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Forgets the place left, where `alone` files are that no other place has. */
     leaveFilesService: (alone: number) =>
       call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('files', 'left'), { alone }),
+    /** Leaves the S3 service in use, which stopped for good, with the `lost` files only it holds. */
+    giveUpFilesService: (lost: number) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('files', 'given-up'), { lost }),
     /** Tries a setting as it is saved. */
     checkInstanceSetting: (setting: CheckedSetting) =>
       call<SettingCheckView>('POST', apiPaths.instanceSettings('check', setting)),

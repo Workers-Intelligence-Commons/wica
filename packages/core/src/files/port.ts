@@ -27,9 +27,10 @@ export interface ObjectStore {
  * - `arriving`: its bytes are not all there yet;
  * - `waiting`: it is whole, and Wica has not checked yet that its conversation kept it;
  * - `kept`: it is whole, and goes with its conversation;
- * - `leaving`: its bytes are being removed.
+ * - `leaving`: its bytes are being removed;
+ * - `lost`: it is only in a service that was left (ADR 0080), where a return to it finds it again.
  */
-export type FileState = 'arriving' | 'waiting' | 'kept' | 'leaving'
+export type FileState = 'arriving' | 'waiting' | 'kept' | 'leaving' | 'lost'
 
 /** What brought the file: a call of a tool that returned it, or its person. */
 export type FileOrigin = 'call' | 'person'
@@ -114,6 +115,17 @@ export interface FileStore {
   dropCopy(id: string, place: string): Promise<Result<void, StorageUnavailable>>
   /** Has the whole files that `from` holds alone read from `to`, which does not have them. */
   giveUp(from: string, to: string): Promise<Result<void, StorageUnavailable>>
+  /**
+   * Has the records follow a service that is left: a file with a copy elsewhere is read from there,
+   * a whole one without is `lost`, and one still arriving is `leaving`. Asked again, it goes on.
+   */
+  lose(place: string): Promise<Result<void, StorageUnavailable>>
+  /** Has the files that were `lost` with `place` wait there again, as `settle` expects them. */
+  regain(place: string): Promise<Result<void, StorageUnavailable>>
+  /** How many whole files only `place` holds, and how many were `lost` with it. */
+  counted(
+    place: string,
+  ): Promise<Result<{ readonly alone: number; readonly lost: number }, StorageUnavailable>>
   /** Each file with its copy in `place` is read from there, and its former place holds the copy. */
   readFrom(place: string): Promise<Result<void, StorageUnavailable>>
   /** How many files are whole, how many of them `place` holds, and how many records name `place`. */
@@ -131,7 +143,7 @@ export interface FileStore {
 export interface Places {
   /** The place new files go to. */
   current(): string
-  /** The store of a place, or `null` for one this Wica no longer knows. */
+  /** The store of a place, or `null` for one this Wica no longer knows, such as a service it left. */
   at(place: string): ObjectStore | null
 }
 

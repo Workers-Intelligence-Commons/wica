@@ -15,8 +15,16 @@ import type { ObjectStore, Places, StoredFile } from '../../src/files/port.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { fail } from '../../src/result.ts'
-import { movingTo } from '../../src/settings/places.ts'
-import { HERE, type S3Setting, SETTINGS_KEPT_MS, stopped } from '../../src/settings/port.ts'
+import { leftBehind, movingTo } from '../../src/settings/places.ts'
+import {
+  APART_HEARD_MS,
+  HERE,
+  type S3Setting,
+  serversApart,
+  SETTINGS_KEPT_MS,
+  stopped,
+} from '../../src/settings/port.ts'
+import { sentence } from '../../src/told.ts'
 import { createInstanceSettings } from '../../src/settings/settings.ts'
 import { databases } from '../storage.ts'
 import { s3Server } from './s3-server.ts'
@@ -51,7 +59,7 @@ async function start() {
   const room = { left: Number.POSITIVE_INFINITY }
 
   /** One server of this Wica: another one stands for the same after a restart. */
-  function server(atOnce?: number, own: string = folder) {
+  function server(atOnce?: number, own: string = folder, name?: string) {
     const here = folderObjects({ folder: own, fs })
     const settings = createInstanceSettings({ store: ports.settings, secrets, now })
     const service = s3Objects(bucket.settings)
@@ -90,6 +98,7 @@ async function start() {
         settings,
         now,
         ...(atOnce === undefined ? {} : { atOnce }),
+        ...(name === undefined ? {} : { server: name }),
       }),
       here,
       there,
@@ -127,10 +136,10 @@ async function start() {
   return {
     server,
     /** A server whose folder no other one sees. */
-    async apart() {
+    async apart(name?: string) {
       const own = await fs.mkdtemp(join(tmpdir(), 'wica-moving-'))
       closing.push(() => fs.rm(own, { recursive: true, force: true }))
-      return server(undefined, own)
+      return server(undefined, own, name)
     },
     records: ports.files,
     now,
@@ -138,7 +147,7 @@ async function start() {
     files,
     add,
     room,
-    /** The files the bucket holds, without the witness of a change under way. */
+    /** The files the bucket holds, without the mark by which a server tells the bucket. */
     get bucket() {
       return new Map([...bucket.objects].filter(([key]) => !key.startsWith('check-')))
     },
@@ -170,14 +179,15 @@ test('the files go to the bucket, where new ones follow, and none stays in the f
   expect(t.first.settings.current().files).toMatchObject({ use: 'bucket', next: null, former: [] })
   expect(await t.read(t.first)).toEqual(t.whole)
   await t.add(t.first, 'new')
-  expect(t.objects.size).toBe(COUNT + 1)
+  expect(t.bucket.size).toBe(COUNT + 1)
   expect(await t.inFolder()).toBe(0)
   // And back, which forgets the service and its keys.
   value(await t.first.toHere())
   await finish(t, t.first)
   expect(await t.read(t.first)).toEqual(t.whole)
   expect(t.objects.size).toBe(0)
-  expect(await t.inFolder()).toBe(COUNT + 1)
+  // Beside the files, the mark by which a server tells the folder.
+  expect(await t.inFolder()).toBe(COUNT + 2)
   expect(t.first.settings.current().files.services).toEqual({})
 })
 
@@ -359,7 +369,7 @@ test('servers that do not share a folder give up keeping the files there', async
   expect(other.settings.current().files.gaveUp).toContain('several servers')
   t.later(SETTINGS_KEPT_MS)
   await finish(t, t.first)
-  expect(t.objects.size).toBe(COUNT)
+  expect(t.bucket.size).toBe(COUNT)
   expect(await t.read(other)).toEqual(t.whole)
   expect(await t.inFolder()).toBe(0)
 })
@@ -511,11 +521,152 @@ function numbers(seed: number) {
   }
 }
 
+test('another server that writes first is nothing to say, and a failure is said in words', async () => {
+  const t = await start()
+  value(await t.first.toBucket())
+  t.later(SETTINGS_KEPT_MS)
+  value(await t.first.moves.step())
+  t.later(PLACE_GRACE_MS)
+  const second = t.server()
+  await second.settings.refresh()
+  await t.first.settings.refresh()
+  // Both see at once that every file is there, and change place.
+  const steps = await Promise.all([t.first.moves.step(), second.moves.step()])
+  expect(steps.map(({ ok }) => ok)).toEqual([true, true])
+  t.later(SETTINGS_KEPT_MS)
+  await second.settings.refresh()
+  expect(second.settings.current().files).toMatchObject({ use: 'bucket', problem: null })
+  expect(sentence('The place', { _tag: 'SettingChanged' })).toBe('The place does not work.')
+  expect(sentence('The place', { cause: { message: 'no room' } })).toContain('It said: no room.')
+  expect(sentence('The place', undefined)).toBe('The place does not work.')
+})
+
+test('a server says that it lacks the files until it sees them, or is heard no more', async () => {
+  const t = await start()
+  const one = t.server(undefined, undefined, 'one')
+  const own = await fs.mkdtemp(join(tmpdir(), 'wica-moving-'))
+  closing.push(() => fs.rm(own, { recursive: true, force: true }))
+  const two = t.server(undefined, own, 'two')
+  // The one without the files looks first, and is not taken for the one that has them.
+  await two.moves.look()
+  expect(Object.keys(two.settings.current().files.marks)).toEqual([])
+  await one.settings.refresh()
+  await one.moves.look()
+  t.later(SETTINGS_KEPT_MS)
+  await two.settings.refresh()
+  await two.moves.look()
+  const said = () => serversApart(two.settings.current().files, t.now())
+  expect(said()).toEqual([{ server: 'two', problem: null }])
+  // It received a file itself, which does not make its folder the right one.
+  await t.add(two, 'here only')
+  await two.moves.look()
+  expect(said()).toHaveLength(1)
+  // A server that was removed for good is not told of for ever.
+  t.later(APART_HEARD_MS)
+  expect(said()).toEqual([])
+
+  await two.moves.look()
+  expect(said()).toHaveLength(1)
+  // The folder is shared at last, and the server starts again.
+  const restarted = t.server(undefined, undefined, 'two')
+  await restarted.settings.refresh()
+  await restarted.moves.look()
+  expect(restarted.settings.current().files.apart).toEqual({})
+})
+
+test('a mark that went is left again by a server that has the files', async () => {
+  const t = await start()
+  const one = t.server(undefined, undefined, 'one')
+  await one.moves.look()
+  const before = one.settings.current().files.marks[HERE]!
+  value(await one.here.remove(before))
+  await one.moves.look()
+  const { marks, apart } = one.settings.current().files
+  expect(marks[HERE]).not.toBe(before)
+  expect(value(await one.here.get(marks[HERE]!))).not.toBeNull()
+  expect(apart).toEqual({})
+})
+
+for (const seed of Array.from({ length: 6 }, (_, n) => n + 1))
+  test(`a service left and found again gives back every file it alone had (${seed})`, async () => {
+    const t = await start()
+    const next = numbers(seed)
+    const servers = [t.server(3), t.server()]
+    const there = new Map(t.files.map(({ id }, n) => [id, `file ${n}`]))
+    let left = 0
+    for (let turn = 0; turn < 60; turn++) {
+      const work = Array.from({ length: 1 + next(3) }, async () => {
+        const on = servers[next(2)]!
+        await on.settings.refresh()
+        const what = next(12)
+        if (what <= 1) await on.toBucket()
+        else if (what === 2) await on.toHere()
+        else if (what === 3) {
+          const kept = await on.settings.change('files', (it) => leftBehind(it, HERE, t.now()))
+          if (kept.ok && kept.value.left.length > 0) left += 1
+        } else if (what <= 5) {
+          const text = `turn ${turn} ${crypto.randomUUID()}`
+          // One sent while the service is left fails, and whoever sent it is told.
+          const added = await on.files.add(
+            { ...slow, name: `${turn}.txt`, size: text.length },
+            new Blob([text]).stream(),
+          )
+          if (added.ok) there.set(added.value.id, text)
+        } else if (what === 6) {
+          const id = [...there.keys()][next(there.size)]!
+          const found = value(await on.files.find(id))
+          if (!found) return
+          there.delete(id)
+          await on.files.remove(found)
+        } else await on.moves.step()
+      })
+      await Promise.all(work)
+      t.later([0, 1000, 7000, 40_000, 70_000][next(5)]!)
+    }
+    const [first] = servers
+    const settle = async () => {
+      t.later(SETTINGS_KEPT_MS)
+      await finish(t, first!)
+    }
+    await settle()
+    // Back to the service, whatever happened before: a file it alone had is there again.
+    value(await first!.toBucket())
+    await settle()
+    expect(left).toBeGreaterThan(0)
+    for (const [id, text] of there) {
+      const found = value(await first!.files.find(id))
+      const bytes = found && value(await first!.files.open(found))
+      expect([id, bytes && (await new Response(bytes).text())]).toEqual([id, text])
+    }
+    expect([...there.keys()].filter((id) => !t.bucket.has(id))).toEqual([])
+  })
+
+test('a lost file that is erased meanwhile is erased from the service once Wica is back there', async () => {
+  const t = await start()
+  value(await t.first.toBucket())
+  await finish(t, t.first)
+  value(await t.first.settings.change('files', (it) => leftBehind(it, HERE, t.now())))
+  value(await t.first.moves.follow())
+  const [erased, ...others] = t.files
+  expect(value(await t.first.files.find(erased!.id))).toBeNull()
+  value(await t.first.files.remove(value(await t.records.get(erased!.id))!))
+  // Its name goes at once, and nothing fails while the service is away.
+  expect(value(await t.records.get(erased!.id))).toMatchObject({ state: 'leaving', name: '' })
+  t.later(2 * 86_400_000)
+  value(await t.first.files.clear())
+  expect(t.bucket.size).toBe(COUNT)
+  value(await t.first.toBucket())
+  await finish(t, t.first)
+  value(await t.first.files.clear())
+  expect(value(await t.records.get(erased!.id))).toBeNull()
+  expect([...t.bucket.keys()].toSorted()).toEqual(others.map(({ id }) => id).toSorted())
+})
+
 for (const seed of Array.from({ length: 12 }, (_, n) => n + 1))
   test(`whatever two servers do at once, no file is lost and none is left behind (${seed})`, async () => {
     const t = await start()
     const next = numbers(seed)
-    const servers = [t.server(3), t.server()]
+    const servers = [t.server(3, undefined, 'one'), t.server(undefined, undefined, 'two')]
     /** The files that must be there, with their text. */
     const there = new Map(t.files.map(({ id }, n) => [id, `file ${n}`]))
     const reads = async () => {
@@ -551,6 +702,9 @@ for (const seed of Array.from({ length: 12 }, (_, n) => n + 1))
       })
       await Promise.all(work)
       await reads()
+      // Every place works, so nothing is wrong, whichever server writes first.
+      for (const on of servers)
+        expect(on.settings.current().files).toMatchObject({ problem: null, apart: {} })
       t.later([0, 1000, 7000, 40_000, 70_000][next(5)]!)
     }
     // What the last turn began is known to every server.
@@ -559,8 +713,11 @@ for (const seed of Array.from({ length: 12 }, (_, n) => n + 1))
     t.later(SETTINGS_KEPT_MS)
     await servers[1]!.settings.refresh()
     await reads()
-    const { use } = servers[0]!.settings.current().files
+    const { use, marks } = servers[0]!.settings.current().files
     expect([use, t.objects.size, await t.inFolder()]).toEqual(
-      use === HERE ? [use, 0, there.size] : [use, there.size, 0],
+      // Beside the files, the mark by which a server tells the place in use.
+      use === HERE
+        ? [use, 0, there.size + (marks[HERE] === undefined ? 0 : 1)]
+        : [use, there.size + 1, 0],
     )
   })

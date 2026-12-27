@@ -1,6 +1,6 @@
 # 0080. An administrator sets Wica on the screen, and its variables only start it
 
-Status: enforced, 2026-12-27, by the conformance suite of the store of the settings on each database, by tests that hold that a saved setting applies in the same process at once and in another one after a few seconds, that it is tried before it is kept, that no answer holds a secret and that nobody but an administrator reads or changes one, by tests that stop a copy of the files midway and open every file at each step, by tests that play random changes, additions, removals and readings on two servers at once and find every file again, by tests of a bucket that has two addresses, of a file found nowhere, of a master key that was lost and of an email service that stopped, by a test of the sentences a wrong start says, by a check that refuses a variable outside the one list, and by browser tests that set the email, the files and a registered service on the screen. No check holds a real email service or a real S3 service.
+Status: enforced, 2026-12-27, by the conformance suite of the store of the settings on each database, by tests that hold that a saved setting applies in the same process at once and in another one after a few seconds, that it is tried before it is kept, that no answer holds a secret and that nobody but an administrator reads or changes one, by tests that stop a copy of the files midway and open every file at each step, by tests that play random changes, additions, removals and readings on two servers at once and find every file again, by tests of a bucket that has two addresses, of a file found nowhere, of a server that lacks the folder, of a service left for good and found again, of a master key that was lost and of an email service that stopped, by a test of the sentences a wrong start says, by a check that refuses a variable outside the one list, and by browser tests that set the email, the files and a registered service on the screen. No check holds a real email service or a real S3 service.
 
 It replaces, in these records:
 
@@ -69,13 +69,15 @@ Wica starts with a place for the files and asks nothing. An administrator may ch
 
 A change copies every file first and changes place after. Until then every file is read where it was, and a file that arrives meanwhile is copied too. The copies left in the former place are removed only once every server uses the new one. A copy that stops anywhere goes on from where it was, and an administrator can give it up at any moment without losing a file.
 
-Two addresses may lead to one place. Wica proves whether they do, by writing through one and looking through the other, before a change begins and again before it removes anything. When they are one, only the address changes. When the place in use does not answer, nothing can be proved, and the change is refused.
+Two addresses may lead to one place. Wica proves whether they do, by writing through one and looking through the other, before a change begins and again before it removes anything. When they are one, only the address changes. A small object stays in each place and tells it again, so a place whose address stopped is known at another one. When the place in use does not answer and is not known this way, nothing can be proved, and the change is refused.
 
 A copy counts once it was read back whole and compared with the file it was made from. A former copy is removed only by a server that has just seen the file in its new place. A server that does not find a former copy leaves it a while to another one, which may reach it.
 
 A file that is not found is never counted as copied. The change waits, and the screen says how many are missing and what to do. An administrator may go on without them, and Wica then keeps looking for them in the former place. They may also forget a former place, with the files it holds alone. Going on without files that are missing, or forgetting a place that holds some alone, always needs the administrator. They agree to a number of files, and another number is asked again.
 
-When the servers of one Wica do not all reach the new place, such as a folder each has for itself, Wica gives the change up and says so. A file that stopped arriving holds a change back for an hour at most.
+When the servers of one Wica do not all reach the new place, such as a folder each has for itself, Wica gives the change up and says so. At any other time, each server looks by itself whether it sees the files of the place in use, and an administrator reads on the screen which server does not, and what to do. A file that stopped arriving holds a change back for an hour at most.
+
+A service that stopped for good can be left. The screen first advises to wait, since it may only be down, and Wica refuses while the service works. It says how many files only that service has and that they cannot come back, and the administrator agrees to that number before anything changes. New files are then kept where Wica runs. Wica erases nothing in the service and forgets its key. If the administrator sets the same service again later, at any address, Wica finds these files again.
 
 ### A Wica of one person offers what makes sense for them
 
@@ -97,4 +99,4 @@ The key that encrypts the secrets is now needed to start, and whoever loses it l
 
 A change of place needs room for all the files twice, until the former copies are removed. Each file is read three times.
 
-A service of files that is gone for good cannot be left on the screen, since nothing can be copied from it.
+A file that is erased while its service is left stays there until Wica is back, and is erased then. A copy that a change of place had already made in that service stays there.
