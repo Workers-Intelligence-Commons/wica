@@ -1073,7 +1073,11 @@ export type InstanceSettingsView = {
     } | null
   } | null
   /** The directory of the SSO, when it may create and remove people. */
-  readonly scim: { readonly groups: readonly ScimGroupView[] } | null
+  readonly scim: {
+    readonly groups: readonly ScimGroupView[]
+    /** The claim in which the SSO says the identifier the directory gives someone. */
+    readonly claim: string
+  } | null
   readonly limits: {
     readonly dailyWakes: number
     readonly guestDailyMessages: number

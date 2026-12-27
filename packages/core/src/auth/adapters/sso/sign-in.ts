@@ -3,7 +3,14 @@ import { fail, ok, type Result } from '../../../result.ts'
 import type { SecretRef, Secrets } from '../../../secrets/port.ts'
 import { SESSION_TTL_MS } from '../../authenticator.ts'
 import { clearCookie, readCookie, setCookie } from '../../cookies.ts'
-import type { AuthStores, Identity, SignIn, SignInContext, StorageFailure } from '../../port.ts'
+import {
+  type AuthStores,
+  type Identity,
+  type SignIn,
+  type SignInContext,
+  type StorageFailure,
+  SUBJECT_CLAIM,
+} from '../../port.ts'
 import { base64Url } from '../../tokens.ts'
 import {
   type Flow,
@@ -82,16 +89,23 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
    * The account of whom the SSO proved: the one it already opened, the one its directory made, or
    * the one that confirmed the same address and that this SSO never opened. Anyone else is new, and
    * gets an account by the rule of the administrators (ADR 0036): an SSO may be open to the world.
+   * Someone whom the directory seems to know under another identifier gets none: the directory
+   * would not take care of it, so it would stay when they leave.
    */
   async function personOf(
     proved: Proved,
     context: SignInContext,
-  ): Promise<Result<string, StorageFailure | { _tag: 'IdentityTaken' | 'SignUpClosed' }>> {
+  ): Promise<
+    Result<string, StorageFailure | { _tag: 'IdentityTaken' | 'SignUpClosed' | 'NotInDirectory' }>
+  > {
     const identity: Identity = { provider: issuer, subject: proved.subject }
     const owner = await people.owner(identity)
     if (!owner.ok) return owner
     if (owner.value !== null) return ok(owner.value)
-    const listed = await stores.scimUsers.byExternalId(proved.subject)
+    const directory = context.directory()
+    const { inDirectory } = proved
+    const listed =
+      inDirectory === null ? ok(null) : await stores.scimUsers.byExternalId(inDirectory)
     if (!listed.ok) return listed
     const sameEmail = proved.email === null ? ok(null) : await people.byEmail(proved.email)
     if (!sameEmail.ok) return sameEmail
@@ -102,9 +116,24 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
       if (linked.failure._tag !== 'IdentityTaken') return linked
       // This SSO opens that account for another subject: the address went to someone else.
     }
+    if (directory !== null) {
+      const claim = directory.claim ?? SUBJECT_CLAIM
+      const seems = listed.value !== null ? ok(true) : await seemsListed(proved)
+      if (!seems.ok) return seems
+      if (seems.value) {
+        console.error(
+          listed.value === null
+            ? `someone came in through the SSO whom the directory seems to know, and the claim ${claim} does not give the identifier the directory gives them (externalId). An administrator sets the claim in the settings of this Wica. The SSO gave these claims: ${proved.claims.join(', ')}`
+            : `two people came in through the SSO with the same claim ${claim}, which has to name one person`,
+        )
+        return fail({ _tag: 'NotInDirectory' })
+      }
+    }
     const admitted = await context.admits(proved.email ?? '')
     if (!admitted.ok) return admitted
-    if (!admitted.value) return fail({ _tag: 'SignUpClosed' })
+    // The same answer as above: it does not say whether the directory knows an address.
+    if (!admitted.value)
+      return fail({ _tag: directory === null ? 'SignUpClosed' : 'NotInDirectory' })
     const id = crypto.randomUUID()
     const created = await people.createWithIdentity(
       {
@@ -122,6 +151,22 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     return created.failure._tag === 'StorageUnavailable'
       ? fail(created.failure)
       : fail({ _tag: 'IdentityTaken' })
+  }
+
+  /** Whether the directory has someone under a name the SSO gives this person unconfirmed. */
+  async function seemsListed(proved: Proved): Promise<Result<boolean, StorageFailure>> {
+    for (const name of proved.unconfirmed) {
+      const named = await stores.scimUsers.list(name)
+      if (!named.ok) return named
+      if (named.value.length > 0) return ok(true)
+      const owner = await people.byEmail(name.toLowerCase())
+      if (!owner.ok) return owner
+      if (owner.value === null) continue
+      const listed = await stores.scimUsers.get(owner.value)
+      if (!listed.ok) return listed
+      if (listed.value !== null) return ok(true)
+    }
+    return ok(false)
   }
 
   /** Keeps what the SSO said: the first address, the access, and what asks again about it. */
@@ -242,7 +287,8 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
         if (answer.get('error') === 'access_denied') return refused('AccessDenied')
         let proved: Proved
         try {
-          proved = await provider.finish(answer, flow, redirectUri)
+          const claim = context.directory()?.claim ?? SUBJECT_CLAIM
+          proved = await provider.finish(answer, flow, redirectUri, claim)
         } catch (cause) {
           console.error('a sign-in through the SSO failed', reasonOf(cause))
           return refused(cause instanceof SsoUnreachable ? 'SsoUnreachable' : 'ProofRefused')

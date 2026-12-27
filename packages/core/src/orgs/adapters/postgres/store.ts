@@ -11,15 +11,24 @@ import {
   setupTokens,
   temporaryRoles,
 } from './schema.ts'
-import { type LastingRoles, type TemporaryRows, withTemporaryRoles } from '../../temporary.ts'
+import {
+  type LastingRoles,
+  type LostAccess,
+  type TemporaryRows,
+  withTemporaryRoles,
+} from '../../temporary.ts'
 
 const unavailable = (cause: unknown) => fail<OrgFailure>({ _tag: 'StorageUnavailable', cause })
 
-/** The organizations on Postgres; `now` ends the temporary roles. */
+/**
+ * The organizations on Postgres; `now` ends the temporary roles, and whoever `lostAccess` names is no
+ * owner or administrator that would remain.
+ */
 export const postgresOrgStore = (
   db: PostgresDatabase,
   now: () => Date = () => new Date(),
-): OrgStore => withTemporaryRoles(lastingRoles(db), temporaryRows(db), now)
+  lostAccess?: LostAccess,
+): OrgStore => withTemporaryRoles(lastingRoles(db), temporaryRows(db), now, lostAccess)
 
 const temporaryRows = (db: PostgresDatabase): TemporaryRows => ({
   async put(row) {

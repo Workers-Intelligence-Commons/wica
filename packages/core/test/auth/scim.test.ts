@@ -12,11 +12,18 @@ const scim = (method: string, path: string, body?: unknown, token = 'directory-t
   })
 
 /** A server behind an SSO, whose directory creates and removes its people. */
-async function behindSso(groups: ScimSetting['groups'] = {}) {
+async function behindSso(
+  groups: ScimSetting['groups'] = {},
+  options: { claim?: string; signUp?: 'open' } = {},
+) {
   const sso = await fakeSso(() => new Date())
   const t = await testWica(throughSso(sso, WICA), () => new Date(), {
-    signUp: 'invitation',
-    scim: { tokenHash: await hashToken('directory-token'), groups },
+    signUp: options.signUp ?? 'invitation',
+    scim: {
+      tokenHash: await hashToken('directory-token'),
+      groups,
+      ...(options.claim === undefined ? {} : { claim: options.claim }),
+    },
   })
   await t.stores.people.create({ id: 'boss', name: 'Boss', at: new Date() })
   await t.orgs.setInstanceAdmin('boss', true)
@@ -48,7 +55,7 @@ describe('SCIM provisioning', () => {
     const user = (await created.json()) as { id: string; displayName: string; active: boolean }
     expect(user).toMatchObject({ displayName: 'Ada Lovelace', active: true })
     expect((await enter('ada')).id).toBe(user.id)
-    expect((await enter('bob')).to).toContain('error=SignUpClosed')
+    expect((await enter('bob')).to).toContain('error=NotInDirectory')
     expect((await fetch(scim('POST', '/Users', ada))).status).toBe(409)
     const found = (await (
       await fetch(scim('GET', `/Users?filter=${encodeURIComponent('userName eq "alovelace"')}`))
@@ -90,6 +97,66 @@ describe('SCIM provisioning', () => {
     expect((await fetch(scim('DELETE', `/Users/${user.id}`))).status).toBe(204)
     expect(await wica.personOf(back.browser)).toBeNull()
     expect((await fetch(scim('GET', '/Users/nobody'))).status).toBe(404)
+  })
+})
+
+describe('an SSO that names someone otherwise than its directory', () => {
+  // As the providers do that give each application its own `sub`, and never say that an address is
+  // confirmed.
+  const cy = {
+    sub: 'only-for-wica',
+    oid: 'object-cy',
+    name: 'Cy',
+    email: 'cy@example.org',
+    preferred_username: 'cy@corp.example.org',
+  }
+  const provisioned = async (t: Awaited<ReturnType<typeof behindSso>>, email = cy.email) => {
+    t.sso.people.cy = cy
+    const user = {
+      userName: 'cy@corp.example.org',
+      externalId: 'object-cy',
+      emails: [{ value: email, primary: true }],
+    }
+    return ((await (await t.fetch(scim('POST', '/Users', user))).json()) as { id: string }).id
+  }
+
+  for (const inUserinfo of [false, true])
+    test(`the claim an administrator set finds them, ${inUserinfo ? 'said apart' : 'in the ID token'}`, async () => {
+      const t = await behindSso({}, { claim: 'oid' })
+      t.sso.does.inUserinfo = inUserinfo
+      const id = await provisioned(t)
+      expect((await t.enter('cy')).id).toBe(id)
+      // Known from then on, and cut by the directory.
+      const { browser } = await t.enter('cy')
+      expect((await t.fetch(scim('DELETE', `/Users/${id}`))).status).toBe(204)
+      expect(await t.wica.personOf(browser)).toBeNull()
+    })
+
+  for (const [where, email] of [
+    ['its address', cy.email],
+    ['its name in the directory', 'other@example.org'],
+  ] as const)
+    test(`without it they get no second account, which the directory would not cut: found by ${where}`, async () => {
+      const t = await behindSso({}, { signUp: 'open' })
+      const id = await provisioned(t, email)
+      const before = await t.stores.people.list()
+      expect((await t.enter('cy')).to).toContain('error=NotInDirectory')
+      expect(await t.stores.people.list()).toEqual(before)
+      const owner = await t.stores.people.owner({ provider: 'https://sso.test', subject: cy.sub })
+      // An address nobody confirmed opened nothing.
+      expect(owner).toEqual({ ok: true, value: null })
+      expect(id).toBeTruthy()
+      // Someone else of an open Wica still makes an account.
+      t.sso.people.dee = { sub: 'sub-dee', name: 'Dee', email: 'dee@example.org' }
+      expect((await t.enter('dee')).id).toBeTruthy()
+    })
+
+  test('a claim that two people share lets the second one into nothing', async () => {
+    const t = await behindSso({}, { claim: 'oid', signUp: 'open' })
+    const id = await provisioned(t)
+    expect((await t.enter('cy')).id).toBe(id)
+    t.sso.people.eve = { sub: 'sub-eve', oid: 'object-cy', name: 'Eve' }
+    expect((await t.enter('eve')).to).toContain('error=NotInDirectory')
   })
 })
 

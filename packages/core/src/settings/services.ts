@@ -12,7 +12,7 @@ import type {
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Authorization, rightsOf } from '../authz/port.ts'
 import { leftBehind, movingTo } from './places.ts'
-import { type GroupRole, newScimToken, type SignIn } from '../auth/port.ts'
+import { type GroupRole, newScimToken, type SignIn, SUBJECT_CLAIM } from '../auth/port.ts'
 import { isOrganizationId, type OrgStore, ROLES } from '../orgs/port.ts'
 import {
   flag,
@@ -60,6 +60,18 @@ export type SettingServicesOptions = {
 }
 
 const TEXT_MAX = 500
+/**
+ * The claims of OpenID Connect that name nobody for good, since people edit them, share them or have
+ * them change: with one of these, someone could come in as someone else of the directory.
+ */
+const EDITABLE_CLAIMS = new Set(
+  (
+    'name given_name family_name middle_name nickname preferred_username unique_name upn profile ' +
+    'picture website email email_verified gender birthdate zoneinfo locale phone_number ' +
+    'phone_number_verified address updated_at iss aud exp iat nbf nonce auth_time acr amr azp tid ' +
+    'groups roles'
+  ).split(' '),
+)
 const PORTS = { starttls: 587, tls: 465, none: 25 } as const
 /** Above it, one request to an S3 service could not carry a file, nor a ZIP file hold it simply. */
 const LARGEST_FILE_MB = 4000
@@ -223,6 +235,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         current.scim === null || !offers.scim
           ? null
           : {
+              claim: current.scim.claim ?? SUBJECT_CLAIM,
               groups: Object.entries(current.scim.groups).map(
                 ([group, { organization, role }]) => ({
                   group,
@@ -703,7 +716,8 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       async run(_call) {
         const { token, hash: tokenHash } = await newScimToken()
         const kept = await settings.change('scim', (scim) => ({
-          groups: scim?.groups ?? {},
+          groups: {},
+          ...scim,
           tokenHash,
         }))
         return kept.ok
@@ -754,6 +768,25 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         if (settings.current().scim === null)
           return new Refusal('NotOffered', 'Make a token for the directory first.')
         return changed(call, 'scim', (scim) => scim && { ...scim, groups })
+      },
+    }),
+    service({
+      name: 'set_scim_claim',
+      offered: offers.scim,
+      description:
+        'set the claim in which the SSO says the identifier that the directory gives each person (the externalId of SCIM), so that Wica knows that both speak of the same person. It is sub unless the directory gives another identifier than the SSO.',
+      input: object({ claim: text('The name of the claim, such as sub or oid.') }, ['claim']),
+      async run(call, input) {
+        const claim = textIn(input, 'claim')
+        if (!/^[\w:/.-]{1,200}$/u.test(claim))
+          return wrong('Give the name of one claim, such as oid.')
+        if (EDITABLE_CLAIMS.has(claim))
+          return wrong(
+            `People may change what ${claim} says, or two of them may share it. Give a claim that names one person for good.`,
+          )
+        if (settings.current().scim === null)
+          return new Refusal('NotOffered', 'Make a token for the directory first.')
+        return changed(call, 'scim', (scim) => scim && { ...scim, claim })
       },
     }),
     service({

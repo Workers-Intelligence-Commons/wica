@@ -261,7 +261,12 @@ test('what an agent always asks is what the decision lists, with a rule that all
     ],
     // ADR 0081: "Letting a directory say who has access, and which roles its groups give, always needs
     // the administrator."
-    'letting a directory decide': ['make_scim_token', 'set_scim_groups', 'remove_scim'],
+    'letting a directory decide': [
+      'make_scim_token',
+      'set_scim_groups',
+      'set_scim_claim',
+      'remove_scim',
+    ],
     'rewriting a conversation': ['rewrite_conversation'],
     'accepting a legal text': ['accept_text'],
     // ADR 0080: "What sends something of the people to another service, and what declares that the

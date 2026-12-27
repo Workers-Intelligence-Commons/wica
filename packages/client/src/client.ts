@@ -1200,6 +1200,8 @@ export function createWicaClient(options: WicaClientOptions) {
       call<ScimTokenView>('POST', apiPaths.instanceSettings('scim', 'token'), {}),
     setScimGroups: (groups: readonly ScimGroupView[]) =>
       call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('scim', 'groups'), { groups }),
+    setScimClaim: (claim: string) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('scim', 'claim'), { claim }),
     removeScim: () => call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('scim')),
     setHistorySearch: (body: SearchBody) =>
       call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('search'), body),

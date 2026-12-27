@@ -86,17 +86,25 @@ test('an admin lists the accounts and makes a link that lets one person in, once
   expect((await enter()).status).toBe(404)
 })
 
-test('an instance that sends email lets people ask for a link themselves', async () => {
+test('an administrator gives a link even though emails leave, to someone who has no address', async () => {
   const { app, ports } = await setUp(true)
   const at = new Date()
   await ports.auth.people.create({ id: 'root', name: 'Root', at })
   await ports.orgs.setInstanceAdmin('root', true)
-  const response = await app.request('/api/admin/accounts/root/link', {
+  await ports.auth.people.create({ id: 'bob', name: 'Bob', at })
+  const response = await app.request('/api/admin/accounts/bob/link', {
     method: 'POST',
     headers: { ...(await signedIn(ports.auth, 'root')), 'content-type': 'application/json' },
     body: '{}',
   })
-  expect(await response.json()).toMatchObject({ error: 'NotOffered' })
+  expect(response.status).toBe(201)
+  const { url } = (await response.json()) as { url: string }
+  const opened = await app.request('/auth/wica/link/enter', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token: new URL(url).hash.slice(1) }),
+  })
+  expect(opened.status).toBe(204)
 })
 
 test('the last administrator of this Wica is not removed, so someone can still administer it', async () => {
@@ -117,6 +125,10 @@ test('the last administrator of this Wica is not removed, so someone can still a
     new Request(`${WICA}/api/admin/instance/admins/${bob.id}`, { method: 'PUT' }),
   )
   expect(named.status).toBe(204)
+  // Not when Bob lost their access: nobody would administer.
+  await ports.auth.people.setDeactivated(bob.id, { at: new Date(), by: 'sso' })
+  expect((await remove(ada.id)).status).toBe(409)
+  await ports.auth.people.setDeactivated(bob.id, null)
   expect((await remove(ada.id)).status).toBe(204)
   expect((await ada.browser.fetch(new Request(`${WICA}/api/admin/accounts`))).status).toBe(403)
 })

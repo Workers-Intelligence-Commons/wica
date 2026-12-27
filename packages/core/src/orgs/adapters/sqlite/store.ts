@@ -11,7 +11,12 @@ import {
   setupTokens,
   temporaryRoles,
 } from './schema.ts'
-import { type LastingRoles, type TemporaryRows, withTemporaryRoles } from '../../temporary.ts'
+import {
+  type LastingRoles,
+  type LostAccess,
+  type TemporaryRows,
+  withTemporaryRoles,
+} from '../../temporary.ts'
 
 const unavailable = (cause: unknown) => fail<OrgFailure>({ _tag: 'StorageUnavailable', cause })
 
@@ -21,9 +26,15 @@ const theMember = (organizationId: string, personId: string) =>
 const notLastOwner = (organizationId: string) =>
   sql`(${memberships.role} <> 'owner' or (select count(*) from memberships as others where others.organization_id = ${organizationId} and others.role = 'owner') > 1)`
 
-/** The organizations on SQLite; `now` ends the temporary roles. */
-export const sqliteOrgStore = (db: SqliteDatabase, now: () => Date = () => new Date()): OrgStore =>
-  withTemporaryRoles(lastingRoles(db), temporaryRows(db), now)
+/**
+ * The organizations on SQLite; `now` ends the temporary roles, and whoever `lostAccess` names is no
+ * owner or administrator that would remain.
+ */
+export const sqliteOrgStore = (
+  db: SqliteDatabase,
+  now: () => Date = () => new Date(),
+  lostAccess?: LostAccess,
+): OrgStore => withTemporaryRoles(lastingRoles(db), temporaryRows(db), now, lostAccess)
 
 const temporaryRows = (db: SqliteDatabase): TemporaryRows => ({
   async put(row) {

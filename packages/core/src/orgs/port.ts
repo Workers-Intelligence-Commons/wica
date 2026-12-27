@@ -172,21 +172,22 @@ export interface OrgStore {
   organization(id: string): Promise<Result<Organization | null, OrgFailure>>
   /**
    * Adds the person to the organization, or changes their role when they already belong to it.
-   * Fails with `LastOwner` when they are its only owner and the role is another, even when
-   * several such changes run at once.
+   * Fails with `LastOwner` when no other owner would remain who still has access, even when several
+   * such changes run at once.
    */
   setMember(organizationId: string, member: Member): Promise<Result<void, OrgFailure>>
   /**
    * Removes the person from the organization; removing someone absent changes nothing. Fails with
-   * `LastOwner` when they are its only owner, even when several such changes run at once.
+   * `LastOwner` when no other owner would remain who still has access, even when several such changes
+   * run at once.
    */
   removeMember(organizationId: string, personId: string): Promise<Result<void, OrgFailure>>
   /** The members of the organization, ordered by person id; fails for an unknown organization. */
   members(organizationId: string): Promise<Result<readonly Member[], OrgFailure>>
   /**
    * Makes the person an administrator of the instance, or no longer one. Taking it away fails with
-   * `LastAdministrator` when they are its only administrator, even when several such changes run
-   * at once (ADR 0040).
+   * `LastAdministrator` when no other administrator would remain who still has access, even when
+   * several such changes run at once (ADR 0040, ADR 0081).
    */
   setInstanceAdmin(personId: string, admin: boolean): Promise<Result<void, OrgFailure>>
   /**

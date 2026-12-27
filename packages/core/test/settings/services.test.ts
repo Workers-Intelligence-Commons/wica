@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { upgradeWebSocket } from 'hono/bun'
 import { blindWith } from '../../src/auth/blind.ts'
+import { fakeSso, throughSso } from '../auth/fake-sso.ts'
+import type { Site } from '../auth/harness.ts'
 import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
 import { wicaSignIn } from '../../src/auth/adapters/wica/sign-in.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
@@ -52,6 +54,8 @@ async function start(
     /** The name of this server, and whether it has a folder of its own, which no other one sees. */
     server?: string
     ownFolder?: boolean
+    /** People come in through this SSO. */
+    sso?: Site
   } = {},
 ) {
   const shared = options.beside ?? (await share())
@@ -90,17 +94,19 @@ async function start(
     auth: {
       mode: {
         kind: 'sign-in',
-        signIn: wicaSignIn({
-          stores: ports.auth,
-          now,
-          interfaceAddress: 'http://localhost',
-          passwords: scryptPasswords,
-          blind: blindWith('test'),
-          email: () => {
-            const setting = settings.current().email
-            return setting && email.sender(setting)
-          },
-        }),
+        signIn: options.sso
+          ? throughSso(options.sso, 'http://localhost')(ports.auth, db, now)
+          : wicaSignIn({
+              stores: ports.auth,
+              now,
+              interfaceAddress: 'http://localhost',
+              passwords: scryptPasswords,
+              blind: blindWith('test'),
+              email: () => {
+                const setting = settings.current().email
+                return setting && email.sender(setting)
+              },
+            }),
       },
     },
     now,
@@ -170,7 +176,7 @@ test('only an administrator of the instance reads or changes a setting', async (
   const routes = t.wica.app.routes.filter(
     ({ path, method }) => path.startsWith(SETTINGS) && method !== 'ALL',
   )
-  expect(routes.length).toBe(25)
+  expect(routes.length).toBe(26)
   for (const { method, path } of routes) {
     const answer = await bob(method, path.replace(/:\w+/u, 'x'), method === 'GET' ? undefined : {})
     expect([method, path, answer.status]).toEqual([method, path, 403])
@@ -714,4 +720,21 @@ test('a bucket is known at a new address even when the former one no longer answ
   })
   const headers = await arrive(t.ports.auth, 'ada')
   expect(await (await t.wica.app.request(`/api/files/${id}`, { headers })).text()).toBe('letter')
+})
+
+test('an administrator sets the claim by which the SSO names the people of the directory', async () => {
+  const { ada } = await start({ sso: await fakeSso(() => new Date()) })
+  const set = (claim: string) => ada('PUT', '/api/admin/instance/settings/scim/claim', { claim })
+  expect((await set('oid')).status).toBe(404)
+  expect((await ada('POST', '/api/admin/instance/settings/scim/token', {})).status).toBe(201)
+  const read = async () => (await ada('GET', '/api/admin/instance/settings')).body.scim
+  expect(await read()).toEqual({ claim: 'sub', groups: [] })
+  expect((await set('oid')).body.scim.claim).toBe('oid')
+  // One that people edit or share would let someone in as someone else.
+  for (const claim of ['email', 'preferred_username', 'name', 'tid', '', 'two words'])
+    expect((await set(claim)).status).toBe(400)
+  // A new token and other groups keep it.
+  await ada('POST', '/api/admin/instance/settings/scim/token', {})
+  await ada('PUT', '/api/admin/instance/settings/scim/groups', { groups: [] })
+  expect((await read()).claim).toBe('oid')
 })

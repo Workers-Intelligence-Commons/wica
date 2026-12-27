@@ -3,9 +3,13 @@ import type { ConformanceDatabases } from '../storage.ts'
 import { postgresOrgStore } from './adapters/postgres/store.ts'
 import { sqliteOrgStore } from './adapters/sqlite/store.ts'
 import { issueSetupToken, type OrgStore, type Role, setupTokenHash } from './port.ts'
+import type { LostAccess } from './temporary.ts'
 
 /** `now` ends the temporary roles; the time of the process when absent. */
-type OpenStore = (now?: () => Date) => Promise<{ store: OrgStore; close: () => Promise<void> }>
+type OpenStore = (
+  now?: () => Date,
+  lostAccess?: LostAccess,
+) => Promise<{ store: OrgStore; close: () => Promise<void> }>
 
 const createdAt = new Date('2026-12-05T10:00:00.123Z')
 const acme = { id: 'acme', name: 'Acme', createdAt }
@@ -16,17 +20,17 @@ const minutes = (n: number) => new Date(Date.parse('2026-12-19T10:00:00.000Z') +
 /** Runs the behavior `OrgStore` promises against every adapter of the port. */
 export function orgStoreConformance(databases: ConformanceDatabases): void {
   const adapters: Record<string, OpenStore> = {
-    postgres: async (now) => {
+    postgres: async (now, lost) => {
       const { db, close } = await databases.postgres()
-      return { store: postgresOrgStore(db, now), close }
+      return { store: postgresOrgStore(db, now, lost), close }
     },
-    sqlite: async (now) => {
+    sqlite: async (now, lost) => {
       const { db, close } = await databases.sqlite()
-      return { store: sqliteOrgStore(db, now), close }
+      return { store: sqliteOrgStore(db, now, lost), close }
     },
-    d1: async (now) => {
+    d1: async (now, lost) => {
       const { db, close } = await databases.d1()
-      return { store: sqliteOrgStore(db, now), close }
+      return { store: sqliteOrgStore(db, now, lost), close }
     },
   }
   for (const [name, open] of Object.entries(adapters)) {
@@ -283,6 +287,51 @@ export function orgStoreConformance(databases: ConformanceDatabases): void {
         })
         // What was refused changed nothing.
         expect(await store.lastingRole('acme', 'ada')).toEqual({ ok: true, value: 'owner' })
+        await close()
+      })
+
+      test('counts only those who still have access among the owners and the administrators', async () => {
+        const cut = new Set<string>()
+        const { store, close } = await open(undefined, async (id) => cut.has(id))
+        await store.createOrganization(acme)
+        for (const id of ['ada', 'bob']) {
+          await store.setMember('acme', { personId: id, role: 'owner' })
+          await store.setInstanceAdmin(id, true)
+        }
+        const until = new Date(Date.now() + 60_000)
+        const refused = [
+          { ok: false, failure: { _tag: 'LastOwner', organizationId: 'acme' } },
+          { ok: false, failure: { _tag: 'LastOwner', organizationId: 'acme' } },
+          { ok: false, failure: { _tag: 'LastAdministrator' } },
+          { ok: false, failure: { _tag: 'LastOwner', organizationId: 'acme' } },
+          { ok: false, failure: { _tag: 'LastAdministrator' } },
+        ]
+        const leave = async (personId: string) => [
+          await store.setMember('acme', { personId, role: 'admin' }),
+          await store.removeMember('acme', personId),
+          await store.setInstanceAdmin(personId, false),
+          await store.setTemporaryRole({ organizationId: 'acme', personId, role: 'member', until }),
+          await store.setTemporaryRole({
+            organizationId: null,
+            personId,
+            administrator: false,
+            until,
+          }),
+        ]
+        cut.add('bob')
+        expect(await leave('ada')).toEqual(refused as never)
+        expect(await store.neededIn('ada')).toMatchObject({
+          value: { organizations: ['acme'], instance: true },
+        })
+        // Whoever lost their access goes freely, and with nobody else left, nobody goes.
+        expect(await store.neededIn('bob')).toMatchObject({
+          value: { organizations: [], instance: false },
+        })
+        cut.add('ada')
+        expect(await leave('bob')).toEqual(refused as never)
+        cut.delete('ada')
+        expect((await store.removeMember('acme', 'bob')).ok).toBe(true)
+        expect((await store.setInstanceAdmin('bob', false)).ok).toBe(true)
         await close()
       })
 

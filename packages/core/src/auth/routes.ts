@@ -92,13 +92,7 @@ export function authentication(options: AuthOptions): {
     app.route(
       `/auth/${signIn.way}`,
       signIn.routes(
-        signInContext(
-          stores,
-          now,
-          { home: pages.home, signIn: pages.signIn },
-          options.orgs,
-          options.clientAddress,
-        ),
+        signInContext(stores, now, { home: pages.home, signIn: pages.signIn }, options),
       ),
     )
 

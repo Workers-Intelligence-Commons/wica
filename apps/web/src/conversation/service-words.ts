@@ -108,6 +108,11 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Setting what the groups of your directory give',
     icon: 'key',
   },
+  set_scim_claim: {
+    done: 'Set how the SSO and your directory name the same person',
+    doing: 'Setting how the SSO and your directory name the same person',
+    icon: 'key',
+  },
   remove_scim: {
     done: 'Ended the link with your directory',
     doing: 'Ending the link with your directory',

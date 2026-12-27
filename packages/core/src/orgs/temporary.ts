@@ -26,6 +26,9 @@ export type TemporaryRows = {
   readonly end: (personId: string, organizationId?: string) => Promise<void>
 }
 
+/** Whether a person lost their access, as whom an SSO or a directory cut; it throws without answer. */
+export type LostAccess = (personId: string) => Promise<boolean>
+
 /** The store of the lasting roles alone, which knows nothing of the temporary ones. */
 export type LastingRoles = Omit<
   OrgStore,
@@ -57,7 +60,10 @@ function applying(
   return top
 }
 
-/** Who holds what an organization, or the instance, cannot do without: its owners, or admins. */
+/**
+ * Who holds what an organization, or the instance, cannot do without: its owners, or admins. Someone
+ * who lost their access holds nothing, since they cannot act.
+ */
 type Seats = { readonly lasting: readonly string[]; readonly over: readonly TemporaryRow[] }
 
 const holdsSeat = ({ role }: TemporaryRow) => role === 'owner' || role === 'administrator'
@@ -91,8 +97,26 @@ export function withTemporaryRoles(
   store: LastingRoles,
   rows: TemporaryRows,
   now: () => Date,
+  lostAccess: LostAccess = async () => false,
 ): OrgStore {
-  const seatsOf = async (organizationId: string): Promise<Result<Seats, OrgFailure>> => {
+  /** The seats as a change about `about` sees them, who counts even when they lost their access. */
+  const seatsOf = async (
+    organizationId: string,
+    about: string,
+  ): Promise<Result<Seats, OrgFailure>> => {
+    const all = await allSeatsOf(organizationId)
+    if (!all.ok) return all
+    const { lasting, over } = all.value
+    const others = new Set([...lasting, ...over.map((row) => row.personId)])
+    others.delete(about)
+    const cut = new Set<string>()
+    for (const id of others) if (await lostAccess(id)) cut.add(id)
+    return ok({
+      lasting: lasting.filter((id) => !cut.has(id)),
+      over: over.filter((row) => !cut.has(row.personId)),
+    })
+  }
+  const allSeatsOf = async (organizationId: string): Promise<Result<Seats, OrgFailure>> => {
     const over = await rows.within(organizationId)
     if (organizationId === INSTANCE) {
       const admins = await store.instanceAdmins()
@@ -110,16 +134,17 @@ export function withTemporaryRoles(
    */
   const keeping = async (
     organizationId: string,
+    personId: string,
     after: (before: Seats) => Seats,
     make: () => Promise<Result<void, OrgFailure>>,
     undo: () => Promise<unknown>,
   ): Promise<Result<void, OrgFailure>> => {
-    const before = await seatsOf(organizationId)
+    const before = await seatsOf(organizationId, personId)
     if (!before.ok) return before
     if (vacated(before.value, after(before.value), now())) return last(organizationId)
     const made = await make()
     if (!made.ok) return made
-    const left = await seatsOf(organizationId)
+    const left = await seatsOf(organizationId, personId)
     if (!left.ok || !vacated(before.value, left.value, now())) return ok(undefined)
     await undo()
     return last(organizationId)
@@ -137,6 +162,7 @@ export function withTemporaryRoles(
     const restore = await back()
     return keeping(
       organizationId,
+      personId,
       (before) => settled(before, personId, holds),
       async () => {
         const made = await make()
@@ -189,6 +215,7 @@ export function withTemporaryRoles(
         const row = { organizationId, personId, role, until, setAt } as const
         return keeping(
           organizationId,
+          personId,
           ({ lasting, over }) => ({ lasting, over: [...over, row] }),
           async () => {
             await rows.put(row)
@@ -213,7 +240,7 @@ export function withTemporaryRoles(
         const over = (await rows.of(personId)).map((row) => row.organizationId)
         const needed: string[] = []
         for (const id of new Set([...viewer.value.organizations.keys(), ...over, INSTANCE])) {
-          const seats = await seatsOf(id)
+          const seats = await seatsOf(id, personId)
           if (!seats.ok) return seats
           if (vacated(seats.value, settled(seats.value, personId, false), now())) needed.push(id)
         }

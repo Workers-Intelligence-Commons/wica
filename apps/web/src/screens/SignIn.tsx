@@ -60,6 +60,8 @@ const SIGN_IN_ERRORS: Record<string, string> = {
   PersonDeactivated:
     'This account has no access to this Wica any more. Ask an administrator of this Wica.',
   SignUpClosed: SIGN_UP_CLOSED,
+  NotInDirectory:
+    'Your company did not tell this Wica who you are, so it cannot let you in. Ask an administrator of this Wica.',
   // The session ended while the person was on a page of the settings.
   SessionEnded: 'You were signed out. Sign in again to continue.',
 }

@@ -22,6 +22,12 @@ export type Proved = {
   readonly name: string | null
   /** Their address, when the SSO says it confirmed it. */
   readonly email: string | null
+  /** What the SSO says in the claim that names them in its directory. */
+  readonly inDirectory: string | null
+  /** The names it gives them that it did not say it confirmed, such as an address. */
+  readonly unconfirmed: readonly string[]
+  /** The claims it gave, by name. */
+  readonly claims: readonly string[]
   /** What asks the SSO again whether they still have access; `null` when it gave nothing for it. */
   readonly tokens: OAuthMaterial | null
 }
@@ -192,8 +198,16 @@ export function ssoProvider(
       return to.href
     },
 
-    /** Whom the SSO sent back with `answer`; throws when the answer proves nobody. */
-    async finish(answer: URLSearchParams, flow: Flow, redirectUri: string): Promise<Proved> {
+    /**
+     * Whom the SSO sent back with `answer`; throws when the answer proves nobody. `claim` is the one
+     * that names them in its directory.
+     */
+    async finish(
+      answer: URLSearchParams,
+      flow: Flow,
+      redirectUri: string,
+      claim: string,
+    ): Promise<Proved> {
       const metadata = await discover()
       const iss = answer.get('iss')
       if (
@@ -227,7 +241,11 @@ export function ssoProvider(
       const subject = String(claims.sub)
       const said: Record<string, unknown>[] = [claims]
       const accessToken = text(tokens.access_token)
-      const whole = text(claims.name) && text(claims.email) && claims.email_verified !== undefined
+      const whole =
+        text(claims.name) &&
+        text(claims.email) &&
+        claims.email_verified !== undefined &&
+        text(claims[claim])
       if (!whole && metadata.userinfo_endpoint && accessToken !== null) {
         const info = await send(metadata.userinfo_endpoint, {
           headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' },
@@ -248,6 +266,9 @@ export function ssoProvider(
         subject,
         name: first('name') ?? first('preferred_username') ?? first('email'),
         email: text(confirmed?.email)?.toLowerCase() ?? null,
+        inDirectory: first(claim),
+        unconfirmed: ['email', 'preferred_username', 'upn'].flatMap((name) => first(name) ?? []),
+        claims: [...new Set(said.flatMap((it) => Object.keys(it)))],
         // One that ends with the sign-in at the SSO would tell that the person signed out there,
         // not that they left.
         tokens: offline(metadata) ? materialOf(tokens, text(tokens.refresh_token)) : null,

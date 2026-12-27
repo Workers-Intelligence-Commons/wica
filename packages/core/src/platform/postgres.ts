@@ -1,6 +1,7 @@
 import { postgresFileStore } from '../files/adapters/postgres/store.ts'
 import { postgresSettingStore } from '../settings/adapters/postgres/store.ts'
 import { postgresNoteStore } from '../notes/adapters/postgres/store.ts'
+import { lostAccess } from '../auth/access.ts'
 import { postgresAuthStores } from '../auth/adapters/postgres/store.ts'
 import { postgresConsentStore } from '../consent/adapters/postgres/store.ts'
 import { postgresHealthStore } from '../health/adapters/postgres/store.ts'
@@ -29,7 +30,7 @@ export function postgresPorts(
   settings: AuthorizationSettings = {},
 ): WicaPorts {
   const auth = postgresAuthStores(db)
-  const orgs = postgresOrgStore(db)
+  const orgs = postgresOrgStore(db, undefined, lostAccess(auth.people))
   return {
     health: postgresHealthStore(db),
     auth,

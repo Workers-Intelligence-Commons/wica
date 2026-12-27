@@ -369,7 +369,15 @@ export type ScimSetting = {
    * use. A person in several groups of one organization takes the widest role.
    */
   readonly groups: Readonly<Record<string, GroupRole>>
+  /**
+   * The claim in which the SSO says the identifier the directory gives someone (`externalId`):
+   * `SUBJECT_CLAIM` when absent.
+   */
+  readonly claim?: string
 }
+
+/** The identifier an SSO gives someone, which most directories give them too. */
+export const SUBJECT_CLAIM = 'sub'
 
 /** The role a group of the directory gives its members in an organization. */
 export type GroupRole = { readonly organization: string; readonly role: Role }
@@ -647,6 +655,8 @@ export interface SignInContext {
    * IPv6 the block one subscriber has. `null` when nothing the request cannot make up says it.
    */
   source(request: Request): string | null
+  /** What an administrator set of the directory of the SSO; `null` when Wica takes none. */
+  directory(): ScimSetting | null
   /** The page a sign-in leads to, and the one a refused sign-in comes back to, with `?error=<tag>`. */
   readonly pages: { readonly home: string; readonly signIn: string }
 }

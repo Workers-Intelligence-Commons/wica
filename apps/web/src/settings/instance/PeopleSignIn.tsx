@@ -130,6 +130,7 @@ function Directory({ settings, reload }: InstanceSection) {
               </Row>
             </RowItem>
           </Rows>
+          <SamePerson claim={scim.claim} reload={reload} />
           <Groups groups={scim.groups} reload={reload} />
         </>
       )}
@@ -167,6 +168,44 @@ function Directory({ settings, reload }: InstanceSection) {
 
 const scimAddress = ({ signIn }: InstanceSection['settings']) =>
   `${new URL(signIn?.sso?.returnAddress ?? location.href).origin}/scim/v2`
+
+/** How Wica knows that the SSO and the directory speak of the same person. */
+function SamePerson(props: { readonly claim: string; readonly reload: () => Promise<void> }) {
+  const client = useWicaClient()
+  const changes = useChanges(props.reload)
+  const [claim, setClaim] = useState(props.claim)
+  const fields = useFields()
+  const save = async () => {
+    if (changes.busy || claim.trim() === props.claim) return
+    await changes.run(() => client.setScimClaim(claim.trim()), saidBy)
+  }
+  return (
+    <Fold title="If people your directory sent cannot sign in" open={props.claim !== 'sub'}>
+      <P>
+        Your directory gives each person an identifier, which it sends to Wica as{' '}
+        <Ledger>externalId</Ledger>. The SSO must say the same identifier when that person signs in.
+        Most say it in the claim <Ledger>sub</Ledger>. Some say it in another one: the page of your
+        SSO about its ID tokens names it.
+      </P>
+      <Form box={fields.box}>
+        <TextInput
+          label="Claim that holds the identifier"
+          hint="It has to name one person for good, unlike a name or an email address."
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          value={claim}
+          onChange={(e) => setClaim(e.target.value)}
+          {...submitOnEnter(() => void save())}
+        />
+        <Failure>{changes.failure}</Failure>
+        <Row>
+          <Button busy={changes.busy} onClick={() => void save()} label="Save the claim" />
+        </Row>
+      </Form>
+    </Fold>
+  )
+}
 
 type Role = ScimGroupView['role']
 const ROLES = (Object.keys(ROLE_TITLES) as Role[]).map((value) => ({

@@ -1,4 +1,5 @@
 import { count } from 'drizzle-orm'
+import { lostAccess } from '../../src/auth/access.ts'
 import { sqliteAuthStores } from '../../src/auth/adapters/sqlite/store.ts'
 import { people } from '../../src/auth/adapters/sqlite/schema.ts'
 import type { Browser, WicaRoutes } from '../../src/auth/conformance.ts'
@@ -109,7 +110,7 @@ export async function testWica(
   await stores.signUp.setMode(options.signUp ?? 'open', now())
   const resolved: AuthMode =
     typeof mode === 'function' ? { kind: 'sign-in', signIn: mode(stores, db, now) } : mode
-  const orgs = sqliteOrgStore(db)
+  const orgs = sqliteOrgStore(db, undefined, lostAccess(stores.people))
   const { routes, authenticator } = authentication({
     stores,
     orgs,

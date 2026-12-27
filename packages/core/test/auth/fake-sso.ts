@@ -18,6 +18,9 @@ export type Known = {
   name?: string
   email?: string
   email_verified?: boolean
+  /** What else it says of them. */
+  oid?: string
+  preferred_username?: string
   /** The SSO took their access away. */
   gone?: boolean
 }

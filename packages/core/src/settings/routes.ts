@@ -31,6 +31,7 @@ export function settingRoutes(options: {
   app.put('/limits', serve('set_server_limits'))
   app.post('/scim/token', serve('make_scim_token', 201))
   app.put('/scim/groups', serve('set_scim_groups'))
+  app.put('/scim/claim', serve('set_scim_claim'))
   app.delete('/scim', serve('remove_scim'))
   app.put('/files/service', serve('set_files_service'))
   app.put('/files/here', serve('keep_files_here'))

@@ -2,7 +2,7 @@ import type { OrgStore } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import { type Clock, openSession, SESSION_TTL_MS, sessionOf } from './authenticator.ts'
 import { placeOf } from './place.ts'
-import type { AuthStores, SignInContext, StorageFailure } from './port.ts'
+import type { AuthStores, ScimSetting, SignInContext, StorageFailure } from './port.ts'
 
 /**
  * What the way in finishes its proofs with. While the instance has no administrator, nobody can
@@ -13,13 +13,18 @@ export function signInContext(
   stores: AuthStores,
   now: Clock,
   pages: SignInContext['pages'],
-  orgs?: Pick<OrgStore, 'instanceAdmins'>,
-  clientAddress: (request: Request) => string | undefined = () => undefined,
+  options: {
+    readonly orgs?: Pick<OrgStore, 'instanceAdmins'>
+    readonly clientAddress?: (request: Request) => string | undefined
+    readonly scim?: () => ScimSetting | null
+  } = {},
 ): SignInContext {
+  const { orgs, clientAddress, scim } = options
   return {
     pages,
-    source: (request) => placeOf(clientAddress(request)),
-    async enter(request, personId, options = {}) {
+    source: (request) => placeOf(clientAddress?.(request)),
+    directory: () => scim?.() ?? null,
+    async enter(request, personId, { lastsMs = SESSION_TTL_MS } = {}) {
       const person = await stores.people.get(personId)
       if (!person.ok) return person
       if (person.value === null || person.value.deactivatedAt !== null)
@@ -29,7 +34,7 @@ export function signInContext(
       const previous = await sessionOf(stores, request, at)
       if (previous.ok && previous.value !== null)
         await stores.sessions.close(previous.value.tokenHash)
-      return openSession(stores, request, personId, at, options.lastsMs ?? SESSION_TTL_MS)
+      return openSession(stores, request, personId, at, lastsMs)
     },
     async session(request) {
       const found = await sessionOf(stores, request, now())

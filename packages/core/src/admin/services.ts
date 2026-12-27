@@ -240,11 +240,11 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         ? `Make ${who} an administrator of this Wica, who manages everyone's accounts, limits and rules.`
         : `Make ${who} no longer an administrator of this Wica.`
     }
-  /** Whether an admin gives people links by hand: only while Wica cannot send them itself. */
-  const givesLinks = () => {
-    const view = signIn?.view()
-    return view?.way === 'wica' && !view.emailLinks
-  }
+  /**
+   * Whether an admin gives people links by hand: always when Wica lets people in itself. Someone
+   * with no confirmed address gets none by email, and an email may not leave.
+   */
+  const givesLinks = () => signIn?.view().way === 'wica'
   /** The account whose confirmed address it is, or why there is none to name. */
   const personOfEmail = async (value: unknown): Promise<string | Refusal> => {
     const email = typeof value === 'string' ? value.trim() : ''
@@ -739,7 +739,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       },
       async run(_call, input) {
         if (!givesLinks() || !signIn?.linkFor)
-          return new Refusal('NotOffered', 'People ask for a link by email themselves.')
+          return new Refusal('NotOffered', 'People come in through the SSO here, without a link.')
         const accounts = await everyone()
         if (accounts === null) return new Refusal('StorageUnavailable')
         const person = accounts.get(idOf(input.person))

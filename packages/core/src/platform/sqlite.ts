@@ -1,6 +1,7 @@
 import { sqliteFileStore } from '../files/adapters/sqlite/store.ts'
 import { sqliteSettingStore } from '../settings/adapters/sqlite/store.ts'
 import { sqliteNoteStore } from '../notes/adapters/sqlite/store.ts'
+import { lostAccess } from '../auth/access.ts'
 import { sqliteAuthStores } from '../auth/adapters/sqlite/store.ts'
 import { sqliteConsentStore } from '../consent/adapters/sqlite/store.ts'
 import { sqliteHealthStore } from '../health/adapters/sqlite/store.ts'
@@ -26,7 +27,7 @@ import type { AgentsStorage } from '../runtime.ts'
 /** The adapters of every storage port on SQLite, for D1, Durable Objects and the local server. */
 export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings = {}): WicaPorts {
   const auth = sqliteAuthStores(db)
-  const orgs = sqliteOrgStore(db)
+  const orgs = sqliteOrgStore(db, undefined, lostAccess(auth.people))
   return {
     health: sqliteHealthStore(db),
     auth,
