@@ -281,21 +281,25 @@ export function permissionServices(options: PermissionServicesOptions): readonly
       : { level: 'organization', name: found.name, on: placeOf(on) }
   }
 
-  /** What Wica does with an action nobody set an answer for; `null` when it depends on the call. */
-  const unsetOf = (on: PermissionTarget): Answer | null => {
+  /**
+   * What Wica does with an action nobody set an answer for; `null` when it depends on the call. A
+   * program has nothing of its own to act on, as an agent has.
+   */
+  const unsetOf = (on: PermissionTarget, { level }: Place): Answer | null => {
     if (on.action === undefined) return on.connectorId === undefined ? null : 'ask'
     if (on.connectorId !== undefined) return 'ask'
     const service = options.actions().find((it) => it.name === on.action)
     if (service === undefined) return 'ask'
     if (service.kind === 'read' || service.kind === 'own') return 'yolo'
-    return service.own === undefined ? 'ask' : null
+    return service.own === undefined || level.kind === 'program' ? 'ask' : null
   }
 
   const answered = async (
     { answer, from }: { readonly answer: Answer; readonly from: Permission | null },
     on: PermissionTarget,
+    place: Place,
   ) => {
-    if (from === null) return { answer: unsetOf(on), from: null }
+    if (from === null) return { answer: unsetOf(on, place), from: null }
     const source = await sourceOf(from)
     return source instanceof Refusal ? source : { answer, from: source }
   }
@@ -310,8 +314,8 @@ export function permissionServices(options: PermissionServicesOptions): readonly
   ): Promise<PermissionView | Refusal> => {
     const without = all.filter((it) => !(sameLevel(it.level, place.level) && sameTarget(it.on, on)))
     const [above, holds] = await Promise.all([
-      answered(answerTo(without, askerAt(place), on, 'ask'), on),
-      answered(answerTo(all, askerAt(place), on, 'ask'), on),
+      answered(answerTo(without, askerAt(place), on, 'ask'), on, place),
+      answered(answerTo(all, askerAt(place), on, 'ask'), on, place),
     ])
     if (above instanceof Refusal) return above
     if (holds instanceof Refusal) return holds
@@ -458,9 +462,13 @@ export function permissionServices(options: PermissionServicesOptions): readonly
           (it) => !(sameLevel(it.level, place.level) && sameTarget(it.on, on)),
         )
         const left = answerTo(without, askerAt(place), on, 'ask')
-        const then = left.from === null ? unsetOf(on) : left.answer
+        const then = left.from === null ? unsetOf(on, place) : left.answer
         const does =
-          then === null ? 'reads freely and asks you before it changes anything' : DOES[then]
+          then === null
+            ? on.action === undefined
+              ? 'reads freely and asks you before it changes anything'
+              : 'goes ahead only on what is the agent’s own, and asks you otherwise'
+            : DOES[then]
         return `For ${place.whose}, take the answer of the level above for ${what}, which then ${does}.`
       },
       async run(call, input) {

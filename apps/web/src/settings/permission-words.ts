@@ -48,22 +48,29 @@ function whose(from: NonNullable<PermissionHeld['from']>, here: PermissionLevelN
 }
 
 /** An answer with where it comes from: “Ask, from this Wica”. */
-export function heldWords({ answer, from }: PermissionHeld, here: PermissionLevelName): string {
-  if (answer === null) return 'read freely, Ask before a change'
+export function heldWords(
+  { answer, from }: PermissionHeld,
+  here: PermissionLevelName,
+  on: PermissionPlace,
+): string {
+  if (answer === null)
+    return on.action === undefined
+      ? 'read freely, Ask before a change'
+      : 'Ask, except for what is its own'
   return `${ANSWER_WORDS[answer]}, ${from === null ? 'by default' : whose(from, here)}`
 }
 
 /** The choice that leaves the answer to the levels above, with what it gives now. */
 export const aboveWords = (view: PermissionView, here: PermissionLevelName) =>
   here === 'instance' && view.above.from === null
-    ? `By default: ${view.above.answer === null ? heldWords(view.above, here) : ANSWER_WORDS[view.above.answer]}`
-    : `As above: ${heldWords(view.above, here)}`
+    ? `By default: ${view.above.answer === null ? heldWords(view.above, here, view.on) : ANSWER_WORDS[view.above.answer]}`
+    : `As above: ${heldWords(view.above, here, view.on)}`
 
 /** Why what is answered here is not what happens; `null` when it is. */
 export function heldBackWords(view: PermissionView, here: PermissionLevelName): string | null {
   if (view.answer === null || view.holds.answer === null || view.answer === view.holds.answer)
     return null
-  return `It stays on ${heldWords(view.holds, here)}, which nobody can widen here.`
+  return `It stays on ${heldWords(view.holds, here, view.on)}, which nobody can widen here.`
 }
 
 export const samePlace = (a: PermissionPlace, b: PermissionPlace) =>

@@ -263,7 +263,7 @@ function Lines(
           linesAt={(place) => linesOf(place, onMachines, permissions)}
         />
       )}
-      <Fold title="What they do in Wica, one by one">
+      <Fold title="What they do in Wica, one by one" more>
         <OneByOne
           {...setting}
           lines={own.filter((view) => !ahead.includes(view))}

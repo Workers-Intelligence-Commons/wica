@@ -260,6 +260,23 @@ export function Standalone(props: {
 const HANDFUL = 7
 
 /**
+ * The keys of a choice: Tab reaches the chosen option, the arrows go to the others without choosing
+ * one, since a choice acts at once, and Space or Enter chooses.
+ */
+function moveInChoice(event: KeyboardEvent): void {
+  const group = event.currentTarget as HTMLElement
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+  const radios = [...group.querySelectorAll<HTMLElement>('[role="radio"]')]
+  const at = radios.indexOf(event.target as HTMLElement)
+  if (at < 0) return
+  if (event.key === ' ') radios[at]?.click()
+  else if (step === undefined) return
+  else radios.at((at + step) % radios.length)?.focus()
+  event.preventDefault()
+  event.stopPropagation()
+}
+
+/**
  * A choice among a handful of options, each a button that shows whether it is the chosen one.
  * Among more, such as every organization of a person in many, it is the design system's `Select`,
  * so that the choice never pushes the rest of the screen away.
@@ -291,11 +308,19 @@ export function Choice<V extends string>(props: {
         }
       />
     )
+  const reached = props.options.some(({ value }) => value === props.value)
+    ? props.value
+    : props.options[0]?.value
   return (
     <View style={styles.choice}>
       {props.labelHidden ? null : <WebText style={text.cue}>{props.label}</WebText>}
       {props.hint ? <Help>{props.hint}</Help> : null}
-      <WebView role="radiogroup" aria-label={props.label} style={[styles.row, { gap: space[2] }]}>
+      <WebView
+        role="radiogroup"
+        aria-label={props.label}
+        onKeyDown={(pressed) => moveInChoice(pressed as unknown as KeyboardEvent)}
+        style={[styles.row, { gap: space[2] }]}
+      >
         {props.options.map((option) => {
           const chosen = option.value === props.value
           const busy = option.value === props.busyWith
@@ -303,6 +328,7 @@ export function Choice<V extends string>(props: {
             <Pressable
               key={option.value}
               role="radio"
+              tabIndex={option.value === reached ? 0 : -1}
               aria-checked={chosen}
               aria-busy={busy}
               disabled={props.disabled === true && !busy}

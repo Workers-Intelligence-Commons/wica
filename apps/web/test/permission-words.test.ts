@@ -39,6 +39,8 @@ describe('« as above »', () => {
     const everything = line({ above: { answer: null, from: null } })
     expect(aboveWords(everything, 'person')).toBe('As above: read freely, Ask before a change')
     expect(aboveWords(everything, 'instance')).toBe('By default: read freely, Ask before a change')
+    const one = line({ on: { action: 'send' }, above: { answer: null, from: null } })
+    expect(aboveWords(one, 'person')).toBe('As above: Ask, except for what is its own')
   })
 })
 

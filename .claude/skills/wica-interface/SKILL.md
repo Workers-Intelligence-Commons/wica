@@ -204,6 +204,7 @@ Technical settings (models, keys, Connectors, machines, limits) live in the Sett
 - Each section opens with one sentence saying what the thing is for the person, in daily words.
 - A section with nothing in it opens its one action rather than folding it away: a person who has just arrived has nothing to guess at. A fold holds what only some people need, never the next step. The design system's README holds this rule for every app, under "Shown or hidden".
 - A problem in a section is its focal point, shown as a sheet at its top saying what broke and the one action that fixes it.
+- What a Wicamarade may do without asking is one line for each service, each machine and everything else, with four answers side by side: As above, No, Ask and YOLO. One press sets one. "As above" says the answer it gives now and where that comes from. The single tools wait in a fold under their line. The first YOLO says what it means and asks once.
 - What only some people need sits in an "Advanced" fold at the end of the section.
 - The sections of an organization fold under its name when the person is in several, and those of the one shown are open.
 
@@ -254,7 +255,7 @@ The crab also shows what its Wicamarade does by its own gesture, taken only from
 - **Asleep**: closed eyes, while the person has stopped it.
 - **At rest**: none of these.
 
-The same Wicamarade shows the same state in every place at once. It keeps its hat, its colours and its decoration in every state, and only what a gesture covers steps aside. Beside an earlier turn, the crab is at rest. At the smallest sizes some gestures look alike, so the presence dot stays:
+The same Wicamarade shows the same state in every place at once. It keeps its hat, its colours and its decoration in every state, and only what a gesture covers steps aside. The crab of a Wicamarade that goes ahead without asking wears a bandana, in every place that draws it, and a screen reader hears “On YOLO” ([ADR 0084](../../../docs/adr/0084-a-person-answers-no-ask-or-yolo-and-only-a-person-widens-it.md)). Beside an earlier turn, the crab is at rest. At the smallest sizes some gestures look alike, so the presence dot stays:
 
 - Working is a filled round ochre dot that breathes.
 - Waiting for the person is a red triangle pointing up.

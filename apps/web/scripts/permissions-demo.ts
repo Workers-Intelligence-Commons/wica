@@ -79,7 +79,8 @@ for (const [name, answer] of [
 ] as const) {
   const { id } = await call<{ id: string }>('POST', '/api/agents', { name })
   await call('PUT', `/api/agents/${id}/grants`, { connectors: [calendar.id] })
-  if (answer !== null) await call('PUT', `/api/agents/${id}/permissions`, { answer })
+  // Set beside the API, so that the first YOLO someone turns on here still warns them.
+  if (answer !== null) await wica.permissions.set({ kind: 'agent', agentId: id }, {}, answer)
   if (answer === 'yolo')
     await call('PUT', `/api/agents/${id}/permissions`, { service: calendar.id, answer: 'ask' })
   await call('POST', `/api/conversations/${id}/messages`, {

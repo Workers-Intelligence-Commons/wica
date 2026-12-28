@@ -45,6 +45,8 @@ export function LiveCrab(props: {
       state={state}
       scrap={props.scrap ?? false}
       bandana={yolo}
+      // The bandana is only seen, so a screen reader hears what it says.
+      {...(yolo ? { label: 'On YOLO' } : {})}
     />
   )
 }

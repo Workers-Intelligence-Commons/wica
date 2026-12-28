@@ -249,6 +249,8 @@ describe('a form sent empty', () => {
   })
 })
 
+const isFocused = (element: Element) => document.activeElement === element
+
 const answers = (page: Page, line: string) =>
   page.getByRole('radiogroup', { name: line, exact: true })
 
@@ -282,6 +284,20 @@ describe('the permissions', () => {
       .click()
     await page.waitForFunction(() => document.querySelector('[aria-busy="true"]') === null)
     expect(await chosen(page, 'Notion')).toBe('As above: YOLO, from “Everything”')
+
+    // By keyboard, one Tab for each line: the arrows go through its answers and Space gives one.
+    const notion = answers(page, 'Notion')
+    await everything.getByRole('radio', { checked: true }).focus()
+    await page.keyboard.press('Tab')
+    expect(await notion.getByRole('radio', { checked: true }).evaluate(isFocused)).toBe(true)
+    await page.keyboard.press('ArrowRight')
+    expect(await notion.getByRole('radio', { name: 'No', exact: true }).evaluate(isFocused)).toBe(
+      true,
+    )
+    expect(await chosen(page, 'Notion')).toStartWith('As above')
+    await page.keyboard.press('Space')
+    await page.waitForFunction(() => document.querySelector('[aria-busy="true"]') === null)
+    expect(await chosen(page, 'Notion')).toBe('No')
 
     // What erases for ever is not offered to YOLO.
     await page.getByRole('button', { name: 'What they do in Wica, one by one' }).click()

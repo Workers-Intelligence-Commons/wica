@@ -405,6 +405,8 @@ export async function startDemoWica(
     orgs: ports.orgs,
     /** The accounts and what lets people in, to set a scene from before the server started. */
     auth: ports.auth,
+    /** The answers of the permissions, to set a scene before the person warned of YOLO. */
+    permissions: ports.permissions,
     /** The tool calls that reached the pretend calendar and mail server, by server. */
     appsCalls: apps.calls,
     /** Goes on with a change of the files' place, as the server's timer does. */
