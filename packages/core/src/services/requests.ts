@@ -11,6 +11,7 @@ import { Refusal, Waiting } from './contract.ts'
 import { namer } from './names.ts'
 import { isRecord, object, text } from './schema.ts'
 import { waitingSeenBy } from './waiting.ts'
+import { PROPOSE_TOOL } from '../permissions/port.ts'
 
 export type RequestServicesOptions = {
   /** The services themselves, whose calls wait. */
@@ -120,7 +121,7 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
       },
     },
     {
-      name: 'propose_change',
+      name: PROPOSE_TOOL,
       description:
         "Propose to the person a change of permission, which no agent makes itself: a rule on tool calls, what an agent may use, the role of a person, or a program's access such as an API key. Wica shows them in plain words what would change, for whom and for how long, and you learn whether they accepted.",
       kind: 'own',

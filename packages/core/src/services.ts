@@ -449,8 +449,8 @@ export function wicaServices(options: WicaOptions): Services {
       now,
       ...(agents
         ? {
-            agentOf: (call, id, action) =>
-              reachAgentOf(reachOf(agents.agents, rights))(call.principal, id, action),
+            agentOf: (call, id) =>
+              reachAgentOf(reachOf(agents.agents, rights))(call.principal, id, 'agent.manage'),
           }
         : {}),
     }),

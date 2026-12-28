@@ -24,6 +24,11 @@ export const CONNECTOR_TOOL_META = { source: 'wica-connector' } as const
 /** Set on the tools that act on the person's machines, whose input names the machine. */
 export const MACHINE_TOOL_META = { source: 'wica-machine' } as const
 
+/** A proposal waits for the person whatever the answers say. */
+export const PROPOSE_TOOL = 'propose_change'
+/** The tools that ask the person something: having them agree first would ask twice. */
+const ASKING: readonly string[] = [ASK_USER_TOOL, PROPOSE_TOOL]
+
 /** What is read of a call to know what it is on. */
 export type PermissionCall = Pick<PermissionRequest, 'tool' | 'input' | 'meta'>
 
@@ -107,8 +112,7 @@ export function deciding({ store, machineOf }: DecidingOptions): Deciding {
       if (!set.ok) return set
       const all = [...set.value.filter((it) => !also.some((one) => same(one, it))), ...also]
       const decided = answerTo(all, asker, target.value, unset)
-      // Asking a person whether to ask them something would ask twice.
-      if (call.tool === ASK_USER_TOOL && decided.answer === 'ask')
+      if (ASKING.includes(call.tool) && decided.answer === 'ask')
         return ok({ ...decided, answer: 'yolo' })
       // A conversation opened before its tools named their Connector cannot tell a refused one.
       const unnamed =

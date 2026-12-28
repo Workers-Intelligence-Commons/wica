@@ -66,12 +66,8 @@ export type PermissionServicesOptions = {
   }) => Promise<Result<PermissionPlaces, { readonly _tag: string }>>
   /** Every tool Wica gives an agent or a program, which an answer may be about. */
   readonly actions: () => readonly Pick<Service, 'name' | 'kind' | 'own'>[]
-  /** The agent a call names, once the caller may do `action` on it; absent where no agent lives. */
-  readonly agentOf?: (
-    call: ServiceCall,
-    id: unknown,
-    action: 'conversation.see' | 'agent.manage',
-  ) => Promise<AgentNamed | Refusal>
+  /** The agent a call names, once the caller may manage it; absent where no agent lives. */
+  readonly agentOf?: (call: ServiceCall, id: unknown) => Promise<AgentNamed | Refusal>
   readonly now: () => Date
 }
 
@@ -163,7 +159,7 @@ export function permissionServices(options: PermissionServicesOptions): readonly
         return own(call)
       case 'agent': {
         if (!agentOf) return new Refusal('UnknownConversation')
-        const agent = await agentOf(call, input.id, change ? 'agent.manage' : 'conversation.see')
+        const agent = await agentOf(call, input.id)
         return agent instanceof Refusal ? agent : null
       }
       default:
@@ -238,7 +234,7 @@ export function permissionServices(options: PermissionServicesOptions): readonly
             }
       }
       case 'agent': {
-        const agent = await agentOf?.(call, input.id, change ? 'agent.manage' : 'conversation.see')
+        const agent = await agentOf?.(call, input.id)
         if (agent === undefined) return new Refusal('UnknownConversation')
         if (agent instanceof Refusal) return agent
         const places = await placesOf(agent.owner, null)

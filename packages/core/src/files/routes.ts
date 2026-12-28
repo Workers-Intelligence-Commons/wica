@@ -90,7 +90,7 @@ export function fileRoutes(options: FileRoutesOptions): Hono<AuthorizedEnv> {
 
   app.post('/conversations/:conversation/files', person, async (c) => {
     const { principal } = c.var
-    const conversation = await reach(principal, c.req.param('conversation'), 'conversation.manage')
+    const conversation = await reach(principal, c.req.param('conversation'), 'conversation.talk')
     if (conversation instanceof Refusal) return refused(c, conversation)
     // A program acts through the services, whose rules its person set (ADR 0056).
     if (!isInterface(principal)) return refuse(c, 'Forbidden')
@@ -157,7 +157,7 @@ export function fileRoutes(options: FileRoutesOptions): Hono<AuthorizedEnv> {
   })
 
   app.delete('/files/:file', person, async (c) => {
-    const found = await named(c, 'conversation.manage')
+    const found = await named(c, 'conversation.erase')
     if (found instanceof Refusal) return refused(c, found)
     if (!isInterface(c.var.principal)) return refuse(c, 'Forbidden')
     if (found.file.origin === 'call')
