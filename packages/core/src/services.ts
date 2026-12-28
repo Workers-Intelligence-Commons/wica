@@ -701,14 +701,8 @@ export function wicaServices(options: WicaOptions): Services {
         people: ports.auth.people,
         knows: people.knows,
         async roomsOf(personId) {
-          const found = await agents.agents.list(personId)
-          return found.ok
-            ? ok(
-                found.value
-                  .filter((it) => it.deletedAt === null && conversationResource(it).sharedAs)
-                  .map(conversationView),
-              )
-            : found
+          const found = await agents.agents.rooms(personId)
+          return found.ok ? ok(found.value.map(conversationView)) : found
         },
         thingOf: sharingOptions.thingOf,
         now,

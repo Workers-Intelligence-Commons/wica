@@ -13,7 +13,7 @@ export type ReadStream = (
 
 /**
  * Follows a stream by reading it over HTTP every `everyMs`, for a client whose credential a socket
- * cannot carry, such as a guest's key in a browser. It speaks the socket's protocol to the
+ * cannot carry, such as a key sent in a header. It speaks the socket's protocol to the
  * follower, so the follower and every collection work the same on both. It carries no live text:
  * the person sees each reply once Wica wrote it.
  */

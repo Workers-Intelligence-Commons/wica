@@ -1482,6 +1482,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const agents = await store.agentsOf(personId, 'agent')
       return agents.ok ? ok(agents.value.filter((a) => a.deletedAt === null)) : agents
     },
+    async rooms(personId) {
+      const [own, gathered] = await Promise.all([
+        store.agentsOf(personId, 'agent'),
+        store.agentsOf(personId, 'channel'),
+      ])
+      if (!own.ok) return own
+      if (!gathered.ok) return gathered
+      return ok([...own.value, ...gathered.value].filter((it) => it.deletedAt === null))
+    },
     get: owned,
     find: (agentId) => store.conversation(agentId),
     async workingIn(channel) {

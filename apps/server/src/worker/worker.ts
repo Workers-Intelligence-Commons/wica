@@ -280,7 +280,7 @@ export class PersonObject {
       written: () => this.#state.storage.sync(),
       machines: machinesOf(env),
       publicAddress: url,
-      // A guest who signs in brings their conversations from the guest's own object.
+      // What someone else shares lives in their own object.
       forward: (otherId, request) => toPerson(env, otherId, request),
     })
   }

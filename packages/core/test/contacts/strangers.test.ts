@@ -2,6 +2,7 @@
 // API a browser uses.
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import type { AroundView } from '@workers-intelligence-commons/wica-client/api'
 import { acquainted } from '../fixtures/contacts.ts'
 import { guestThrough, openLink } from '../fixtures/guests.ts'
 import { arrive } from '../fixtures/signed-in.ts'
@@ -97,6 +98,27 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(blocked.map(({ status }) => status)).toEqual([404, 404, 404])
       // Dora, who blocked, still finds Ada, to unblock them.
       expect((await as('dora', 'GET', '/api/people/ada')).body).toMatchObject({ blocked: true })
+    })
+
+    test('whoever has a room sees who else has it, its owner too', async () => {
+      await acquainted(t.ports, 'ada', 'bob')
+      const { id } = (
+        await as('ada', 'POST', '/api/channels', { name: 'Lisbon', agents: [t.agent] })
+      ).body as { id: string }
+      const roomOf = async (person: Person) => {
+        const { rooms } = (await as(person, 'GET', '/api/around')).body as unknown as AroundView
+        return rooms.find((room) => room.id === id)
+      }
+      expect(await roomOf('ada')).toBeUndefined()
+      const given = { with: { kind: 'person', id: 'bob' }, level: 'manage' }
+      expect((await as('ada', 'PUT', `/api/access/channel/${id}`, given)).status).toBe(204)
+      expect(await roomOf('ada')).toMatchObject({
+        kind: 'channel',
+        level: null,
+        people: ['bob'],
+        agents: [t.agent],
+      })
+      expect(await roomOf('bob')).toMatchObject({ level: 'manage', people: ['ada'], owner: 'ada' })
     })
 
     test('blocking takes back what was shared both ways, and nothing brings it back but sharing', async () => {

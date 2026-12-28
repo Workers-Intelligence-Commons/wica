@@ -132,19 +132,21 @@ export function sharingWords(
       : `${who} can read every conversation of ${name}, old ones too, and all it knows`
   if (level === 'see') return `${reads}, but not write there.`
   const settles =
-    level === 'manage' ? ', change its settings, agree to what it asks and share it' : ''
+    level === 'manage' ? ['change its settings', 'agree to what it asks', 'share it'] : []
   if (reach === null)
-    return `${reads}, write there and wake its Wicamarades, which use their own tools for them${settles}.`
+    return `${reads}. They can ${listWords(['write there', 'wake its Wicamarades with all their tools', ...settles])}.`
   const { tools, yolo } = reach
   const uses =
     tools === null
-      ? ', have it use all your tools'
+      ? ['have it use all your tools']
       : tools.length === 0
-        ? ''
-        : `, have it use ${listWords([
-            ...tools.slice(0, 4),
-            ...(tools.length > 4 ? [`${tools.length - 4} more`] : []),
-          ])}`
+        ? []
+        : [
+            `have it use ${listWords([
+              ...tools.slice(0, 4),
+              ...(tools.length > 4 ? [`${tools.length - 4} more`] : []),
+            ])}`,
+          ]
   const alone = yolo ? ` ${name} acts without asking you, so it does what they ask at once.` : ''
-  return `${reads}, talk to it${uses}${settles}. It can repeat your personal notes.${alone}`
+  return `${reads}. They can ${listWords(['talk to it', ...uses, ...settles])}. It can repeat your personal notes.${alone}`
 }

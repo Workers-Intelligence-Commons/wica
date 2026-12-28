@@ -189,8 +189,8 @@ export type WicaClientOptions = {
   readonly follower?: Partial<FollowerOptions>
   /**
    * Follows the streams by reading them over HTTP every this many milliseconds instead of a
-   * socket, for a client whose credential a socket cannot carry, such as a guest's key in a
-   * browser. Replies then arrive whole, without the text the model writes as it writes it.
+   * socket, for a client whose credential a socket cannot carry, such as a key sent in a
+   * header. Replies then arrive whole, without the text the model writes as it writes it.
    */
   readonly pollMs?: number
 }
