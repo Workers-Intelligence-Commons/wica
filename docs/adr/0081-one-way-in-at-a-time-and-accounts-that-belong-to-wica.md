@@ -63,6 +63,8 @@ Passwords tried and emails asked for are counted before anything is checked, rig
 
 Published guidance has an account refuse its password after a number of wrong ones, until its person does something. Wica leaves that rule: a stranger could then lock out whom they want. It slows the tries down instead, and asks for a long password, which such a rate cannot find.
 
+What everyone together may try at one address depends on the length of what is typed. A password from before the rule may be short, so few short ones are tried. One as long as the rule asks is not found at a far higher pace, so far more long ones are tried before one is refused: a few places alone can then not refuse the right one for ever. The limit follows what is typed and never what the account has, so it tells nobody which kind that is.
+
 A person is never locked out by what strangers do. A browser where they came in before has turns of its own, and so do a passkey and a link an administrator gives them. Someone who has an account and no link that still works always gets one when they ask, whatever strangers asked for before.
 
 Many people may share one network address, such as a school, so the limit of a place is wide and its known browsers do not count in it. Checking a password costs the server on purpose, so only a few are checked at once, few wait, and no place fills the line.

@@ -43,12 +43,17 @@ function repeated(text: string): string {
   return text
 }
 
+const lengthOf = (password: string) => [...password.normalize('NFKC')].length
+
+/** Whether `password` is as long as one that may be chosen. */
+export const isLong = (password: string): boolean => lengthOf(password) >= PASSWORD_LENGTH.min
+
 /** Why `password` cannot be chosen, or `null`; `about` holds what others know of the person. */
 export function passwordProblem(
   password: string,
   about: readonly string[],
 ): PasswordProblem | null {
-  const length = [...password.normalize('NFKC')].length
+  const length = lengthOf(password)
   if (length < PASSWORD_LENGTH.min) return 'TooShort'
   if (length > PASSWORD_LENGTH.max) return 'TooLong'
   // Digits around a word everybody thinks of do not make it another one.

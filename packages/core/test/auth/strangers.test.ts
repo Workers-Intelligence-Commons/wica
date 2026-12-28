@@ -50,7 +50,7 @@ describe('passwords tried by a stranger', () => {
       expect((await t.passkey(eve, device)).status).toBe(201)
       let checked = 0
       for (let i = 0; i < 90; i++) {
-        const answer = await enter(t.browser(), `guess number ${i} of many`, from)
+        const answer = await enter(t.browser(), `guess ${i}`, from)
         if (answer.status === 401) checked++
         if (i % 3 === 0) await t.byPasskey(eve, device)
         if (i % 3 === 1) await enter(eve, OTHER, from)
@@ -79,7 +79,8 @@ describe('passwords tried by a stranger', () => {
   test('from many places at once, they keep nobody out of a browser they came in from', async () => {
     const [home, elsewhere] = [t.browser(), t.browser()]
     expect((await enter(home, GOOD, ADA)).status).toBe(204)
-    for (let i = 0; i < 70; i++) await enter(t.browser(), `guess number ${i}`, `203.0.113.${i}`)
+    for (let i = 0; i < 2100; i++)
+      await enter(t.browser(), `guess number ${i}`, `203.0.${i % 250}.${i % 249}`)
     expect((await enter(elsewhere, GOOD, ADA)).status).toBe(429)
     expect((await enter(home, GOOD, ADA)).status).toBe(204)
     // The mark of a browser opens nothing, and says yes to its own person alone.
@@ -88,6 +89,50 @@ describe('passwords tried by a stranger', () => {
     expect((await enter(eve, GOOD, EVE)).status).toBe(429)
     t.later(6 * MINUTE)
     expect((await enter(elsewhere, GOOD, ADA)).status).toBe(204)
+  }, 60_000)
+
+  test('from a few places for days, they keep nobody out who has a long password', async () => {
+    for (let hour = 0; hour < 48; hour++) {
+      t.later(60 * MINUTE)
+      for (let place = 0; place < 8; place++)
+        for (let i = 0; i < 6; i++) {
+          const from = `203.0.113.${place}`
+          await enter(t.browser(), `guess number ${hour} ${i}`, from)
+          await enter(t.browser(), `short ${i}`, from)
+        }
+    }
+    expect((await enter(t.browser(), GOOD, ADA)).status).toBe(204)
+  }, 60_000)
+
+  test('a short one of before stays hard to guess, and nothing says which kind an account has', async () => {
+    const short = 'old one'
+    const kept = await t.stores.passwords.ofAddress(ada)
+    const personId = (kept.ok && kept.value[0]?.personId) || ''
+    await t.stores.passwords.set(
+      { personId, address: 'old@example.org', hash: `quick ${short}` },
+      new Date('2026-12-20T10:00:00Z'),
+    )
+    const tries = async (email: string, words: string) => {
+      const answers: number[] = []
+      for (let i = 0; i < 100; i++)
+        answers.push(
+          (
+            await t.post(
+              t.browser(),
+              'password/enter',
+              { email, password: `${words} ${i}` },
+              `203.0.113.${i}`,
+            )
+          ).status,
+        )
+      return answers
+    }
+    const guesses = await tries('old@example.org', 'guess')
+    expect(guesses.filter((it) => it === 401)).toHaveLength(60)
+    expect(await tries('nobody@example.org', 'guess')).toEqual(guesses)
+    const long = await tries('old@example.org', 'a guess that is long')
+    expect(await tries('someone@example.org', 'a guess that is long')).toEqual(long)
+    expect(long).not.toContain(429)
   }, 60_000)
 
   test('a school behind one address comes in while one of it tries passwords', async () => {

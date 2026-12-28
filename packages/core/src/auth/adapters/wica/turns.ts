@@ -57,8 +57,17 @@ export type Source = string | null
 
 const HOUR = 60 * MINUTE
 
-/** What a password tried at `address` counts against. */
-export const passwordTurns = (address: string, source: Source): readonly Counted[] => [
+/**
+ * What a password tried at `address` counts against. `long` says that it is as long as one chosen
+ * now, which nobody finds at such a pace, while many places together would soon keep its person out
+ * if it had the limit of a short one. A short one only opens an account from before the rule. The
+ * count follows what is typed and not what the account has, so it says nothing of the account.
+ */
+export const passwordTurns = (
+  address: string,
+  source: Source,
+  long: boolean,
+): readonly Counted[] => [
   ...(source === null
     ? []
     : [
@@ -67,7 +76,9 @@ export const passwordTurns = (address: string, source: Source): readonly Counted
         // Whatever the address: a school has many people behind one.
         { name: `passwords from ${source}`, rate: { atOnce: 200, everyMs: 20_000 } },
       ]),
-  { name: `password ${address}`, rate: { atOnce: 60, everyMs: 5 * MINUTE } },
+  long
+    ? { name: `long password ${address}`, rate: { atOnce: 2000, everyMs: 5000 } }
+    : { name: `password ${address}`, rate: { atOnce: 60, everyMs: 5 * MINUTE } },
 ]
 
 /** What a password counts against on a device the person came in with before. */

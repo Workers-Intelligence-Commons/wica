@@ -25,7 +25,7 @@ import type { Blind } from '../../blind.ts'
 import { readCookie, setCookie } from '../../cookies.ts'
 import { hashToken, randomToken, sameSecret } from '../../tokens.ts'
 import { passkeyCeremonies, passkeyPlace } from './passkeys.ts'
-import { passwordProblem } from './password-rules.ts'
+import { isLong, passwordProblem } from './password-rules.ts'
 import {
   type Changed,
   changedEmail,
@@ -253,7 +253,12 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
     if (!device.ok) return device
     const seen = device.value
     const from = seen === null ? (source ?? NOWHERE) : knownPlace(seen.personId)
-    const tried = await check(password, rows.value, from, passwordTurns(address, source))
+    const tried = await check(
+      password,
+      rows.value,
+      from,
+      passwordTurns(address, source, isLong(password)),
+    )
     if (tried.ok || tried.failure._tag !== 'Wait' || seen === null) return tried
     // Strangers used up what may be tried here, and this browser still opens the account it knows.
     if (!rows.value.some((row) => row.personId === seen.personId)) return tried
