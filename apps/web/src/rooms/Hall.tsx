@@ -16,7 +16,6 @@ import type {
 } from '@workers-intelligence-commons/wica-client'
 import { Icon } from '@workers-intelligence-commons/icons'
 import {
-  useAgents,
   useConnection,
   useConversations,
   useModels,
@@ -32,6 +31,12 @@ import { programAsks, ProgramSheet } from '../conversation/RequestSheet.tsx'
 import { Link, LinkButton } from '../Link.tsx'
 import { plainText } from '../markdown/plain.ts'
 import { navigate, pathOf, type Route } from '../navigation.ts'
+import { ContactSheet } from '../people/ContactSheet.tsx'
+import { Mates, useMates } from '../people/Face.tsx'
+import { useGiven } from '../people/given.ts'
+import { matesWords } from '../people/mates.ts'
+import { usePeople, useRooms } from '../people/people.ts'
+import { useVisit, VisitorAtDoor, visitWords } from '../people/Visitor.tsx'
 import { RoomList } from '../shell/RoomList.tsx'
 import { useLayout } from '../ui/useLayout.ts'
 import { ToastSlot } from '../notices.tsx'
@@ -64,6 +69,7 @@ import {
   type Waits,
   waitingOf,
   withHeld,
+  withPeople,
 } from './waiting.ts'
 import { WaitingSheet } from './WaitingSheet.tsx'
 import { useReplaced } from '../ui/replaced.ts'
@@ -123,7 +129,9 @@ export function Hall(props: {
   const mayStart = props.mayStart !== false
   const phone = useLayout() === 'phone'
   const [tools, setTools] = useState(false)
-  const { agents, isLoading } = useAgents()
+  const { agents, channels: everyChannel, isLoading } = useRooms()
+  const people = usePeople()
+  const justGiven = useGiven()
   const { conversations } = useConversations()
   const states = useRoomStates()
   const channels = useChannelsForMe()
@@ -142,13 +150,21 @@ export function Hall(props: {
   const programs = useProgramRequests()
   const waiting = asking ? [] : waits
   const programsWaiting = asking ? [] : programs.waiting
+  const contacts = asking ? [] : people.asks
+  const given = (asking ? [] : justGiven).flatMap((it) => {
+    const agent = agents.find(({ id }) => id === it.room.id)
+    const name = agent?.name ?? everyChannel.find(({ id }) => id === it.room.id)?.title
+    return name === undefined
+      ? []
+      : [{ kind: 'given' as const, given: it, name, ...(agent ? { agent } : {}) }]
+  })
   const [focal, ...rest] = waiting
   // A reply not read yet leads the hall when nothing else does, but it does not wait for the
   // person: its door counts it.
   const others = alsoWaiting(rest)
   // A program the person connected has no door: its request leads when no Wicamarade's does.
   const leads = focal === undefined || focal.kind === 'result' ? programsWaiting[0] : undefined
-  const stories = storiesOf(waiting, programsWaiting, agents)
+  const stories = withPeople(storiesOf(waiting, programsWaiting, agents), contacts, given)
   const piled = stories.length > 0 && !later
   // What the hall leads with: a press meant for one is not for the next one, nor for the doors.
   const frame = useRef<unknown>(null)
@@ -202,12 +218,21 @@ export function Hall(props: {
         ) : null}
       </WebView>
     )
+  const contactsWaiting =
+    contacts.length === 0 ? null : (
+      <WebView style={classes('wica-hall-contacts')}>
+        {contacts.map((person) => (
+          <ContactSheet key={person.id} person={person} second />
+        ))}
+      </WebView>
+    )
   // The stories hold the slot of the toasts while they cover the hall: what fails there is told there.
   const slot = opened === null ? <ToastSlot /> : null
   const whole = phone ? (
     <WebView style={classes('wica-hall wica-hall-phone')}>
       {first}
       {othersWaiting}
+      {contactsWaiting}
       {mayStart ? null : <OnlyReads organizationName={props.organizationName} />}
       {here.length === 0 && !isLoading && mayStart ? (
         <WebView style={classes('wica-hall-first')}>
@@ -237,7 +262,7 @@ export function Hall(props: {
           <QuickQuestion
             organizationId={props.organizationId}
             calm={
-              asking && waits.length + programs.waiting.length > 0
+              asking && waits.length + programs.waiting.length + people.asks.length > 0
                 ? 'Something waits for you. It shows once you leave this field.'
                 : calmWords(!isLoading && all.every((a) => states.has(a.id)), connection)
             }
@@ -283,6 +308,7 @@ export function Hall(props: {
           </WebView>
         ) : null}
       </WebView>
+      {contactsWaiting}
       {questions.length === 0 ? null : (
         <>
           <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
@@ -354,14 +380,23 @@ function Door(props: {
   const { agent, state } = props
   const presence = state?.presence ?? (agent.stopped ? 'stopped' : 'idle')
   const unread = state?.unread ?? 0
-  const doing = state?.doing ?? doorWords(presence, unread, state?.lastReply?.text ?? null)
+  const mates = useMates(agent.id)
+  const visit = useVisit(agent.id)
+  const doing =
+    state?.doing ??
+    (visit !== null && presence === 'idle'
+      ? visitWords(visit)
+      : doorWords(presence, unread, state?.lastReply?.text ?? null))
   const to: Route = { page: 'agent', agentId: agent.id }
   return (
-    <WebView role="listitem" style={classes(props.twin ? 'wica-door-twin' : '')}>
+    <WebView
+      role="listitem"
+      style={classes(`wica-door-place${props.twin ? ' wica-door-twin' : ''}`)}
+    >
       <WebText
         role="link"
         href={pathOf(to)}
-        aria-label={[agent.name, doing, unread > 0 ? `${unread} unread` : '']
+        aria-label={[agent.name, matesWords(mates), doing, unread > 0 ? `${unread} unread` : '']
           .filter(Boolean)
           .join(', ')}
         {...{ dataSet: { explain: 'wicamarade', ...giftPlace(agent).dataSet } }}
@@ -385,6 +420,9 @@ function Door(props: {
             {unread}
           </WebText>
         ) : null}
+        <WebView style={classes('wica-door-mates')}>
+          <Mates mates={mates} size={20} tip="up" />
+        </WebView>
         <WebView style={classes('wica-door-crab')}>
           <LiveCrab id={agent.id} size={56} />
         </WebView>
@@ -392,6 +430,7 @@ function Door(props: {
           {doing}
         </WebText>
       </WebText>
+      {visit === null ? null : <VisitorAtDoor visit={visit} />}
     </WebView>
   )
 }
@@ -444,7 +483,9 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
         label={
           seatOf(waiting) === undefined
             ? `Go into the room of ${agent.name}`
-            : `Go into ${seatOf(waiting)!.channel.title}`
+            : seatOf(waiting)!.channel === null
+              ? `Go into the room of ${agent.name}`
+              : `Go into ${seatOf(waiting)!.channel!.title}`
         }
       >
         <WebText style={classes('wica-door-plate')} aria-hidden>

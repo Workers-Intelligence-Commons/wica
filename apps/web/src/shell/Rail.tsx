@@ -10,6 +10,7 @@ import { MenuRow, MenuRows } from '../ui/Menu.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import type { Layout } from '../ui/layout.ts'
 import { navigate, type Route } from '../navigation.ts'
+import { useAlone } from '../people/people.ts'
 import { CostMeter, useMonthCost } from '../rooms/Cost.tsx'
 import { useWaitingCount } from '../rooms/watch.tsx'
 import { Pressable } from 'react-native'
@@ -66,6 +67,7 @@ export function Rail(props: {
   const cost = useMonthCost(props.organizationId)
   const [searching, setSearching] = useState(false)
   const phone = props.layout === 'phone'
+  const alone = useAlone()
   const current = props.organizations.find((o) => o.id === props.organizationId) ?? JUST_ME
   const choose = (id: string | null) => {
     props.onOrganization(id)
@@ -182,6 +184,17 @@ export function Rail(props: {
         </>
       )}
       <WebView style={classes('wica-rail-grow')} />
+      {phone || alone ? null : (
+        <IconLink
+          icon="users"
+          size={24}
+          tip="right"
+          label="Contacts"
+          explain="contacts"
+          to={{ page: 'contacts' }}
+          current={props.route.page === 'contacts'}
+        />
+      )}
       <IconButton
         icon="magnifying-glass"
         tip={phone ? 'down' : 'right'}
@@ -202,7 +215,12 @@ export function Rail(props: {
         current={props.route.page === 'settings'}
       />
       <AskButton phone={phone} />
-      <PersonMenu name={props.name} phone={phone} onSignOut={props.onSignOut} />
+      <PersonMenu
+        name={props.name}
+        phone={phone}
+        contacts={phone && !alone}
+        onSignOut={props.onSignOut}
+      />
       <SearchDialog open={searching} onClose={() => setSearching(false)} />
     </WebView>
   )
@@ -253,6 +271,8 @@ function AskButton(props: { readonly phone: boolean }) {
 function PersonMenu(props: {
   readonly name: string
   readonly phone: boolean
+  /** The contacts are found here, where the rail has no place for them. */
+  readonly contacts: boolean
   readonly onSignOut: (() => void) | null
 }) {
   const initial = [...props.name.trim()][0]?.toLocaleUpperCase() ?? '?'
@@ -285,6 +305,11 @@ function PersonMenu(props: {
           >
             Profile
           </MenuLink>
+          {props.contacts ? (
+            <MenuLink to={{ page: 'contacts' }} onGo={close}>
+              Contacts
+            </MenuLink>
+          ) : null}
           <MenuLink to={{ page: 'trash' }} onGo={close}>
             Trash
           </MenuLink>

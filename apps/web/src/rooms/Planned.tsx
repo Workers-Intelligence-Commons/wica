@@ -7,7 +7,6 @@ import type { CheckRow, ClientFailure, TimerRow } from '@workers-intelligence-co
 import type { CheckView } from '@workers-intelligence-commons/wica-client/api'
 import { Icon } from '@workers-intelligence-commons/icons'
 import {
-  useChannels,
   usePlanned,
   useResource,
   useWatching,
@@ -19,6 +18,7 @@ import { explains } from '../explain/explanations.ts'
 import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
+import { useRooms } from '../people/people.ts'
 import { Failure, P, submitOnEnter } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import {
@@ -68,7 +68,7 @@ type Of = {
 
 /** The calendar and, once it is clicked, its window; nothing when nothing is planned. */
 export function Planned(props: Of) {
-  const { channels } = useChannels()
+  const { channels } = useRooms()
   const planned = usePlanned(props.agentId)
   const watching = useWatching(props.agentId)
   // What it planned in a channel waits while that channel is in the trash.

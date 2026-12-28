@@ -75,7 +75,7 @@ From: "v1 lacks a clear hierarchy: you do not know where the eyes should go firs
 
 The screen is layered from the outside in, and each thing lives in the outermost layer it belongs to.
 
-1. **The rail** (far left on desktop, the top bar on the phone) holds everything global: Home with the count of what waits, the organisations, search across everything, the month's cost as a small meter, Settings, and the person's menu (profile, sign out).
+1. **The rail** (far left on desktop, the top bar on the phone) holds everything global: Home with the count of what waits, the organisations, the person's contacts (on the phone, in their menu), search across everything, the month's cost as a small meter, Settings, and the person's menu (profile, sign out).
 2. **The sidebar** holds only the rooms of the current organisation: its Wicamarades, the quick questions, and under the list, quietly and always in sight however long the list is, "New Wicamarade" and "Quick question".
 3. **The main column** is the room the person is in.
 4. **The right dock** is the back room of a Wicamarade's room. The hall and Settings have no dock.
@@ -169,6 +169,23 @@ The design system's README holds this rule for every app of the association: wha
 
 Tests: (1) For each piece of information, ask "does the person need this on most visits to this screen to understand or act?" If not and it is shown in full, it fails. (2) On a finished reply, reasoning is folded. (3) Without a mouse, every tooltip's content can be reached. (4) Without hovering, the composer shows the provider's logo, the model's name and the thinking level, and no reply chip.
 From: "information useful only sometimes (stats, reasoning, ids, advanced settings) is an icon alone, details on hover or click"; the reasoning then left its icon for its place in the conversation; the model button shows the provider's logo, so the person knows whose credit a reply uses, with the model and the thinking level, and choosing there sets the Wicamarade's model; no one-tap reply chips at all.
+
+## Several people: one list, and who else is there
+
+What someone shares with the person stands among the person's own things, and each thing shows who else is in it ([ADR 0085](../../../docs/adr/0085-people-find-each-other-by-an-exact-name-and-share-once-both-agree.md), [ADR 0086](../../../docs/adr/0086-in-a-channel-only-an-at-sign-wakes-an-agent.md), [ADR 0087](../../../docs/adr/0087-a-link-is-an-access-of-its-own-and-the-only-way-to-be-a-guest.md)).
+
+- **One single list**, on the side, in the hall and in the search, whoever made the Wicamarade or the channel. No group, no colour and no word sets apart what comes from others.
+- **Who else is there** shows on the row, the door and the wall: people by their picture or initials, Wicamarades by small crabs, four at most, then how many more. Someone who has Wica open nods from time to time. On a wall, a face leads to its person.
+- **The crab of someone else visits** the door and the row of the person's Wicamarade while the two work together, or when it said something there.
+- **Sharing is one window**: a person or a link, one of three levels, and one sentence beside the red button that says what the other one can then read and have done, old conversations, personal notes and YOLO included. The sentence comes before the act, for a link as for a name. With a contact, it takes one press on their face and one on the button.
+- **What a level does not allow is not shown.** Someone who only reads finds one line in place of the field, which says who lets them read. A request that waits for someone else says for whom, and has no button.
+- **In a channel, the names are buttons under the field**, and one press writes the `@`. A message that wakes nobody says so under it. "Reply" is on every message, in every room, and puts its words in the field as a quote.
+- **A guest** sees the conversation they came for, at once and whole, with no form and no way to the rest of Wica. After the first reply, one calm line above the field offers an account.
+- **A name nobody has and the name of someone who blocked the person read the same**, and no page says that someone blocked them.
+- **A person alone on their Wica** sees none of this, except the button that shares, whose window says why nobody else can come in.
+
+Tests: `apps/web/test/browser/people.browser.ts` plays each of these with people in separate windows. (1) Look at a list that holds a shared Wicamarade: if it can be told apart by anything but the faces, it fails. (2) Read the share window with the levels changed one after the other: if the sentence does not change before the button is pressed, it fails. (3) Go through a room as someone who reads, uses and manages it: a button Wica refuses fails. (4) Close a link while a guest reads: if a word of the conversation is left on their screen, it fails.
+From: one list where each card shows who else is in it, wanted "very alive, pleasant"; of the mockup with these parts: "it's too good, it suits me completely". The owner chose the `@` that wakes in every channel, the whole Wicamarade shared, by link as by name, and the names as buttons, because most of what they write is dictated.
 
 ## Toasts, unless the person must act
 

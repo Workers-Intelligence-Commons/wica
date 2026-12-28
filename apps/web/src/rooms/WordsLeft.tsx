@@ -1,8 +1,7 @@
 // Moves the words begun in a story that is gone to the field of the room they were for, and forgets
 // the forms whose request waits no more (words-left.ts).
 
-import { useAgents } from '@workers-intelligence-commons/wica-react'
-import { useEffect, useRef } from 'react'
+import { useMemo, useEffect, useRef } from 'react'
 import { forgetForm } from '../conversation/form.ts'
 import {
   draftOf,
@@ -14,19 +13,25 @@ import {
   storyDrafts,
 } from '../conversation/kept.ts'
 import { useNotice } from '../notices.tsx'
+import { usePeople, useRooms } from '../people/people.ts'
 import { useChannelsForMe } from './reads.ts'
 import { useProgramRequests, useRoomStates } from './watch.tsx'
 import { isFormOver, leftFor, type Rooms } from './words-left.ts'
 
 /** Moves the words of the stories that are gone. One for the page. */
 export function WordsLeft() {
-  const { agents } = useAgents()
+  const { agents } = useRooms()
+  const { met, me } = usePeople()
+  const others = useMemo(
+    () => new Set([...met.values()].filter(({ owner }) => owner !== me?.id).map(({ id }) => id)),
+    [met, me],
+  )
   const states = useRoomStates()
   const channels = useChannelsForMe()
   const programs = useProgramRequests()
   const notice = useNotice()
-  const rooms = useRef<Rooms>({ agents, states, channels, programs })
-  rooms.current = { agents, states, channels, programs }
+  const rooms = useRef<Rooms>({ agents, states, channels, programs, others })
+  rooms.current = { agents, states, channels, programs, others }
   /** Those that wait until no page of this browser holds them. */
   const asked = useRef(new Set<string>())
   const look = useRef(() => {})

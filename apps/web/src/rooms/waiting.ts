@@ -6,10 +6,19 @@ import { storyDraft } from '../conversation/kept.ts'
 import type { Request } from '../conversation/view.ts'
 import type { Route } from '../navigation.ts'
 import type { News } from './news.ts'
+import { mentionOf, type PersonView } from '@workers-intelligence-commons/wica-client/api'
+import type { Given } from '../people/given.ts'
 import type { RoomState } from './watch.tsx'
 
 /** Set when a Wicamarade asks or speaks in its seat of a channel, not in its own room. */
-export type Seat = { readonly conversationId: string; readonly channel: ChannelRow }
+export type Seat = {
+  readonly conversationId: string
+  /** The channel; `null` for someone else's that the person is not in. */
+  readonly channel: ChannelRow | null
+}
+/** The channel as the interface calls it. */
+const inChannel = ({ channel }: Seat) =>
+  channel === null ? 'a channel you are not in' : channel.title || 'Untitled'
 
 /** Where something is in a journal, by which it counts as seen (ADR 0075). */
 export type Place = { readonly journal: string; readonly place: number }
@@ -58,6 +67,26 @@ export type Waits = Waiting | Held
 export type Story =
   | Waits
   | { readonly kind: 'program'; readonly request: RequestView; readonly agent?: AgentRow }
+  | FromSomeone
+
+/** What another person did: they ask to be a contact, or they shared something. */
+export type FromSomeone =
+  | { readonly kind: 'contact'; readonly person: PersonView }
+  | {
+      readonly kind: 'given'
+      readonly given: Given
+      readonly name: string
+      /** The Wicamarade that was shared; left out for a channel. */
+      readonly agent?: AgentRow
+    }
+
+/** The stories whose words go somewhere: to a Wicamarade or into a channel. */
+export type Talk = Waits
+export const isTalk = (story: Story): story is Talk =>
+  story.kind !== 'program' && story.kind !== 'contact' && story.kind !== 'given'
+
+/** Whether a story only tells: nobody waits for an answer. */
+export const isNews = (story: Story) => story.kind === 'result' || story.kind === 'given'
 
 /**
  * Who asks, as the sheet and the line of the hall say it: where it asks too when that is a channel,
@@ -66,13 +95,13 @@ export type Story =
 export const asksWords = (waiting: Extract<Waiting, { kind: 'request' }>) =>
   waiting.seat === undefined
     ? `${waiting.agent.name} asks you`
-    : `${waiting.agent.name} asks you in ${waiting.seat.channel.title || 'Untitled'}`
+    : `${waiting.agent.name} asks you in ${inChannel(waiting.seat)}`
 
 /** Who tells the person something by itself, and where when that is a channel. */
 export const tellsWords = (waiting: Extract<Waiting, { kind: 'result' }>) =>
   waiting.seat === undefined
     ? `${waiting.agent.name} tells you`
-    : `${waiting.agent.name} tells you in ${waiting.seat.channel.title || 'Untitled'}`
+    : `${waiting.agent.name} tells you in ${inChannel(waiting.seat)}`
 
 /** The seat of a channel a story comes from; `undefined` for one from a room or a program. */
 export const seatOf = (story: Story): Seat | undefined =>
@@ -80,12 +109,12 @@ export const seatOf = (story: Story): Seat | undefined =>
 
 /** The Wicamarade a thing that waits is about; `undefined` for a channel as a whole or a program. */
 export const agentOf = (waiting: Story): AgentRow | undefined =>
-  waiting.kind === 'held' ? undefined : waiting.agent
+  waiting.kind === 'held' || waiting.kind === 'contact' ? undefined : waiting.agent
 
 /** Where the person goes to answer what waits: the room of its Wicamarade, or its channel. */
 export const roomOf = (waiting: Waits): Route => {
   const channel = waiting.kind === 'held' ? waiting.channel : seatOf(waiting)?.channel
-  return channel !== undefined
+  return channel != null
     ? { page: 'conversation', conversationId: channel.id }
     : { page: 'agent', agentId: agentOf(waiting)!.id }
 }
@@ -120,8 +149,8 @@ export function waitingOf(
   }
   for (const [conversationId, state] of states) {
     const agent = agents.find((a) => a.id === state.seat?.agent)
-    const channel = channels.find((c) => c.id === state.seat?.channel)
-    if (agent === undefined || channel === undefined) continue
+    const channel = channels.find((c) => c.id === state.seat?.channel) ?? null
+    if (agent === undefined) continue
     for (const request of state.requests)
       requests.push({
         kind: 'request',
@@ -147,7 +176,7 @@ const beforeNews = <A extends Story, B extends Story>(
   among: readonly A[],
   others: readonly B[],
 ): (A | B)[] => {
-  const news = among.findIndex((w) => w.kind === 'result')
+  const news = among.findIndex(isNews)
   const at = news === -1 ? among.length : news
   return [...among.slice(0, at), ...others, ...among.slice(at)]
 }
@@ -186,6 +215,19 @@ export const storiesOf = (
     }),
   )
 
+/**
+ * The stories with those of other people: a contact request first, since someone waits, and what
+ * was shared among the news.
+ */
+export const withPeople = (
+  stories: readonly Story[],
+  asks: readonly PersonView[],
+  given: readonly Extract<FromSomeone, { kind: 'given' }>[],
+): Story[] => [
+  ...asks.map((person) => ({ kind: 'contact' as const, person })),
+  ...beforeNews(stories, given),
+]
+
 /** What the hall lists under its focal point as waiting too: requests and failures, not replies. */
 export const alsoWaiting = <W extends Waits>(rest: readonly W[]): W[] =>
   rest.filter((w) => w.kind !== 'result')
@@ -195,6 +237,10 @@ export const keyOf = (story: Story): string => {
   switch (story.kind) {
     case 'held':
       return `held:${story.channel.id}`
+    case 'contact':
+      return `contact:${story.person.id}`
+    case 'given':
+      return `given:${story.given.room.id}`
     case 'program':
       return `program:${story.request.caller}:${story.request.callId}`
     case 'request':
@@ -211,26 +257,26 @@ export const keyOf = (story: Story): string => {
  * the same Wicamarade or the same channel has to say. Once it is gone, they go to its room
  * (words-left.ts).
  */
-export const draftFor = (story: Story): string =>
+export const draftFor = (story: Exclude<Story, FromSomeone>): string =>
   storyDraft(
     talkOf(story),
     `${keyOf(story)}${story.kind === 'result' ? `:${story.news.at(-1)?.key ?? ''}` : ''}`,
   )
 
 /** The conversation the person's words for a story go to: the channel it comes from, or the room. */
-export const talkOf = (story: Story): string =>
+export const talkOf = (story: Exclude<Story, FromSomeone>): string =>
   story.kind === 'held'
     ? story.channel.id
     : story.kind === 'program'
       ? story.request.caller
-      : (seatOf(story)?.channel.id ?? story.agent.id)
+      : (seatOf(story)?.channel?.id ?? story.agent.id)
 
 /** How many stories the pile holds, and how many of them wait for an answer. */
 export function pileWords(stories: readonly Story[]): {
   readonly title: string
   readonly asks: string | null
 } {
-  const asks = stories.filter((story) => story.kind !== 'result').length
+  const asks = stories.filter((story) => !isNews(story)).length
   return {
     title: stories.length === 1 ? '1 story for you' : `${stories.length} stories for you`,
     asks: asks === 0 ? null : asks === 1 ? '1 needs your answer' : `${asks} need your answer`,
@@ -261,21 +307,22 @@ export function storyFrom(
 ): number | null {
   for (let i = at + by; i >= 0 && i < stories.length; i += by) {
     const story = stories[i]!
-    if (story.kind === 'result' || waits.has(keyOf(story))) return i
+    if (isNews(story) || waits.has(keyOf(story))) return i
   }
   return null
 }
 
 /**
  * The person's words for `story`, as they go into a channel where several Wicamarades ask: a
- * sentence there answers the one it names (ADR 0063), so it starts with the name of the one shown.
+ * sentence there answers the one it names (ADR 0063), so it starts with the `@` of the one shown.
  */
 export function addressed(text: string, story: Story, stories: readonly Story[]): string {
-  if (story.kind !== 'request' || story.seat === undefined) return text
-  const { agent, seat } = story
+  if (story.kind !== 'request' || !story.seat?.channel) return text
+  const { agent } = story
+  const { channel } = story.seat
   const others = stories.some(
     (it) =>
-      it.kind === 'request' && it.seat?.channel.id === seat.channel.id && it.agent.id !== agent.id,
+      it.kind === 'request' && it.seat?.channel?.id === channel.id && it.agent.id !== agent.id,
   )
-  return others ? `${agent.name}, ${text}` : text
+  return others ? `${mentionOf({ ...agent, owner: '' }, [])} ${text}` : text
 }

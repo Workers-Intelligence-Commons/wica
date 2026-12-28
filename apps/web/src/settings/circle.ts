@@ -36,6 +36,6 @@ export async function shareWithCircle(
     if (!taken.ok) return taken
   }
   if (to === null || access.some((it) => same(it.with, to) && it.level !== 'see'))
-    return { ok: true, value: undefined }
+    return { ok: true, value: null }
   return client.giveAccess(kind, id, { with: to, level: 'use' })
 }

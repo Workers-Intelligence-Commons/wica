@@ -183,6 +183,8 @@ export function backRoomViews(room: {
   readonly replier: string
   /** The path of the room's page, where its toasts were shown. */
   readonly place: string
+  /** The room is someone else's, whose machines are not the person's. */
+  readonly theirs?: boolean
 }): DockView[] {
   const { conversationId, agentId, title, replier } = room
   const views: DockView[] = [
@@ -209,13 +211,14 @@ export function backRoomViews(room: {
       word: 'Notes',
       render: () => <TextsWritten agentId={agentId} />,
     })
-  views.push({
-    id: 'machines',
-    icon: 'desktop-tower',
-    label: 'Machines',
-    word: 'Machines',
-    render: () => <Machines />,
-  })
+  if (room.theirs !== true)
+    views.push({
+      id: 'machines',
+      icon: 'desktop-tower',
+      label: 'Machines',
+      word: 'Machines',
+      render: () => <Machines />,
+    })
   views.push({
     id: 'transcript',
     icon: 'markdown-logo',

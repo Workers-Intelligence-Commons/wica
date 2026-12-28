@@ -153,6 +153,8 @@ export function workLine(
   view: ConversationView,
   times: Times,
   nameOf: (conversationId: string) => string | null = () => null,
+  /** Whether several people act there. */
+  several = false,
 ): WorkLine {
   // What did not happen is not counted: a message that could not leave was not sent.
   const calls = turn.steps.filter((s) => s.type === 'tool')
@@ -161,7 +163,7 @@ export function workLine(
   const answered = turn.steps.filter((s) => s.type === 'answered').length
   const wrong = turn.steps.filter(wentWrong).length
   return {
-    title: titleOf(turn, view, times, calls.length + answered > 0, nameOf),
+    title: titleOf(turn, view, times, calls.length + answered > 0, nameOf, several),
     summary:
       turn.running && turn.requests.length > 0
         ? `${nowWords(view)} meanwhile`
@@ -185,11 +187,12 @@ function titleOf(
   times: Times,
   acted: boolean,
   nameOf: (conversationId: string) => string | null,
+  several: boolean,
 ): string {
   if (turn.requests.length > 0) return 'Waits for you'
   if (turn.running) return nowWords(view)
   const stopper = stopperOf(turn)
-  if (stopper !== undefined) return stoppedWords(stopper, nameOf)
+  if (stopper !== undefined) return stoppedWords(stopper, nameOf, several)
   const others = turn.newest && turn.answer.length === 0 ? awaitingWords(view.awaited) : null
   if (others !== null) return others
   const ms = times.turns.get(turn.key)

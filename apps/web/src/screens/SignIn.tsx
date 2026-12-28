@@ -77,12 +77,24 @@ const SIGN_IN_ERRORS: Record<string, string> = {
 
 type Wica = Extract<WayInView, { readonly way: 'wica' }>
 
-export function SignIn(props: { readonly error: string | null; readonly onSignedIn: () => void }) {
+/** A guest who signs in or makes an account, from the conversation a link opened (ADR 0087). */
+export type Joining = {
+  /** They want an account, rather than to use the one they have. */
+  readonly isNew: boolean
+  readonly onBack: () => void
+}
+
+export function SignIn(props: {
+  readonly error: string | null
+  readonly onSignedIn: () => void
+  readonly joining?: Joining
+}) {
+  const { joining } = props
   const read = useWayIn()
   const client = useWicaClient()
   const way = read.state === 'ready' ? read.value : null
   const failure = read.state === 'failed' ? describe(read.failure) : null
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(joining?.isNew === true)
 
   return (
     <Standalone>
@@ -101,6 +113,13 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
           {SIGN_IN_ERRORS[props.error] ?? 'The sign-in did not finish. Start it again.'}
         </Notice>
       ) : null}
+      {joining === undefined ? null : (
+        <P>
+          {joining.isNew
+            ? 'The conversation stays yours: you find it in your account, with everything said in it.'
+            : 'The conversation comes with you: you find it in your account.'}
+        </P>
+      )}
       {failure ? <Unread onRetry={read.reload}>{failure}</Unread> : null}
       {way === null ? (
         failure ? null : (
@@ -126,7 +145,17 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
           {props.error ? <StillIn failed /> : null}
         </>
       ) : (
-        <ByWica way={way} onSignedIn={props.onSignedIn} onCreating={setCreating} />
+        <ByWica
+          way={way}
+          onSignedIn={props.onSignedIn}
+          onCreating={(next) => setCreating(next || (way.emailLinks && joining?.isNew === true))}
+          joining={joining}
+        />
+      )}
+      {joining === undefined ? null : (
+        <Row>
+          <Button variant="quiet" onClick={joining.onBack} label="Back to the conversation" />
+        </Row>
       )}
     </Standalone>
   )
@@ -184,9 +213,12 @@ function ByWica(props: {
   readonly way: Wica
   readonly onSignedIn: () => void
   readonly onCreating: (creating: boolean) => void
+  readonly joining?: Joining | undefined
 }) {
   const { way, onSignedIn } = props
-  const [shown, setForm] = useState<Shown>(way.emailLinks ? 'link' : 'password')
+  const [shown, setForm] = useState<Shown>(
+    way.emailLinks ? 'link' : props.joining?.isNew ? 'new' : 'password',
+  )
   const [sent, setSent] = useState<Sent | null>(null)
   const setShown = (next: Shown, link: Sent | null = null) => {
     setSent(link)
@@ -216,7 +248,12 @@ function ByWica(props: {
         </View>
       ) : null}
       {shown === 'link' ? (
-        <LinkForm {...form} sent={sent} onPassword={() => setShown('password')} />
+        <LinkForm
+          {...form}
+          here={props.joining !== undefined}
+          sent={sent}
+          onPassword={() => setShown('password')}
+        />
       ) : shown === 'password' ? (
         <PasswordForm
           {...form}
@@ -345,6 +382,8 @@ function LinkForm(
   props: FormProps & {
     /** One asked for just before, from another form. */
     readonly sent: Sent | null
+    /** What the person had without an account is in this browser alone. */
+    readonly here: boolean
     readonly onPassword: () => void
   },
 ) {
@@ -367,8 +406,11 @@ function LinkForm(
         <View role="status" style={{ gap: space[3] }}>
           <Heading level={2}>Look at your emails</Heading>
           <P>
-            If {sent.to} can come in here, a link is on its way to it. Open it on the device you
-            want to use: it brings you in, once. The email says how long it works.
+            If {sent.to} can come in here, a link is on its way to it.{' '}
+            {props.here
+              ? 'Open it in this browser, so that the conversation comes with you: it brings you in, once.'
+              : 'Open it on the device you want to use: it brings you in, once.'}{' '}
+            The email says how long it works.
           </P>
           <P>
             Nothing after a minute? Look among the junk mail, check the address, or use the link of

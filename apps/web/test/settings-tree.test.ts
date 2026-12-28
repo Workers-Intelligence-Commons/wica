@@ -16,6 +16,7 @@ import {
 const account = (roles: readonly RoleName[] = [], administrator = false): AccountView => ({
   id: 'p1',
   name: 'Ada',
+  username: 'ada',
   administrator,
   awaitsAdministrator: false,
   move: null,

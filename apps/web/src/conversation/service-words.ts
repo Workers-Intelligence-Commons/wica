@@ -340,6 +340,22 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Reading one of your conversations',
     icon: 'chat-circle-dots',
   },
+  read_channel_now: {
+    done: 'Looked at who is answering in a channel',
+    doing: 'Looking at who is answering in a channel',
+    icon: 'users',
+  },
+  read_around: {
+    done: 'Looked at what is shared with you',
+    doing: 'Looking at what is shared with you',
+    icon: 'users',
+  },
+  list_contacts: {
+    done: 'Looked at your contacts',
+    doing: 'Looking at your contacts',
+    icon: 'users',
+  },
+  read_person: { done: 'Looked someone up', doing: 'Looking someone up', icon: 'users' },
   read_answer: { done: 'Read an answer', doing: 'Reading an answer', icon: 'chat-circle-dots' },
   read_waiting_call: {
     done: 'Read what a request waiting for you would send',

@@ -1,7 +1,7 @@
 // One screen for every conversation (ADR 0023), as a room: a Wicamarade's, with its crab and name
 // on the wall and the way to stop it, or a quick question, with the way to give it a Wicamarade.
 // The person renames and deletes either one; a deleted one shows its place in the trash (ADR 0027).
-// A guest only talks. The same screen starts a new conversation from its first message.
+// The same screen starts a new conversation from its first message.
 
 import type {
   AgentRow,
@@ -11,32 +11,33 @@ import type {
 } from '@workers-intelligence-commons/wica-client'
 import {
   useAction,
-  useAgents,
   useConversations,
   useModels,
   useResource,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { Button, MessageList, Skeleton } from '@workers-intelligence-commons/components'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { MessageComposer, sentChoice, useChoice } from '../composer/MessageComposer.tsx'
 import { Conversation } from '../conversation/Conversation.tsx'
 import { NEW_DRAFT } from '../conversation/kept.ts'
 import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
-import { useIsGuest } from '../guest.ts'
+import { useIsGuest, usePeople, useRooms } from '../people/people.ts'
+import { SharedWall, TheirRows } from '../people/SharedWall.tsx'
+import { theirs, useStanding } from '../people/standing.ts'
 import { navigate, pathOf } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Blocking, HouseCrab } from '../rooms/HouseCrab.tsx'
-import { onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
+import { adminOf, onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
 import { Planned } from '../rooms/Planned.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { BornCrab, bornHere } from '../newcomer/Birth.tsx'
 import { RoomTray } from '../rooms/Tools.tsx'
 import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
-import { Empty, Page, PageBody, Row } from '../ui/kit.tsx'
+import { Page, PageBody, Row } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { classes, WebView } from '../ui/web.ts'
 import { NewAgent } from './NewAgent.tsx'
@@ -73,10 +74,15 @@ export function listedConversation(
   }
 }
 
-export function ConversationScreen(props: { readonly conversationId: string }) {
+export function ConversationScreen(props: {
+  readonly conversationId: string
+  /** Right above the field, such as what a guest is told. */
+  readonly above?: ReactNode
+}) {
   const { conversationId } = props
   const found = useResource((client) => client.conversationInfo(conversationId), conversationId)
-  const { agents } = useAgents()
+  const { agents } = useRooms()
+  const { known } = usePeople()
   const { conversations } = useConversations()
   const unreached = found.state === 'failed' && found.failure._tag === 'NetworkFailed'
   const listed =
@@ -113,18 +119,27 @@ export function ConversationScreen(props: { readonly conversationId: string }) {
       </Page>
     )
   }
-  if (info === null) return <Skeleton lines={6} label="Loading the conversation" />
+  // Until Wica said whose the room is, the page would offer what only its owner may do.
+  if (info === null || (!known && !unreached))
+    return <Skeleton lines={6} label="Loading the conversation" />
   if (info.deletedAt !== null) return <InTrash conversation={info} />
-  if (info.agent === 'channel') return <ChannelRoom info={info} />
-  return info.agent === null ? <WithoutAgent info={info} /> : <WithAgent info={info} />
+  if (info.agent === 'channel') return <ChannelRoom info={info} above={props.above} />
+  return info.agent === null ? (
+    <WithoutAgent info={info} />
+  ) : (
+    <WithAgent info={info} above={props.above} />
+  )
 }
 
 /** A Wicamarade's room, under its name as the person's list keeps it. */
-function WithAgent(props: { readonly info: ConversationView }) {
+function WithAgent(props: { readonly info: ConversationView; readonly above?: ReactNode }) {
   const { info } = props
   const client = useWicaClient()
   const notice = useNotice()
-  const { agents } = useAgents()
+  const { agents } = useRooms()
+  const standing = useStanding(info.id)
+  const { owner, talks, manages } = standing
+  const guest = useIsGuest()
   const update = useAction(client.updateAgent)
   const models = useModels(info.organizationId ?? undefined)
   const agent = agents.find((a) => a.id === info.id)
@@ -133,12 +148,42 @@ function WithAgent(props: { readonly info: ConversationView }) {
   const name = agent?.name ?? info.title
   // A Viewer of the organization it works for reads it: Wica would refuse all that follows.
   const reads = useOnlyReadsFor(info.organizationId)
+  const shared = {
+    kind: 'agent' as const,
+    id: info.id,
+    name,
+    organizationId: info.organizationId,
+    model: agent?.model ?? info.model,
+  }
   const [tools, setTools] = useState(false)
   // Made a moment ago in front of the person: it takes its colours where the white crab stood.
   const [born] = useState(() => bornHere(info.id))
   useEffect(() => {
     if (update.failure) notice({ text: describe(update.failure), warn: true })
   }, [update.failure, notice])
+  const rename = (
+    <Rename
+      row
+      label="Name of the Wicamarade"
+      icon="Rename it"
+      value={name}
+      save={async (value) => {
+        const renamed = await update.run(info.id, { name: value })
+        return renamed.ok ? null : describe(renamed.failure)
+      }}
+    />
+  )
+  const pause = (close: () => void) => (
+    <MenuRow
+      icon="stop"
+      label="Pause it until you resume it"
+      disabled={update.pending > 0}
+      onPress={() => {
+        void setStopped(true)
+        close()
+      }}
+    />
+  )
   return (
     <Room
       title={name}
@@ -147,21 +192,38 @@ function WithAgent(props: { readonly info: ConversationView }) {
         ? { already: true, figure: (size: number) => <BornCrab id={info.id} size={size} /> }
         : {})}
       roomId={info.id}
-      receiver={{ id: info.id, name }}
-      shelf={{ changes: reads === null }}
+      about={<SharedWall shared={shared} />}
+      {...(guest ? { find: false } : { shelf: { changes: reads === null && talks } })}
+      {...(owner === null ? { receiver: { id: info.id, name } } : {})}
       under={tools ? <RoomTray receiver={{ id: info.id, name }} /> : null}
       planned={<Planned agentId={info.id} name={name} reads={reads} paused={stopped} />}
-      views={backRoomViews({
-        conversationId: info.id,
-        agentId: info.id,
-        title: name,
-        replier: name,
-        place: pathOf({ page: 'agent', agentId: info.id }),
-      })}
+      alone={guest}
+      views={
+        guest
+          ? []
+          : backRoomViews({
+              conversationId: info.id,
+              agentId: info.id,
+              title: name,
+              replier: name,
+              place: pathOf({ page: 'agent', agentId: info.id }),
+              theirs: owner !== null,
+            })
+      }
       actions={
         // The wall keeps the search alone; what the person does only sometimes waits here, in
         // words, and the trash stands last, apart from the others.
-        reads !== null ? null : (
+        reads !== null || guest ? null : owner !== null ? (
+          <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
+            {(close) => (
+              <>
+                {manages ? rename : null}
+                {manages && !stopped ? pause(close) : null}
+                <TheirRows shared={shared} close={close} />
+              </>
+            )}
+          </Menu>
+        ) : (
           <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
             {(close) => (
               <>
@@ -173,16 +235,7 @@ function WithAgent(props: { readonly info: ConversationView }) {
                     close()
                   }}
                 />
-                <Rename
-                  row
-                  label="Name of the Wicamarade"
-                  icon="Rename it"
-                  value={name}
-                  save={async (value) => {
-                    const renamed = await update.run(info.id, { name: value })
-                    return renamed.ok ? null : describe(renamed.failure)
-                  }}
-                />
+                {rename}
                 <MenuRow
                   icon="gear"
                   label="Its settings"
@@ -195,17 +248,7 @@ function WithAgent(props: { readonly info: ConversationView }) {
                     })
                   }}
                 />
-                {stopped ? null : (
-                  <MenuRow
-                    icon="stop"
-                    label="Pause it until you resume it"
-                    disabled={update.pending > 0}
-                    onPress={() => {
-                      void setStopped(true)
-                      close()
-                    }}
-                  />
-                )}
+                {stopped ? null : pause(close)}
                 <ArrangeRows id={info.id} arranged={agent ?? info} close={close} />
                 <MenuRule />
                 <DeleteButton row close={close} id={info.id} name={name} />
@@ -221,12 +264,13 @@ function WithAgent(props: { readonly info: ConversationView }) {
         replier={name}
         crab={info.id}
         stopped={stopped}
-        onRestart={() => setStopped(false)}
+        {...(manages ? { onRestart: () => setStopped(false) } : {})}
         placeholder={`Write to ${name}`}
+        above={props.above}
         {...(reads === null
-          ? {}
+          ? theirs(standing, name, false)
           : {
-              onlyReads: { words: onlyReadsWords(reads.name, name), organization: reads.name },
+              onlyReads: { words: onlyReadsWords(reads.name, name), who: adminOf(reads.name) },
             })}
       />
     </Room>
@@ -237,7 +281,6 @@ function WithAgent(props: { readonly info: ConversationView }) {
 function WithoutAgent(props: { readonly info: ConversationView }) {
   const { info } = props
   const client = useWicaClient()
-  const guest = useIsGuest()
   const { conversations } = useConversations()
   const [renamed, setRenamed] = useState<string | null>(null)
   const models = useModels(info.organizationId ?? undefined)
@@ -252,14 +295,16 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
       title={title}
       crab={null}
       roomId={info.id}
-      {...(guest ? {} : { shelf: { changes: reads === null } })}
-      views={
-        guest
-          ? []
-          : backRoomViews({ conversationId: info.id, agentId: null, title, replier: 'Wica', place })
-      }
+      shelf={{ changes: reads === null }}
+      views={backRoomViews({
+        conversationId: info.id,
+        agentId: null,
+        title,
+        replier: 'Wica',
+        place,
+      })}
       actions={
-        guest || reads !== null ? null : (
+        reads !== null ? null : (
           <Menu label={`Actions for ${title}`} tip="down" explain="room-menu">
             {(close) => (
               <>
@@ -305,7 +350,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
         {...(reads === null
           ? {}
           : {
-              onlyReads: { words: onlyReadsWords(reads.name, title), organization: reads.name },
+              onlyReads: { words: onlyReadsWords(reads.name, title), who: adminOf(reads.name) },
             })}
       />
       <NewAgent
@@ -358,37 +403,24 @@ export function useStartConversation(organizationId: string | null) {
  * message with the model chosen, and opens it.
  */
 export function NewConversation(props: { readonly organizationId?: string | null }) {
-  const guest = useIsGuest()
   const [organizationId, setOrganizationId] = useState<string | null>(props.organizationId ?? null)
   const models = useModels(organizationId ?? undefined)
   const value = models.state === 'ready' ? models.value : null
   const choice = useChoice(value, { model: null, reasoning: null })
   const start = useStartConversation(organizationId)
   return (
-    <Room
-      title={guest ? 'New conversation' : 'New quick question'}
-      crab={null}
-      views={[]}
-      find={false}
-    >
+    <Room title="New quick question" crab={null} views={[]} find={false}>
       <View style={styles.body}>
         <MessageList label="Conversation">
           <HouseCrab>Ask anything below.</HouseCrab>
-          {guest ? (
-            <Empty style={styles.below}>
-              This conversation stays with this browser until you sign in.
-            </Empty>
-          ) : null}
         </MessageList>
-        {guest ? null : (
-          <WebView style={classes('wica-works-for')}>
-            <WorksFor
-              value={organizationId}
-              onChange={setOrganizationId}
-              hint="An organization’s models answer, within its limits."
-            />
-          </WebView>
-        )}
+        <WebView style={classes('wica-works-for')}>
+          <WorksFor
+            value={organizationId}
+            onChange={setOrganizationId}
+            hint="An organization’s models answer, within its limits."
+          />
+        </WebView>
         <MessageComposer
           models={models}
           choice={choice}
@@ -404,5 +436,4 @@ export function NewConversation(props: { readonly organizationId?: string | null
 
 const styles = StyleSheet.create({
   body: { flex: 1, minHeight: 0 },
-  below: { textAlign: 'center' },
 })

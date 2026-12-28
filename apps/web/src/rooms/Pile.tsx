@@ -4,11 +4,13 @@
 // person plays with them (crowd/play.ts); a click on one opens its story.
 
 import { Button } from '@workers-intelligence-commons/components'
+import type { PersonView } from '@workers-intelligence-commons/wica-client/api'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Pressable } from 'react-native'
 import { explains } from '../explain/explanations.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { LiveCrab } from './Avatar.tsx'
+import { Face } from '../people/Face.tsx'
 import { type Play, startPlay } from './crowd/play.ts'
 import { crowdOf, keyOf, pileWords, type Story } from './waiting.ts'
 
@@ -16,6 +18,24 @@ import { crowdOf, keyOf, pileWords, type Story } from './waiting.ts'
 const CRABS_SHOWN = 30
 /** The size a crab is cut at, before the hall scales it to the room it has. */
 const CRAB_SIZE = 112
+
+type InCrowd = {
+  readonly agent: { readonly id: string; readonly name: string }
+  readonly face?: PersonView
+  readonly story: Story
+}
+
+/** Who asks to be a contact, or shared a channel, which has no crab. */
+const facesOf = (stories: readonly Story[]): InCrowd[] =>
+  stories.flatMap((story): InCrowd[] => {
+    const face =
+      story.kind === 'contact'
+        ? story.person
+        : story.kind === 'given' && story.agent === undefined
+          ? story.given.by
+          : null
+    return face === null ? [] : [{ agent: { id: keyOf(story), name: face.name }, face, story }]
+  })
 
 export function Pile(props: {
   readonly stories: readonly Story[]
@@ -29,7 +49,8 @@ export function Pile(props: {
   const zone = useRef<unknown>(null)
   const pile = useRef<unknown>(null)
   const play = useRef<Play | null>(null)
-  const crowd = crowdOf(stories).slice(0, CRABS_SHOWN)
+  // People come as they are, among the crabs.
+  const crowd: readonly InCrowd[] = [...facesOf(stories), ...crowdOf(stories)].slice(0, CRABS_SHOWN)
   const words = pileWords(stories)
   const [first] = stories
   // Before the page shows, so that no crab is seen away from its place.
@@ -64,7 +85,7 @@ export function Pile(props: {
         </WebView>
         <Button variant="quiet" onClick={props.onLater} label="Later" />
       </WebView>
-      {crowd.map(({ agent, story }) => (
+      {crowd.map(({ agent, face, story }) => (
         <Pressable
           key={agent.id}
           role="button"
@@ -74,7 +95,13 @@ export function Pile(props: {
           style={classes('wica-pointing wic-focus')}
         >
           <WebView style={classes('wica-pointing-crab')}>
-            <LiveCrab id={agent.id} size={CRAB_SIZE} />
+            {face === undefined ? (
+              <LiveCrab id={agent.id} size={CRAB_SIZE} />
+            ) : (
+              <WebView style={classes('wica-pointing-face')}>
+                <Face person={face} size={CRAB_SIZE * 0.7} />
+              </WebView>
+            )}
             <WebView style={classes('wica-pointing-dizzy')} />
           </WebView>
           <WebText style={classes('wica-pointing-name')} aria-hidden>

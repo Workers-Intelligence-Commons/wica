@@ -33,7 +33,13 @@ import {
   Status,
   Turn as TurnBox,
 } from '@workers-intelligence-commons/components'
-import type { SendBody } from '@workers-intelligence-commons/wica-client/api'
+import {
+  answerTo,
+  type Mentionable,
+  mentionOf,
+  type PersonView,
+  type SendBody,
+} from '@workers-intelligence-commons/wica-client/api'
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import {
@@ -56,7 +62,8 @@ import { IconButton } from '../ui/IconButton.tsx'
 import { Spoken } from '../composer/Passages.tsx'
 import { Empty, Help, P } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
-import { classes, WebText, WebView } from '../ui/web.ts'
+import { Icon } from '@workers-intelligence-commons/icons'
+import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { programOf, senderLabel } from './another.ts'
 import { arrived, useArrival } from '../notifications/arrival.ts'
 import { Awaiting, StopButton } from './Awaiting.tsx'
@@ -73,6 +80,10 @@ import { type Block, type SeatFeed, seatedTurns } from './channel-turns.ts'
 import { timesOf, type Turn, turnsOf } from './turns.ts'
 import { stoppedWords } from './step-words.ts'
 import { conversationView, type Entry, heldBehindRequest, isRequest } from './view.ts'
+import { addWords } from '../composer/field.ts'
+import { FaceLink } from '../people/Face.tsx'
+import { firstNameOf, handleOf, usePeople } from '../people/people.ts'
+import { useStanding } from '../people/standing.ts'
 import { type Pinnable, useFolds } from './folds.ts'
 import { beganAt, EarlierConversations } from './Earlier.tsx'
 import { Shore } from './Shore.tsx'
@@ -134,9 +145,18 @@ export function Conversation(props: {
   /**
    * Set when Wica would refuse every message, every change and every answer of the person here, as
    * for a Viewer: `words` say why in place of the composer, which the room does not draw, and a
-   * request that waits shows as something to read, for an admin of `organization` to answer.
+   * request that waits shows as something to read, for `who` to answer.
    */
-  readonly onlyReads?: { readonly words: string; readonly organization: string }
+  readonly onlyReads?: { readonly words: string; readonly who: string }
+  /** Whoever answers what waits here, when the person may write and not agree in their place. */
+  readonly decides?: string | undefined
+  /** The Wicamarades of a channel as a message calls them (ADR 0086); absent anywhere else. */
+  readonly called?: readonly Mentionable[]
+  /** After the last turn, such as what the others' Wicamarades do now. */
+  readonly after?: ReactNode
+  /** Right above the field, and right under it. */
+  readonly above?: ReactNode
+  readonly below?: ReactNode
   /**
    * Set for a conversation that a crab of Wica leads, such as setup: its turns stand under that
    * crab, and it may hold more than what is said.
@@ -157,14 +177,22 @@ export function Conversation(props: {
   const showBranch = useAction(client.showBranch)
   const thread = useThread(id)
   const { agents: everyone } = useAgents()
-  const senderName = (from: string) => everyone.find((a) => a.id === from)?.name ?? null
+  const people = usePeople()
+  const { several, owner, manages } = useStanding(id)
+  const senderName = (from: string) =>
+    everyone.find((a) => a.id === from)?.name ?? people.met.get(from)?.name ?? null
+  /** Who wrote a message, when it is not the person. */
+  const writerOf = (entry: Extract<Entry, { type: 'person' }>) => {
+    if (entry.by === undefined) return owner
+    return entry.by === people.me?.id ? null : people.personOf(entry.by, entry.byName)
+  }
   const models = props.models.state === 'ready' ? props.models.value : null
   const keepModel = useAction(client.updateAgent)
   // In a Wicamarade's room, the model picked is the Wicamarade's from then on (ADR 0065).
   const choice = useChoice(
     models,
     { model: props.conversation.model, reasoning: props.conversation.reasoning },
-    props.conversation.agent === 'agent'
+    props.conversation.agent === 'agent' && manages
       ? ({ model, reasoning }) =>
           void keepModel.run(id, { model, reasoning: reasoning ?? 'default' })
       : undefined,
@@ -176,7 +204,8 @@ export function Conversation(props: {
   /** The offered answer being sent. */
   const [saying, setSaying] = useState<string | null>(null)
   const paused = props.stopped === true
-  const readsFor = props.onlyReads?.organization
+  const readsFor = props.onlyReads?.who ?? props.decides
+  const readsOnly = props.onlyReads !== undefined
   useHasMessageField(props.onlyReads === undefined)
   const feeds = props.seats?.feeds
   const own = useMemo(
@@ -369,7 +398,8 @@ export function Conversation(props: {
   }
 
   /** The question that waits, which a message written below answers in the person's own words. */
-  const question = view.entries.findLast((e) => e.type === 'question')
+  const question =
+    readsFor === undefined ? view.entries.findLast((e) => e.type === 'question') : undefined
   const stopEditing = (key: string) => {
     setEditing(null)
     // The focus goes back to the pencil that opened the edit, once it is drawn again.
@@ -380,15 +410,37 @@ export function Conversation(props: {
     )
   }
 
-  const actionsOf = (entry: Entry): ReactNode =>
-    props.onlyReads !== undefined ? null : entry.type === 'person' && entry.files.length === 0 ? (
-      <IconButton
-        icon="pencil-simple"
-        label="Edit this message"
-        onPress={() => setEditing(entry.key)}
+  /** Whether the person may change what `turn` began with, and so have it answered again. */
+  const mine = (start: Entry | null) =>
+    manages || (start?.type === 'person' && writerOf(start) === null)
+  /** Quotes `text` in the field, and in a channel calls the Wicamarade that wrote it. */
+  const replyTo = (text: string, by?: string): ReactNode => {
+    if (readsOnly || props.led !== undefined || text.trim() === '') return null
+    const called = props.called?.find((agent) => agent.id === by)
+    return (
+      <ReplyButton
+        onPress={() =>
+          addWords(id, answerTo(text, called && mentionOf(called, props.called ?? [])), true)
+        }
       />
-    ) : (entry.type === 'assistant' && !entry.streaming && calls.has(entry.key)) ||
-      entry.type === 'failure' ? (
+    )
+  }
+
+  const actionsOf = (entry: Entry, start: Entry | null = null): ReactNode =>
+    readsOnly ? null : entry.type === 'person' ? (
+      <>
+        {replyTo(entry.text)}
+        {entry.files.length === 0 && mine(entry) ? (
+          <IconButton
+            icon="pencil-simple"
+            label="Edit this message"
+            onPress={() => setEditing(entry.key)}
+          />
+        ) : null}
+      </>
+    ) : ((entry.type === 'assistant' && !entry.streaming && calls.has(entry.key)) ||
+        entry.type === 'failure') &&
+      mine(start) ? (
       <IconButton
         icon="arrow-clockwise"
         label="Answer again"
@@ -409,7 +461,7 @@ export function Conversation(props: {
   const versionsUnder = (entry: Entry): ReactNode => {
     const found = versions.get(entry.key)
     // Showing another version changes the conversation for everyone, so a reader is not offered it.
-    return found === undefined || readsFor !== undefined ? null : (
+    return found === undefined || readsOnly || !manages ? null : (
       <Versions
         versions={found}
         // A switch waits until the Wicamarade stops working on the version shown.
@@ -423,7 +475,24 @@ export function Conversation(props: {
    * One entry, in a box the page finds by its key. `midway`: the work goes on after this reply.
    * `of`: the seat of a channel the entry is in, whose Wicamarade it is from.
    */
-  const draw = (entry: Entry, midway: boolean, of?: SeatFeed): ReactNode => {
+  const draw = (
+    entry: Entry,
+    midway: boolean,
+    of?: SeatFeed,
+    start: Entry | null = null,
+  ): ReactNode => {
+    const from =
+      entry.type === 'person'
+        ? writerOf(entry)?.id
+        : entry.type === 'agent'
+          ? people.met.get(entry.from)?.owner
+          : undefined
+    if (from !== undefined && people.blocked.has(from))
+      return (
+        <Empty key={entry.key}>
+          A message from {handleOf(people.personOf(from))}, whom you blocked.
+        </Empty>
+      )
     if (of === undefined && entry.type === 'person' && editing === entry.key)
       return (
         <EditMessage
@@ -443,7 +512,8 @@ export function Conversation(props: {
     // A reader reads what stopped it, without the sheet that fixes it.
     if (
       of === undefined &&
-      readsFor === undefined &&
+      !readsOnly &&
+      manages &&
       failed?.type === 'failure' &&
       entry.key === failed.key &&
       !paused
@@ -481,13 +551,27 @@ export function Conversation(props: {
             readsFor={readsFor}
             // A step of the work arrives with its row.
             entering={!midway && entering(entry)}
+            several={several}
+            writer={entry.type === 'person' ? writerOf(entry) : null}
             versions={of === undefined ? versionsUnder(entry) : null}
             actions={
-              of !== undefined ? null : entry.type === 'assistant' ? (
-                <ReplyFooter actions={actionsOf(entry)} details={details(entry)} />
+              entry.type === 'assistant' ? (
+                <ReplyFooter
+                  actions={
+                    <>
+                      {midway ? null : replyTo(entry.text, of?.agent)}
+                      {of === undefined ? actionsOf(entry, start) : null}
+                    </>
+                  }
+                  details={of === undefined ? details(entry) : undefined}
+                />
+              ) : entry.type === 'agent' ? (
+                replyTo(entry.text, entry.from)
+              ) : of !== undefined ? null : entry.type === 'person' ? (
+                actionsOf(entry)
               ) : entry.type === 'failure' ? (
                 <ReplyFooter
-                  actions={actionsOf(entry)}
+                  actions={actionsOf(entry, start)}
                   details={failureWords(entry.text).detail ?? undefined}
                   detailsLabel="What the provider said"
                 />
@@ -543,6 +627,8 @@ export function Conversation(props: {
                   replier={props.replier}
                   provider={providerName}
                   senderName={senderName}
+                  several={several}
+                  writer={entry.type === 'person' ? writerOf(entry) : null}
                   entering={false}
                   actions={null}
                 />
@@ -561,6 +647,12 @@ export function Conversation(props: {
                     <TurnBox figure={<LiveCrab id={turn.start.from} size={78} />}>
                       {draw(turn.start, false)}
                     </TurnBox>
+                  ) : turn.start.type === 'person' &&
+                    editing !== turn.start.key &&
+                    writerOf(turn.start) !== null ? (
+                    <TurnBox figure={<FaceLink person={writerOf(turn.start)!} size={48} />}>
+                      {draw(turn.start, false)}
+                    </TurnBox>
                   ) : (
                     draw(turn.start, false)
                   )}
@@ -568,7 +660,7 @@ export function Conversation(props: {
                     <WebText role="status" style={classes('wica-not-read')}>
                       {readsFor === undefined
                         ? `Sent. ${props.replier} reads it once you answer above.`
-                        : `Sent. ${props.replier} reads it once an admin answers above.`}
+                        : `Sent. ${props.replier} reads it once ${readsFor} answers above.`}
                     </WebText>
                   ) : null}
                 </WebView>
@@ -603,13 +695,14 @@ export function Conversation(props: {
                     }
                     replier={of?.feed.name ?? props.replier}
                     provider={providerName}
-                    draw={(entry, midway) => draw(entry, midway, of?.feed)}
+                    draw={(entry, midway) => draw(entry, midway, of?.feed, turn.start)}
+                    several={several}
                     entering={entering}
                     isRoom={(room) => everyone.some((a) => a.id === room)}
                     senderName={senderName}
                     readsFor={readsFor}
                     stop={
-                      readsFor !== undefined ? null : (
+                      readsOnly ? null : (
                         <StopButton
                           replier={of?.feed.name ?? props.replier}
                           onStop={of === null ? stop : () => stopSeat(of.feed.seat)}
@@ -623,7 +716,7 @@ export function Conversation(props: {
                           replier={of?.feed.name ?? props.replier}
                           awaited={(of?.view ?? view).awaited}
                           onStop={
-                            readsFor !== undefined
+                            readsOnly
                               ? undefined
                               : of === null
                                 ? stop
@@ -671,11 +764,12 @@ export function Conversation(props: {
             ))}
           </WebView>
         )}
+        {props.after}
         {props.led?.instead ?? null}
       </MessageList>
       <RequestPointer
         box={box}
-        waiting={view.waiting && props.onlyReads === undefined}
+        waiting={view.waiting && readsFor === undefined}
         replier={props.replier}
       />
       {props.crab !== null && (paused || asleep) ? (
@@ -685,7 +779,8 @@ export function Conversation(props: {
           id={props.crab}
           name={props.replier}
           doing={paused ? activity : 'asleep'}
-          readsFor={readsFor}
+          readsFor={props.onlyReads?.who}
+          resumer={props.decides}
           {...(paused && props.onRestart && readsFor === undefined
             ? { onResume: () => void props.onRestart?.() }
             : {})}
@@ -707,15 +802,18 @@ export function Conversation(props: {
             view.waiting || view.resumable ? 'wica-composer wica-composer-quiet' : 'wica-composer',
           )}
         >
+          {props.above}
           <MessageComposer
             models={props.models}
             choice={choice}
             draft={id}
+            noModel={props.crab === null ? props.called !== undefined : !manages}
             {...(byKey ? {} : { focus: 'keyboard' as const })}
             {...(question ||
-            [...view.entries, ...turns.flatMap((turn) => turn.requests)].some(
-              (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
-            )
+            (readsFor === undefined &&
+              [...view.entries, ...turns.flatMap((turn) => turn.requests)].some(
+                (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
+              ))
               ? { placeholder: 'Or answer in your own words' }
               : answers !== null
                 ? { placeholder: answers.placeholder }
@@ -735,6 +833,7 @@ export function Conversation(props: {
               end.toEnd()
             }}
           />
+          {props.below}
         </WebView>
       )}
     </View>
@@ -760,6 +859,19 @@ function useAsleep(items: ReturnType<typeof useConversation>['items'], can: bool
   }, [when])
   return when !== null && Math.max(now, Date.now()) >= when
 }
+
+/** The word that quotes a message in the field, to answer it. */
+const ReplyButton = (props: { readonly onPress: () => void }) => (
+  <WebPressable
+    role="button"
+    aria-label="Reply to this message"
+    onPress={props.onPress}
+    style={classes('wica-reply wic-focus')}
+  >
+    <Icon name="arrow-bend-down-right" size={20} />
+    <WebText style={classes('wica-reply-word')}>Reply</WebText>
+  </WebPressable>
+)
 
 /** The composer in place of a message of the person, whose edit rewrites the conversation. */
 function EditMessage(props: {
@@ -810,16 +922,33 @@ export function EntryView(props: {
   readonly actions: ReactNode
   /** The versions of a message that has several, under it. */
   readonly versions?: ReactNode
-  /** The organization whose admin answers what waits, when the person may only read it. */
+  /** Whoever answers what waits, when it is not the person. */
   readonly readsFor?: string | undefined
   /** In a channel, where the crab alone does not tell whose a reply is: the reply says it. */
   readonly says?: boolean
+  /** Whether several people act in the room. */
+  readonly several?: boolean
+  /** Who wrote the message, when it is not the person. */
+  readonly writer?: PersonView | null
 }) {
   const { entry, entering, actions } = props
   const asks = `${props.replier} asks you`
   switch (entry.type) {
     case 'person':
-      return (
+      return props.writer ? (
+        <>
+          <Message
+            from="assistant"
+            label={firstNameOf(props.writer)}
+            entering={entering}
+            actions={actions}
+          >
+            <Parts parts={entry.files} />
+            <Spoken text={entry.text} />
+          </Message>
+          {props.versions}
+        </>
+      ) : (
         <>
           <Message from="user" labelHidden entering={entering} actions={actions}>
             <Parts parts={entry.files} />
@@ -835,6 +964,7 @@ export function EntryView(props: {
             from="assistant"
             label={senderLabel(entry.kind, props.senderName?.(entry.from) ?? programOf(entry.from))}
             entering={entering}
+            actions={actions}
           >
             <Markdown text={entry.text} />
           </Message>
@@ -854,7 +984,9 @@ export function EntryView(props: {
           <Markdown text={entry.text} streaming={entry.streaming} />
           {entry.stopped === undefined ? null : (
             <WebView dataSet={{ stopped: 'reply' }}>
-              <Empty>{stoppedWords(entry.stopped, props.senderName ?? (() => null))}.</Empty>
+              <Empty>
+                {stoppedWords(entry.stopped, props.senderName ?? (() => null), props.several)}.
+              </Empty>
             </WebView>
           )}
         </Message>
@@ -872,7 +1004,7 @@ export function EntryView(props: {
       return props.readsFor === undefined ? (
         <RequestSheet conversationId={props.conversationId} from={asks} request={entry} />
       ) : (
-        <ReadOnlyRequest replier={props.replier} request={entry} organization={props.readsFor} />
+        <ReadOnlyRequest replier={props.replier} request={entry} who={props.readsFor} />
       )
     // What the provider wrote stays behind an icon: the reply says it in daily words.
     case 'failure':
@@ -888,7 +1020,11 @@ export function EntryView(props: {
         </Message>
       )
     case 'interrupted':
-      return <Empty>{stoppedWords(entry.stopped, props.senderName ?? (() => null))}.</Empty>
+      return (
+        <Empty>
+          {stoppedWords(entry.stopped, props.senderName ?? (() => null), props.several)}.
+        </Empty>
+      )
     // These are steps of the work, which the turn draws.
     case 'tool':
     case 'reasoning':

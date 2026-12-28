@@ -8,11 +8,7 @@
 import type { AgentRow, ConversationRow } from '@workers-intelligence-commons/wica-client'
 import { Icon } from '@workers-intelligence-commons/icons'
 import type { ChannelRow as ChannelIndexRow } from '@workers-intelligence-commons/wica-client'
-import {
-  useAgents,
-  useConversations,
-  useWicaClient,
-} from '@workers-intelligence-commons/wica-react'
+import { useConversations, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Pressable } from 'react-native'
@@ -36,6 +32,10 @@ import { arrangedList, hiddenWords, type Listed } from './arranged.ts'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { inOrganization } from './organization.tsx'
+import { Mates, useMates } from '../people/Face.tsx'
+import { answeringWords, matesWords } from '../people/mates.ts'
+import { useRooms } from '../people/people.ts'
+import { useVisit, VisitorInRow, visitWords } from '../people/Visitor.tsx'
 import { type ExplanationKey, explains } from '../explain/explanations.ts'
 
 /** How many quick questions the sidebar lists; the search of the rail finds the others. */
@@ -126,17 +126,27 @@ export function WicamaradeRow(props: {
   // A Wicamarade that waits only for a request it made in a channel is answered there, not in its
   // own room, which says nothing of it.
   const channel = presence === 'waiting' ? state?.asksIn : undefined
-  const sub = rowLine(state, presence, props.preview === true, channel?.title)
+  const mates = useMates(agent.id)
+  const visitor = useVisit(agent.id)
+  const visit = props.preview === true && presence === 'idle' ? visitor : null
+  const sub =
+    visit === null
+      ? rowLine(state, presence, props.preview === true, channel?.title)
+      : visitWords(visit)
   // On a break, its crab does in the list what it does at the shore of its room (ADR 0057).
   const pause = usePauseActivity(agent.id, presence === 'stopped')
   const unread = state?.unread ?? 0
-  const words = [agent.name, sub, unread > 0 ? `${unread} unread` : ''].filter(Boolean)
+  const words = [agent.name, matesWords(mates), sub, unread > 0 ? `${unread} unread` : ''].filter(
+    Boolean,
+  )
   return (
     <RoomRow
       to={
         channel === undefined
           ? { page: 'agent', agentId: agent.id }
-          : { page: 'conversation', conversationId: channel.channel }
+          : channel.channel === null
+            ? { page: 'home' }
+            : { page: 'conversation', conversationId: channel.channel }
       }
       current={props.current}
       depth={props.depth}
@@ -154,8 +164,12 @@ export function WicamaradeRow(props: {
       />
       <WebView style={classes('wica-row-text')}>
         <WebText style={classes('wica-row-title')}>{agent.name}</WebText>
-        {sub ? <WebText style={classes('wica-row-line')}>{sub}</WebText> : null}
+        <WebView style={classes('wica-row-who')}>
+          <Mates mates={mates} />
+          {sub ? <WebText style={classes('wica-row-line')}>{sub}</WebText> : null}
+        </WebView>
       </WebView>
+      {visit === null ? null : <VisitorInRow visit={visit} />}
       {unread > 0 ? (
         <WebText style={classes('wica-unread')} aria-hidden>
           {unread}
@@ -174,18 +188,24 @@ export function ChannelRow(props: {
   readonly current: boolean
 }) {
   const { channel } = props
-  const sub = useWaitingChannels().has(channel.id) ? PRESENCE_WORDS.waiting : ''
+  const mates = useMates(channel.id, channel.members)
+  const sub = useWaitingChannels().has(channel.id) ? PRESENCE_WORDS.waiting : answeringWords(mates)
   const unread = unreadIn(useRoomStates(), channel.id)
   return (
     <RoomRow
       to={{ page: 'conversation', conversationId: channel.id }}
       current={props.current}
-      label={[channel.title, sub, unread > 0 ? `${unread} unread` : ''].filter(Boolean).join(', ')}
+      label={[channel.title, matesWords(mates), sub, unread > 0 ? `${unread} unread` : '']
+        .filter(Boolean)
+        .join(', ')}
     >
       <Icon name="users" size={20} />
       <WebView style={classes('wica-row-text')}>
         <WebText style={classes('wica-row-title')}>{channel.title || 'Untitled'}</WebText>
-        {sub ? <WebText style={classes('wica-row-line')}>{sub}</WebText> : null}
+        <WebView style={classes('wica-row-who')}>
+          <Mates mates={mates} />
+          {sub ? <WebText style={classes('wica-row-line')}>{sub}</WebText> : null}
+        </WebView>
       </WebView>
       {unread > 0 ? (
         <WebText style={classes('wica-unread')} aria-hidden>
@@ -211,7 +231,7 @@ export function RoomList(props: {
 }) {
   const hall = props.look === 'hall'
   const mayStart = props.mayStart !== false
-  const { agents, isLoading } = useAgents()
+  const { agents, isLoading } = useRooms()
   const { conversations } = useConversations()
   const current =
     props.route.page === 'agent'

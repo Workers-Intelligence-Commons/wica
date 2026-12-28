@@ -2,21 +2,18 @@
 // the quick questions by the words of their titles (ADR 0023), whatever organization they are in;
 // then the rooms where the words were said, with the newest message that holds them.
 
-import {
-  useAgents,
-  useConversation,
-  useConversations,
-} from '@workers-intelligence-commons/wica-react'
+import { useConversation, useConversations } from '@workers-intelligence-commons/wica-react'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { Dialog, TextInput } from '@workers-intelligence-commons/components'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type Said, saidIn } from './said.ts'
 import { type Route, useRoute } from '../navigation.ts'
 import { Avatar } from '../rooms/Avatar.tsx'
-import { matchesTitle } from '../screens/Sidebar.tsx'
+import { useRooms } from '../people/people.ts'
 import { useFocusWhenOpen } from '../ui/focus.ts'
 import { Empty } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
+import { matchesTitle } from './matches.ts'
 import { RoomRow } from './RoomList.tsx'
 
 /** What the keyboard does in the search: Enter opens the first room, the arrows walk the rooms. */
@@ -90,7 +87,7 @@ function SaidRow(props: {
 }
 
 export function SearchDialog(props: { readonly open: boolean; readonly onClose: () => void }) {
-  const { agents } = useAgents()
+  const { agents } = useRooms()
   const { conversations } = useConversations()
   const [search, setSearch] = useState('')
   const route = useRoute()

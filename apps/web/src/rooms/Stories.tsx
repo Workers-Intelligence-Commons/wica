@@ -27,16 +27,24 @@ import { replaced, useReplaced } from '../ui/replaced.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { inkOf, LiveCrab } from './Avatar.tsx'
 import { onlyReadsWords, useOnlyReadsFor } from './reads.ts'
+import { givenMark } from '@workers-intelligence-commons/wica-client/api'
+import { Face } from '../people/Face.tsx'
+import { letsReadWords, useStanding } from '../people/standing.ts'
+import { givenWords } from '../people/given.ts'
+import { handleOf, usePeople } from '../people/people.ts'
 import { useInSight, useSeen } from './use-seen.ts'
 import {
   addressed,
   agentOf,
   draftFor,
+  isNews,
+  isTalk,
   keyOf,
   roomOf,
   seatOf,
   type Story,
   storyFrom,
+  type Talk,
   tellsWords,
 } from './waiting.ts'
 import { WaitingSheet } from './WaitingSheet.tsx'
@@ -48,15 +56,20 @@ const SENTENCE_MS = 2500
 
 /** Whom a story is from, as its heading says it. */
 const nameOf = (story: Story): string =>
-  story.kind === 'held'
-    ? story.channel.title || 'Untitled'
-    : story.kind === 'program'
-      ? (story.request.check?.agent ?? story.request.program ?? 'A program')
-      : story.agent.name
+  story.kind === 'contact'
+    ? story.person.name
+    : story.kind === 'given'
+      ? story.name
+      : story.kind === 'held'
+        ? story.channel.title || 'Untitled'
+        : story.kind === 'program'
+          ? (story.request.check?.agent ?? story.request.program ?? 'A program')
+          : story.agent.name
 
 /** What a story says once it no longer waits. */
 function Over({ story }: { readonly story: Story }) {
   if (story.kind === 'request') return <AnswerKept story={story} />
+  if (story.kind === 'contact') return <ContactOver story={story} />
   return (
     <OverText>
       {story.kind === 'failure'
@@ -64,6 +77,18 @@ function Over({ story }: { readonly story: Story }) {
         : story.kind === 'held'
           ? 'They go on.'
           : 'Answered.'}
+    </OverText>
+  )
+}
+
+/** The person said yes, no, or the other took their request back. */
+function ContactOver({ story }: { readonly story: Extract<Story, { kind: 'contact' }> }) {
+  const { contacts } = usePeople()
+  return (
+    <OverText>
+      {contacts.some(({ id }) => id === story.person.id)
+        ? `${story.person.name} is in your contacts.`
+        : 'This request no longer waits.'}
     </OverText>
   )
 }
@@ -108,11 +133,11 @@ export function Stories(props: {
   }
   const story = live(kept)
   const waits = new Set(props.stories.map(keyOf))
-  const isOver = (one: Story) => one.kind !== 'result' && !waits.has(keyOf(one))
+  const isOver = (one: Story) => !isNews(one) && !waits.has(keyOf(one))
   const over = isOver(story)
   // A story answered elsewhere is passed over, unless words the person wrote in it are still there.
   const goes = new Set(
-    list.filter((one) => !isOver(one) || draftOf(draftFor(one)) !== '').map(keyOf),
+    list.filter((one) => !isOver(one) || (isTalk(one) && draftOf(draftFor(one)) !== '')).map(keyOf),
   )
   const before = storyFrom(list, at, -1, goes)
   const after = storyFrom(list, at, 1, goes)
@@ -212,10 +237,10 @@ export function Stories(props: {
             <Button variant="quiet" onClick={() => go(before)} label="Back" />
           )}
           {list.map((one, i) =>
-            visited.has(i) && one.kind !== 'program' ? (
+            visited.has(i) && isTalk(one) && takesWords(one) ? (
               <Reply
                 key={keyOf(one)}
-                story={live(one) as Exclude<Story, { kind: 'program' }>}
+                story={live(one) as Talk}
                 stories={props.stories}
                 shown={i === at}
                 over={isOver(one)}
@@ -246,6 +271,7 @@ const markOf = ({ news, journal }: Extract<Story, { kind: 'result' }>): SeenMark
  * the person's devices (ADR 0077). `null` for what is in no journal.
  */
 function shownIn(story: Story): SeenMark | null {
+  if (story.kind === 'given') return { journal: givenMark(story.given.room.id), upTo: 1, alone: [] }
   if (story.kind === 'result') return markOf(story)
   if (story.kind !== 'request' && story.kind !== 'failure') return null
   return story.at === undefined
@@ -275,7 +301,9 @@ function StorySheet(props: {
           `wica-story-who${agent === undefined ? '' : ` wica-door-${inkOf(agent.id)}`}`,
         )}
       >
-        {agent === undefined ? (
+        {story.kind === 'contact' ? (
+          <Face person={story.person} size={120} />
+        ) : agent === undefined ? (
           <Icon name={story.kind === 'program' ? 'plug' : 'users'} size={24} />
         ) : (
           <WebView style={classes('wica-story-crab')}>
@@ -285,7 +313,7 @@ function StorySheet(props: {
         <WebText role="heading" aria-level={3} style={classes('wica-story-name')}>
           {name}
         </WebText>
-        {story.kind === 'program' ? null : (
+        {!isTalk(story) || seatOf(story)?.channel === null ? null : (
           <LinkButton
             look="quiet"
             to={roomOf(story)}
@@ -307,6 +335,8 @@ function StorySheet(props: {
               <Markdown key={news.key} text={news.text} />
             ))}
           </WebView>
+        ) : story.kind === 'given' ? (
+          <GivenSheet story={story} />
         ) : (
           <WaitingSheet waiting={story} />
         )}
@@ -315,10 +345,40 @@ function StorySheet(props: {
   )
 }
 
+/** What someone shared with the person, and the way into it. */
+function GivenSheet({ story }: { readonly story: Extract<Story, { kind: 'given' }> }) {
+  const { given, name, agent } = story
+  const { room, by } = given
+  return (
+    <WebView style={classes('wica-result')}>
+      <WebText style={classes('wica-tape')}>Shared with you</WebText>
+      <WebText style={classes('wica-result-text')}>
+        {`${by.name}, ${handleOf(by)}, shares ${name} with you. ${givenWords(given)}`}
+      </WebText>
+      <LinkButton
+        look="primary"
+        to={
+          agent === undefined
+            ? { page: 'conversation', conversationId: room.id }
+            : { page: 'agent', agentId: agent.id }
+        }
+        label={agent === undefined ? 'Go into the channel' : 'Go into its room'}
+      />
+    </WebView>
+  )
+}
+
+/**
+ * Whether the person's words can go somewhere from the story: in a channel they are not in, only a
+ * question takes them.
+ */
+const takesWords = (story: Talk) =>
+  seatOf(story)?.channel !== null || (story.kind === 'request' && story.request.type === 'question')
+
 /** The conversation the person's words for a story go to, and what it runs with. */
-const roomTalkOf = (story: Exclude<Story, { kind: 'program' }>) => {
+const roomTalkOf = (story: Talk) => {
   const channel = story.kind === 'held' ? story.channel : seatOf(story)?.channel
-  if (channel !== undefined)
+  if (channel != null)
     return { id: channel.id, organizationId: channel.organizationId, model: null, reasoning: null }
   const agent = agentOf(story)!
   return {
@@ -335,7 +395,7 @@ const roomTalkOf = (story: Exclude<Story, { kind: 'program' }>) => {
  * message.
  */
 function Reply(props: {
-  readonly story: Exclude<Story, { kind: 'program' }>
+  readonly story: Talk
   readonly stories: readonly Story[]
   readonly shown: boolean
   readonly over: boolean
@@ -345,6 +405,7 @@ function Reply(props: {
   const talk = roomTalkOf(story)
   const models = useModels(talk.organizationId ?? undefined)
   const reads = useOnlyReadsFor(talk.organizationId)
+  const shared = useStanding(talk.id)
   const name = nameOf(story)
   return (
     <WebView
@@ -352,15 +413,27 @@ function Reply(props: {
     >
       {reads !== null ? (
         <WebText style={classes('wica-reads')}>{onlyReadsWords(reads.name, name)}</WebText>
+      ) : !shared.talks && shared.owner !== null ? (
+        <WebText style={classes('wica-reads')}>
+          {letsReadWords(shared.owner, name, story.kind === 'held' || seatOf(story) !== undefined)}
+        </WebText>
       ) : (
-        <Field {...props} story={story} over={over} talk={talk} models={models} name={name} />
+        <Field
+          {...props}
+          noModel={!shared.manages}
+          story={story}
+          over={over}
+          talk={talk}
+          models={models}
+          name={name}
+        />
       )}
     </WebView>
   )
 }
 
 function Field(props: {
-  readonly story: Exclude<Story, { kind: 'program' }>
+  readonly story: Talk
   readonly stories: readonly Story[]
   readonly shown: boolean
   readonly over: boolean
@@ -368,6 +441,7 @@ function Field(props: {
   readonly talk: ReturnType<typeof roomTalkOf>
   readonly models: Resource<ModelsView>
   readonly name: string
+  readonly noModel: boolean
 }) {
   const { story, talk, name, shown, over } = props
   const client = useWicaClient()
@@ -425,6 +499,7 @@ function Field(props: {
       placeholder={words}
       models={props.models}
       choice={choice}
+      noModel={props.noModel || talk.id !== agent?.id}
       draft={draftFor(story)}
       onSend={async (text) => {
         if (story.kind === 'request' && story.request.type === 'question' && !over) {

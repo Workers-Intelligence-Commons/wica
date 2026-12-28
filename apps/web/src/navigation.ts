@@ -2,10 +2,11 @@
 // matches against the address; `routeOf` reads the page they matched as a `Route`, and `pathOf`
 // writes a `Route` back as its address. A room's address starts with the id of its owner, the
 // person or the organization: `/<owner>/<agent>` for a Wicamarade, and
-// `/<owner>/c/<conversation>` for a quick question. Wica serves its own routes under the first
+// `/<owner>/c/<conversation>` for a quick question. A person's page is `/@<username>`. Wica serves its own routes under the first
 // segments `fixedFirstSegments` names, and sends the interface the pages it names: `/`,
 // `/new-wicamarade`,
-// `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent` and `/enter`.
+// `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent`, `/open`, `/contacts` and
+// `/enter`.
 
 import { fixedFirstSegments } from '@workers-intelligence-commons/wica-client/api'
 import { createContext, useContext } from 'react'
@@ -115,6 +116,12 @@ export type Route =
   | { readonly page: 'sign-in'; readonly error: string | null }
   /** What a link Wica gave opens; what proves it follows the `#`, which no server receives. */
   | { readonly page: 'enter' }
+  /** What the link of a room opens, for anyone (ADR 0087); its secret follows the `#` too. */
+  | { readonly page: 'link' }
+  /** Someone, by their username: what is shared both ways and the channels in common (ADR 0085). */
+  | { readonly page: 'person'; readonly username: string }
+  /** The person's contacts, and who asks to be one. */
+  | { readonly page: 'contacts' }
   /**
    * The room of a Wicamarade. `ownerId`: the owner its address named, absent when the
    * address named none, as the earlier `/a/<agent>` did.
@@ -200,6 +207,14 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
       return { page: 'model-sign-in', state: one('state') ?? '' }
     case 'enter':
       return { page: 'enter' }
+    case 'open':
+      return { page: 'link' }
+    case 'contacts':
+      return { page: 'contacts' }
+    case '[owner]':
+      return owner !== null && /^@./u.test(owner)
+        ? { page: 'person', username: owner.slice(1).toLowerCase() }
+        : { page: 'not-found' }
     case '[owner]/[agent]': {
       const agentId = one('agent')
       // `c` starts the address of a quick question, and is no agent's id.
@@ -307,6 +322,12 @@ function pathAtRoot(route: Route): string {
       return route.error === null ? '/sign-in' : `/sign-in?error=${segment(route.error)}`
     case 'enter':
       return '/enter'
+    case 'link':
+      return '/open'
+    case 'contacts':
+      return '/contacts'
+    case 'person':
+      return `/@${segment(route.username)}`
     case 'agent': {
       const owner = ownerFor(route.agentId, route.ownerId)
       return owner === null

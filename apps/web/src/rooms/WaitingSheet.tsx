@@ -10,13 +10,19 @@ import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import { HeldSheet } from '../screens/Held.tsx'
-import { asksWords, type Story } from './waiting.ts'
+import { ContactSheet } from '../people/ContactSheet.tsx'
+import { AskedBy } from './AskedBy.tsx'
+import { asksWords, type FromSomeone, type Story } from './waiting.ts'
 import { useProgramRequests } from './watch.tsx'
 
-export function WaitingSheet(props: { readonly waiting: Exclude<Story, { kind: 'result' }> }) {
+export function WaitingSheet(props: {
+  readonly waiting: Exclude<Story, { kind: 'result' } | Extract<FromSomeone, { kind: 'given' }>>
+}) {
   const { waiting } = props
   const programs = useProgramRequests()
   switch (waiting.kind) {
+    case 'contact':
+      return <ContactSheet person={waiting.person} />
     case 'held':
       return <HeldSheet id={waiting.channel.id} members={waiting.channel.members} />
     case 'failure':
@@ -25,11 +31,20 @@ export function WaitingSheet(props: { readonly waiting: Exclude<Story, { kind: '
       return <ProgramSheet request={waiting.request} onAnswered={programs.reload} />
     case 'request':
       return (
-        <RequestSheet
-          conversationId={waiting.seat?.conversationId ?? waiting.agent.id}
-          from={asksWords(waiting)}
-          request={waiting.request}
-        />
+        <>
+          <RequestSheet
+            conversationId={waiting.seat?.conversationId ?? waiting.agent.id}
+            from={asksWords(waiting)}
+            request={waiting.request}
+          />
+          {waiting.seat?.channel === null ? (
+            <AskedBy
+              conversationId={waiting.seat.conversationId}
+              request={waiting.request}
+              name={waiting.agent.name}
+            />
+          ) : null}
+        </>
       )
   }
 }

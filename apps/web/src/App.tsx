@@ -1,18 +1,13 @@
 // The interface: Wica's client for the origin that served the page, the person's session, and
 // the frame around the page the address names, which Expo Router draws from its file of `src/app`
 // (ADR 0041). The browser's session cookie signs every request in. A visitor without a session
-// talks to Wica as a guest, or signs in.
+// signs in; one who came by the link of a room sees that room (ADR 0087).
 
+import { createWicaClient, type WicaClient } from '@workers-intelligence-commons/wica-client'
 import {
-  createWicaClient,
-  type GuestKeyView,
-  type WicaClient,
-} from '@workers-intelligence-commons/wica-client'
-import {
+  AroundProvider,
   WicaProvider,
   useAccount,
-  useAgents,
-  useChannels,
   useConversations,
   useModels,
   useWayIn,
@@ -26,7 +21,6 @@ import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
 import { serverAddress, withCookies } from './server.ts'
 import { ExplainProvider } from './explain/Explain.tsx'
-import { forgetGuestKey, guestKey, keysAtSignIn } from './guest.ts'
 import { navigate, pathOf, type Route, useRoute } from './navigation.ts'
 import { FollowNotifications } from './notifications/Follow.tsx'
 import { followLeaving, leave, replicas } from './forget.ts'
@@ -35,9 +29,11 @@ import { MovedLine } from './shell/MovedLine.tsx'
 import { TurnedAwayLine } from './shell/TurnedAwayLine.tsx'
 import { useAddressBook } from './shell/addresses.ts'
 import { PageTitle, RoomTitle } from './shell/title.tsx'
-import { type Notice as NoticeValue, NoticesProvider, useNotice } from './notices.tsx'
+import { NoticesProvider, useNotice } from './notices.tsx'
 import { Consents } from './screens/Consents.tsx'
-import { Guest } from './screens/Guest.tsx'
+import { GuestPages } from './people/GuestPages.tsx'
+import { takeKeptRoom } from './people/kept.ts'
+import { usePeople, useRooms } from './people/people.ts'
 import { Shell, withRooms } from './screens/Shell.tsx'
 import { Arrival } from './screens/Arrival.tsx'
 import { SignIn } from './screens/SignIn.tsx'
@@ -74,6 +70,8 @@ import './shell.css'
 import './house.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './rooms/planned.css'
+// oxlint-disable-next-line import/no-unassigned-import
+import './people/people.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './pages/page.css'
 
@@ -151,7 +149,12 @@ function Session(props: { readonly page: ReactNode }) {
   // A link that lets someone in opens the same page whether a session is open or not, and so does the code to
   // paste, which is the application's, and the page a model provider sends the browser back to,
   // which may come on another address than the session's, such as 127.0.0.1.
-  if (route.page === 'enter' || route.page === 'sign-in-code' || route.page === 'model-sign-in')
+  if (
+    route.page === 'enter' ||
+    route.page === 'link' ||
+    route.page === 'sign-in-code' ||
+    route.page === 'model-sign-in'
+  )
     return (
       <>
         <PageTitle route={route} />
@@ -192,29 +195,31 @@ function Session(props: { readonly page: ReactNode }) {
           <SignIn error={route.error} onSignedIn={signedIn(route)} />
         </>
       )
-    // A Wica that runs for one person has no guests: whoever comes without its session learns how
-    // its person opens it, rather than being offered to try it.
-    if (singlePerson || way.state === 'loading')
-      return way.state === 'loading' ? (
-        <View style={styles.fill}>
-          <PageTitle route={null} />
-          <Skeleton lines={6} label="Loading" />
-        </View>
-      ) : (
-        <>
-          <PageTitle route={{ page: 'sign-in', error: null }} />
-          <SignIn error={null} onSignedIn={signedIn(route)} />
-        </>
-      )
-    // The approvals a link opens need an account: signing in comes back to them.
-    if (route.page === 'pair' || route.page === 'consent' || route.page === 'settings')
+    if (session.state === 'ready')
       return (
-        <>
-          <PageTitle route={{ page: 'sign-in', error: null }} />
-          <SignIn error={null} onSignedIn={signedIn(route)} />
-        </>
+        <AroundProvider>
+          <OrganizationProvider>
+            <RoomsProvider currentRoom={roomOf(route)}>
+              <YoloProvider>
+                <ExplainProvider>
+                  <OnceProvider>
+                    <GuestAddresses route={route} personId={session.session.personId} />
+                    <ReadyMarkdown />
+                    <GuestPages route={route} />
+                  </OnceProvider>
+                </ExplainProvider>
+              </YoloProvider>
+            </RoomsProvider>
+          </OrganizationProvider>
+        </AroundProvider>
       )
-    return <Guest route={route} />
+    // What the address names opens once they are in.
+    return (
+      <>
+        <PageTitle route={{ page: 'sign-in', error: null }} />
+        <SignIn error={null} onSignedIn={signedIn(route)} />
+      </>
+    )
   }
 
   // Someone already in who comes in through the SSO and fails still learns why.
@@ -231,29 +236,31 @@ function Session(props: { readonly page: ReactNode }) {
   return (
     <Consents onSignOut={signOut}>
       <Arrival>
-        <SetupFirst route={route}>
-          <OrganizationProvider>
-            <RoomsProvider currentRoom={roomOf(route)}>
-              <YoloProvider>
-                <WordsLeft />
-                <FollowTheme client={client} />
-                <FollowNotifications person={session.session.personId} />
-                <TakeGuestConversations client={client} />
-                <ExplainProvider>
-                  <OnceProvider>
-                    <SignedIn
-                      route={route}
-                      name={name}
-                      personId={session.session.personId}
-                      onSignOut={singlePerson ? null : signOut}
-                      page={props.page}
-                    />
-                  </OnceProvider>
-                </ExplainProvider>
-              </YoloProvider>
-            </RoomsProvider>
-          </OrganizationProvider>
-        </SetupFirst>
+        <AroundProvider>
+          <BackToKept />
+          <SetupFirst route={route}>
+            <OrganizationProvider>
+              <RoomsProvider currentRoom={roomOf(route)}>
+                <YoloProvider>
+                  <WordsLeft />
+                  <FollowTheme client={client} />
+                  <FollowNotifications person={session.session.personId} />
+                  <ExplainProvider>
+                    <OnceProvider>
+                      <SignedIn
+                        route={route}
+                        name={name}
+                        personId={session.session.personId}
+                        onSignOut={singlePerson ? null : signOut}
+                        page={props.page}
+                      />
+                    </OnceProvider>
+                  </ExplainProvider>
+                </YoloProvider>
+              </RoomsProvider>
+            </OrganizationProvider>
+          </SetupFirst>
+        </AroundProvider>
       </Arrival>
     </Consents>
   )
@@ -274,8 +281,13 @@ function SetupFirst(props: { readonly route: Route; readonly children: ReactNode
   const models = useModels()
   const [ended, setEnded] = useState(false)
   const decided = useRef<boolean | null>(null)
+  const people = usePeople()
+  // Who comes for a conversation someone shares sees it first: setup is for the page they open next.
+  const [asked] = useState(() => roomOf(props.route))
+  const shared = asked !== null && (people.rooms.get(asked)?.level ?? null) !== null
   if (decided.current === null && account.state === 'ready') {
-    if (account.value.setupEndedAt !== null) decided.current = false
+    if (account.value.setupEndedAt !== null || shared) decided.current = false
+    else if (asked !== null && !people.known) decided.current = null
     else if (agents.state === 'ready' && !housesLoading && models.state === 'ready')
       decided.current = setupDue({
         setupEndedAt: account.value.setupEndedAt,
@@ -288,8 +300,8 @@ function SetupFirst(props: { readonly route: Route; readonly children: ReactNode
   const settings = route.page === 'settings' && route.place.group === 'wica'
   if (ended || settings || decided.current === false) return props.children
   // Once setup shows, only the account still matters to it.
-  const asked = decided.current === null ? [account, models, agents] : [account]
-  const failed = asked.find((answer) => answer.state === 'failed')
+  const needed = decided.current === null ? [account, models, agents] : [account]
+  const failed = needed.find((answer) => answer.state === 'failed')
   if (failed?.state === 'failed')
     return (
       <View style={styles.fill}>
@@ -418,8 +430,7 @@ function SignedIn(props: {
  * address of a new quick question that names another owner.
  */
 function useFollowRoom(route: Route, personId: string) {
-  const { agents } = useAgents()
-  const { channels } = useChannels()
+  const { agents, channels } = useRooms()
   const { conversations } = useConversations()
   const place = useOrganizationPlace()
   const id = roomOf(route)
@@ -438,40 +449,40 @@ function useFollowRoom(route: Route, personId: string) {
   }, [organizationId, current, set])
 }
 
-/**
- * Moves to the person's account, once after the sign-in, the conversations this browser held as a
- * guest: the guest becomes the person, and keeps what they made (ADR 0040).
- */
-function TakeGuestConversations(props: { readonly client: WicaClient }) {
-  const { client } = props
-  const notice = useNotice()
-  const done = useRef(false)
-  useEffect(() => {
-    if (done.current) return
-    done.current = true
-    const own = guestKey()
-    const take = async (key: GuestKeyView) => {
-      const taken = await client.takeGuestConversations(key)
-      // A key Wica no longer knows has nothing left to move.
-      const gone = taken.ok || taken.failure._tag === 'Forbidden'
-      if (gone && key.id === own?.id) forgetGuestKey()
-      return taken.ok ? taken.value.conversations : 0
-    }
-    void (async () => {
-      let moved = 0
-      for (const key of keysAtSignIn()) moved += await take(key)
-      if (moved > 0) notice(guestNotice(moved))
-    })()
-  }, [client, notice])
+/** The address of the room a guest is in. */
+function GuestAddresses(props: { readonly route: Route; readonly personId: string }) {
+  useAddressBook(props.route, props.personId, null)
   return null
 }
 
-const guestNotice = (moved: number): NoticeValue => ({
-  text:
-    moved === 1
-      ? 'Your conversation as a guest is now in your account. Find it with the search.'
-      : `Your ${moved} conversations as a guest are now in your account. Find them with the search.`,
-})
+/** Brings back to their conversation someone who had it as a guest, and says who they are now. */
+function BackToKept() {
+  const notice = useNotice()
+  const { me } = usePeople()
+  const [kept] = useState(takeKeptRoom)
+  useEffect(() => {
+    if (kept !== null) navigate(kept.to, { replace: true })
+  }, [kept])
+  const username = me?.username ?? null
+  const said = useRef(false)
+  useEffect(() => {
+    if (kept === null || username === null || said.current) return
+    said.current = true
+    notice({
+      text: `Welcome @${username}. ${kept.name} is in your list.`,
+      ...(kept.isNew
+        ? {
+            action: {
+              label: 'Change my username',
+              run: () =>
+                navigate({ page: 'settings', place: { group: 'you', section: 'profile' } }),
+            },
+          }
+        : {}),
+    })
+  }, [kept, username, notice])
+  return null
+}
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

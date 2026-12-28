@@ -10,7 +10,7 @@ import {
   type SeenMark,
 } from '@workers-intelligence-commons/wica-client/api'
 import { chosenIn, stretchesOf, type Told } from '@workers-intelligence-commons/wica-client/told'
-import type { ConversationView } from '../conversation/view.ts'
+import { type ConversationView, writerOf } from '../conversation/view.ts'
 
 export type News = {
   readonly key: string
@@ -41,6 +41,25 @@ export function saidIn(items: readonly Item[]): Said {
     all: placesOf(stretches.flatMap(({ said }) => said)),
   }
 }
+
+/** The places in a channel's journal of what others than the person and their Wicamarades wrote. */
+export const saidByOthers = (
+  items: readonly Item[],
+  from: {
+    readonly own: ReadonlySet<string>
+    readonly me: string | null
+    /** Whether the channel is the person's, whose own words need no name in it. */
+    readonly mine: boolean
+  },
+): readonly number[] =>
+  items.flatMap((item, i) => {
+    const theirs =
+      item.kind === 'message'
+        ? !from.mine
+        : item.kind === 'agent_message' &&
+          (writerOf(item) === undefined ? !from.own.has(item.agent) : writerOf(item) !== from.me)
+    return theirs ? [i + 1] : []
+  })
 
 /**
  * What a conversation that nothing counted yet starts with as seen: its replies, so that a first

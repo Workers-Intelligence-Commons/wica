@@ -80,6 +80,8 @@ export function Room(props: {
   readonly back?: { readonly to: Route; readonly label: string; readonly word: string }
   /** The shelf of the room (ADR 0073), and whether the person may change it; a guest has none. */
   readonly shelf?: { readonly changes: boolean }
+  /** The room is all of Wica the person has, as a guest: no way leads out of it. */
+  readonly alone?: boolean
   readonly children: ReactNode
 }) {
   const layout = useLayout()
@@ -147,37 +149,39 @@ export function Room(props: {
               ...(props.receiver ? giftPlace(props.receiver).dataSet : {}),
             }}
           >
-            <WebView style={classes('wica-back')} {...explains('back')}>
-              {props.back ? (
-                <IconLink
-                  icon="arrow-left"
-                  size={16}
-                  word={props.back.word}
-                  label={props.back.label}
-                  tip="down"
-                  to={props.back.to}
-                />
-              ) : (
-                <IconLink
-                  icon="arrow-left"
-                  size={phone ? 24 : 16}
-                  {...(phone ? {} : { word: 'Home' })}
-                  label={
-                    elsewhere === 0
-                      ? 'Back to Home'
-                      : `Back to Home: ${elsewhere === 1 ? 'one thing waits' : `${elsewhere} things wait`} for you`
-                  }
-                  tip="down"
-                  to={{ page: 'home' }}
-                />
-              )}
-              {/* Only a conversation's room hides the top bar on a phone, whose Home counts too. */}
-              {phone && elsewhere > 0 && !props.back && props.roomId !== undefined ? (
-                <WebText style={classes('wica-count')} aria-hidden>
-                  {elsewhere}
-                </WebText>
-              ) : null}
-            </WebView>
+            {props.alone === true ? null : (
+              <WebView style={classes('wica-back')} {...explains('back')}>
+                {props.back ? (
+                  <IconLink
+                    icon="arrow-left"
+                    size={16}
+                    word={props.back.word}
+                    label={props.back.label}
+                    tip="down"
+                    to={props.back.to}
+                  />
+                ) : (
+                  <IconLink
+                    icon="arrow-left"
+                    size={phone ? 24 : 16}
+                    {...(phone ? {} : { word: 'Home' })}
+                    label={
+                      elsewhere === 0
+                        ? 'Back to Home'
+                        : `Back to Home: ${elsewhere === 1 ? 'one thing waits' : `${elsewhere} things wait`} for you`
+                    }
+                    tip="down"
+                    to={{ page: 'home' }}
+                  />
+                )}
+                {/* Only a conversation's room hides the top bar on a phone, whose Home counts too. */}
+                {phone && elsewhere > 0 && !props.back && props.roomId !== undefined ? (
+                  <WebText style={classes('wica-count')} aria-hidden>
+                    {elsewhere}
+                  </WebText>
+                ) : null}
+              </WebView>
+            )}
             <WebView
               style={classes(
                 `wica-wall-crab${props.crab === null && !props.figure ? ' wica-wall-icon' : ''}${props.already ? ' wica-wall-there' : ''}`,
@@ -209,7 +213,7 @@ export function Room(props: {
                 {props.title}
               </WebText>
               {props.about ? (
-                <WebText style={classes('wica-wall-about')}>{props.about}</WebText>
+                <WebView style={classes('wica-wall-about')}>{props.about}</WebView>
               ) : null}
             </WebView>
             {props.planned}

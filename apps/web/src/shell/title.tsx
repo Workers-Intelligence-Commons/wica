@@ -2,10 +2,10 @@
 // the page, then Wica, with the count of what waits for the person in front when something does,
 // such as "(2) Hall · Wica". It changes as soon as a room is renamed or something new waits.
 
-import { useAgents, useChannels, useConversations } from '@workers-intelligence-commons/wica-react'
+import { useConversations } from '@workers-intelligence-commons/wica-react'
 import { useEffect } from 'react'
-import { useIsGuest } from '../guest.ts'
 import type { Route } from '../navigation.ts'
+import { useRooms } from '../people/people.ts'
 import { useWaitingCount } from '../rooms/watch.tsx'
 
 /** The names of the rooms, by id, as the lists show them; `undefined` for a room not listed yet. */
@@ -36,7 +36,12 @@ export function pageName(route: Route, names: RoomNames = () => undefined): stri
     case 'model-sign-in':
       return 'Model sign-in'
     case 'enter':
+    case 'link':
       return 'Come in'
+    case 'person':
+      return `@${route.username}`
+    case 'contacts':
+      return 'Contacts'
     case 'pair':
       return 'Pair a machine'
     case 'consent':
@@ -70,20 +75,13 @@ export function PageTitle(props: { readonly route: Route | null; readonly page?:
  * and the rooms' watchers keep them current.
  */
 export function RoomTitle(props: { readonly route: Route }) {
-  const { agents } = useAgents()
-  const { channels } = useChannels()
+  const { agents, channels } = useRooms()
   const { conversations } = useConversations()
   const waiting = useWaitingCount()
-  // A guest's conversations are not called quick questions.
-  const guest = useIsGuest()
   const names: RoomNames = (id) =>
     agents.find((a) => a.id === id)?.name ??
     channels.find((c) => c.id === id)?.title ??
     (conversations.find((c) => c.id === id)?.title || undefined)
-  const page =
-    guest && props.route.page === 'conversation' && props.route.conversationId === null
-      ? 'New conversation'
-      : pageName(props.route, names)
-  useTabTitle(tabTitle(page, waiting))
+  useTabTitle(tabTitle(pageName(props.route, names), waiting))
   return null
 }

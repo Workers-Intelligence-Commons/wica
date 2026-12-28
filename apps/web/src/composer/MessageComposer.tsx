@@ -60,6 +60,7 @@ import {
   withText,
   type Written,
 } from './comments.ts'
+import { takesWords } from './field.ts'
 import { PassagesWritten } from './Passages.tsx'
 import { ProviderLogo } from './ProviderLogo.tsx'
 import { explains } from '../explain/explanations.ts'
@@ -126,6 +127,8 @@ export function MessageComposer(props: {
    * is at hand, since on a touch screen the cursor would open one over the page.
    */
   readonly focus?: 'always' | 'keyboard'
+  /** The person does not choose what answers: each Wicamarade of a channel has its own model. */
+  readonly noModel?: boolean
 }) {
   const models = props.models.state === 'ready' ? props.models.value : null
   const { draft, focus, onCancel } = props
@@ -219,6 +222,13 @@ export function MessageComposer(props: {
         : takesComments(draft, (ref) => rewrite((now) => commentedOn(now, ref))),
     [draft, rewrite],
   )
+  useEffect(
+    () =>
+      draft === undefined
+        ? undefined
+        : takesWords(draft, (change) => rewrite((now) => ({ ...now, field: change(now.field) }))),
+    [draft, rewrite],
+  )
   // The design system's composer holds its own text, so what is typed is kept from its field.
   useEffect(() => {
     const element = field()
@@ -308,7 +318,9 @@ export function MessageComposer(props: {
           // The field then drops what was sent by itself, which no input says.
           setTimeout(() => shared.current?.meet())
         }}
-        tools={<ModelChoice models={models} choice={props.choice} />}
+        tools={
+          props.noModel === true ? undefined : <ModelChoice models={models} choice={props.choice} />
+        }
       />
     </WebView>
   )

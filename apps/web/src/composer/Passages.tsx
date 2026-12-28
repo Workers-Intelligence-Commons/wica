@@ -12,7 +12,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { Markdown } from '../markdown/Markdown.tsx'
 import { useShelfPlace } from '../shelf/place.ts'
 import { IconButton } from '../ui/IconButton.tsx'
-import { Paragraphs } from '../ui/kit.tsx'
+import { Paragraphs as Plain } from '../ui/kit.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import type { Comments } from './comments.ts'
 
@@ -65,6 +65,10 @@ function PassagePaper(props: { readonly about: PassageRef; readonly onRemove?: R
     </WebView>
   )
 }
+
+/** The words as they were written, with what they quote as a quote. */
+const Paragraphs = (props: { readonly text: string }) =>
+  /^ {0,3}>/mu.test(props.text) ? <Markdown text={props.text} /> : <Plain text={props.text} />
 
 /** The words of a message, with the passages it comments on where they stand in it. */
 export function Spoken(props: { readonly text: string }) {

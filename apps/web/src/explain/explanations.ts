@@ -13,6 +13,7 @@ export const EXPLANATIONS = {
   organizations: 'Your organizations. Pick one to see its Wicamarades. Me is you alone.',
   search: 'Find a room: by its name, by its title, or by words said in it.',
   cost: 'What Wica cost this month. Click it to see each day.',
+  contacts: 'Your contacts: the people you share with, and who asks to be one of them.',
   settings: 'Settings: your models, the services you connect, your machines, how Wica looks.',
   person: 'You: your profile, the trash, and signing out.',
   rooms: 'The rooms of this organization: its Wicamarades, then your quick questions.',

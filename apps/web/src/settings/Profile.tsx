@@ -1,10 +1,12 @@
-// Who the person is on this Wica: their name, which they change, and their organizations.
+// Who the person is on this Wica: their name and their username, which they change, and their
+// organizations.
 
 import type { AccountView } from '@workers-intelligence-commons/wica-client'
-import { useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { Link } from '../Link.tsx'
+import { usernameIn } from '../people/ShareWindow.tsx'
 import {
   Aside,
   Failure,
@@ -82,6 +84,7 @@ export function Profile(props: {
           label="Save"
         />
       </Row>
+      {props.singlePerson ? null : <Username />}
       {account.organizations.length === 0 ? null : (
         <>
           <Heading level={3}>Your organizations</Heading>
@@ -113,5 +116,62 @@ export function Profile(props: {
         </Row>
       )}
     </Stack>
+  )
+}
+
+/** The name others find the person by (ADR 0085), which Wica gave and they may change. */
+function Username() {
+  const client = useWicaClient()
+  const { around, reload } = useAround()
+  const [typed, setTyped] = useState<string | null>(null)
+  const [said, setSaid] = useState('')
+  const changes = useChanges()
+  const kept = around?.me.username
+  if (kept === undefined || kept === null) return null
+  const value = typed ?? `@${kept}`
+  const username = usernameIn(value)
+  const save = () => {
+    if (changes.busy || username === '' || username === kept) return
+    setSaid('')
+    void changes
+      .run(
+        () => client.changeUsername(username),
+        (failure) => ('reason' in failure && failure.reason ? failure.reason : null),
+      )
+      .then(async (done) => {
+        if (done === null) return
+        setSaid(`Saved. You are @${done.username}.`)
+        await reload()
+        setTyped(null)
+      })
+  }
+  return (
+    <>
+      <TextInput
+        label="Username"
+        hint="How others find you to share something. Your email is never shown to them."
+        value={value}
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        maxLength={60}
+        onChange={(e) => {
+          setTyped(e.target.value)
+          setSaid('')
+        }}
+        {...submitOnEnter(save)}
+      />
+      <Failure>{changes.failure}</Failure>
+      <WebView role="status">{said === '' ? null : <Aside>{said}</Aside>}</WebView>
+      <Row>
+        <Button
+          variant="ink"
+          busy={changes.busy}
+          disabled={username === '' || username === kept}
+          onClick={save}
+          label="Save the username"
+        />
+      </Row>
+    </>
   )
 }

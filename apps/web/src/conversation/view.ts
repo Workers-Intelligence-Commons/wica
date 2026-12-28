@@ -38,8 +38,16 @@ import { toolDoing } from './tool-label.ts'
 export type CallState = 'running' | 'next' | 'elsewhere' | 'stopped' | 'done' | 'error'
 
 export type Entry =
-  /** A message of the person. */
-  | { readonly type: 'person'; readonly key: string; readonly text: string; readonly files: Part[] }
+  /** A message of a person: `by`, or whoever the conversation belongs to when it says nobody. */
+  | {
+      readonly type: 'person'
+      readonly key: string
+      readonly text: string
+      readonly files: Part[]
+      readonly by?: string
+      /** What they were called then. */
+      readonly byName?: string
+    }
   /** A message from another agent: a task, a question or a word, without the lines for the model. */
   | {
       readonly type: 'agent'
@@ -456,6 +464,12 @@ function doingOf(running: Entry | undefined, writing: boolean): string {
   return running?.type === 'tool' ? `${toolDoing(running.tool, running.input)}…` : 'Thinking…'
 }
 
+type Someone = { readonly personId: string; readonly name: string }
+/** Who wrote an item when it is a person other than the one whose journal it is in. */
+const someoneOf = (item: Item): Someone | undefined =>
+  (item.meta?.['wake'] as { readonly someone?: Someone } | undefined)?.someone
+export const writerOf = (item: Item): string | undefined => someoneOf(item)?.personId
+
 /** The key of the thought that follows the item `after`, whether it is stored or still written. */
 const thoughtKey = (after: string | null) => `thought:${after ?? 'start'}`
 
@@ -476,8 +490,19 @@ function entryOf(
         text: textOf(item.parts),
         files: item.parts.filter((p) => p.type === 'file'),
       }
-    case 'agent_message':
+    case 'agent_message': {
+      const by = someoneOf(item)
+      if (by !== undefined)
+        return {
+          type: 'person',
+          key,
+          by: by.personId,
+          byName: by.name,
+          text: textOf(item.parts),
+          files: item.parts.filter((p) => p.type === 'file'),
+        }
       return { type: 'agent', key, from: item.agent, ...fromAnother(textOf(item.parts)) }
+    }
     case 'context': {
       // A rewrite opens its new journal with a note for the model alone; its note of the tool
       // calls that ran before the change is the person's to read too (ADR 0033).

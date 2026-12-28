@@ -236,6 +236,8 @@ export async function startDemoWica(
      * nothing leaves the computer: every place then says that it did not take them.
      */
     readonly push?: typeof fetch
+    /** What answers before Wica does, such as the doors of a demonstration with several people. */
+    readonly before?: (request: Request) => Promise<Response | null>
   } = {},
 ) {
   const clock = options.now ?? now
@@ -404,6 +406,8 @@ export async function startDemoWica(
 
   handle = async (request, bun) => {
     if (new URL(request.url).pathname === NOTION_PAGE) return notion.page(request)
+    const first = await options.before?.(request)
+    if (first) return first
     const answer = await wica.app.fetch(request, bun as never)
     if (answer.status !== 404 || request.method !== 'GET') return answer
     return (await serveBuild(request)) ?? answer

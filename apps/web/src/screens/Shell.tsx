@@ -2,18 +2,14 @@
 // outermost layer"): the rail, then the sidebar of the organization's rooms when the person is in a
 // room, then the place itself. On a phone, Wica is one place at a time, like a messaging app: the
 // rail is the top bar over the hall, which is the list of rooms, over Settings and the trash; a
-// room takes the whole screen, and its wall leads back to the hall. A guest, who has no rail,
-// opens their list from the Menu button.
+// room takes the whole screen, and its wall leads back to the hall.
 
-import { Button, Dialog } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useState } from 'react'
-import { Link } from '../Link.tsx'
-import { isTalk, pathOf, type Route } from '../navigation.ts'
+import { isTalk, type Route } from '../navigation.ts'
 import { ToastSlot } from '../notices.tsx'
 import { ConnectionLine } from '../shell/ConnectionLine.tsx'
 import { MessageFieldContext } from '../shell/message-field.ts'
 import { useWaitingCount } from '../rooms/watch.tsx'
-import { WicaMark } from '../ui/kit.tsx'
 import type { Layout } from '../ui/layout.ts'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -21,23 +17,30 @@ import { Pressable } from 'react-native'
 import { hushTips } from '@workers-intelligence-commons/components'
 import { drawTips } from '../ui/tips.ts'
 
+/** The pages about people, which show the list of rooms beside them too. */
+export const isPeople = (route: Route) => route.page === 'person' || route.page === 'contacts'
+
 /** The pages that are rooms: they hold their own toast slot, in their wall. */
 export const isRoom = (route: Route) =>
-  isTalk(route) || route.page === 'home' || route.page === 'settings' || route.page === 'trash'
+  isTalk(route) ||
+  isPeople(route) ||
+  route.page === 'home' ||
+  route.page === 'settings' ||
+  route.page === 'trash'
 
 /**
  * Whether the list of rooms shows beside the page on a tablet or a desktop: in the hall and in
  * every room with a conversation, not in Settings or the trash. On a phone the
  * hall is the list.
  */
-export const withRooms = (route: Route) => route.page === 'home' || isTalk(route)
+export const withRooms = (route: Route) => route.page === 'home' || isTalk(route) || isPeople(route)
 
 /**
  * Whether the page takes the whole screen without the rail: a conversation's room, on a phone, and
  * the conversation with the house crab, as setup does.
  */
 export const fullScreen = (route: Route, layout: Layout) =>
-  route.page === 'house' || (layout === 'phone' && isTalk(route))
+  route.page === 'house' || (layout === 'phone' && (isTalk(route) || isPeople(route)))
 
 /** Past the rail and the list of rooms, for a person who moves with the keyboard. */
 const toComposer = () =>
@@ -89,9 +92,8 @@ function SkipLink(props: { readonly route: Route; readonly writes: boolean }) {
 
 export function Shell(props: {
   readonly route: Route
-  /** The rail; absent for a guest. */
-  readonly rail?: ReactNode
-  /** The list of rooms: beside the page on a tablet or a desktop; on a phone, a guest's menu. */
+  readonly rail: ReactNode
+  /** The list of rooms, beside the page on a tablet or a desktop; on a phone, the hall is the list. */
   readonly sidebar: ReactNode
   /** Whether the list shows beside this page on a tablet or a desktop; it does by default. */
   readonly beside?: boolean
@@ -100,36 +102,22 @@ export function Shell(props: {
   readonly children: ReactNode
 }) {
   const layout = useLayout()
-  const [open, setOpen] = useState(false)
   const [writes, setWrites] = useState(true)
-  const at = pathOf(props.route)
-  // Following a link of the list closes it.
-  useEffect(() => setOpen(false), [at])
   useEffect(() => (typeof document === 'undefined' ? undefined : hushTips(document)), [])
   useEffect(() => (typeof document === 'undefined' ? undefined : drawTips(document)), [])
   const phone = layout === 'phone'
   const listed = props.sidebar !== null && props.sidebar !== undefined
   const full = fullScreen(props.route, layout)
-  const rail = props.rail === undefined || full ? null : props.rail
+  const rail = full ? null : props.rail
   const side = listed && !phone && props.beside !== false
-  // A guest's list opens over the page on a phone; a person's is the hall.
-  const menu = phone && listed && props.rail === undefined
   return (
     <WebView
       style={classes(
-        `wica-app wica-app-${layout}${rail === null ? ' wica-app-norail' : ''}${side ? ' wica-app-side' : ''}${full && !menu ? ' wica-app-full' : ''}`,
+        `wica-app wica-app-${layout}${rail === null ? ' wica-app-norail' : ''}${side ? ' wica-app-side' : ''}${full ? ' wica-app-full' : ''}`,
       )}
     >
       <SkipLink route={props.route} writes={writes} />
       {rail}
-      {menu ? (
-        <WebView role="banner" style={classes('wica-strip')}>
-          <Button variant="quiet" onClick={() => setOpen(true)} label="Menu" />
-          <Link to={{ page: 'home' }} label="Home">
-            <WicaMark height={28} />
-          </Link>
-        </WebView>
-      ) : null}
       {side ? props.sidebar : null}
       <WebView role="main" style={classes('wica-main')}>
         <ConnectionLine />
@@ -141,11 +129,6 @@ export function Shell(props: {
         )}
         <MessageFieldContext value={setWrites}>{props.children}</MessageFieldContext>
       </WebView>
-      {menu ? (
-        <Dialog placement="side" title="Menu" open={open} onClose={() => setOpen(false)}>
-          {props.sidebar}
-        </Dialog>
-      ) : null}
     </WebView>
   )
 }

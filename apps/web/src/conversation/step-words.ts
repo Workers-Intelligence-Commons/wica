@@ -236,12 +236,13 @@ function listIn(value: unknown): readonly unknown[] | null {
 const NOTE_MAX = 90
 
 /** What came of a call, in a few words on its line; `undefined` when there is nothing to say. */
-export function stepNote(call: Call): string | undefined {
-  if (call.refusedBy === 'person') return 'you refused it'
-  if (call.refusedBy === 'words') return 'you answered it in words'
+export function stepNote(call: Call, several = false): string | undefined {
+  const who = several ? 'a person' : 'you'
+  if (call.refusedBy === 'person') return `${who} refused it`
+  if (call.refusedBy === 'words') return `${who} answered it in words`
   if (call.refusedBy === 'permissions') return 'it is not allowed'
   if (call.state === 'next') return 'waits its turn'
-  if (call.state === 'stopped') return 'stopped by you'
+  if (call.state === 'stopped') return `stopped by ${who}`
   if (call.state === 'elsewhere')
     return ownTool(call.tool) === undefined ? 'goes on in the background' : 'no answer yet'
   if (call.output === null) return undefined
@@ -275,10 +276,19 @@ export function durationWords(ms: number): string {
 /** The beginning of a thought, on the line of a closed step. */
 export const beginning = (text: string) => oneLine(text.replaceAll(/[*_`#>]+/gu, ''), NOTE_MAX)
 
-/** Who stopped a reply, in words; `nameOf` gives the name of the Wicamarade that did, or `null`. */
-export const stoppedWords = (by: Stopper, nameOf: (conversationId: string) => string | null) =>
+/**
+ * Who stopped a reply, in words; `nameOf` gives the name of the Wicamarade that did, or `null`. In a
+ * room of `several` people, Wica does not keep which of them did.
+ */
+export const stoppedWords = (
+  by: Stopper,
+  nameOf: (conversationId: string) => string | null,
+  several = false,
+) =>
   by.kind === 'person'
-    ? 'Stopped by you'
+    ? several
+      ? 'Stopped by a person'
+      : 'Stopped by you'
     : by.kind === 'access'
       ? 'Stopped, because the access to this Wica ended'
       : `Stopped by ${nameOf(by.agentId) ?? 'another Wicamarade'}`

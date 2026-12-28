@@ -156,6 +156,7 @@ describe("the models of the person's setup", () => {
 const account: AccountView = {
   id: 'ada',
   name: 'Ada',
+  username: 'ada',
   administrator: false,
   awaitsAdministrator: false,
   move: null,

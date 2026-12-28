@@ -13,12 +13,14 @@ export type Rooms = {
   readonly agents: readonly AgentRow[]
   readonly states: ReadonlyMap<string, RoomState>
   readonly channels: readonly ChannelRow[]
+  /** The Wicamarades of other people, whose seats tell the person nothing. */
+  readonly others?: ReadonlySet<string>
   readonly programs: ProgramRequests
 }
 
 /** Who the words begun for a story are for, once that story is gone; `null` while it may be there. */
 export function leftFor(
-  { agents, states, channels }: Omit<Rooms, 'programs'>,
+  { agents, states, channels, others }: Omit<Rooms, 'programs'>,
   { place, room }: { readonly place: string; readonly room: string },
 ): string | null {
   const agent = agents.find(({ id }) => id === room)
@@ -27,7 +29,9 @@ export function leftFor(
   const known =
     channel === undefined
       ? agent !== undefined && states.has(room)
-      : (channel.members ?? []).every((member) => states.has(seatId(room, member)))
+      : (channel.members ?? []).every(
+          (member) => others?.has(member) === true || states.has(seatId(room, member)),
+        )
   if (!known) return null
   const stories = withHeld(waitingOf(agents, states, channels), channels)
   if (stories.some((story) => draftFor(story) === place)) return null

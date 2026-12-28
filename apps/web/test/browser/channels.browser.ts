@@ -1,5 +1,5 @@
 // Channels and the person's list in a real browser (ADR 0057): the person makes a channel of two
-// Wicamarades, its host answers what names nobody and the one named answers what names it; when
+// Wicamarades, where only the one an `@` calls answers; when
 // the Wicamarades answer each other too many times, a sheet asks the person to let them go on;
 // and the person keeps a room among the favorites, or hides it, from the room's menu. Each at 360
 // and 1440 pixels, in both themes, with the demonstration model.
@@ -106,7 +106,7 @@ const problems = (page: Page) =>
 
 describe('a channel', () => {
   for (const { width, dark } of SIZES)
-    test(`is made from the list, its host answers what names nobody and the one named what names it, at ${width} px${dark ? ', dark' : ''}`, async () => {
+    test(`is made from the list, and only the one an @ calls answers in it, at ${width} px${dark ? ', dark' : ''}`, async () => {
       const { context, page, names } = await twoWicamarades(width, dark)
       const [gardener, cook] = names
       await page.goto(wica.url)
@@ -117,16 +117,15 @@ describe('a channel', () => {
       await dialog.getByText(cook, { exact: true }).click()
       await dialog.getByRole('button', { name: 'Make the channel' }).click()
       await page.getByRole('heading', { level: 1, name: `Kitchen garden ${gardener}` }).waitFor()
-      await page.getByText(`With ${gardener} and ${cook}.`).waitFor()
-      await say(page, 'What do we plant')
-      await said(page, gardener, 'You said: What do we plant').waitFor()
-      await say(page, `${cook}, what do you need`)
-      await said(page, cook, `You said: ${cook}, what do you need`).waitFor()
-      // Nobody else answered: one reply for each message.
-      expect(await page.locator('.wic-message-assistant').count()).toBe(2)
-      // The sentence under the channel's name explains, so it is not set in italic.
-      const about = page.getByText(`With ${gardener} and ${cook}.`)
-      expect(await about.evaluate((e) => getComputedStyle(e).fontStyle)).toBe('normal')
+      const wall = page.locator('.wica-wall')
+      await wall.getByRole('img', { name: new RegExp(`^${gardener}`) }).waitFor()
+      await wall.getByRole('img', { name: new RegExp(`^${cook}`) }).waitFor()
+      await say(page, `${gardener}, what do we plant`)
+      await page.getByText('Sent to everyone. No Wicamarade wakes without its @.').waitFor()
+      await say(page, `@${cook}, what do you need`)
+      await said(page, cook, `You said: @${cook}, what do you need`).waitFor()
+      // Nobody else answered, and nobody the first message.
+      expect(await page.locator('.wic-message-assistant').count()).toBe(1)
       expect(await problems(page)).toEqual([])
       await context.close()
     })
@@ -138,7 +137,7 @@ describe('a channel', () => {
       await page.goto(`${wica.url}/c/${channel.id}`)
       await page.getByRole('heading', { level: 1, name: 'Chatter' }).waitFor()
       // Each names the other in its reply, so they answer each other until the limit.
-      await say(page, `${names[0]} and ${names[1]}, talk`)
+      await say(page, `@${names[0]} and @${names[1]}, talk`)
       const sheet = page.locator('.wica-held')
       await sheet.getByText('They wait', { exact: true }).waitFor()
       const before = await page.locator('.wic-message-assistant').count()
@@ -176,7 +175,7 @@ describe('the work of a Wicamarade in a channel', () => {
         agents: ids,
       })
       await page.goto(`${wica.url}/c/${channel.id}`)
-      await say(page, `${cook}, sort the dozens of boxes`)
+      await say(page, `@${cook}, sort the dozens of boxes`)
       await said(page, cook, 'All thirty boxes are sorted.').waitFor()
       const turn = turnOf(page, cook)
       // Its crab stands beside it and its closed line says who worked, for how long and what it did.
@@ -207,7 +206,7 @@ describe('the work of a Wicamarade in a channel', () => {
         agents: ids,
       })
       await page.goto(`${slow.url}/c/${channel.id}`)
-      await say(page, `${cook}, sort the dozens of boxes`)
+      await say(page, `@${cook}, sort the dozens of boxes`)
       const turn = turnOf(page, cook)
       // While it works: its crab, its name on the live line, and the button that stops it.
       await turn
@@ -244,7 +243,7 @@ describe('the work of a Wicamarade in a channel', () => {
     const channel = await api(page, 'POST', '/api/channels', { name: `Live ${cook}`, agents: ids })
     await page.goto(`${slow.url}/c/${channel.id}`)
     const last = 'and the very last word is marmalade'
-    await say(page, `${cook}, repeat what follows one word after the other, ${last}`)
+    await say(page, `@${cook}, repeat what follows one word after the other, ${last}`)
     const turn = turnOf(page, cook)
     // The beginning of the reply is there while the end is not written yet.
     await turn.getByText('You said:').waitFor()
@@ -266,7 +265,7 @@ describe('a Wicamarade that chooses not to answer another one', () => {
       })
       await page.goto(`${wica.url}/c/${channel.id}`)
       // Both answer the person, and each reply names the other, who reads it and stays silent.
-      await say(page, `${names[0]} and ${names[1]}, give each other a nod`)
+      await say(page, `@${names[0]} and @${names[1]}, give each other a nod`)
       for (const name of names) await said(page, name, 'You said: ').waitFor()
       const lines = page.locator('.wic-work-line')
       await lines.nth(1).waitFor()
@@ -297,9 +296,9 @@ describe('a message of the person changed in a channel', () => {
         agents: ids,
       })
       await page.goto(`${wica.url}/c/${channel.id}`)
-      await say(page, `${cook}, find the receipts`)
+      await say(page, `@${cook}, find the receipts`)
       await said(page, cook, 'I found 14 receipts').waitFor()
-      await say(page, `${cook}, sort the boxes`)
+      await say(page, `@${cook}, sort the boxes`)
       const old = page.locator('.wic-message-user', { hasText: 'sort the boxes' })
       await said(page, cook, 'sort the boxes').waitFor()
       await old.hover()
@@ -341,7 +340,7 @@ describe('a Wicamarade of a channel that asks the person', () => {
       const channel = await api(page, 'POST', '/api/channels', { name: title, agents: ids })
       await page.goto(`${quiet.url}/c/${channel.id}`)
       await page.getByRole('heading', { level: 1, name: title }).waitFor()
-      await say(page, `${cook}, write this down with the tool: soup on Friday`)
+      await say(page, `@${cook}, write this down with the tool: soup on Friday`)
       // The request is in the channel, under the Wicamarade's name, and the channel does not
       // say it thinks.
       const ask = page.getByText(`${cook} asks you`, { exact: true })
@@ -388,7 +387,7 @@ describe('a Wicamarade of a channel that asks the person', () => {
       const title = `Chatter ${names[0]}`
       const channel = await api(page, 'POST', '/api/channels', { name: title, agents: ids })
       await page.goto(`${quiet.url}/c/${channel.id}`)
-      await say(page, `${names[0]} and ${names[1]}, talk`)
+      await say(page, `@${names[0]} and @${names[1]}, talk`)
       await page.locator('.wica-held').getByText('They wait', { exact: true }).waitFor()
       // From the hall, the channel waits as a Wicamarade's request does.
       await page.goto(quiet.url)
@@ -416,7 +415,7 @@ describe('a Wicamarade of a channel that asks the person', () => {
     })
 
   for (const { width, dark } of SIZES.slice(0, 2))
-    test(`is answered by a sentence that names nobody, which it reads and the host does not, at ${width} px${dark ? ', dark' : ''}`, async () => {
+    test(`is answered by a sentence that names nobody, which it alone reads, at ${width} px${dark ? ', dark' : ''}`, async () => {
       const { context, page, names, ids } = await twoWicamarades(width, dark, quiet)
       const [gardener, cook] = names
       const channel = await api(page, 'POST', '/api/channels', {
@@ -424,13 +423,13 @@ describe('a Wicamarade of a channel that asks the person', () => {
         agents: ids,
       })
       await page.goto(`${quiet.url}/c/${channel.id}`)
-      await say(page, `${cook}, write this down with the tool: stew on Sunday`)
+      await say(page, `@${cook}, write this down with the tool: stew on Sunday`)
       await page.getByText('May it use the tool “Write note”?').waitFor()
       // The field says the sentence answers it.
       await page.getByPlaceholder('Or answer in your own words').waitFor()
       await say(page, 'Yes, go ahead')
       await page.getByText('May it use the tool “Write note”?').waitFor({ state: 'detached' })
-      // The one that asked read the sentence, and the host, who is not the one it was for, did not.
+      // The one that asked read the sentence, and the other, whom it was not for, did not.
       await said(page, cook, 'You said: Yes, go ahead').waitFor()
       expect(await said(page, gardener, 'Yes, go ahead').count()).toBe(0)
       expect(await problems(page)).toEqual([])
@@ -445,7 +444,7 @@ describe('a Wicamarade of a channel that asks the person', () => {
       agents: ids,
     })
     await page.goto(`${quiet.url}/c/${channel.id}`)
-    await say(page, `${cook}, write this down with the tool: bread on Monday`)
+    await say(page, `@${cook}, write this down with the tool: bread on Monday`)
     await page
       .getByRole('button', { name: /^Allow/ })
       .first()

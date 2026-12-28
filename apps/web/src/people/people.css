@@ -1,0 +1,618 @@
+/* Several people in Wica (ADR 0085, 0086, 0087): the faces beside a room, the window that shares, the
+   names of a channel, the page of a person, and what a guest sees. */
+
+/* ---------- Who else is in a room. */
+#root .wica-face {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--line);
+  color: var(--ink-muted);
+  clip-path: polygon(6% 4%, 96% 0, 100% 94%, 3% 100%);
+}
+#root .wica-face-here.wica-face-ochre {
+  background: var(--ochre);
+  color: var(--on-ochre);
+}
+#root .wica-face-here.wica-face-red {
+  background: var(--red);
+  color: var(--on-red);
+}
+#root .wica-face-here.wica-face-ink {
+  background: var(--ink);
+  color: var(--paper);
+}
+#root .wica-face-link {
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+#root .wica-face-letter {
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  color: inherit;
+}
+#root .wica-mates {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: row;
+  align-items: flex-end;
+  width: max-content;
+}
+#root .wica-mate {
+  flex: none;
+}
+#root .wica-mate + .wica-mate {
+  margin-left: -4px;
+}
+/* Who is here nods from time to time, one after the other; the others keep still. */
+#root .wica-mate-alive {
+  transform-origin: 50% 100%;
+  animation: wica-nod 5.2s ease-in-out infinite;
+}
+#root .wica-mate-alive:nth-child(2n) {
+  animation-delay: -1.7s;
+}
+#root .wica-mate-alive:nth-child(3n) {
+  animation-delay: -3.1s;
+}
+@keyframes wica-nod {
+  0%,
+  78%,
+  100% {
+    transform: none;
+  }
+  84% {
+    transform: translateY(-3px) rotate(-5deg);
+  }
+  91% {
+    transform: translateY(0) rotate(4deg);
+  }
+}
+#root .wica-mates-more {
+  padding-left: 5px;
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--ink-muted);
+}
+/* On the ochre of the row shown, they stand on paper, as its own crab does. */
+#root .wica-row-current .wica-mates {
+  padding: 1px 3px 0;
+  background: var(--paper-raised);
+}
+#root .wica-row-who {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+#root .wica-row-who > .wica-row-line {
+  flex: 1;
+  min-width: 0;
+}
+#root .wica-row:has(.wica-mates) {
+  min-height: 64px;
+  padding-block: var(--space-2);
+}
+#root .wica-row:has(.wica-mates) .wica-row-text {
+  gap: 3px;
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  #root .wica-side .wica-row-who {
+    justify-content: center;
+  }
+  #root .wica-side .wica-row-who .wica-mate {
+    zoom: 0.78;
+  }
+}
+
+/* On the wall of a room, each face leads to its person. */
+#root .wica-wall-text .wica-wall-about:has(.wica-in) {
+  display: block;
+  overflow: visible;
+  margin-top: 0;
+}
+#root .wica-in {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: 44px;
+}
+#root .wica-wall-mates {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin-left: -7px;
+}
+#root .wica-face-place {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+#root [role='link'].wica-face-place,
+#root [role='button'].wica-face-place {
+  cursor: pointer;
+}
+#root .wica-face-place:is([role='link'], [role='button']):hover > .wica-face {
+  transform: translateY(-2px);
+}
+#root .wica-handle {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--ink);
+}
+
+/* ---------- The doors of Home, and the crabs of others that visit. */
+#root .wica-door-place {
+  position: relative;
+}
+#root .wica-door-mates {
+  min-height: 22px;
+}
+#root .wica-visitor {
+  position: absolute;
+  right: -20px;
+  bottom: 46px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 48px;
+  cursor: pointer;
+  animation: wica-arrives 900ms 500ms var(--ease-slide) both;
+}
+@keyframes wica-arrives {
+  from {
+    transform: translateX(60px);
+    opacity: 0;
+  }
+}
+#root .wica-visitor:hover {
+  z-index: 3;
+}
+#root .wica-visitor-row {
+  flex: none;
+  animation: wica-arrives 900ms 500ms var(--ease-slide) both;
+}
+#root .wica-hall-contacts {
+  max-width: 720px;
+  margin-top: var(--space-4);
+}
+#root .wica-hall-phone > .wica-hall-contacts {
+  margin: 0;
+  padding: var(--space-3) var(--space-3) 0;
+  box-sizing: border-box;
+}
+#root .wica-pointing-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------- A channel with several people. */
+#root .wica-names {
+  flex: none;
+  padding: 0 var(--talk-edge) var(--space-3);
+}
+#root .wica-chips {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+#root .wica-name-chip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 2px var(--space-3) 2px var(--space-2);
+  background: var(--paper-raised);
+  cursor: pointer;
+  clip-path: polygon(0 4%, 100% 0, 99% 100%, 1% 96%);
+}
+#root .wica-name-chip:hover .wica-chip-name {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+#root .wica-name-chip:active {
+  background: var(--line);
+}
+#root .wica-name-chip:focus-visible {
+  clip-path: none;
+}
+#root .wica-name-chip-on {
+  background: var(--ochre);
+}
+#root .wica-chip-name {
+  min-width: 0;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+}
+#root .wica-name-chip-on .wica-chip-name {
+  color: var(--on-ochre);
+}
+
+/* ---------- The window that shares. */
+#root .wica-share {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+#root .wica-share .wica-name-chip {
+  background: var(--paper);
+}
+#root .wica-share .wica-name-chip-on {
+  background: var(--ochre);
+}
+#root .wica-share-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+#root .wica-share-title {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 22px;
+  color: var(--ink);
+}
+/* The button that shares stays in sight while what is over it scrolls. */
+#root .wica-share-act {
+  position: sticky;
+  bottom: calc(-1 * var(--space-6));
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-2) var(--space-2) var(--space-4);
+  background: var(--paper-raised);
+}
+#root .wica-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+#root .wica-level {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3);
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  cursor: pointer;
+}
+#root .wica-level-on {
+  background: var(--ink);
+}
+#root .wica-level-name {
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 17px;
+  line-height: 22px;
+  color: var(--ink);
+}
+#root .wica-level-what {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+}
+#root .wica-level-on > * {
+  color: var(--paper);
+}
+#root .wica-says {
+  padding-left: var(--space-3);
+  border-left: 4px solid var(--ochre);
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 28px;
+  color: var(--ink);
+}
+#root .wica-address {
+  padding: var(--space-3);
+  background: var(--paper);
+  font-family: var(--font-typewriter);
+  font-size: 16px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+#root .wica-members {
+  display: flex;
+  flex-direction: column;
+}
+#root .wica-member {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--line);
+}
+#root .wica-member-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+#root .wica-strong {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 21px;
+  color: var(--ink);
+}
+#root .wica-member .wica-handle {
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink-muted);
+}
+/* The name beside says whose level it is; a screen reader still hears the label. */
+#root :is(.wica-member, .wica-card) .wic-field > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#root :is(.wica-member, .wica-card) .wic-field {
+  position: relative;
+  flex: none;
+  gap: 0;
+}
+@media (max-width: 480px) {
+  #root .wica-share .wic-btn {
+    padding-inline: var(--space-4);
+  }
+  #root .wica-levels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #root .wica-level {
+    flex-direction: row;
+    align-items: baseline;
+    gap: var(--space-3);
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
+  }
+  #root .wica-level-name {
+    min-width: 88px;
+  }
+  #root .wica-share .wica-member {
+    flex-wrap: wrap;
+  }
+  #root .wica-share .wica-member-name {
+    flex-basis: calc(100% - 60px);
+  }
+}
+
+/* ---------- The page of a person, and the contacts. */
+#root .wica-portrait {
+  padding-bottom: 6px;
+  transform: rotate(var(--tilt-1));
+}
+#root .wica-people {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-6) var(--space-12);
+}
+#root .wica-people-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 860px;
+  margin-inline: auto;
+}
+#root .wica-people-title {
+  margin-top: var(--space-4);
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 20px;
+  line-height: 26px;
+  color: var(--ink);
+}
+#root .wica-both {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-2) var(--space-8);
+}
+#root .wica-one-way {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+#root .wica-cards {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+#root .wica-card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: 164px;
+  box-sizing: border-box;
+  padding: var(--space-3);
+}
+#root .wica-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--paper-raised);
+  clip-path: polygon(0 2%, 98% 0, 100% 98%, 2% 100%);
+}
+#root .wica-card-tilt::before {
+  transform: rotate(var(--tilt-2));
+}
+#root .wica-card-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  cursor: pointer;
+}
+#root .wica-card-open:hover .wica-strong {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+#root .wica-card-foot {
+  min-height: 44px;
+  align-content: center;
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--ink);
+}
+#root .wica-people .wica-row .wica-row-title {
+  flex: 1;
+}
+#root .wica-people .wica-mates {
+  margin-left: auto;
+}
+#root .wica-ask-contact {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: 560px;
+}
+#root .wica-ask-contact > .wic-field {
+  width: 100%;
+}
+#root .wica-contact {
+  display: flex;
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 48px;
+  cursor: pointer;
+}
+#root .wica-contact:hover .wica-strong {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+
+@media (max-width: 480px) {
+  #root .wica-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+  #root .wica-card {
+    width: auto;
+    padding-inline: var(--space-2);
+  }
+  #root .wica-people {
+    padding-inline: var(--space-4);
+  }
+}
+
+/* ---------- What a guest sees. */
+#root .wica-guest {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--paper);
+}
+#root .wica-guest .wica-wall {
+  padding-top: var(--space-3);
+}
+#root .wica-keep {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 var(--talk-edge);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+  animation: wic-paste var(--motion-paste) var(--ease-paste) both;
+}
+#root .wica-keep-words {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #root :is(.wica-mate-alive, .wica-visitor, .wica-visitor-row, .wica-keep) {
+    animation: none;
+  }
+}
+
+/* ---------- What a message says of itself in a channel. */
+#root .wica-now {
+  display: flex;
+  flex-direction: column;
+}
+#root .wica-woke-nobody {
+  align-self: flex-end;
+}
+#root .wica-reply {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+#root .wica-reply:hover {
+  color: var(--ink);
+}
+#root .wica-reply-word {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 18px;
+  color: inherit;
+}
+#root .wica-asked-by {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: 4px solid var(--line);
+}
+#root .wica-guest-rooms {
+  display: flex;
+  flex-direction: column;
+}

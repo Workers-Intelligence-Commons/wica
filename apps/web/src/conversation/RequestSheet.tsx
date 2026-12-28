@@ -349,17 +349,18 @@ function Asks(props: Asked & { readonly place: string }) {
 }
 
 /**
- * A request that waits for someone who may not answer it, a Viewer: what it asks, to read, and
+ * A request seen by someone who may not answer it, such as a Viewer: what it asks, to read, and
  * who answers. It offers nothing Wica would refuse, and it does not count as waiting for them.
  */
 export function ReadOnlyRequest(props: {
   readonly replier: string
   readonly request: Request
-  readonly organization: string
+  /** Who answers it, such as "an admin of Acme". */
+  readonly who: string
 }) {
   const { request } = props
   return (
-    <Sheet from={`${props.replier} waits`} question={waitsFor(props.replier, props.organization)}>
+    <Sheet from={`${props.replier} waits`} question={waitsFor(props.replier, props.who)}>
       {request.type === 'approval' || request.type === 'wait' ? (
         <Help>{toolAsk(request.tool)}</Help>
       ) : request.type === 'question' ? (
@@ -373,6 +374,5 @@ export function ReadOnlyRequest(props: {
   )
 }
 
-/** The sentence of a request that an admin answers. */
-export const waitsFor = (replier: string, organization: string) =>
-  `${replier} waits for an admin of ${organization}.`
+/** The sentence of a request that someone else answers. */
+export const waitsFor = (replier: string, who: string) => `${replier} waits for ${who}.`

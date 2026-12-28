@@ -3,12 +3,16 @@
 // does not offer it and says why in one sentence.
 
 import type { ChannelRow } from '@workers-intelligence-commons/wica-client'
-import { useAccount, useChannels } from '@workers-intelligence-commons/wica-react'
+import { useAccount } from '@workers-intelligence-commons/wica-react'
 import { useMemo } from 'react'
+import { useRooms } from '../people/people.ts'
 
 /** What the room says where its composer would be, when the person only reads it. */
 export const onlyReadsWords = (organizationName: string, room: string) =>
   `Your role in ${organizationName} lets you read ${room}. An admin of it can change your role.`
+
+/** Who answers in a room of an organization that the person only reads. */
+export const adminOf = (organizationName: string) => `an admin of ${organizationName}`
 
 /** The organizations the person may only read, as a Viewer of each. */
 export function useReadOnlyOrganizations(): ReadonlySet<string> {
@@ -25,11 +29,11 @@ export function useReadOnlyOrganizations(): ReadonlySet<string> {
 }
 
 /**
- * The person's channels, as what waits there is for them: Wicamarades held in a channel the person
+ * The channels the person may open, as what waits there is for them: Wicamarades held in a channel the person
  * only reads wait for an admin, so that channel is not held for the person.
  */
 export function useChannelsForMe(): readonly ChannelRow[] {
-  const { channels } = useChannels()
+  const { channels } = useRooms()
   const reading = useReadOnlyOrganizations()
   return useMemo(
     () =>

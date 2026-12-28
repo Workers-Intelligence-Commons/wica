@@ -16,6 +16,7 @@ import {
   agentOf,
   storiesOf,
   type Story,
+  type Waits,
   storyFrom,
   waitingOf,
   withHeld,
@@ -249,7 +250,7 @@ const ask = (who: string, key: string, seat?: string): Story => ({
     ? {}
     : { seat: { conversationId: `${seat}:${who}`, channel: channel(seat) } }),
 })
-const told = (who: string): Story => ({
+const told = (who: string): Waits => ({
   kind: 'result',
   agent: agent(who),
   journal: who,
@@ -307,7 +308,7 @@ describe('the stories', () => {
 
   test('name the one the person answers when several ask in the same channel (ADR 0063)', () => {
     const stories = [ask('a', '1', 'kitchen'), ask('b', '2', 'kitchen'), ask('c', '3')]
-    expect(addressed('Yes', stories[0]!, stories)).toBe('A, Yes')
+    expect(addressed('Yes', stories[0]!, stories)).toBe('@A Yes')
     expect(addressed('Yes', stories[0]!, [stories[0]!, stories[2]!])).toBe('Yes')
     expect(addressed('Yes', stories[2]!, stories)).toBe('Yes')
   })

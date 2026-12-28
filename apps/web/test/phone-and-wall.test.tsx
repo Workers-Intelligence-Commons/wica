@@ -298,12 +298,14 @@ describe('a row of the list of rooms', () => {
   })
 
   test("takes a tool dropped on it, for the row's Wicamarade, and carries its ink", () => {
-    const out = html(
-      <WicamaradeRow
-        agent={{ id: 'agt_3c6ef362', name: 'Rosa', stopped: false }}
-        current={false}
-        depth={0}
-      />,
+    const out = renderToStaticMarkup(
+      <WicaProvider client={unanswered}>
+        <WicamaradeRow
+          agent={{ id: 'agt_3c6ef362', name: 'Rosa', stopped: false }}
+          current={false}
+          depth={0}
+        />
+      </WicaProvider>,
     )
     expect(out).toContain('data-gift-to="agt_3c6ef362"')
     expect(out).toContain('data-gift-name="Rosa"')

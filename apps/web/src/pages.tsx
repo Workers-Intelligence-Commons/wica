@@ -14,6 +14,9 @@ import { Enter } from './screens/Enter.tsx'
 import { Trash } from './screens/Trash.tsx'
 import { HouseAgain } from './setup/Setup.tsx'
 import { NewWicamarade } from './newcomer/NewWicamarade.tsx'
+import { ContactsScreen } from './people/ContactsScreen.tsx'
+import { LinkScreen } from './people/LinkScreen.tsx'
+import { PersonScreen } from './people/PersonScreen.tsx'
 import { Hall } from './rooms/Hall.tsx'
 import { Blocking } from './rooms/HouseCrab.tsx'
 import { Page, PageBody } from './ui/kit.tsx'
@@ -120,6 +123,26 @@ export function ConsentPage() {
 export function EnterPage() {
   const route = useRoute()
   return route.page === 'enter' ? <Enter /> : <NotFoundPage />
+}
+
+/** The page a room's link opens, the same whether a session is open or not. */
+export function LinkPage() {
+  const route = useRoute()
+  return route.page === 'link' ? <LinkScreen /> : <NotFoundPage />
+}
+
+/** Someone's page. */
+export function PersonPage() {
+  const route = useRoute()
+  return route.page === 'person' ? (
+    <PersonScreen key={route.username} username={route.username} />
+  ) : (
+    <NotFoundPage />
+  )
+}
+
+export function ContactsPage() {
+  return <ContactsScreen />
 }
 
 /** The code to paste, which shows whether a session is open or not: it is the application's. */

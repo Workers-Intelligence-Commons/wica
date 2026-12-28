@@ -1,16 +1,25 @@
-// A channel's room (ADR 0057): the person and several Wicamarades talk there. A message that names
-// a Wicamarade is for it, one that names nobody for the host. When the Wicamarades answered each
-// other as many times as Wica lets them without the person, a sheet at the top asks the person to
-// let them go on, and only the person's button does. The menu changes who is there, the host, the
-// name and where the channel stands in the person's list.
+// A channel's room (ADR 0057, 0086): several Wicamarades and several people talk there. An `@` before
+// a name wakes that Wicamarade, and a message without one wakes nobody: the names are buttons under
+// the field. When the Wicamarades answered each other as many times as Wica lets them without a
+// person, a sheet at the top asks to let them go on, and only a person's button does. The wall
+// shows who is there, and leads to the window that adds and removes them.
 
-import { type ConversationView, seatId } from '@workers-intelligence-commons/wica-client'
 import {
-  useAgents,
-  useChannels,
+  type ClientResult,
+  type ConversationView,
+  seatId,
+} from '@workers-intelligence-commons/wica-client'
+import {
+  type ChannelNowView,
+  type Mentionable,
+  mentionedIn,
+  mentionOf,
+} from '@workers-intelligence-commons/wica-client/api'
+import {
   useConversation,
   useJournalItems,
   useModels,
+  useResource,
   useThread,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
@@ -18,87 +27,134 @@ import {
   Button,
   Checkbox,
   Dialog,
-  Select,
   TextInput,
+  Turn,
+  Work,
 } from '@workers-intelligence-commons/components'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { addWords } from '../composer/field.ts'
 import type { SeatFeed } from '../conversation/channel-turns.ts'
 import { Conversation } from '../conversation/Conversation.tsx'
+import { conversationView } from '../conversation/view.ts'
 import { describe } from '../failures.ts'
 import { navigate, pathOf } from '../navigation.ts'
+import { Face, MateCrab } from '../people/Face.tsx'
+import { crabWords } from '../people/mates.ts'
+import {
+  firstNameOf,
+  handleOf,
+  useIsGuest,
+  useMentionable,
+  usePeople,
+  useRooms,
+} from '../people/people.ts'
+import { SharedWall, TheirRows } from '../people/SharedWall.tsx'
+import { theirs, useStanding } from '../people/standing.ts'
+import { WhoIsIn } from '../people/WhoIsIn.tsx'
 import { ArrangeRows } from '../rooms/Arrange.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
-import { onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
+import { adminOf, onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
 import { Room } from '../rooms/Room.tsx'
 import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { inOrganization } from '../shell/organization.tsx'
-import { WebText, WebView } from '../ui/web.ts'
-import { HeldForReader, HeldSheet, namesIn } from './Held.tsx'
+import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
+import { HeldForReader, HeldSheet } from './Held.tsx'
 import { DeleteButton } from './Trash.tsx'
 
-export function ChannelRoom(props: { readonly info: ConversationView }) {
+/** How often the room asks what the Wicamarades of others do, whose work nobody else reads. */
+const NOW_MS = 2000
+
+export function ChannelRoom(props: {
+  readonly info: ConversationView
+  /** Right above the field, such as what a guest is told. */
+  readonly above?: ReactNode
+}) {
   const { info } = props
   const client = useWicaClient()
-  const { agents } = useAgents()
-  const { channels } = useChannels()
+  const { channels } = useRooms()
+  const people = usePeople()
+  const guest = useIsGuest()
+  const standing = useStanding(info.id)
+  const { owner, talks, manages, room } = standing
   const row = channels.find((c) => c.id === info.id)
   const models = useModels(info.organizationId ?? undefined)
   const reads = useOnlyReadsFor(info.organizationId)
-  const [members, setMembers] = useState(false)
+  const [who, setWho] = useState(false)
   const name = row?.title ?? info.title
   const inIt = row?.members ?? info.members ?? []
-  const host = row?.host ?? info.host ?? null
-  const held = row?.held ?? info.held ?? false
-  const { readers, ...seats } = useSeatFeeds(info.id, inIt)
-  const hostName = host === null ? null : (agents.find((a) => a.id === host)?.name ?? null)
+  const held = owner === null ? (row?.held ?? info.held ?? false) : room?.room?.held === true
+  const { readers, untold, ...seats } = useSeatFeeds(info.id, inIt)
+  const called = useMentionable(inIt)
+  const now = useChannelNow(info.id, untold.length > 0 && room !== undefined)
+  const shared = {
+    kind: 'channel' as const,
+    id: info.id,
+    name,
+    organizationId: info.organizationId,
+  }
+  const mayWrite = reads === null && talks
+  const present = (room?.people ?? []).filter((id) => !people.blocked.has(id))
+  const rename = (
+    <Rename
+      row
+      label="Name of the channel"
+      icon="Rename it"
+      value={name}
+      save={async (value) => {
+        const done = await client.changeChannel(info.id, { name: value })
+        return done.ok ? null : describe(done.failure)
+      }}
+    />
+  )
+  const whoRow = (close: () => void) => (
+    <MenuRow
+      icon="users"
+      label="Who is in it"
+      onPress={() => {
+        setWho(true)
+        close()
+      }}
+    />
+  )
   return (
     <Room
       title={name}
       crab={null}
       icon="users"
       roomId={info.id}
-      shelf={{ changes: reads === null }}
-      about={
-        <>
-          {`With ${namesIn(inIt, agents) || 'nobody yet'}.`}
-          {hostName === null ? '' : ` ${hostName} answers what names nobody.`}
-        </>
+      alone={guest}
+      {...(guest ? { find: false } : { shelf: { changes: mayWrite } })}
+      about={<SharedWall shared={shared} members={inIt} onOpen={() => setWho(true)} />}
+      views={
+        guest
+          ? []
+          : backRoomViews({
+              conversationId: info.id,
+              agentId: null,
+              title: name,
+              replier: name,
+              place: pathOf({ page: 'conversation', conversationId: info.id }),
+              theirs: owner !== null,
+            })
       }
-      views={backRoomViews({
-        conversationId: info.id,
-        agentId: null,
-        title: name,
-        replier: name,
-        place: pathOf({ page: 'conversation', conversationId: info.id }),
-      })}
       actions={
-        reads !== null ? null : (
+        reads !== null || guest ? null : (
           <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
             {(close) => (
               <>
-                <MenuRow
-                  icon="users"
-                  label="Who is in it"
-                  onPress={() => {
-                    setMembers(true)
-                    close()
-                  }}
-                />
-                <Rename
-                  row
-                  label="Name of the channel"
-                  icon="Rename it"
-                  value={name}
-                  save={async (value) => {
-                    const done = await client.changeChannel(info.id, { name: value })
-                    return done.ok ? null : describe(done.failure)
-                  }}
-                />
-                <ArrangeRows id={info.id} arranged={row ?? info} close={close} />
-                <MenuRule />
-                <DeleteButton row close={close} id={info.id} name={name} />
+                {whoRow(close)}
+                {manages ? rename : null}
+                {owner !== null ? (
+                  <TheirRows shared={shared} close={close} />
+                ) : (
+                  <>
+                    <ArrangeRows id={info.id} arranged={row ?? info} close={close} />
+                    <MenuRule />
+                    <DeleteButton row close={close} id={info.id} name={name} />
+                  </>
+                )}
               </>
             )}
           </Menu>
@@ -106,10 +162,19 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
       }
     >
       {readers}
-      {!held ? null : reads === null ? (
+      {!held || guest ? null : mayWrite ? (
         <HeldSheet id={info.id} members={inIt} />
       ) : (
-        <HeldForReader members={inIt} organization={reads.name} />
+        <HeldForReader
+          members={inIt}
+          who={
+            reads === null
+              ? owner === null
+                ? 'Its owner'
+                : firstNameOf(owner)
+              : `An admin of ${reads.name}`
+          }
+        />
       )}
       <Conversation
         conversation={info}
@@ -117,76 +182,154 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
         replier={name}
         crab={null}
         seats={seats}
-        placeholder={hostName ? `Write to everyone, or name one` : 'Write to everyone'}
+        called={called}
+        placeholder={present.length > 0 ? 'Write to everyone' : 'Write to it, or name one with @'}
+        above={props.above}
+        below={mayWrite ? <Names channel={info.id} called={called} people={present} /> : null}
+        after={
+          <>
+            <WokeNobody channel={info.id} called={called} mine={owner === null} />
+            <AtWork now={now} among={untold} />
+          </>
+        }
         {...(reads === null
-          ? {}
-          : { onlyReads: { words: onlyReadsWords(reads.name, name), organization: reads.name } })}
+          ? theirs(standing, name, true)
+          : { onlyReads: { words: onlyReadsWords(reads.name, name), who: adminOf(reads.name) } })}
       />
-      <Members
-        open={members}
-        onClose={() => setMembers(false)}
-        channel={info.id}
-        organizationId={info.organizationId}
+      <WhoIsIn
+        open={who}
+        onClose={() => setWho(false)}
+        shared={shared}
         members={inIt}
-        host={host}
+        manages={manages && reads === null}
       />
     </Room>
   )
 }
 
-/** Who is in a channel, and its host: the person ticks the Wicamarades and picks one to host. */
-function Members(props: {
-  readonly open: boolean
-  readonly onClose: () => void
-  readonly channel: string
-  readonly organizationId: string | null
-  readonly members: readonly string[]
-  readonly host: string | null
-}) {
-  const client = useWicaClient()
-  const { agents } = useAgents()
-  const here = agents.filter((a) => inOrganization(a, props.organizationId))
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set(props.members))
-  const [host, setHost] = useState(props.host ?? '')
-  const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
+/** What the Wicamarades of a channel do now, asked again while the page is in sight. */
+function useChannelNow(channel: string, asks: boolean): ChannelNowView | null {
+  const read = useResource(
+    async (client): ClientResult<ChannelNowView | null> =>
+      asks ? client.channelNow(channel) : { ok: true, value: null },
+    channel,
+    asks ? 'now' : 'quiet',
+  )
+  const { reload } = read
   useEffect(() => {
-    if (!props.open) return
-    setChosen(new Set(props.members))
-    setHost(props.host ?? '')
-    setFailure(null)
-  }, [props.open, props.members, props.host])
-  const save = async () => {
-    setBusy(true)
-    const done = await client.changeChannel(props.channel, {
-      add: [...chosen].filter((id) => !props.members.includes(id)),
-      remove: props.members.filter((id) => !chosen.has(id)),
-      ...(host !== '' && chosen.has(host) ? { host } : {}),
-    })
-    setBusy(false)
-    if (!done.ok) return setFailure(describe(done.failure))
-    props.onClose()
+    if (!asks) return
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void reload()
+    }, NOW_MS)
+    return () => clearInterval(timer)
+  }, [asks, reload])
+  return read.state === 'ready' ? read.value : null
+}
+
+/** The Wicamarades of others that answer or wait, whose own work only their person reads. */
+function AtWork(props: { readonly now: ChannelNowView | null; readonly among: readonly string[] }) {
+  const { met, personOf } = usePeople()
+  const { now, among } = props
+  if (now === null) return null
+  const drawn = (id: string, waits: boolean) => {
+    const agent = met.get(id)
+    if (agent === undefined || !among.includes(id)) return []
+    const owner = personOf(agent.owner)
+    const name = crabWords(agent.name, owner)
+    return [
+      <WebView key={id} style={classes('wica-now')} dataSet={{ others: waits ? 'waits' : 'works' }}>
+        <Turn figure={<MateCrab id={id} size={78} working={!waits} />}>
+          {waits ? (
+            <WebText role="status" style={classes('wica-not-read')}>
+              {`${name} waits for ${firstNameOf(owner)} to answer it.`}
+            </WebText>
+          ) : (
+            <Work
+              speaker={agent.name}
+              title={`${name} is answering`}
+              running
+              open={false}
+              onToggle={() => {}}
+            />
+          )}
+        </Turn>
+      </WebView>,
+    ]
   }
   return (
-    <Dialog title="Who is in it" open={props.open} onClose={props.onClose}>
-      <Stack>
-        <P>A Wicamarade you add reads what was said before it came.</P>
-        <MemberBoxes agents={here} chosen={chosen} onChange={setChosen} />
-        <Select
-          label="Host"
-          hint="It answers a message that names nobody."
-          value={host}
-          onChange={(e) => setHost(e.target.value)}
-          options={here
-            .filter((a) => chosen.has(a.id))
-            .map((a) => ({ value: a.id, label: a.name }))}
-        />
-        <Failure>{failure}</Failure>
-        <Row>
-          <Button variant="primary" busy={busy} onClick={() => void save()} label="Save" />
-        </Row>
-      </Stack>
-    </Dialog>
+    <>
+      {now.working.flatMap((id) => drawn(id, false))}
+      {now.waiting.flatMap((id) => drawn(id, true))}
+    </>
+  )
+}
+
+/** Under a message of the person's that has just gone: that it called nobody. */
+function WokeNobody(props: {
+  readonly channel: string
+  readonly called: readonly Mentionable[]
+  /** Whether the channel is the person's, whose words need no name in it. */
+  readonly mine: boolean
+}) {
+  const { items, live, isLoading } = useConversation(props.channel)
+  const { me } = usePeople()
+  const last = useMemo(() => conversationView(items, live).entries.at(-1), [items, live])
+  /** The last message when the page opened, which says nothing of what the person does now. */
+  const [first, setFirst] = useState<string | null | undefined>(undefined)
+  useEffect(() => {
+    if (!isLoading && first === undefined) setFirst(last?.key ?? null)
+  }, [isLoading, first, last])
+  if (first === undefined || last?.type !== 'person' || last.key === first) return null
+  const mine = last.by === undefined ? props.mine : last.by === me?.id
+  if (!mine || props.called.length === 0 || mentionedIn(last.text, props.called).length > 0)
+    return null
+  return (
+    <WebText role="status" style={classes('wica-not-read wica-woke-nobody')}>
+      Sent to everyone. No Wicamarade wakes without its @.
+    </WebText>
+  )
+}
+
+/** The names of the channel, each a button that puts its `@` in the field. */
+function Names(props: {
+  readonly channel: string
+  readonly called: readonly Mentionable[]
+  readonly people: readonly string[]
+}) {
+  const { channel, called } = props
+  const { personOf, me } = usePeople()
+  const everyone = props.people.map((id) => personOf(id)).filter(({ username }) => username)
+  if (called.length + everyone.length === 0) return null
+  return (
+    <WebView role="group" aria-label="Name someone" style={classes('wica-chips wica-names')}>
+      {called.map((agent) => {
+        const owner = agent.owner === me?.id ? null : personOf(agent.owner)
+        return (
+          <WebPressable
+            key={agent.id}
+            role="button"
+            aria-label={`Call ${crabWords(agent.name, owner)}`}
+            onPress={() => addWords(channel, `${mentionOf(agent, called)} `)}
+            style={classes('wica-name-chip wic-focus')}
+          >
+            <MateCrab id={agent.id} size={28} />
+            <WebText style={classes('wica-chip-name')}>{agent.name}</WebText>
+          </WebPressable>
+        )
+      })}
+      {everyone.map((person) => (
+        <WebPressable
+          key={person.id}
+          role="button"
+          aria-label={`Name ${person.name}`}
+          onPress={() => addWords(channel, `${handleOf(person)} `)}
+          style={classes('wica-name-chip wic-focus')}
+        >
+          <Face person={person} size={26} />
+          <WebText style={classes('wica-chip-name')}>{firstNameOf(person)}</WebText>
+        </WebPressable>
+      ))}
+    </WebView>
   )
 }
 
@@ -214,15 +357,19 @@ export function MemberBoxes(props: {
   )
 }
 
-/** A new channel: its name and the Wicamarades in it; the first one ticked hosts it. */
+/** A new channel: its name and the Wicamarades in it. */
 export function NewChannel(props: {
   readonly open: boolean
   readonly onClose: () => void
   readonly organizationId: string | null
 }) {
   const client = useWicaClient()
-  const { agents } = useAgents()
-  const here = agents.filter((a) => inOrganization(a, props.organizationId))
+  const { agents } = useRooms()
+  const { rooms } = usePeople()
+  // One the person may only read answers nobody they bring it to.
+  const here = agents.filter(
+    (a) => inOrganization(a, props.organizationId) && rooms.get(a.id)?.level !== 'see',
+  )
   const [name, setName] = useState('')
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
@@ -245,8 +392,8 @@ export function NewChannel(props: {
     <Dialog title="New channel" open={props.open} onClose={props.onClose}>
       <Stack>
         <P>
-          You and the Wicamarades you pick talk together. Name one in a message to ask it; the first
-          one you pick answers the others.
+          You and the Wicamarades you pick talk together. Put an @ before a name to ask that one; a
+          message without one wakes nobody. You can invite people once it is made.
         </P>
         <TextInput
           label="Name"
@@ -336,7 +483,7 @@ function EarlierReader(props: {
  * 0057); the readers it returns are drawn beside the channel, to read them.
  */
 function useSeatFeeds(channel: string, members: readonly string[]) {
-  const { agents } = useAgents()
+  const { nameOf } = useRooms()
   const [read, setRead] = useState<ReadonlyMap<string, Read | null>>(new Map())
   const onRead = useCallback(
     (seat: string, held: Read | null) =>
@@ -368,14 +515,18 @@ function useSeatFeeds(channel: string, members: readonly string[]) {
               {
                 seat,
                 agent,
-                name: agents.find((a) => a.id === agent)?.name ?? 'A Wicamarade',
+                name: nameOf(agent) ?? 'A Wicamarade',
                 ...held,
               },
             ]
       }),
+      /** Those whose seat the person may not read, or that did nothing in it yet. */
+      untold: seats.flatMap(({ agent, seat }) =>
+        (read.get(seat)?.items.length ?? 0) === 0 ? [agent] : [],
+      ),
       loading: seats.some(({ seat }) => !read.has(seat)),
       readers: seats.map(({ seat }) => <SeatReader key={seat} seat={seat} onRead={onRead} />),
     }),
-    [seats, read, agents, onRead],
+    [seats, read, nameOf, onRead],
   )
 }

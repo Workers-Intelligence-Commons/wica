@@ -76,7 +76,7 @@ export function TurnView(props: {
    */
   readonly named?: string
   readonly provider?: string | undefined
-  /** The organization whose admin answers what waits, when the person may only read it. */
+  /** Whoever answers what waits, when it is not the person, such as "an admin of Acme". */
   readonly readsFor?: string | undefined
   /** Draws an entry that is not a step: a reply, a request, a failure. */
   readonly draw: (entry: Entry, midway: boolean) => ReactNode
@@ -89,8 +89,11 @@ export function TurnView(props: {
   readonly isRoom: (conversationId: string) => boolean
   /** The name of another Wicamarade, by its conversation; `null` when gone. */
   readonly senderName: (conversationId: string) => string | null
+  /** Whether several people act in the room. */
+  readonly several?: boolean
 }) {
   const { turn, view } = props
+  const several = props.several === true
   const sought = useSought()
   const { folds } = props
   const inWork = hasWork(turn)
@@ -107,6 +110,7 @@ export function TurnView(props: {
       replier={props.replier}
       provider={props.provider}
       senderName={props.senderName}
+      several={several}
       entering={props.entering(step)}
       draw={props.draw}
       room={
@@ -119,10 +123,10 @@ export function TurnView(props: {
     />
   ))
   const yolo = useYolo(props.crab)
-  const worked = workLine(turn, view, props.times, props.senderName)
+  const worked = workLine(turn, view, props.times, props.senderName, several)
   const title =
     props.readsFor !== undefined && turn.requests.length > 0
-      ? `Waits for an admin of ${props.readsFor}`
+      ? `Waits for ${props.readsFor}`
       : worked.title
   const line = { ...worked, title: props.named === undefined ? title : `${props.named}: ${title}` }
   const open =
@@ -200,6 +204,7 @@ function StepRow(props: {
   readonly replier: string
   readonly provider: string | undefined
   readonly senderName: (conversationId: string) => string | null
+  readonly several: boolean
   readonly entering: boolean
   readonly draw: (entry: Entry, midway: boolean) => ReactNode
   /** The room of the Wicamarade the step gave a task to. */
@@ -224,7 +229,7 @@ function StepRow(props: {
           title="Thought"
           note={
             step.stopped
-              ? stoppedWords(step.stopped, props.senderName)
+              ? stoppedWords(step.stopped, props.senderName, props.several)
               : open
                 ? time
                 : beginning(step.text)
@@ -242,7 +247,7 @@ function StepRow(props: {
           {...fold}
           icon={<Icon name={stepIcon(step.tool)} size={20} />}
           title={stepTitle(step)}
-          note={stepNote(step)}
+          note={stepNote(step, props.several)}
         >
           <Exchange
             sides={[
@@ -295,11 +300,19 @@ function StepRow(props: {
         <Step
           {...fold}
           icon={<Icon name="question" size={20} />}
-          title={step.question === '' ? 'Asked you a question' : `Asked you: ${step.question}`}
+          title={
+            props.several
+              ? `Asked: ${step.question || 'a question'}`
+              : step.question === ''
+                ? 'Asked you a question'
+                : `Asked you: ${step.question}`
+          }
           note={beginning(plainMessage(step.text))}
         >
           <WebView style={classes('wica-answered')}>
-            <WebText style={classes('wica-answered-by')}>You answered</WebText>
+            <WebText style={classes('wica-answered-by')}>
+              {props.several ? 'The answer' : 'You answered'}
+            </WebText>
             <Spoken text={step.text} />
           </WebView>
         </Step>
@@ -323,7 +336,7 @@ function StepRow(props: {
     case 'interrupted':
       return (
         <StepText>
-          <Empty>{stoppedWords(step.stopped, props.senderName)}.</Empty>
+          <Empty>{stoppedWords(step.stopped, props.senderName, props.several)}.</Empty>
         </StepText>
       )
     case 'compacted':
