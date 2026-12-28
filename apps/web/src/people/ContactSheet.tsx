@@ -5,6 +5,7 @@ import type { PersonView } from '@workers-intelligence-commons/wica-client/api'
 import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
 import { describe } from '../failures.ts'
+import { LinkButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import { useBusy } from '../ui/busy.ts'
 import { Help } from '../ui/kit.tsx'
@@ -15,6 +16,8 @@ export function ContactSheet(props: {
   readonly person: PersonView
   /** Something else on the screen has the red button. */
   readonly second?: boolean
+  /** How many others ask too, where nothing else on the screen shows them. */
+  readonly others?: number
   /** What else shows it, to read again. */
   readonly onDone?: () => Promise<void> | void
 }) {
@@ -62,6 +65,9 @@ export function ContactSheet(props: {
           label="Block"
         />
       </WebView>
+      {props.others === undefined || props.others < 1 ? null : (
+        <LinkButton look="quiet" to={{ page: 'contacts' }} label="See who else asks" />
+      )}
     </WebView>
   )
 }

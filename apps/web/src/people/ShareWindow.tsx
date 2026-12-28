@@ -175,13 +175,20 @@ export const Part = (props: { readonly title: string; readonly children: ReactNo
   </WebView>
 )
 
-/** What pays when the others talk to it: said, and not chosen. */
+/** What pays when the others talk to it, said and not chosen, or nothing when nothing does. */
 function Pays(props: { readonly shared: Shareable }) {
-  const { shared } = props
+  const words = usePays(props.shared)
+  return words === null ? null : (
+    <Part title="What pays when they talk to it">
+      <P>{words}</P>
+    </Part>
+  )
+}
+
+function usePays(shared: Shareable): string | null {
   const models = useModels(shared.organizationId ?? undefined)
   const access = useModelAccess()
-  if (shared.kind === 'channel')
-    return <P>Each Wicamarade is paid for by whoever brought it here.</P>
+  if (shared.kind === 'channel') return 'Each Wicamarade is paid for by whoever brought it here.'
   if (models.state !== 'ready') return null
   const model = modelOf(models.value, shared.model ?? null)
   if (model === undefined || model.access === null) return null
@@ -203,7 +210,7 @@ function Pays(props: { readonly shared: Shareable }) {
             : subscription
               ? 'My subscription'
               : 'My key'
-  return words === null ? null : <P>{`${words}, ${model.provider.name}.`}</P>
+  return words === null ? null : `${words}, ${model.provider.name}.`
 }
 
 export function ShareWindow(props: {
@@ -386,11 +393,7 @@ function WithPerson(props: Shown) {
       <Part title="What you allow">
         <Levels kind={shared.kind} levels={ORDER} value={level} onChange={setLevel} />
       </Part>
-      {level === 'see' ? null : (
-        <Part title="What pays when they talk to it">
-          <Pays shared={shared} />
-        </Part>
-      )}
+      {level === 'see' ? null : <Pays shared={shared} />}
       <WebView style={classes('wica-share-act')}>
         <Says>{sharingWords(called, shared.name, level, access.reach)}</Says>
         <Button
@@ -471,10 +474,10 @@ function ByLink(props: Shown) {
             />
           </Part>
           {level === 'see' ? null : (
-            <Part title="What pays when they talk to it">
+            <>
               <Pays shared={shared} />
               <Help>This Wica limits how many messages each of them sends in a day.</Help>
-            </Part>
+            </>
           )}
           <Failure>{failure}</Failure>
           <WebView style={classes('wica-share-act')}>
@@ -596,6 +599,7 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
               )}
               <Select
                 label={`What ${nameOf(it)} can do`}
+                className="wica-bare-field"
                 value={it.level}
                 disabled={busy.on(JSON.stringify(it.with))}
                 onChange={(event) => void set(it, event.target.value as ShareLevel)}

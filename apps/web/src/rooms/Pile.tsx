@@ -91,7 +91,7 @@ export function Pile(props: {
           role="button"
           aria-label={`See what ${agent.name} has for you`}
           onPress={() => onOpen(keyOf(story))}
-          {...{ dataSet: { crab: agent.id } }}
+          {...{ dataSet: { crab: agent.id, ...(face === undefined ? {} : { person: '' }) } }}
           style={classes('wica-pointing wic-focus')}
         >
           <WebView style={classes('wica-pointing-crab')}>

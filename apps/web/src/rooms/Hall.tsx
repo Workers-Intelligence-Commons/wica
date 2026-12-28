@@ -221,8 +221,8 @@ export function Hall(props: {
   const contactsWaiting =
     contacts.length === 0 ? null : (
       <WebView style={classes('wica-hall-contacts')}>
-        {contacts.map((person) => (
-          <ContactSheet key={person.id} person={person} second />
+        {contacts.slice(0, 1).map((person) => (
+          <ContactSheet key={person.id} person={person} others={contacts.length - 1} second />
         ))}
       </WebView>
     )

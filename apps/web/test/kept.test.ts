@@ -14,6 +14,16 @@ const message = (id: string, text: string): Item => ({
   kind: 'message',
   parts: [{ type: 'text', text }],
 })
+/** The same, where Wica names who wrote it. */
+const writtenBy = (personId: string, id: string, text: string): Item => ({
+  id,
+  at,
+  kind: 'agent_message',
+  agent: 'Mina',
+  trust: 'known',
+  parts: [{ type: 'text', text }],
+  meta: { wake: { kind: 'person', someone: { personId, name: 'Mina' } } },
+})
 const reply = (id: string, text: string): Item => ({ id, at, kind: 'text', text })
 
 describe('a message sent while the Wicamarade works', () => {
@@ -33,6 +43,21 @@ describe('a message sent while the Wicamarade works', () => {
     expect(notReadYet([sent, twin], [...before, message('m2', 'And the tea?')], 'c')).toEqual([
       twin,
     ])
+  })
+
+  test('is found where Wica names who wrote it, as in the room of someone else', () => {
+    expect(
+      notReadYet(
+        [{ ...sent, after: null }],
+        [writtenBy('mina', 'm2', 'And the tea?')],
+        'c',
+        'mina',
+      ),
+    ).toEqual([])
+    // Someone else who says the same has not sent it for them.
+    expect(
+      notReadYet([{ ...sent, after: null }], [writtenBy('leo', 'm2', 'And the tea?')], 'c', 'mina'),
+    ).toEqual([{ ...sent, after: null }])
   })
 
   test('goes with the conversation it followed once that one is rewritten', () => {

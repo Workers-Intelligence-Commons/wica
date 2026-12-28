@@ -32,7 +32,7 @@ import { PageTitle, RoomTitle } from './shell/title.tsx'
 import { NoticesProvider, useNotice } from './notices.tsx'
 import { Consents } from './screens/Consents.tsx'
 import { GuestPages } from './people/GuestPages.tsx'
-import { takeKeptRoom } from './people/kept.ts'
+import { forgetRoom, keptRoom } from './people/kept.ts'
 import { usePeople, useRooms } from './people/people.ts'
 import { Shell, withRooms } from './screens/Shell.tsx'
 import { Arrival } from './screens/Arrival.tsx'
@@ -459,7 +459,7 @@ function GuestAddresses(props: { readonly route: Route; readonly personId: strin
 function BackToKept() {
   const notice = useNotice()
   const { me } = usePeople()
-  const [kept] = useState(takeKeptRoom)
+  const [kept] = useState(keptRoom)
   useEffect(() => {
     if (kept !== null) navigate(kept.to, { replace: true })
   }, [kept])
@@ -468,6 +468,8 @@ function BackToKept() {
   useEffect(() => {
     if (kept === null || username === null || said.current) return
     said.current = true
+    // Only now: the page may be drawn anew on the way there.
+    forgetRoom()
     notice({
       text: `Welcome @${username}. ${kept.name} is in your list.`,
       ...(kept.isNew

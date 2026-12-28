@@ -82,7 +82,15 @@ export function ConversationScreen(props: {
   const { conversationId } = props
   const found = useResource((client) => client.conversationInfo(conversationId), conversationId)
   const { agents } = useRooms()
-  const { known } = usePeople()
+  const { known, rooms } = usePeople()
+  // Once nobody shares the room with the person any more, nothing said in it stays on their screen.
+  const shared = known ? (rooms.get(conversationId)?.level ?? null) !== null : null
+  const was = useRef(shared)
+  const { reload } = found
+  useEffect(() => {
+    if (was.current === true && shared === false) void reload()
+    if (shared !== null) was.current = shared
+  }, [shared, reload])
   const { conversations } = useConversations()
   const unreached = found.state === 'failed' && found.failure._tag === 'NetworkFailed'
   const listed =

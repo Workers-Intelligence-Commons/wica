@@ -22,15 +22,22 @@ export function keepRoom(room: KeptRoom) {
   }
 }
 
-/** The room kept, once. */
-export function takeKeptRoom(): KeptRoom | null {
+/** The room kept, until `forgetRoom`. */
+export function keptRoom(): KeptRoom | null {
   try {
     const text = localStorage.getItem(KEPT)
     if (text === null) return null
-    localStorage.removeItem(KEPT)
     const kept = JSON.parse(text) as KeptRoom & { readonly at: number }
     return Date.now() - kept.at < KEPT_MS ? kept : null
   } catch {
     return null
+  }
+}
+
+export function forgetRoom() {
+  try {
+    localStorage.removeItem(KEPT)
+  } catch {
+    // Nothing was kept.
   }
 }

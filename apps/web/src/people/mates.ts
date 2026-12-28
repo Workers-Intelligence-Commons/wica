@@ -5,7 +5,12 @@ import type { PersonView, SharedRoomView } from '@workers-intelligence-commons/w
 import { firstNameOf, handleOf, type People } from './people.ts'
 
 export type Mate =
-  | { readonly kind: 'person'; readonly person: PersonView }
+  | {
+      readonly kind: 'person'
+      readonly person: PersonView
+      /** Whose room it is, when it is not the person's. */
+      readonly owns: boolean
+    }
   | {
       readonly kind: 'crab'
       readonly id: string
@@ -23,10 +28,17 @@ export const keyOfMate = (mate: Mate) =>
 export const isAlive = (mate: Mate) =>
   mate.kind === 'person' ? mate.person.here === true : mate.kind === 'crab' && mate.working
 
-const livelyFirst = (mates: readonly Mate[]) =>
-  mates.toSorted((a, b) => Number(isAlive(b)) - Number(isAlive(a)))
+const rank = (mate: Mate) =>
+  mate.kind === 'link' ? 3 : mate.kind === 'person' && mate.owns ? 0 : isAlive(mate) ? 1 : 2
 
-/** Who else is in a room; nobody in one the person keeps for themselves. */
+/**
+ * The same, whose room it is first and then those who are here or at work: for where nobody presses
+ * them one by one, since they move.
+ */
+export const livelyFirst = (mates: readonly Mate[]): readonly Mate[] =>
+  mates.toSorted((a, b) => rank(a) - rank(b))
+
+/** Who else is in a room, whose it is first; nobody in one the person keeps for themselves. */
 export function matesIn(
   room: SharedRoomView | undefined,
   members: readonly string[],
@@ -34,12 +46,13 @@ export function matesIn(
   own: ReadonlyMap<string, string>,
   worksThere: (agent: string) => boolean = () => false,
 ): readonly Mate[] {
+  const theirs = room !== undefined && room.level !== null
   const persons = (room?.people ?? [])
     .filter((id) => !people.blocked.has(id))
-    .map((id): Mate => ({ kind: 'person', person: people.personOf(id) }))
-  // Whose room it is stands first, whoever else moves.
-  const theirs = room !== undefined && room.level !== null
-  const [first, ...others] = theirs ? persons : []
+    .map((id): Mate => {
+      const owns = theirs && id === room.owner
+      return { kind: 'person', person: people.personOf(id), owns }
+    })
   const crabs = members.flatMap((id): Mate[] => {
     const other = people.met.get(id)
     const name = own.get(id) ?? other?.name
@@ -52,11 +65,7 @@ export function matesIn(
     room !== undefined && (room.link || room.guests > 0)
       ? [{ kind: 'link', guests: room.guests }]
       : []
-  return [
-    ...(first ? [first] : []),
-    ...livelyFirst([...(theirs ? others : persons), ...crabs]),
-    ...link,
-  ]
+  return [...persons, ...crabs, ...link]
 }
 
 export const crabWords = (name: string, owner: PersonView | null) =>
@@ -79,8 +88,8 @@ export const matesWords = (mates: readonly Mate[]) =>
 export const MATES_SHOWN = 4
 
 /** Those shown: one more than fits takes the place its count would. */
-export const shownOf = (mates: readonly Mate[]) =>
-  mates.length === MATES_SHOWN + 1 ? mates : mates.slice(0, MATES_SHOWN)
+export const shownOf = (mates: readonly Mate[], most = MATES_SHOWN) =>
+  mates.length === most + 1 ? mates : mates.slice(0, most)
 
 /** The line that says who answers in a channel now, whole whatever the width. */
 export function answeringWords(mates: readonly Mate[]): string {

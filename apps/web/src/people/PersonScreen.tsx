@@ -405,6 +405,7 @@ function TheirLevel(props: {
   return (
     <Select
       label={`What ${firstNameOf(person)} can do with ${agent.name}`}
+      className="wica-bare-field"
       value={level}
       disabled={busy.any}
       onChange={(event) => {

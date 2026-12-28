@@ -224,7 +224,8 @@ export const withPeople = (
   asks: readonly PersonView[],
   given: readonly Extract<FromSomeone, { kind: 'given' }>[],
 ): Story[] => [
-  ...asks.map((person) => ({ kind: 'contact' as const, person })),
+  // One at a time, however many strangers ask: the page of the contacts holds them all.
+  ...asks.slice(0, 1).map((person) => ({ kind: 'contact' as const, person })),
   ...beforeNews(stories, given),
 ]
 

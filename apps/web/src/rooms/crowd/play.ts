@@ -70,8 +70,9 @@ export function startPlay(zone: HTMLElement, pile: HTMLElement): Play {
       element.style.transform = `translate3d(${(body.x - half).toFixed(1)}px, ${(body.y - half).toFixed(1)}px, 0)`
       const middle = (floor.pile.left + floor.pile.right) / 2
       const sway = Math.sin(body.walked / 9) * 0.09
-      // The claw it waves is on the side of the pile.
-      drawing.style.transform = `translateY(${(-body.z).toFixed(1)}px) rotate(${(body.angle + sway).toFixed(3)}rad) scaleX(${body.x > middle ? -1 : 1})`
+      // The claw it waves is on the side of the pile; the initial of a person never reads backwards.
+      const side = body.x > middle && element.dataset['person'] === undefined ? -1 : 1
+      drawing.style.transform = `translateY(${(-body.z).toFixed(1)}px) rotate(${(body.angle + sway).toFixed(3)}rad) scaleX(${side})`
       const mood = still.matches ? 'planted' : mind.mood
       if (element.dataset['mood'] !== mood) element.dataset['mood'] = mood
     }

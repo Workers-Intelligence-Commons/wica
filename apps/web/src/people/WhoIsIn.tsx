@@ -12,7 +12,7 @@ import { useBusy } from '../ui/busy.ts'
 import { Help, Row, Unread } from '../ui/kit.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { Face, MateCrab, NameOf } from './Face.tsx'
-import { firstNameOf, handleOf, useAlone, usePeople, useRooms } from './people.ts'
+import { firstNameOf, handleOf, mayShare, useAlone, usePeople, useRooms } from './people.ts'
 import { AlreadyIn, Faces, Part, type Shareable, ShareWindow } from './ShareWindow.tsx'
 
 type Props = {
@@ -132,12 +132,31 @@ function Changes(props: Props & { readonly onShare: () => void }) {
   )
   const owner = people.rooms.get(shared.id)?.owner
   const free = people.contacts.filter(({ id }) => !inIt.has(id) && id !== owner)
+  // Whose channel it is may talk to every Wicamarade in it (ADR 0082).
+  const host = owner === undefined || owner === people.me?.id ? null : people.personOf(owner)
+  const hasIt = (id: string) => {
+    const room = people.rooms.get(id)
+    return host === null || room?.owner === host.id || room?.people.includes(host.id) === true
+  }
   const mayBring = agents.filter(
     (agent) =>
       !members.includes(agent.id) &&
       inOrganization(agent, shared.organizationId) &&
-      people.rooms.get(agent.id)?.level !== 'see',
+      people.rooms.get(agent.id)?.level !== 'see' &&
+      (hasIt(agent.id) || mayShare(people.rooms.get(agent.id))),
   )
+  const bring = async (id: string) => {
+    if (host !== null && !hasIt(id)) {
+      const given = await client.giveAccess('agent', id, {
+        with: { kind: 'person', id: host.id },
+        level: 'use',
+      })
+      if (!given.ok) return given
+      if (given.value !== null) return { ok: true, value: 'asked' } as const
+    }
+    const added = await client.changeChannel(shared.id, { add: [id] })
+    return added.ok ? ({ ok: true, value: 'in' } as const) : added
+  }
   return (
     <WebView style={classes('wica-share')}>
       {alone ? null : (
@@ -178,11 +197,20 @@ function Changes(props: Props & { readonly onShare: () => void }) {
                 aria-label={`Bring ${agent.name}`}
                 disabled={busy.any}
                 onPress={() =>
-                  run(
-                    agent.id,
-                    () => client.changeChannel(shared.id, { add: [agent.id] }),
-                    `${agent.name} is now in ${shared.name}.`,
-                  )
+                  void busy.run(agent.id, async () => {
+                    const done = await bring(agent.id)
+                    notice(
+                      !done.ok
+                        ? { text: describe(done.failure), warn: true }
+                        : {
+                            text:
+                              done.value === 'in'
+                                ? `${agent.name} is now in ${shared.name}.`
+                                : `${host === null ? 'Its owner' : firstNameOf(host)} has to accept ${agent.name} first. Bring it once they did.`,
+                          },
+                    )
+                    await reload()
+                  })
                 }
                 style={classes('wica-name-chip wic-focus')}
               >
@@ -194,7 +222,9 @@ function Changes(props: Props & { readonly onShare: () => void }) {
           <Help>
             {alone
               ? 'It reads what was said before it came.'
-              : 'Everyone here can talk to one of yours, with all it knows and all its tools. You pay for it, and what it asks comes to you. One of someone else answers those it is shared with.'}
+              : host !== null
+                ? `The channel is ${firstNameOf(host)}’s, so what you bring is shared with ${firstNameOf(host)} too, who can then talk to it and read all its conversations. Yours answers those it is shared with, you pay for it, and what it asks comes to you.`
+                : 'Everyone here can talk to one of yours, with all it knows and all its tools. You pay for it, and what it asks comes to you. One of someone else answers those it is shared with.'}
           </Help>
         </Part>
       )}

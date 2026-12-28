@@ -13,6 +13,7 @@ import {
   withWords,
   type Written,
 } from '../composer/comments.ts'
+import { writerOf } from './view.ts'
 
 const PREFIX = 'wica:kept:'
 const draftKey = (place: string) => `${PREFIX}draft:${place}`
@@ -264,8 +265,9 @@ export const sentOf = (conversationId: string): readonly Sent[] =>
 export const keepSent = (conversationId: string, sent: readonly Sent[]) =>
   write(sentKey(conversationId), sent.length === 0 ? null : JSON.stringify(sent))
 
-const words = (item: Item) =>
-  item.kind === 'message'
+/** The words of a message `me` may have written: Wica names who writes where it is not theirs. */
+const words = (item: Item, me: string | null) =>
+  item.kind === 'message' || (item.kind === 'agent_message' && me !== null && writerOf(item) === me)
     ? item.parts
         .flatMap((p) => (p.type === 'text' ? [p.text] : []))
         .join('\n')
@@ -283,6 +285,7 @@ export function notReadYet(
   sent: readonly Sent[],
   items: readonly Item[],
   branch: string,
+  me: string | null = null,
 ): readonly Sent[] {
   const found = new Set<string>()
   return sent.filter((message) => {
@@ -291,7 +294,7 @@ export function notReadYet(
     if (message.after !== null && from === -1) return false
     const item = items
       .slice(from + 1)
-      .find((i) => !found.has(i.id) && words(i) === message.text.trim())
+      .find((i) => !found.has(i.id) && words(i, me) === message.text.trim())
     if (item === undefined) return true
     found.add(item.id)
     return false

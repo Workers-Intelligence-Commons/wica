@@ -11,6 +11,7 @@ import { LinkButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import { HeldSheet } from '../screens/Held.tsx'
 import { ContactSheet } from '../people/ContactSheet.tsx'
+import { usePeople } from '../people/people.ts'
 import { AskedBy } from './AskedBy.tsx'
 import { asksWords, type FromSomeone, type Story } from './waiting.ts'
 import { useProgramRequests } from './watch.tsx'
@@ -20,9 +21,10 @@ export function WaitingSheet(props: {
 }) {
   const { waiting } = props
   const programs = useProgramRequests()
+  const { asks } = usePeople()
   switch (waiting.kind) {
     case 'contact':
-      return <ContactSheet person={waiting.person} />
+      return <ContactSheet person={waiting.person} others={asks.length - 1} />
     case 'held':
       return <HeldSheet id={waiting.channel.id} members={waiting.channel.members} />
     case 'failure':

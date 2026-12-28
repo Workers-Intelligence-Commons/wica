@@ -133,6 +133,8 @@ export function WicamaradeRow(props: {
     visit === null
       ? rowLine(state, presence, props.preview === true, channel?.title)
       : visitWords(visit)
+  // What it does now is read whole; the start of its last reply is only the start.
+  const says = props.preview !== true || presence !== 'idle'
   // On a break, its crab does in the list what it does at the shore of its room (ADR 0057).
   const pause = usePauseActivity(agent.id, presence === 'stopped')
   const unread = state?.unread ?? 0
@@ -166,7 +168,11 @@ export function WicamaradeRow(props: {
         <WebText style={classes('wica-row-title')}>{agent.name}</WebText>
         <WebView style={classes('wica-row-who')}>
           <Mates mates={mates} />
-          {sub ? <WebText style={classes('wica-row-line')}>{sub}</WebText> : null}
+          {sub ? (
+            <WebText style={classes(`wica-row-line${says ? ' wica-row-whole' : ''}`)}>
+              {sub}
+            </WebText>
+          ) : null}
         </WebView>
       </WebView>
       {visit === null ? null : <VisitorInRow visit={visit} />}
@@ -204,7 +210,7 @@ export function ChannelRow(props: {
         <WebText style={classes('wica-row-title')}>{channel.title || 'Untitled'}</WebText>
         <WebView style={classes('wica-row-who')}>
           <Mates mates={mates} />
-          {sub ? <WebText style={classes('wica-row-line')}>{sub}</WebText> : null}
+          {sub ? <WebText style={classes('wica-row-line wica-row-whole')}>{sub}</WebText> : null}
         </WebView>
       </WebView>
       {unread > 0 ? (

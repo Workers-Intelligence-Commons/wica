@@ -233,8 +233,8 @@ export function Conversation(props: {
   /** The messages Wica took that the conversation does not hold yet. */
   const [sent, setSent] = useState<readonly Sent[]>(() => sentOf(id))
   const unread = useMemo(
-    () => notReadYet(sent, conversation.items, thread.journal),
-    [sent, conversation.items, thread.journal],
+    () => notReadYet(sent, conversation.items, thread.journal, people.me?.id ?? null),
+    [sent, conversation.items, thread.journal, people.me],
   )
   useEffect(() => {
     if (!conversation.isLoading) keepSent(id, unread)

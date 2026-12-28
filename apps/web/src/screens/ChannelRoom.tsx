@@ -58,6 +58,7 @@ import { Room } from '../rooms/Room.tsx'
 import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
+import { useLayout } from '../ui/useLayout.ts'
 import { inOrganization } from '../shell/organization.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { HeldForReader, HeldSheet } from './Held.tsx'
@@ -298,11 +299,14 @@ function Names(props: {
 }) {
   const { channel, called } = props
   const { personOf, me } = usePeople()
+  const layout = useLayout()
+  const [all, setAll] = useState(false)
+  const few = layout === 'phone' ? 6 : 14
   const everyone = props.people.map((id) => personOf(id)).filter(({ username }) => username)
   if (called.length + everyone.length === 0) return null
   return (
     <WebView role="group" aria-label="Name someone" style={classes('wica-chips wica-names')}>
-      {called.map((agent) => {
+      {called.slice(0, all ? undefined : few).map((agent) => {
         const owner = agent.owner === me?.id ? null : personOf(agent.owner)
         return (
           <WebPressable
@@ -317,7 +321,7 @@ function Names(props: {
           </WebPressable>
         )
       })}
-      {everyone.map((person) => (
+      {everyone.slice(0, all ? undefined : Math.max(0, few - called.length)).map((person) => (
         <WebPressable
           key={person.id}
           role="button"
@@ -329,6 +333,19 @@ function Names(props: {
           <WebText style={classes('wica-chip-name')}>{firstNameOf(person)}</WebText>
         </WebPressable>
       ))}
+      {called.length + everyone.length <= few ? null : (
+        <WebPressable
+          role="button"
+          aria-expanded={all}
+          aria-label={all ? 'Show fewer names' : 'Show every name'}
+          onPress={() => setAll(!all)}
+          style={classes('wica-name-chip wic-focus')}
+        >
+          <WebText style={classes('wica-chip-name')}>
+            {all ? 'Fewer' : `+${called.length + everyone.length - few}`}
+          </WebText>
+        </WebPressable>
+      )}
     </WebView>
   )
 }
@@ -484,6 +501,7 @@ function EarlierReader(props: {
  */
 function useSeatFeeds(channel: string, members: readonly string[]) {
   const { nameOf } = useRooms()
+  const { met, me } = usePeople()
   const [read, setRead] = useState<ReadonlyMap<string, Read | null>>(new Map())
   const onRead = useCallback(
     (seat: string, held: Read | null) =>
@@ -498,12 +516,19 @@ function useSeatFeeds(channel: string, members: readonly string[]) {
   )
   // The list is as long-lived as the members it holds, not as the array that carries them.
   const who = members.join(' ')
+  // What a Wicamarade holds in its seat is for whoever it belongs to, and nobody else reads it.
+  const told = members
+    .filter((id) => {
+      const owner = met.get(id)?.owner
+      return owner === undefined || owner === me?.id
+    })
+    .join(' ')
   const seats = useMemo(
     () =>
-      who
+      told
         .split(' ')
         .flatMap((agent) => (agent === '' ? [] : [{ agent, seat: seatId(channel, agent) }])),
-    [channel, who],
+    [channel, told],
   )
   return useMemo(
     () => ({
@@ -521,12 +546,12 @@ function useSeatFeeds(channel: string, members: readonly string[]) {
             ]
       }),
       /** Those whose seat the person may not read, or that did nothing in it yet. */
-      untold: seats.flatMap(({ agent, seat }) =>
-        (read.get(seat)?.items.length ?? 0) === 0 ? [agent] : [],
-      ),
+      untold: who
+        .split(' ')
+        .filter((agent) => (read.get(seatId(channel, agent))?.items.length ?? 0) === 0),
       loading: seats.some(({ seat }) => !read.has(seat)),
       readers: seats.map(({ seat }) => <SeatReader key={seat} seat={seat} onRead={onRead} />),
     }),
-    [seats, read, nameOf, onRead],
+    [channel, who, seats, read, nameOf, onRead],
   )
 }

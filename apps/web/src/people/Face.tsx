@@ -6,13 +6,23 @@ import { useAgents } from '@workers-intelligence-commons/wica-react'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { Crab } from '@workers-intelligence-commons/wica-crab'
 import { useMemo } from 'react'
-import { Pressable } from 'react-native'
+import { Pressable, useWindowDimensions } from 'react-native'
 import { Link } from '../Link.tsx'
 import type { Route } from '../navigation.ts'
 import { useRoomStates } from '../rooms/watch.tsx'
+import { TABLET, UNFOLDED } from '../ui/layout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { crabWords, isAlive, keyOfMate, type Mate, matesIn, matesWords, shownOf } from './mates.ts'
-import { handleOf, usePeople, useSharedRoom } from './people.ts'
+import {
+  crabWords,
+  isAlive,
+  keyOfMate,
+  livelyFirst,
+  type Mate,
+  matesIn,
+  matesWords,
+  shownOf,
+} from './mates.ts'
+import { handleOf, useIsGuest, usePeople, useSharedRoom } from './people.ts'
 
 const INKS = ['ochre', 'red', 'ink'] as const
 /** The ink of a person, the same wherever they show. */
@@ -59,6 +69,12 @@ export function useMates(id: string, members: readonly string[] = []): readonly 
   )
 }
 
+/** Whether the list of rooms is folded into its narrow column, whose rows and doors hold less. */
+function useFolded(): boolean {
+  const { width } = useWindowDimensions()
+  return width >= TABLET && width < UNFOLDED
+}
+
 /** Up to four of those who are in it, then how many more. */
 export function Mates(props: {
   readonly mates: readonly Mate[]
@@ -67,8 +83,9 @@ export function Mates(props: {
 }) {
   const { mates } = props
   const size = props.size ?? 22
+  const folded = useFolded()
   if (mates.length === 0) return null
-  const shown = shownOf(mates)
+  const shown = shownOf(livelyFirst(mates), folded ? 2 : undefined)
   return (
     <WebView style={classes(`wica-mates wic-tipped wic-tip-${props.tip ?? 'right'}`)}>
       {shown.map((mate) => (
@@ -109,7 +126,9 @@ export const pageOf = ({ username }: PersonView): Route | null =>
 /** A person whose face leads to their page. */
 export function FaceLink(props: { readonly person: PersonView; readonly size: number }) {
   const { person } = props
-  const to = pageOf(person)
+  // A guest has the conversation they came for, and no other page.
+  const guest = useIsGuest()
+  const to = guest ? null : pageOf(person)
   const says = `${person.name}${person.username === null ? '' : `, @${person.username}`}${person.here ? ', is here' : ''}`
   const inside = (
     <>
