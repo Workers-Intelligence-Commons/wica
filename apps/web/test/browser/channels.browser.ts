@@ -303,7 +303,7 @@ describe('a message of the person changed in a channel', () => {
       await said(page, cook, 'sort the boxes').waitFor()
       await old.hover()
       await old.getByRole('button', { name: 'Edit this message' }).click()
-      await page.locator('.wica-edit textarea').fill(`${cook}, sort the dozens of boxes`)
+      await page.locator('.wica-edit textarea').fill(`@${cook}, sort the dozens of boxes`)
       await page.getByRole('button', { name: 'Send the edit' }).click()
       const shows = async () => {
         await said(page, cook, 'All thirty boxes are sorted.').waitFor()
@@ -353,7 +353,7 @@ describe('a Wicamarade of a channel that asks the person', () => {
       await press(page.getByRole('button', { name: 'Later', exact: true }))
       await ready(page)
       const row = (name: string, line: string) =>
-        page.getByRole('link', { name: new RegExp(`^${name}, ${line}`) })
+        page.getByRole('link', { name: new RegExp(`^${name}, (With .*, )?${line}`) })
       // Cook's row says where it asks, since its own room holds no request.
       await row(cook, `Asks you in ${title}`).first().waitFor()
       await row(title, 'Waits for you').first().waitFor()
@@ -397,7 +397,7 @@ describe('a Wicamarade of a channel that asks the person', () => {
       expect(await page.getByText('Nothing waits for you.').count()).toBe(0)
       await page.locator('[aria-label^="Home: "]').first().waitFor()
       await page
-        .getByRole('link', { name: new RegExp(`^${title}, Waits for you`) })
+        .getByRole('link', { name: new RegExp(`^${title}, (With .*, )?Waits for you`) })
         .first()
         .waitFor()
       const before = await page.locator('.wic-message-assistant').count()

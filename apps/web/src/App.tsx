@@ -461,7 +461,8 @@ function BackToKept() {
   const { me } = usePeople()
   const [kept] = useState(keptRoom)
   useEffect(() => {
-    if (kept !== null) navigate(kept.to, { replace: true })
+    // Going there draws the page anew, so it goes only from elsewhere.
+    if (kept !== null && location.pathname !== pathOf(kept.to)) navigate(kept.to, { replace: true })
   }, [kept])
   const username = me?.username ?? null
   const said = useRef(false)

@@ -264,12 +264,15 @@ export function Hall(props: {
             calm={
               asking && waits.length + programs.waiting.length + people.asks.length > 0
                 ? 'Something waits for you. It shows once you leave this field.'
-                : calmWords(!isLoading && all.every((a) => states.has(a.id)), connection)
+                : contacts.length > 0
+                  ? 'Someone would like to be in your contacts.'
+                  : calmWords(!isLoading && all.every((a) => states.has(a.id)), connection)
             }
             onAsking={setAsking}
           />
         ) : null)}
       {othersWaiting}
+      {contactsWaiting}
       <WebView style={classes('wica-hall-doors-head')}>
         <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
           Your Wicamarades
@@ -308,7 +311,6 @@ export function Hall(props: {
           </WebView>
         ) : null}
       </WebView>
-      {contactsWaiting}
       {questions.length === 0 ? null : (
         <>
           <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
