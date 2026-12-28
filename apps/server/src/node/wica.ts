@@ -64,6 +64,8 @@ export function postgresJsNotifications(sql: Sql): PostgresNotifications {
 
 const now = () => new Date()
 
+type Arrived = { readonly headers: Headers; readonly peer?: string | undefined }
+
 export type ComposedWica = {
   readonly app: Hono
   /** Fires the agents' timers and runs their waiting queues; the process calls it on a schedule. */
@@ -137,6 +139,14 @@ export async function nodeWica(
     directory: () => settings.current().scim,
   })
   const instance = instanceAt(publicUrl)
+  const senderOf = senders({
+    onFly: config.onFly === true,
+    proxies: async () => (await lookup(PROXY, { all: true })).map((found) => found.address),
+    proxy: () => settings.current().proxy,
+    now: Date.now,
+  })
+  /** The headers each request had, and what sent it here, before Wica wrote over them. */
+  const arrived = new WeakMap<Request, Arrived>()
   const wica = assembleWica({
     ports,
     agentsStorage: postgresAgentsStorage(db),
@@ -146,6 +156,15 @@ export async function nodeWica(
       several: true,
       server: os.hostname(),
       email,
+      // Fly.io says who sent each request, so nothing is left to set there.
+      ...(config.onFly
+        ? {}
+        : {
+            visitors: async (request, proxy) => {
+              const { headers, peer } = arrived.get(request) ?? { headers: new Headers() }
+              return senderOf(headers, peer, proxy)
+            },
+          }),
       // Only the official instance links Claude organizations, with its own OAuth app (ADR 0050).
       ...(instance.kind === 'official'
         ? {
@@ -186,7 +205,7 @@ export async function nodeWica(
     clientAddress: (request) => request.headers.get(ADDRESS_HEADER) ?? undefined,
   })
   return {
-    app: atPublicOrigin(wica.app, publicUrl, config.onFly === true),
+    app: atPublicOrigin(wica.app, publicUrl, senderOf, arrived),
     agents: wica.agents,
     forgetIdleGuests: wica.forgetIdleGuests,
     tidyFiles: wica.tidyFiles,
@@ -201,20 +220,22 @@ export async function nodeWica(
  * the addresses Wica writes, such as its OAuth issuer, are the ones people use, and the address of
  * who sent it, as far as something the request cannot make up tells it.
  */
-function atPublicOrigin(wica: Hono, publicUrl: string, onFly: boolean): Hono {
+function atPublicOrigin(
+  wica: Hono,
+  publicUrl: string,
+  senderOf: ReturnType<typeof senders>,
+  arrived: WeakMap<Request, Arrived>,
+): Hono {
   const origin = new URL(publicUrl).origin
-  const senderOf = senders({
-    onFly,
-    proxies: async () => (await lookup(PROXY, { all: true })).map((found) => found.address),
-    now: Date.now,
-  })
   return new Hono().all('*', async (c) => {
     const url = new URL(c.req.url)
     const request = new Request(`${origin}${url.pathname}${url.search}`, c.req.raw)
     const served = c.env as { readonly incoming?: IncomingMessage } | undefined
-    const sender = await senderOf(request.headers, served?.incoming?.socket.remoteAddress)
+    const peer = served?.incoming?.socket.remoteAddress
+    arrived.set(request, { headers: new Headers(request.headers), peer })
+    const { address } = await senderOf(request.headers, peer)
     request.headers.delete(ADDRESS_HEADER)
-    if (sender !== undefined) request.headers.set(ADDRESS_HEADER, sender)
+    if (address !== null) request.headers.set(ADDRESS_HEADER, address)
     return wica.fetch(request, c.env)
   })
 }

@@ -29,8 +29,19 @@ import { WebText } from '../../ui/web.ts'
 import { Confirm, Description, Fold, useChanges, useConfirm } from '../frame.tsx'
 import { ROLE_TITLES } from '../tree.ts'
 import { type InstanceSection, saidBy } from './frame.tsx'
+import { Visitors } from './Visitors.tsx'
 
-export function PeopleSignIn({ settings, reload }: InstanceSection) {
+export function PeopleSignIn(props: InstanceSection) {
+  if (props.settings.signIn === null) return null
+  return (
+    <Stack>
+      <Way {...props} />
+      <Visitors {...props} />
+    </Stack>
+  )
+}
+
+function Way({ settings, reload }: InstanceSection) {
   const { signIn, email } = settings
   if (signIn === null) return null
   if (signIn.sso === null)

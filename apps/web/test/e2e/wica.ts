@@ -31,6 +31,7 @@ import {
 import { notificationChannels } from '@workers-intelligence-commons/wica-core/platform/notifications'
 import {
   createInstanceSettings,
+  type InstancePlatform,
   type Settings,
 } from '@workers-intelligence-commons/wica-core/platform/settings'
 import { smtpSender } from '@workers-intelligence-commons/wica-core/platform/smtp'
@@ -224,6 +225,8 @@ export async function startDemoWica(
     readonly emails?: (email: { readonly to: string; readonly text: string }) => void
     /** How people come in with `accounts`: Wica itself when absent, or an SSO on this computer. */
     readonly signIn?: SignInChoice
+    /** Who sent each request, as a server behind a proxy sees it; nothing is left to set when absent. */
+    readonly visitors?: InstancePlatform['visitors']
     /** Takes the line that gives the code of the first administrator, as a server's log does. */
     readonly announce?: (line: string) => void
     /** Wica's clock, the computer's when absent, such as one a test moves on. */
@@ -370,6 +373,12 @@ export async function startDemoWica(
     instance: {
       several: options.alone !== true,
       email: { kind: 'smtp', sender },
+      ...(options.visitors
+        ? {
+            visitors: (request, proxy = settings.current().proxy ?? undefined) =>
+              options.visitors!(request, proxy),
+          }
+        : {}),
     },
     machines: {
       links: machineLinks,

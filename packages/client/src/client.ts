@@ -109,6 +109,8 @@ import {
   type SendBody,
   type NewSkillBody,
   type ScimGroupView,
+  type ProxyBody,
+  type ProxyTrialView,
   type ScimTokenView,
   type SignInLinkView,
   type SkillPatchBody,
@@ -1216,6 +1218,12 @@ export function createWicaClient(options: WicaClientOptions) {
       call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('search'), body),
     removeHistorySearch: () =>
       call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('search')),
+    setProxy: (body: ProxyBody) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('proxy'), body),
+    /** The address Wica would see for this browser with another setting; nothing changes. */
+    tryProxy: (body: ProxyBody) =>
+      call<ProxyTrialView>('POST', apiPaths.instanceSettings('proxy', 'trial'), body),
+    removeProxy: () => call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('proxy')),
     setServerLimits: (body: Partial<InstanceSettingsView['limits']>) =>
       call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('limits'), body),
     /** Copies the files to an S3 service, then keeps them there. */

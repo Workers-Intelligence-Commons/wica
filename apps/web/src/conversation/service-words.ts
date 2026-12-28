@@ -667,6 +667,21 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Turning off the search by meaning',
     icon: 'magnifying-glass',
   },
+  set_proxy: {
+    done: 'Set the proxy in front of this Wica',
+    doing: 'Setting the proxy in front of this Wica',
+    icon: 'list',
+  },
+  try_proxy: {
+    done: 'Tried a proxy setting',
+    doing: 'Trying a proxy setting',
+    icon: 'list',
+  },
+  remove_proxy: {
+    done: 'Stopped using the proxy in front of this Wica',
+    doing: 'Stopping the use of the proxy in front of this Wica',
+    icon: 'list',
+  },
   set_server_limits: {
     done: 'Changed the limits of this Wica',
     doing: 'Changing the limits of this Wica',

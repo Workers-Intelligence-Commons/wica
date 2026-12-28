@@ -1,7 +1,7 @@
 // The settings of the instance (ADR 0080), which its administrators change on the screen and which
 // apply without a restart: the instance's own model, the providers offered, the clients registered
-// for Connectors, email, search by meaning, limits, the directory of an SSO, and where the files are
-// kept.
+// for Connectors, email, search by meaning, limits, the directory of an SSO, the proxy in front of
+// Wica, and where the files are kept.
 
 import type { ScimSetting } from '../auth/port.ts'
 import type { Result } from '../result.ts'
@@ -164,6 +164,27 @@ export type LeftService = Omit<S3Setting, 'secretAccessKey'> & {
   readonly mark: string | null
 }
 
+/** A proxy in front of Wica, other than those it knows by itself, that says who sent each request. */
+export type ProxySetting = {
+  /** The header it writes the address of the visitor in, in lowercase. */
+  readonly header: string
+  /** Where that address is in the header, counted from its end: as many as proxies write in it. */
+  readonly count: number
+  /**
+   * The addresses and ranges the proxy comes from. One on a private network needs none: Wica
+   * believes no private address to be a visitor's anyway.
+   */
+  readonly from: readonly string[]
+}
+
+/** Who sent a request, as Wica sees it. */
+export type Seen = {
+  /** The address of the visitor; `null` when Wica cannot tell one from another. */
+  readonly address: string | null
+  /** What the request came through, when it was not the visitor themself; `null` when unknown. */
+  readonly through: string | null
+}
+
 /** Every setting of the instance, with what applies where nobody set anything. */
 export type Settings = {
   readonly model: ModelSetting | null
@@ -176,6 +197,8 @@ export type Settings = {
   readonly files: FilesSetting
   /** The directory of the SSO, which SCIM lets in (ADR 0081). */
   readonly scim: ScimSetting | null
+  /** The proxy that says who sent each request (ADR 0081). */
+  readonly proxy: ProxySetting | null
 }
 export type SettingName = keyof Settings
 
@@ -267,6 +290,11 @@ export type SettingAdministration = {
     readonly email: 'smtp' | 'platform' | null
     readonly linkedBilling: boolean
   }
+  /**
+   * Who sent `request`, with the saved proxy or with `proxy`; `null` where the platform says it by
+   * itself, and nothing is left to set.
+   */
+  readonly visitors: ((request: Request, proxy?: ProxySetting) => Promise<Seen>) | null
   readonly providers: readonly ProviderOffer[]
   readonly ways: Readonly<
     Record<ProviderWay, { readonly name: string; readonly condition: string }>

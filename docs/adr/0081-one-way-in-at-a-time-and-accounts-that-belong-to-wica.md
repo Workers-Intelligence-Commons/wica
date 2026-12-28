@@ -69,7 +69,9 @@ A person is never locked out by what strangers do. A browser where they came in 
 
 Many people may share one network address, such as a school, so the limit of a place is wide and its known browsers do not count in it. Checking a password costs the server on purpose, so only a few are checked at once, few wait, and no place fills the line.
 
-The network address is the one of the connection. One written in a header counts only where Wica knows that its platform, or the proxy that comes with it, writes that header. Behind another proxy, Wica counts by address typed and for the whole server, and tells nobody apart by place. A network address and an address typed are kept only as marks made with a secret of the server, for the time of the count.
+The network address is the one of the connection. One written in a header counts only where Wica knows that its platform, or the proxy that comes with it, writes that header. An address that many visitors may share without Wica knowing it, such as the one of a private network, or the gateway behind which a container engine hides them, counts as no address, even when the proxy that comes with Wica wrote it. Wica then counts by address typed and for the whole server, tells nobody apart by place, and says so to an administrator who comes that way. A network address and an address typed are kept only as marks made with a secret of the server, for the time of the count.
+
+Behind another proxy, an administrator says on the screen in which header it writes who the visitor is, and how many proxies write there. Wica reads that header from its end, because a visitor may write its beginning, and believes it only from a private network or from the addresses given for the proxy. It shows the administrator the address it would see for them, and keeps no setting with which it would see none.
 
 ### Without email, a password keeps an address it does not confirm
 

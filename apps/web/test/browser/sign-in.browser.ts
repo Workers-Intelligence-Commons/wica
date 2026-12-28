@@ -393,6 +393,54 @@ test('the keyboard alone makes an account, gives the code and comes back', async
   }
 })
 
+test('the administrator is told that Wica tells nobody apart, and sets the proxy that does', async () => {
+  const at = await start({
+    emails: false,
+    // Docker's gateway stands for everyone, and a proxy before it writes who each visitor is.
+    visitors: async (_request, proxy) => ({
+      address: proxy?.header === 'x-real-ip' ? '198.51.100.4' : null,
+      through: '172.20.0.1',
+    }),
+  })
+  const { page, context } = await device({ finger: false })
+  try {
+    await page.goto(`${at.wica.url}/sign-in`)
+    await press(button(page, 'Create an account'))
+    await page.getByLabel('Your name').fill('Ada')
+    await page.getByLabel('Your email address').fill('ada@example.org')
+    await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+    await press(button(page, 'Create the account'))
+    await page.getByLabel('Code from the server').fill(at.code())
+    await press(button(page, 'Become the administrator'))
+    await press(button(page, 'Not now'))
+    await page.waitForURL('**/settings/wica/accounts')
+    expect(await endSetup(page)).toBe(200)
+    await page.goto(`${at.wica.url}/settings/wica/sign-in`)
+    await heading(page, 'Unknown visitors').waitFor()
+    await page.getByText('from 172.20.0.1').waitFor()
+    await picture(page, 'visitors-unknown')
+    await press(button(page, 'Set the proxy'))
+    await press(button(page, 'Save'))
+    await page.getByText('had no address in the header x-forwarded-for').waitFor()
+    await page.getByLabel('Header with the address of the visitor').fill('X-Real-IP')
+    await press(button(page, 'Try it'))
+    await page.getByText('With this, Wica sees you at 198.51.100.4').waitFor()
+    await picture(page, 'visitors-tried')
+    expect(await wrongs(page)).toEqual([])
+    await press(button(page, 'Save'))
+    await page.getByText('The proxy writes them in x-real-ip').waitFor()
+    expect(await heading(page, 'Unknown visitors').count()).toBe(0)
+    await holdsFocus(page)
+    await picture(page, 'visitors-set')
+    await press(button(page, 'Remove'))
+    await press(page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }))
+    await heading(page, 'Unknown visitors').waitFor()
+  } finally {
+    await context.close()
+    await at.wica.stop()
+  }
+})
+
 /** An SSO at an address of this computer. */
 async function ssoHere() {
   const known: { sso?: Awaited<ReturnType<typeof fakeSso>> } = {}

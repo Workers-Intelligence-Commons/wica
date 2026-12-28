@@ -6,6 +6,7 @@
 
 import type {
   FilesPlaceView,
+  ProxyTrialView,
   InstanceSettingsView,
   ScimTokenView,
   SettingCheckView,
@@ -36,6 +37,7 @@ import {
   HERE,
   type ModelSetting,
   type Prices,
+  type ProxySetting,
   PROVIDER_WAYS,
   type ProviderWay,
   type S3Setting,
@@ -72,6 +74,8 @@ const EDITABLE_CLAIMS = new Set(
     'groups roles'
   ).split(' '),
 )
+/** More proxies one behind the other than anyone has. */
+const PROXIES_MAX = 10
 const PORTS = { starttls: 587, tls: 465, none: 25 } as const
 /** Above it, one request to an S3 service could not carry a file, nor a ZIP file hold it simply. */
 const LARGEST_FILE_MB = 4000
@@ -122,6 +126,38 @@ function pricesIn(value: unknown, before: Prices): Prices | Refusal {
   return prices as Prices
 }
 
+/** Whether `text` is an address of the network, or a range of them such as `203.0.113.0/24`. */
+function isRange(given: string): boolean {
+  const [address = '', bits, ...rest] = given.split('/')
+  const six = address.includes(':')
+  const url = `http://${six ? `[${address}]` : address}`
+  if (rest.length > 0 || !URL.canParse(url) || (!six && new URL(url).hostname !== address))
+    return false
+  if (!six && !/^[\d.]+$/u.test(address)) return false
+  return bits === undefined || (/^\d{1,3}$/u.test(bits) && Number(bits) <= (six ? 128 : 32))
+}
+
+function proxyIn(input: Input): ProxySetting | Refusal {
+  const header = textIn(input, 'header').toLowerCase()
+  if (!/^[a-z0-9][a-z0-9-]{0,99}$/u.test(header))
+    return wrong('Give the name of the header, such as X-Forwarded-For.')
+  if (header.startsWith('x-wica-'))
+    return wrong('Wica writes this header itself. Give another one.')
+  const count = input['count'] === undefined ? 1 : wholeIn(input['count'], 1, PROXIES_MAX)
+  if (count === null) return wrong(`The number of proxies goes from 1 to ${PROXIES_MAX}.`)
+  const from = textIn(input, 'from')
+    .split(/[\s,]+/u)
+    .filter(Boolean)
+  const none = from.find((it) => !isRange(it))
+  if (none !== undefined || from.length > 100)
+    return wrong(
+      none === undefined
+        ? 'Give at most 100 addresses.'
+        : `“${none.slice(0, 60)}” is no address, such as 203.0.113.4 or 203.0.113.0/24.`,
+    )
+  return { header, count, from }
+}
+
 const done = (failure: SettingFailure): Refusal => {
   switch (failure._tag) {
     case 'SettingChanged':
@@ -135,6 +171,17 @@ const done = (failure: SettingFailure): Refusal => {
       return new Refusal('StorageUnavailable')
   }
 }
+
+/** Why the header of `proxy` tells nothing of the request of the administrator who sets it. */
+const unread = ({ header, count }: ProxySetting, address: string | null) =>
+  new Refusal(
+    'NotWorking',
+    address !== null
+      ? `You reached this Wica from ${address}, which is on the internet and is not an address you gave for the proxy. If it is the proxy's, add it. If it is yours, you came without the proxy: open this Wica as everyone does.`
+      : count === 1
+        ? `Your own request had no address in the header ${header}. Look at the name of the header in the settings of the proxy, and open this Wica through it.`
+        : `Your own request had fewer than ${count} addresses in the header ${header}. Try a smaller number of proxies.`,
+  )
 
 const notWorking = (trial: Trial): Refusal | null =>
   trial.ok ? null : new Refusal('NotWorking', trial.failure.reason)
@@ -165,6 +212,25 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     const counted = place === HERE ? null : await administration.files.counted(place)
     return counted?.ok ? counted.value : { alone: 0, lost: 0 }
   }
+
+  /** Who sent this very request, as Wica sees it now or would with `proxy`. */
+  const seenBy = async ({ request }: ServiceCall, proxy?: ProxySetting) =>
+    request === undefined || administration.visitors === null
+      ? { address: null, through: null }
+      : administration.visitors(request, proxy)
+
+  const throughProxy = object(
+    {
+      header: text(
+        'The header in which the proxy writes the address of the visitor, such as X-Forwarded-For.',
+      ),
+      count: number('How many proxies write in that header, one behind the other; 1 when absent.'),
+      from: text(
+        'The addresses or ranges the proxy comes from, separated by commas, when it is on the internet and not on the network of this Wica.',
+      ),
+    },
+    ['header'],
+  )
 
   async function view(call: ServiceCall): Promise<InstanceSettingsView | Refusal> {
     const current = settings.current()
@@ -230,6 +296,8 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         key: Boolean(search.apiKey),
       },
       limits: current.limits,
+      visitors:
+        administration.visitors === null ? null : { proxy: current.proxy, ...(await seenBy(call)) },
       signIn: signIn && { way: signIn.way, sso: signIn.sso ?? null },
       scim:
         current.scim === null || !offers.scim
@@ -673,6 +741,45 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       kind: 'always',
       description: 'stop searching by meaning. Wicamarades go on searching by words.',
       run: (call) => changed(call, 'search', () => null),
+    }),
+    service({
+      name: 'set_proxy',
+      // Whoever may write that header chooses where they seem to come from.
+      kind: 'always',
+      offered: administration.visitors !== null,
+      description:
+        'say which header holds the address of a visitor, when this Wica is behind a proxy it does not know by itself. Refused when that header says no address for the person who asks.',
+      input: throughProxy,
+      async run(call, input) {
+        const proxy = proxyIn(input)
+        if (proxy instanceof Refusal) return proxy
+        const { address, through } = await seenBy(call, proxy)
+        if (address === null || through === null) return unread(proxy, address)
+        return changed(call, 'proxy', () => proxy)
+      },
+    }),
+    service({
+      name: 'try_proxy',
+      kind: 'read',
+      offered: administration.visitors !== null,
+      description:
+        'the address this Wica would see for the person who asks, with another proxy setting, which changes nothing.',
+      input: throughProxy,
+      async run(call, input) {
+        const proxy = proxyIn(input)
+        if (proxy instanceof Refusal) return proxy
+        const seen = await seenBy(call, proxy)
+        return seen.address === null || seen.through === null
+          ? unread(proxy, seen.address)
+          : ({ address: seen.address } satisfies ProxyTrialView)
+      },
+    }),
+    service({
+      name: 'remove_proxy',
+      kind: 'always',
+      offered: administration.visitors !== null,
+      description: 'stop reading the address of visitors in the header of a proxy.',
+      run: (call) => changed(call, 'proxy', () => null),
     }),
     service({
       name: 'set_server_limits',

@@ -1011,6 +1011,16 @@ export type FilesPlaceView =
       readonly key: boolean
     }
 
+/** The proxy in front of Wica that says who sent each request (ADR 0081). */
+export type ProxyView = {
+  readonly header: string
+  /** How many proxies write in that header. */
+  readonly count: number
+  readonly from: readonly string[]
+}
+/** The address Wica would see for the administrator with another proxy setting. */
+export type ProxyTrialView = { readonly address: string }
+
 /**
  * The settings of the instance as its administrators see them (ADR 0080). A secret that was saved
  * is never sent: a boolean says that there is one, which Wica can read.
@@ -1092,6 +1102,15 @@ export type InstanceSettingsView = {
     /** The claim in which the SSO says the identifier the directory gives someone. */
     readonly claim: string
   } | null
+  /**
+   * The proxy that says who sent each request, and who sent this one as Wica sees it: `null` in
+   * `address` when it cannot tell visitors apart. `null` where the platform says it by itself.
+   */
+  readonly visitors: {
+    readonly proxy: ProxyView | null
+    readonly address: string | null
+    readonly through: string | null
+  } | null
   readonly limits: {
     readonly dailyWakes: number
     readonly guestDailyMessages: number
@@ -1154,6 +1173,8 @@ export type EmailBody = {
   readonly user?: string
   readonly password?: string
 }
+/** Sets the proxy in front of Wica; its addresses are separated by commas or spaces. */
+export type ProxyBody = { readonly header: string; readonly count?: number; readonly from?: string }
 export type SearchBody = { readonly baseUrl: string; readonly model: string; readonly key?: string }
 export type FilesServiceBody = {
   readonly endpoint: string
