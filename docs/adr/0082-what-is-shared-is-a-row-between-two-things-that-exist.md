@@ -1,6 +1,6 @@
 # 0082. What is shared is a row between a thing and the one it is shared with, at one of three levels
 
-Status: enforced, 2026-12-28, by the conformance suites of the authorization and of each storage, by the tests in which two people share a Wicamarade at each level through the API, with their agents together and apart, by the tests that take an access away while a stream is open, a command runs or a message waits, and by the migration test, which opens a Wica of the version before on every database. The rule on tables is held by the dependency rules. It replaces the visibility in the section "Every resource has an owner, a visibility, and one placement rule" of [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), whose placement rule stays for sharing with many, and its rule that nobody but its person reaches a conversation.
+Status: enforced, 2026-12-28, by the conformance suites of the authorization and of each storage, by the tests in which two people share a Wicamarade at each level through the API, with their agents together and apart, by the tests that take an access away while a stream is open, a command runs, a message waits or the thing is being shared further, and by the migration test, which opens a Wica of the version before on every database. The rule on tables is held by the dependency rules. It replaces the visibility in the section "Every resource has an owner, a visibility, and one placement rule" of [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), whose placement rule stays for sharing with many, and its rule that nobody but its person reaches a conversation.
 
 ## Context
 
@@ -42,6 +42,8 @@ Sharing with an organization takes one of its admins or owners, and sharing with
 
 The next question finds the access gone. What was already under way asks again when the access changes: a stream that is open closes, a call that runs on a machine or in a Connector is stopped, and a message that waits its turn is never answered. Each of them also asks again by itself after a moment, because the notice of a change may be lost.
 
+Nothing made from an access works once that access is taken away. What someone had shared from it ends with it, and so does what the next ones had shared in turn. The same holds when their level no longer lets them share. Someone who shares a thing at the very moment they lose it shares nothing: the change is written, then the right to make it is asked again. What an administrator shared for an organization or for the instance stays when they leave, because they shared it for the owner. Only the owner of a Wicamarade makes the address that wakes it, because whoever read that address keeps it.
+
 ### The storage names only what exists
 
 The owner of a thing is in a column for a person and a column for an organization, and both reference their tables. A column that holds an identifier references the row it names, on every database, and the keys are checked there. The code never cuts an identifier to learn what it names.
@@ -55,6 +57,8 @@ A few columns cannot have such a key, for example the name of a stream or a text
 A request that names a room someone else owns goes to where that person's agents live, which asks the authorization like any other request. The way in reads only the address.
 
 ## Consequences
+
+Taking a thing back from someone who managed it also takes it back from those they had shared it with. The owner shares it again with those who should keep it.
 
 A new kind of thing that can be shared needs its table of accesses, and gets the levels, the lists and the withdrawal from what the others use.
 

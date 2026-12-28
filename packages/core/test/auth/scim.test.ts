@@ -30,9 +30,9 @@ async function behindSso(
   await t.stores.people.create({ id: 'boss', name: 'Boss', at: new Date() })
   await t.orgs.setInstanceAdmin('boss', true)
   /** Who a new browser is once it came in through the SSO. */
-  const enter = async (who: string) => {
+  const enter = async (who: string, start?: string) => {
     const browser = browserOf({ 'wica.test': t.fetch, 'sso.test': sso })
-    const last = await enterBySso(browser, WICA, who)
+    const last = await enterBySso(browser, WICA, who, start)
     return { browser, id: await t.wica.personOf(browser), to: last.headers.get('location') }
   }
   return { ...t, sso, enter }
@@ -150,7 +150,7 @@ describe('an SSO that names someone otherwise than its directory', () => {
       expect(id).toBeTruthy()
       // Someone else of an open Wica still makes an account.
       t.sso.people.dee = { sub: 'sub-dee', name: 'Dee', email: 'dee@example.org' }
-      expect((await t.enter('dee')).id).toBeTruthy()
+      expect((await t.enter('dee', `${WICA}/auth/sso/start?new=1`)).id).toBeTruthy()
     })
 
   test('a claim that two people share lets the second one into nothing', async () => {

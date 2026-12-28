@@ -28,9 +28,20 @@ import { space, text } from '../../ui/theme.ts'
 import { WebText } from '../../ui/web.ts'
 import { Confirm, Description, Fold, useChanges, useConfirm } from '../frame.tsx'
 import { ROLE_TITLES } from '../tree.ts'
-import { type InstanceSection, saidBy } from './frame.tsx'
+import { type InstanceSection, Problem, saidBy, useCheck } from './frame.tsx'
+import { Visitors } from './Visitors.tsx'
 
-export function PeopleSignIn({ settings, reload }: InstanceSection) {
+export function PeopleSignIn(props: InstanceSection) {
+  if (props.settings.signIn === null) return null
+  return (
+    <Stack>
+      <Way {...props} />
+      <Visitors {...props} />
+    </Stack>
+  )
+}
+
+function Way({ settings, reload }: InstanceSection) {
   const { signIn, email } = settings
   if (signIn === null) return null
   if (signIn.sso === null)
@@ -55,15 +66,26 @@ export function PeopleSignIn({ settings, reload }: InstanceSection) {
             Wica can leave sign-in to an SSO that speaks OpenID Connect, such as Keycloak or
             Zitadel. Whoever runs the server sets <Ledger>WICA_SIGN_IN</Ledger> to{' '}
             <Ledger>sso</Ledger> with its address, and starts Wica again. People keep their account
-            when both know the same confirmed email address, and have two weeks to come in that way
-            once. Accounts shows who has no confirmed address.
+            when both know the same confirmed email address, or with a link you give them. Once an
+            administrator came in that way, the others have two weeks to do it.
           </P>
         </Fold>
       </Stack>
     )
-  const { sso } = signIn
+  return <BySso settings={settings} reload={reload} sso={signIn.sso} />
+}
+
+function BySso({
+  settings,
+  reload,
+  sso,
+}: InstanceSection & {
+  readonly sso: NonNullable<NonNullable<InstanceSection['settings']['signIn']>['sso']>
+}) {
+  const check = useCheck('sso', true, sso.url)
   return (
     <Stack>
+      <Problem check={check} meanwhile="Until then, some people or all of them cannot come in." />
       <Description>
         People sign in through the SSO of your company. The server of this Wica chose it when it
         started, so it changes there, not here.

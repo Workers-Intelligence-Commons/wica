@@ -18,6 +18,7 @@ import { inProcessWake } from '../../src/platform/process.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { smtpSender } from '../../src/platform/smtp.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
+import type { InstancePlatform } from '../../src/platform/settings.ts'
 import { createInstanceSettings } from '../../src/settings/settings.ts'
 import { fakeSmtp } from '../email/fake-smtp.ts'
 import { s3Server } from '../files/s3-server.ts'
@@ -56,6 +57,8 @@ async function start(
     ownFolder?: boolean
     /** People come in through this SSO. */
     sso?: Site
+    /** What the platform sees of who sent a request. */
+    visitors?: InstancePlatform['visitors']
   } = {},
 ) {
   const shared = options.beside ?? (await share())
@@ -88,6 +91,7 @@ async function start(
       email,
       trialMs: 1000,
       server: options.server ?? 'one',
+      ...(options.visitors ? { visitors: options.visitors } : {}),
     },
     wake: inProcessWake(),
     upgradeWebSocket,
@@ -176,7 +180,7 @@ test('only an administrator of the instance reads or changes a setting', async (
   const routes = t.wica.app.routes.filter(
     ({ path, method }) => path.startsWith(SETTINGS) && method !== 'ALL',
   )
-  expect(routes.length).toBe(26)
+  expect(routes.length).toBe(29)
   for (const { method, path } of routes) {
     const answer = await bob(method, path.replace(/:\w+/u, 'x'), method === 'GET' ? undefined : {})
     expect([method, path, answer.status]).toEqual([method, path, 403])
@@ -737,4 +741,49 @@ test('an administrator sets the claim by which the SSO names the people of the d
   await ada('POST', '/api/admin/instance/settings/scim/token', {})
   await ada('PUT', '/api/admin/instance/settings/scim/groups', { groups: [] })
   expect((await read()).claim).toBe('oid')
+})
+
+test('the proxy in front of Wica is set once it says who the administrator is, and removed', async () => {
+  // It writes the address of the visitor in one header.
+  const t = await start({
+    visitors: async (_request, proxy) => ({
+      address: proxy?.header === 'x-real-ip' && proxy.count === 1 ? '198.51.100.4' : null,
+      through: '172.20.0.1',
+    }),
+  })
+  const seen = async () => (await t.ada('GET', SETTINGS)).body.visitors
+  expect(await seen()).toEqual({ proxy: null, address: null, through: '172.20.0.1' })
+  const real = { header: 'X-Real-IP', from: '203.0.113.0/24, 2001:db8::/32' }
+  expect((await t.ada('POST', `${SETTINGS}/proxy/trial`, real)).body).toEqual({
+    address: '198.51.100.4',
+  })
+  // What tells nothing of the person who asks is refused, and changes nothing.
+  for (const wrong of [{ header: 'X-Forwarded-For' }, { ...real, count: 2 }])
+    for (const [method, path] of [
+      ['PUT', 'proxy'],
+      ['POST', 'proxy/trial'],
+    ] as const) {
+      const refused = await t.ada(method, `${SETTINGS}/${path}`, wrong)
+      expect(refused.body.error).toBe('NotWorking')
+    }
+  for (const wrong of [
+    { header: 'two words' },
+    { header: 'x-wica-client-address' },
+    { ...real, count: 0 },
+    { ...real, from: 'proxy.example.org' },
+    { ...real, from: '1.2.3' },
+    { ...real, from: '203.0.113.0/33' },
+  ])
+    expect((await t.ada('PUT', `${SETTINGS}/proxy`, wrong)).body.error).toBe('InvalidRequest')
+  expect((await seen()).proxy).toBeNull()
+  const kept = { header: 'x-real-ip', count: 1, from: ['203.0.113.0/24', '2001:db8::/32'] }
+  expect((await t.ada('PUT', `${SETTINGS}/proxy`, real)).body.visitors.proxy).toEqual(kept)
+  expect((await t.ada('DELETE', `${SETTINGS}/proxy`)).body.visitors.proxy).toBeNull()
+})
+
+test('where the platform says who each visitor is, no proxy can be set', async () => {
+  const t = await start()
+  expect((await t.ada('GET', SETTINGS)).body.visitors).toBeNull()
+  const set = await t.ada('PUT', `${SETTINGS}/proxy`, { header: 'x-real-ip' })
+  expect(set.body.error).toBe('NotOffered')
 })

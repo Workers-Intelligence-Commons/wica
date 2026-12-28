@@ -2,6 +2,11 @@ import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose'
 import { ssoSignIn } from '../../src/auth/adapters/sso/sign-in.ts'
 import type { AuthStores, ScimSetting } from '../../src/auth/port.ts'
 import { pkceChallenge } from '../../src/auth/tokens.ts'
+import { lostAccess } from '../../src/auth/access.ts'
+import { sqliteOrgStore } from '../../src/orgs/adapters/sqlite/store.ts'
+import { ssoNotes } from '../../src/platform/sign-in.ts'
+import { sqliteSettingStore } from '../../src/settings/adapters/sqlite/store.ts'
+import { createInstanceSettings } from '../../src/settings/settings.ts'
 import { environmentMasterKey } from '../../src/secrets/adapters/environment/master-key.ts'
 import { createSecrets } from '../../src/secrets/secrets.ts'
 import { sqliteSecretStore } from '../../src/secrets/adapters/sqlite/store.ts'
@@ -203,12 +208,20 @@ export const throughSso =
       wicaUrl,
       fetch: fetchFrom({ [new URL(url).host]: sso }),
       directory,
+      interfaceAddress: wicaUrl,
+      administrators: () =>
+        sqliteOrgStore(db, undefined, lostAccess(stores.people)).instanceAdmins(),
+      notes: ssoNotes(createInstanceSettings({ store: sqliteSettingStore(db), now })),
     })
 
-/** Comes in as `who` through the SSO, in `browser`; the last answer of Wica. */
-export async function enterBySso(browser: Browser, wicaUrl: string, who: string) {
-  const started = await browser.fetch(new Request(`${wicaUrl}/auth/sso/start`))
-  const authorize = new URL(started.headers.get('location') ?? '')
+/**
+ * Comes in as `who` through the SSO, in `browser`; the last answer of Wica. `from` is where the
+ * browser starts, at Wica or already at the SSO.
+ */
+export async function enterBySso(browser: Browser, wicaUrl: string, who: string, from?: string) {
+  const start = new URL(from ?? `${wicaUrl}/auth/sso/start`)
+  const started = start.pathname === '/authorize' ? null : await browser.fetch(new Request(start))
+  const authorize = started === null ? start : new URL(started.headers.get('location') ?? '')
   authorize.searchParams.set('who', who)
   const back = await browser.fetch(new Request(authorize))
   return browser.fetch(new Request(back.headers.get('location') ?? ''))

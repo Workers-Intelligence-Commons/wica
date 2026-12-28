@@ -6,7 +6,7 @@
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Authenticator, Principal } from '../auth/port.ts'
 import type { ServiceEntry } from '../services/port.ts'
-import type { ServerSocket, StreamRights, SyncLog } from '../sync/port.ts'
+import type { ReaderCredential, ServerSocket, StreamRights, SyncLog } from '../sync/port.ts'
 
 /** The server side of one stream's socket, as the sync module serves it. */
 export type StreamConnection = { receive(text: string): void; closed(): void }
@@ -18,7 +18,7 @@ export interface StreamServer {
     viewer: Principal,
     stream: string,
     socket: ServerSocket,
-    credential?: () => Promise<boolean | null>,
+    credential?: ReaderCredential,
   ): StreamConnection
 }
 

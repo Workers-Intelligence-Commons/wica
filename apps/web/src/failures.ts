@@ -141,6 +141,8 @@ export function describe(failure: ClientFailure): string {
       return failure.reason ?? 'Too many wrong passwords were tried. Wait a few minutes.'
     case 'PasswordRefused':
       return failure.reason ?? 'Choose another password.'
+    case 'SsoUnreachable':
+      return 'The server that signs people in does not answer. Try again in a moment, or tell your administrator.'
     case 'LinkEnded':
       return 'This link was used already, or it is too old.'
     case 'OtherPerson':

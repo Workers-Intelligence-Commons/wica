@@ -2,6 +2,7 @@ import { sqliteFileStore } from '../files/adapters/sqlite/store.ts'
 import { sqliteSettingStore } from '../settings/adapters/sqlite/store.ts'
 import { sqliteNoteStore } from '../notes/adapters/sqlite/store.ts'
 import { lostAccess } from '../auth/access.ts'
+import { type AccessEnded, tellingEnds } from '../auth/ended.ts'
 import { sqliteAuthStores } from '../auth/adapters/sqlite/store.ts'
 import { sqliteConsentStore } from '../consent/adapters/sqlite/store.ts'
 import { sqliteHealthStore } from '../health/adapters/sqlite/store.ts'
@@ -28,9 +29,17 @@ import { sqliteSeenStore } from '../seen/adapters/sqlite/store.ts'
 import { sqliteShelfStore as shelfOf } from '../shelf/adapters/sqlite/store.ts'
 import type { AgentsStorage } from '../runtime.ts'
 
-/** The adapters of every storage port on SQLite, for D1, Durable Objects and the local server. */
-export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings = {}): WicaPorts {
-  const auth = sqliteAuthStores(db)
+/**
+ * The adapters of every storage port on SQLite, for D1, Durable Objects and the local server.
+ * `ended` hears whose access just ended, to close what it had opened.
+ */
+export function sqlitePorts(
+  db: SqliteDatabase,
+  settings: AuthorizationSettings = {},
+  ended?: AccessEnded,
+): WicaPorts {
+  const kept = sqliteAuthStores(db)
+  const auth = ended ? tellingEnds(kept, ended) : kept
   const orgs = sqliteOrgStore(db, undefined, lostAccess(auth.people))
   const access = accessStore(db)
   const authorization = wicaAuthorization(orgs, auth.people, access, settings)

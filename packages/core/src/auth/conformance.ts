@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test'
-import { ok } from '../result.ts'
+import { fail, ok, type Result } from '../result.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresAuthStores } from './adapters/postgres/store.ts'
 import { sqliteAuthStores } from './adapters/sqlite/store.ts'
 import {
   type AuthStores,
+  type Basis,
   GUEST_PROVIDER,
   type Passkey,
   type SignInProof,
@@ -48,6 +49,9 @@ async function guest(
   )
   await guests.create({ id, personId, secretHash: 's', at: since })
 }
+
+const fieldOf = (all: Result<readonly object[], { readonly _tag: string }>, field: string) =>
+  all.ok ? all.value.map((it) => (it as Record<string, unknown>)[field]) : 'failed'
 
 /** Runs the behavior the stores of `AuthStores` promise against every adapter of the port. */
 export function authStoresConformance(databases: ConformanceDatabases): void {
@@ -331,14 +335,8 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
             failure: { _tag: 'EmailTaken' },
           })
           expect(await people.get('p4')).toEqual({ ok: true, value: null })
-          expect(await people.setEmail('p1', 'ada@new.example')).toEqual({
-            ok: true,
-            value: undefined,
-          })
-          expect(await people.setEmail('p2', 'Ada@Example.org')).toEqual({
-            ok: true,
-            value: undefined,
-          })
+          expect(await people.setEmail('p1', 'ada@new.example')).toEqual(ok(true))
+          expect(await people.setEmail('p2', 'Ada@Example.org')).toEqual(ok(true))
           expect(await people.byEmail('ada@example.org')).toEqual({ ok: true, value: 'p2' })
           expect(await people.get('p2')).toMatchObject({ value: { email: 'ada@example.org' } })
         }),
@@ -393,7 +391,7 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           ]
           expect(await sessions.list('p1', at(10))).toEqual(ok([first, second]))
           expect(await sessions.list('p1', at(30))).toEqual(ok([]))
-          await sessions.closeAll('p1', 'h1')
+          await sessions.close('h2')
           expect(await sessions.list('p1', at(10))).toEqual(ok([first]))
           await sessions.open({
             ...second,
@@ -441,17 +439,6 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await apiKeys.revoke('p1', 'k1', at(3))).toEqual({ ok: true, value: false })
           expect(await apiKeys.find('th1', at(1))).toEqual({ ok: true, value: null })
           expect(await apiKeys.list('p1')).toEqual({ ok: true, value: [] })
-          await people.create({ id: 'p2', name: 'Bob', at: at(0) })
-          const key = { name: 'x', rights: ['wica'], createdAt: at(1), expiresAt: null }
-          for (const [id, personId] of [
-            ['k2', 'p1'],
-            ['k3', 'p1'],
-            ['k4', 'p2'],
-          ] as const)
-            await apiKeys.create({ ...key, id, personId, tokenHash: id })
-          expect(await apiKeys.revokeAll('p1', at(4))).toEqual(ok(undefined))
-          expect(await apiKeys.list('p1')).toEqual(ok([]))
-          expect(await apiKeys.find('k4', at(5))).toMatchObject({ value: { id: 'k4' } })
         }),
       )
 
@@ -578,6 +565,12 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
         expiresAt: at(10),
       }
       const grant = { clientId: 'c1', personId: 'p1', rights: ['wica'] }
+      const tokens = (key: string) => ({
+        accessHash: `a${key}`,
+        accessExpiresAt: at(15),
+        refreshHash: `r${key}`,
+        refreshExpiresAt: at(50),
+      })
 
       test(
         'registers a client and redeems an approved code once',
@@ -594,11 +587,14 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
             value: false,
           })
           expect(await oauth.pending('r1', at(1))).toEqual({ ok: true, value: null })
-          expect(await oauth.redeem('code', at(2))).toEqual({
-            ok: true,
-            value: { ...request, personId: 'p1' },
-          })
-          expect(await oauth.redeem('code', at(2))).toEqual({ ok: true, value: null })
+          expect(await oauth.approved('code', at(2))).toEqual(ok({ ...request, personId: 'p1' }))
+          const both = await Promise.all(
+            ['1', '2'].map((key) => oauth.exchange('code', key, tokens(key), at(2))),
+          )
+          expect(both.map((it) => it.ok && it.value).filter(Boolean)).toEqual([grant])
+          expect(await oauth.approved('code', at(2))).toEqual(ok(null))
+          const given = await Promise.all(['a1', 'a2'].map((hash) => oauth.access(hash, at(3))))
+          expect(given.map((it) => it.ok && it.value).filter(Boolean)).toEqual([grant])
         }),
       )
 
@@ -609,7 +605,8 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           await oauth.register(client)
           await oauth.request(request)
           await oauth.approve('r1', 'p1', 'code', at(1))
-          expect(await oauth.redeem('code', at(11))).toEqual({ ok: true, value: null })
+          expect(await oauth.approved('code', at(11))).toEqual(ok(null))
+          expect(await oauth.exchange('code', 'f', tokens('1'), at(11))).toEqual(ok(null))
           await oauth.request({ ...request, id: 'r2' })
           await oauth.deny('r2')
           expect(await oauth.approve('r2', 'p1', 'code2', at(1))).toEqual({
@@ -636,35 +633,15 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           await oauth.approve('r1', 'p1', 'code', at(1))
           await people.setDeactivated('p1', { at: at(1), by: 'sso' })
           expect(await oauth.access('a1', at(2))).toEqual(ok(null))
-          expect(await oauth.refresh('r1', at(2))).toEqual(ok({ kind: 'unknown' }))
-          expect(await oauth.redeem('code', at(2))).toEqual(ok(null))
+          expect(await oauth.refresh('r1', 'c1', tokens('2'), at(2))).toEqual(
+            ok({ kind: 'unknown' }),
+          )
+          expect(await oauth.exchange('code', 'f2', tokens('3'), at(2))).toEqual(ok(null))
           await people.setDeactivated('p1', null)
           expect(await oauth.access('a1', at(3))).toEqual(ok(grant))
-          expect(await oauth.refresh('r1', at(3))).toMatchObject({ value: { kind: 'rotated' } })
-        }),
-      )
-
-      test(
-        'ends everything a person gave the programs, codes not used yet included',
-        withStores(async ({ people, oauth }) => {
-          for (const id of ['p1', 'p2']) await people.create({ id, name: id, at: at(0) })
-          await oauth.register(client)
-          for (const personId of ['p1', 'p2'])
-            await oauth.issue({
-              family: personId,
-              grant: { ...grant, personId },
-              accessHash: `a ${personId}`,
-              accessExpiresAt: at(10),
-              refreshHash: `r ${personId}`,
-              refreshExpiresAt: at(50),
-            })
-          await oauth.request(request)
-          await oauth.approve('r1', 'p1', 'code', at(1))
-          expect(await oauth.signOutAll('p1')).toEqual(ok(undefined))
-          expect(await oauth.access('a p1', at(2))).toEqual(ok(null))
-          expect(await oauth.refresh('r p1', at(2))).toEqual(ok({ kind: 'unknown' }))
-          expect(await oauth.redeem('code', at(2))).toEqual(ok(null))
-          expect(await oauth.access('a p2', at(2))).toMatchObject({ value: { personId: 'p2' } })
+          expect(await oauth.refresh('r1', 'c1', tokens('2'), at(3))).toMatchObject({
+            value: { kind: 'rotated' },
+          })
         }),
       )
 
@@ -684,22 +661,24 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await oauth.access('a1', at(5))).toEqual({ ok: true, value: grant })
           expect(await oauth.access('a1', at(10))).toEqual({ ok: true, value: null })
           expect(await oauth.access('r1', at(5))).toEqual({ ok: true, value: null })
-          expect(await oauth.refresh('r1', at(5))).toEqual({
-            ok: true,
-            value: { kind: 'rotated', grant: { ...grant, family: 'f1' } },
-          })
+          // Another program that holds it gets nothing, and takes nothing from the first.
+          expect(await oauth.refresh('r1', 'c2', tokens('2'), at(5))).toEqual(
+            ok({ kind: 'unknown' }),
+          )
+          expect(await oauth.refresh('r1', 'c1', tokens('2'), at(5))).toEqual(
+            ok({ kind: 'rotated', grant }),
+          )
           expect(await oauth.access('a1', at(5))).toEqual({ ok: true, value: null })
-          await oauth.issue({
-            family: 'f1',
-            grant,
-            accessHash: 'a2',
-            accessExpiresAt: at(15),
-            refreshHash: 'r2',
-            refreshExpiresAt: at(50),
+          expect(await oauth.access('a2', at(5))).toEqual(ok(grant))
+          expect(await oauth.refresh('r1', 'c1', tokens('3'), at(6))).toEqual({
+            ok: true,
+            value: { kind: 'reused' },
           })
-          expect(await oauth.refresh('r1', at(6))).toEqual({ ok: true, value: { kind: 'reused' } })
           expect(await oauth.access('a2', at(6))).toEqual({ ok: true, value: null })
-          expect(await oauth.refresh('r2', at(6))).toEqual({ ok: true, value: { kind: 'unknown' } })
+          expect(await oauth.refresh('r2', 'c1', tokens('3'), at(6))).toEqual({
+            ok: true,
+            value: { kind: 'unknown' },
+          })
         }),
       )
 
@@ -716,10 +695,13 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
             refreshHash: 'r1',
             refreshExpiresAt: at(50),
           })
-          await oauth.revoke('r1')
+          expect(await oauth.revoke('r1')).toEqual(ok('p1'))
           expect(await oauth.access('a1', at(5))).toEqual({ ok: true, value: null })
-          expect(await oauth.refresh('r1', at(5))).toEqual({ ok: true, value: { kind: 'unknown' } })
-          expect(await oauth.revoke('nothing')).toEqual({ ok: true, value: undefined })
+          expect(await oauth.refresh('r1', 'c1', tokens('2'), at(5))).toEqual({
+            ok: true,
+            value: { kind: 'unknown' },
+          })
+          expect(await oauth.revoke('nothing')).toEqual(ok(null))
         }),
       )
 
@@ -755,9 +737,12 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
             ok: true,
             value: [{ clientId: 'c1', name: 'Editor', rights: ['agent.read', 'wica'] }],
           })
+          await oauth.request(request)
+          await oauth.approve('r1', 'p1', 'code', at(1))
           expect(await oauth.signOut('p1', 'c1')).toEqual({ ok: true, value: true })
+          expect(await oauth.approved('code', at(2))).toEqual(ok(null))
           expect(await oauth.access('f1-a', at(5))).toEqual({ ok: true, value: null })
-          expect(await oauth.refresh('f2-r', at(5))).toEqual({
+          expect(await oauth.refresh('f2-r', 'c1', tokens('2'), at(5))).toEqual({
             ok: true,
             value: { kind: 'unknown' },
           })
@@ -767,6 +752,225 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
             ok: true,
             value: { ...grant, personId: 'p2' },
           })
+        }),
+      )
+    })
+
+    describe(`what is made from an access on ${name}`, () => {
+      const client = {
+        id: 'c1',
+        name: 'Editor',
+        redirectUris: ['http://127.0.0.1/callback'],
+        secretHash: null,
+        createdAt: at(0),
+      }
+      const tokens = (key: string) => ({
+        accessHash: `a${key}`,
+        accessExpiresAt: at(20),
+        refreshHash: `r${key}`,
+        refreshExpiresAt: at(50),
+      })
+      const session = (tokenHash: string, passkeyId: string | null = null) => ({
+        tokenHash,
+        personId: 'p1',
+        signedInAt: at(0),
+        expiresAt: at(30),
+        passkeyId,
+      })
+      const theirs = { kind: 'session', tokenHash: 'theirs' } as const
+      const password = { personId: 'p1', address: 'ada@example.org', hash: 'h' }
+
+      /** Ada in two browsers, with a password, two passkeys, a program and a code. */
+      const twoIn = async (stores: AuthStores) => {
+        await stores.people.create({
+          id: 'p1',
+          name: 'Ada',
+          email: 'ada@example.org',
+          at: at(0),
+        })
+        await stores.passwords.set(password, at(0))
+        await stores.passkeys.add(passkey)
+        await stores.passkeys.add({ ...passkey, id: 'pk2' })
+        await stores.sessions.open(session('mine', 'pk'))
+        await stores.sessions.open(session('theirs', 'pk2'))
+        await stores.oauth.register(client)
+        const grant = { clientId: 'c1', personId: 'p1', rights: ['wica'] }
+        await stores.oauth.issue({ family: 'f', grant, ...tokens('1') })
+        for (const id of ['asked', 'agreed'])
+          await stores.oauth.request({
+            id,
+            clientId: 'c1',
+            redirectUri: 'http://127.0.0.1:4000/callback',
+            codeChallenge: 'challenge',
+            rights: ['wica'],
+            state: null,
+            expiresAt: at(10),
+          })
+        await stores.oauth.approve('agreed', 'p1', 'code', at(1))
+        await stores.proofs.keep({ ...proof, hash: 'enter' })
+        await stores.proofs.keep({ ...proof, hash: 'given', personId: 'p1' })
+      }
+
+      /** Everything one makes from what someone holds, each under a name of its own. */
+      const makers = (stores: AuthStores) => {
+        const key = {
+          id: 'k1',
+          personId: 'p1',
+          tokenHash: 'kh',
+          name: 'script',
+          rights: ['wica'],
+          createdAt: at(1),
+          expiresAt: null,
+        }
+        const enters = (from: Basis) => () =>
+          stores.sessions.open(session(`by ${from.kind}`, null), from)
+        return {
+          key: () => stores.apiKeys.create(key, theirs),
+          code: () => stores.oauth.approve('asked', 'p1', 'code2', at(1), theirs),
+          exchange: () => stores.oauth.exchange('code', 'g', tokens('2'), at(2)),
+          refresh: () => stores.oauth.refresh('r1', 'c1', tokens('3'), at(2)),
+          passkey: () => stores.passkeys.add({ ...passkey, id: 'pk3' }, theirs),
+          link: () =>
+            stores.proofs.keep(
+              { ...proof, hash: 'l2', personId: 'p1' },
+              { of: 'p1', basis: theirs },
+            ),
+          byPasskey: enters({ kind: 'passkey', id: 'pk2' }),
+          byLink: enters({ kind: 'link', hash: 'enter', now: at(2) }),
+        }
+      }
+
+      /** What still lets someone act or come in. */
+      const alive = async ({ sessions, apiKeys, oauth, passkeys, proofs }: AuthStores) => {
+        const found = {
+          sessions: (await sessions.list('p1', at(2))) as Result<{ tokenHash: string }[], never>,
+          keys: await apiKeys.list('p1'),
+          programs: await oauth.signedIn('p1', at(2)),
+          passkeys: await passkeys.list('p1'),
+        }
+        const codes = await Promise.all(['code', 'code2'].map((it) => oauth.approved(it, at(2))))
+        const links = await Promise.all(
+          ['enter', 'given', 'l2'].map((it) => proofs.read(it, ['enter'], at(2))),
+        )
+        return {
+          sessions: fieldOf(found.sessions, 'tokenHash'),
+          keys: fieldOf(found.keys, 'id'),
+          programs: fieldOf(found.programs, 'clientId'),
+          passkeys: fieldOf(found.passkeys, 'id'),
+          codes: codes.filter((it) => !it.ok || it.value !== null).length,
+          links: links.filter((it) => !it.ok || it.value !== null).length,
+        }
+      }
+      const endAll = ({ access }: AuthStores, keep: string | null = 'mine', otherWay = false) =>
+        access.endAll('p1', { keep, otherWay, at: at(2) })
+      const onlyMine = {
+        sessions: ['mine'],
+        keys: [],
+        programs: [],
+        passkeys: ['pk'],
+        codes: 0,
+        links: 0,
+      }
+
+      test(
+        'is made while that access holds',
+        withStores(async (stores) => {
+          await twoIn(stores)
+          for (const make of Object.values(makers(stores))) {
+            const made = await make()
+            expect(made.ok && Boolean(made.value)).toBe(true)
+          }
+          expect(await alive(stores)).toEqual({
+            sessions: ['by link', 'by passkey', 'mine', 'theirs'],
+            keys: ['k1'],
+            programs: ['c1'],
+            passkeys: ['pk', 'pk2', 'pk3'],
+            codes: 1,
+            links: 2,
+          })
+        }),
+      )
+
+      test(
+        'is not made once that access ended, and all of it ends at once',
+        withStores(async (stores) => {
+          await twoIn(stores)
+          expect(await endAll(stores)).toEqual(ok(undefined))
+          expect(await alive(stores)).toEqual(onlyMine)
+          for (const make of Object.values(makers(stores))) await make()
+          expect(await alive(stores)).toEqual(onlyMine)
+        }),
+      )
+
+      test(
+        'is wholly before or wholly after the end, when both come at once',
+        withStores(async (stores) => {
+          await twoIn(stores)
+          const asked = Object.values(makers(stores))
+          const half = asked.length / 2
+          const made = await Promise.all([
+            ...asked.slice(0, half).map((make) => make()),
+            endAll(stores),
+            ...asked.slice(half).map((make) => make()),
+          ])
+          expect(made.every((it) => it.ok)).toBe(true)
+          expect(await alive(stores)).toEqual(onlyMine)
+        }),
+      )
+
+      test(
+        'leaves the passkeys when nothing else would let the person in',
+        withStores(async (stores) => {
+          await twoIn(stores)
+          await stores.passwords.remove('p1', { otherWay: true })
+          await endAll(stores, null)
+          expect(await alive(stores)).toMatchObject({ sessions: [], passkeys: ['pk', 'pk2'] })
+          await endAll(stores, null, true)
+          expect(await alive(stores)).toMatchObject({ passkeys: [] })
+        }),
+      )
+
+      test(
+        'is refused to someone who has no access, whatever it is made from',
+        withStores(async (stores) => {
+          await twoIn(stores)
+          await stores.people.setDeactivated('p1', { at: at(1), by: 'sso' })
+          const { key, code, exchange, passkey: add, byPasskey } = makers(stores)
+          for (const make of [key, code, exchange, add, byPasskey])
+            expect(await make()).toMatchObject({
+              ok: true,
+              value: make === exchange ? null : false,
+            })
+          expect(await stores.sessions.open(session('new'))).toEqual(ok(false))
+          // Someone put out since then is not brought back by what was said before.
+          expect(await stores.people.setDeactivated('p1', null, at(0))).toEqual(ok(false))
+          expect(await stores.sessions.open(session('new'))).toEqual(ok(false))
+          expect(await stores.people.setDeactivated('p1', null, at(1))).toEqual(ok(true))
+          expect(await stores.sessions.open(session('new'))).toEqual(ok(true))
+        }),
+      )
+
+      test(
+        'a new password ends the sessions and links of the former one, and one set from them',
+        withStores(async (stores) => {
+          await twoIn(stores)
+          const { passwords, sessions, people } = stores
+          const mine = { kind: 'session', tokenHash: 'mine' } as const
+          const set = (hash: string, from: typeof mine | typeof theirs) =>
+            passwords.set({ ...password, hash }, at(2), { from, alone: true })
+          const both = await Promise.all([set('of mine', mine), set('of theirs', theirs)])
+          expect(both.map((it) => it.ok && it.value).toSorted()).toEqual([false, true])
+          expect(await alive(stores)).toMatchObject({ sessions: [], links: 0, keys: [] })
+          expect(await people.setEmail('p1', 'new@example.org', mine)).toEqual(ok(false))
+          const former = { kind: 'password', hash: 'h' } as const
+          expect(await sessions.open(session('late'), former)).toEqual(ok(false))
+          expect(
+            await passwords.set({ ...password, hash: 'newer' }, at(3), { from: former }),
+          ).toEqual(ok(false))
+          const kept = await passwords.of('p1')
+          const hash = (kept.ok && kept.value?.hash) || ''
+          expect(['of mine', 'of theirs']).toContain(hash)
+          expect(await sessions.open(session('late'), { kind: 'password', hash })).toEqual(ok(true))
         }),
       )
     })
@@ -931,7 +1135,11 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await tries.take('k', rate, at(1))).toEqual(ok(null))
           expect(await tries.take('k', rate, at(1))).toEqual(ok(at(2)))
           await tries.giveBack('k', rate)
+          // Reading what is left takes nothing.
+          for (let i = 0; i < 2; i++) expect(await tries.next('k', rate, at(1))).toEqual(ok(null))
           expect(await tries.take('k', rate, at(1))).toEqual(ok(null))
+          expect(await tries.next('k', rate, at(1))).toEqual(ok(at(2)))
+          expect(await tries.next('never', rate, at(1))).toEqual(ok(null))
           // What is full empties whole, and what is forgotten starts again.
           await tries.take('other', { atOnce: 1, everyMs: 300_000 }, at(0))
           await tries.forgetBefore(at(4))
@@ -1005,6 +1213,55 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           await people.link('p1', { provider: 'wica', subject: 'p1' }, at(1))
           const found = await people.unknownTo(sso.provider, at(5))
           expect(found.ok && found.value.map((it) => it.id)).toEqual(['p2', 'p1'])
+        }),
+      )
+
+      test(
+        'those an SSO took the access of are named with the others when asked',
+        withStores(async ({ people }) => {
+          for (const id of ['p1', 'p2', 'p3']) await people.create({ id, name: id, at: at(1) })
+          await people.setDeactivated('p2', { at: at(2), by: 'sso' })
+          await people.setDeactivated('p3', { at: at(2), by: 'scim' })
+          const found = await people.unknownTo(sso.provider, at(5), true)
+          expect(found.ok && found.value.map((it) => it.id)).toEqual(['p1', 'p2'])
+        }),
+      )
+
+      test(
+        'a link ties one identity to its person, once, and stays when the identity is taken',
+        withStores(async ({ people, proofs }) => {
+          for (const id of ['p1', 'p2']) await people.create({ id, name: id, at: at(1) })
+          await people.link('p2', { provider: sso.provider, subject: 'theirs' }, at(1))
+          const link = { hash: 'h', now: at(3) }
+          const make = (kind: 'tie' | 'enter', personId: string) =>
+            proofs.keep({
+              hash: 'h',
+              kind,
+              personId,
+              email: null,
+              expiresAt: at(9),
+            })
+          const mine = { provider: sso.provider, subject: 'mine' }
+          expect(await people.tie('p1', mine, link)).toEqual(ok(false))
+          await make('tie', 'p1')
+          await proofs.keep({
+            hash: 'other',
+            kind: 'tie',
+            personId: 'p1',
+            email: null,
+            expiresAt: at(9),
+          })
+          expect(await people.tie('p2', mine, link)).toEqual(ok(false))
+          expect(await people.tie('p1', mine, { ...link, now: at(9) })).toEqual(ok(false))
+          const taken = await people.tie('p1', { ...mine, subject: 'theirs' }, link)
+          expect(taken).toEqual(fail({ _tag: 'IdentityTaken', personId: 'p2' }))
+          expect(await people.tie('p1', mine, link)).toEqual(ok(true))
+          expect(await people.owner(mine)).toEqual(ok('p1'))
+          // Neither this link nor another one given for them opens the account to someone else.
+          for (const hash of ['h', 'other'])
+            expect(await people.tie('p1', { ...mine, subject: hash }, { ...link, hash })).toEqual(
+              ok(false),
+            )
         }),
       )
     })

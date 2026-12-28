@@ -3,7 +3,12 @@
 // company asks of people (ADR 0081).
 
 import type { AdminAccountView } from '@workers-intelligence-commons/wica-client'
-import { useResource, useWayIn, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import {
+  useAccount,
+  useResource,
+  useWayIn,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
 import { Badge, Button, Dialog } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -59,6 +64,7 @@ export function Accounts(props: {
   return (
     <Stack>
       <Description>Every account on this Wica, and who may create one.</Description>
+      <TurnedAway />
       <SignUp bySso={bySso} />
       <Heading level={3}>Accounts</Heading>
       <Loaded resource={accounts} label="Loading the accounts of this Wica">
@@ -78,12 +84,8 @@ export function Accounts(props: {
                       <WebText style={text.cue}>{account.name}</WebText>
                       {account.email === null ? null : <Aside>{account.email}</Aside>}
                       <Aside>Created on {dateText(account.createdAt)}</Aside>
-                      {account.signInBefore === null ? null : (
-                        <Aside>
-                          {account.email === null
-                            ? 'No confirmed address'
-                            : `Not signed in through ${ssoName} yet`}
-                        </Aside>
+                      {account.move === null ? null : (
+                        <Aside>Not signed in through {ssoName} yet</Aside>
                       )}
                       {ends === undefined ? null : (
                         <Aside>
@@ -123,7 +125,7 @@ export function Accounts(props: {
                         <Button
                           variant="quiet"
                           onClick={() => setLetIn(account)}
-                          label="Let them in"
+                          label={bySso ? 'Link to the SSO' : 'Let them in'}
                         />
                       ) : null}
                     </Row>
@@ -155,8 +157,29 @@ export function Accounts(props: {
         action="Give access back"
         question={`Give ${back.asked?.name ?? ''} access to this Wica again? They find everything they had. If they have no way to sign in, make them a link with “Let them in”.`}
       />
-      {letIn ? <LetIn account={letIn} onClose={() => setLetIn(null)} /> : null}
+      {letIn ? (
+        <LetIn
+          account={letIn}
+          own={letIn.id === props.self}
+          sso={bySso ? ssoName : null}
+          onClose={() => setLetIn(null)}
+        />
+      ) : null}
     </Stack>
+  )
+}
+
+/** What an administrator can do while strangers use up the emails that let new people in. */
+function TurnedAway() {
+  const account = useAccount()
+  if (account.state !== 'ready' || !account.value.turnedAwaySince) return null
+  return (
+    <P>
+      Wica sends new people a limited number of emails an hour, and on{' '}
+      {momentText(account.value.turnedAwaySince)} more were asked for. If you do not expect so many
+      people, turn off the creation of accounts by anyone below, and invite those you want: their
+      emails always leave. Otherwise it settles by itself.
+    </P>
   )
 }
 
@@ -165,24 +188,25 @@ function StillToCome(props: {
   readonly accounts: readonly AdminAccountView[]
   readonly sso: string
 }) {
-  const late = props.accounts.filter((account) => account.signInBefore !== null)
-  const before = late[0]?.signInBefore
-  if (before === null || before === undefined) return null
-  const lost = late.filter((account) => account.email === null)
+  const late = props.accounts.filter((account) => account.move !== null)
+  const { until } = late[0]?.move ?? {}
+  if (until === undefined) return null
+  const lost = late.filter((account) => account.move?.byAddress === false)
   return (
     <>
       <P>
         {late.length === 1
-          ? `${late[0]?.name} has not signed in through ${props.sso} yet, and has until ${dateText(before)}.`
-          : `${late.length} people have not signed in through ${props.sso} yet, and have until ${dateText(before)}.`}{' '}
-        After that day, their browsers, keys, programs and timers stop until they do. Nothing is
-        erased.
+          ? `${late[0]?.name} has not signed in through ${props.sso} yet`
+          : `${late.length} people have not signed in through ${props.sso} yet`}
+        {until === null
+          ? '. Nobody loses their access before an administrator came in that way: do it first, to see that it works.'
+          : `, and ${late.length === 1 ? 'has' : 'have'} until ${dateText(until)}. After that day, their browsers, keys, programs and timers stop until they do. Nothing is erased.`}
       </P>
       {lost.length === 0 ? null : (
         <P>
-          {props.sso} may not find the account of {listed(lost.map((it) => it.name))}, who confirmed
-          no address here. Set the server back to its former way in, have them confirm one in their
-          settings, then move again.
+          {props.sso} cannot find the account of {listed(lost.map((it) => it.name))} by an address
+          confirmed on both sides. Give {lost.length === 1 ? 'them' : 'each of them'} a link: opened
+          once, it ties their account to {props.sso}.
         </P>
       )}
     </>
@@ -206,7 +230,8 @@ function Unconfirmed(props: {
       <P>
         {listed(names)} {names.length === 1 && !own ? 'has' : 'have'} no confirmed address. An SSO
         finds the account of someone by that address, so confirm it first, in Settings under
-        Profile. This Wica has to send emails for that.
+        Profile, once this Wica sends emails. After the move, a link you make here also ties an
+        account to the SSO.
       </P>
     </Fold>
   )
@@ -216,9 +241,17 @@ const listed = (names: readonly string[]) =>
   new Intl.ListFormat('en', { type: 'conjunction' }).format(names)
 
 /** A link for someone who lost what lets them in, which the administrator gives them by hand. */
-function LetIn(props: { readonly account: AdminAccountView; readonly onClose: () => void }) {
+function LetIn(props: {
+  readonly account: AdminAccountView
+  /** It is the account of the person who reads. */
+  readonly own: boolean
+  /** The SSO people come in through, to which the link ties the account; `null` without one. */
+  readonly sso: string | null
+  readonly onClose: () => void
+}) {
   const client = useWicaClient()
-  const { account } = props
+  const { account, own, sso } = props
+  const name = own ? 'you' : account.name
   const [link, setLink] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const changes = useChanges()
@@ -228,14 +261,29 @@ function LetIn(props: { readonly account: AdminAccountView; readonly onClose: ()
     if (made !== null) setLink(made.url)
   }
   return (
-    <Dialog open onClose={props.onClose} title={`Let ${account.name} in again`} closeLabel="Close">
+    <Dialog
+      open
+      onClose={props.onClose}
+      title={sso === null ? `Let ${account.name} in again` : `Tie an account to ${sso}`}
+      closeLabel="Close"
+    >
       <View style={styles.window}>
         {link === null ? (
           <>
-            <P>
-              For someone who lost their password or their device: a link that brings them in, once,
-              within a day. Whoever opens it comes in as {account.name}, so give it to them alone.
-            </P>
+            {sso === null ? (
+              <P>
+                For someone who lost their password or their device: a link that brings them in,
+                once, within a day. Whoever opens it comes in as {account.name}, so give it to them
+                alone.
+              </P>
+            ) : (
+              <P>
+                For {name}, when {sso} does not find {own ? 'your' : 'their'} account: a link that
+                leads to {sso}, once, within a day. Whoever opens it and signs in there has the
+                account of {account.name} from then on, so{' '}
+                {own ? 'keep it to yourself' : 'give it to them alone'}.
+              </P>
+            )}
             <Failure>{changes.failure}</Failure>
             <Row>
               <Button
@@ -249,7 +297,12 @@ function LetIn(props: { readonly account: AdminAccountView; readonly onClose: ()
         ) : (
           <>
             <WebView role="status">
-              <P>Copy this link now and give it to {account.name}. Wica will not show it again.</P>
+              <P>
+                {own
+                  ? 'Copy this link now and open it in this browser.'
+                  : `Copy this link now and give it to ${account.name}.`}{' '}
+                Wica will not show it again.
+              </P>
             </WebView>
             <Ledger style={styles.link}>{link}</Ledger>
             <Row>

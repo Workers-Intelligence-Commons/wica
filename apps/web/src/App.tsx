@@ -32,6 +32,7 @@ import { FollowNotifications } from './notifications/Follow.tsx'
 import { followLeaving, leave, replicas } from './forget.ts'
 import { FrameContext } from './pages.tsx'
 import { MovedLine } from './shell/MovedLine.tsx'
+import { TurnedAwayLine } from './shell/TurnedAwayLine.tsx'
 import { useAddressBook } from './shell/addresses.ts'
 import { PageTitle, RoomTitle } from './shell/title.tsx'
 import { type Notice as NoticeValue, NoticesProvider, useNotice } from './notices.tsx'
@@ -216,6 +217,15 @@ function Session(props: { readonly page: ReactNode }) {
     return <Guest route={route} />
   }
 
+  // Someone already in who comes in through the SSO and fails still learns why.
+  if (route.page === 'sign-in' && route.error !== null)
+    return (
+      <>
+        <PageTitle route={route} />
+        <SignIn error={route.error} onSignedIn={signedIn(route)} />
+      </>
+    )
+
   const { name } = session.session
   const signOut = () => void leave(client)
   return (
@@ -379,7 +389,12 @@ function SignedIn(props: {
         />
       }
       beside={withRooms(route)}
-      standing={<MovedLine />}
+      standing={
+        <>
+          <MovedLine />
+          <TurnedAwayLine />
+        </>
+      }
     >
       <RoomTitle route={route} />
       <ReadyMarkdown />

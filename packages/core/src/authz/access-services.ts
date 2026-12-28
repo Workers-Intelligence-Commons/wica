@@ -4,8 +4,8 @@
 // change.
 
 import type { OrgStore, Visibility } from '../orgs/port.ts'
-import type { PeopleStore } from '../auth/port.ts'
-import type { Result } from '../result.ts'
+import type { PeopleStore, Principal } from '../auth/port.ts'
+import { ok, type Result } from '../result.ts'
 import {
   idOf,
   type Input,
@@ -23,6 +23,7 @@ import {
   type AccessStore,
   type AccessTo,
   type Action,
+  asPerson,
   type Resource,
   SHARED_KINDS,
   type SharedKind,
@@ -49,6 +50,10 @@ export type AccessServicesOptions = {
   ) => Promise<Result<SharedThing | null, { readonly _tag: string }>>
   /** Called once who a thing is shared with changed, so that it holds at once. */
   readonly changed: (kind: SharedKind, id: string) => Promise<void>
+  /** Whether what a caller acts with still holds; absent, it always does. */
+  readonly stillHolds?: (
+    principal: Principal,
+  ) => Promise<Result<boolean, { readonly _tag: string }>>
   readonly now: () => Date
 }
 
@@ -132,6 +137,11 @@ type Named = { readonly kind: SharedKind; readonly id: string; readonly thing: S
 /** Whether the call only gives up what is shared with its own caller, who then needs no right. */
 const leaves = ({ principal }: ServiceCall, to: AccessTo) =>
   to.kind === 'person' && to.personId === principal.personId
+
+const same = (a: AccessTo, b: AccessTo) => {
+  const [one, other] = [toView(a), toView(b)]
+  return one.kind === other.kind && one.id === other.id
+}
 
 const accessView = ({ to, level, givenBy, givenAt }: Access) => ({
   with: toView(to),
@@ -232,6 +242,46 @@ export function accessServices(options: AccessServicesOptions): readonly Service
     const found = await (to !== null && leaves(call, to) ? named : shareable)(call, input)
     if (found instanceof Refusal) return found
     return to === null ? new Refusal('InvalidRequest') : { ...found, to }
+  }
+
+  /**
+   * Takes back what those of `from` gave when they may no longer say who the thing is shared with,
+   * then what the ones they gave it to had given, until nothing made from their access is left. Each
+   * change calls it once written, so of a change and of the end of its author's own access,
+   * whichever comes last sees the other. What an administrator who left had given stays: they gave
+   * it for the owner, not from an access.
+   */
+  async function endWhatTheyGave(
+    { kind, id }: Named,
+    from: readonly AccessTo[],
+  ): Promise<Refusal | null> {
+    let roots = from
+    while (roots.length > 0) {
+      const found = await options.thingOf(kind, id)
+      if (!found.ok) return unavailable()
+      const given = await access.of(kind, id)
+      if (!given.ok) return unavailable()
+      if (found.value === null) return null
+      const many = roots.some((root) => root.kind !== 'person')
+      const lost = new Set<string>()
+      for (const giver of new Set(given.value.flatMap(({ givenBy }) => givenBy ?? []))) {
+        if (!many && !roots.some((it) => it.kind === 'person' && it.personId === giver)) continue
+        const may = await rights.may(asPerson(giver), 'access.manage', found.value.resource)
+        if (may === null) return unavailable()
+        if (!may) lost.add(giver)
+      }
+      const left = given.value.filter(({ givenBy }) => givenBy !== null && lost.has(givenBy))
+      for (const { to } of left) if (!(await access.take(kind, id, to)).ok) return unavailable()
+      roots = left.filter(({ level }) => level === 'manage').map(({ to }) => to)
+    }
+    return null
+  }
+
+  /** `to`, when it may say now who the thing is shared with, so that what it gave ends with that. */
+  async function managing({ kind, id }: Named, to: AccessTo): Promise<readonly AccessTo[] | null> {
+    const given = await access.of(kind, id)
+    if (!given.ok) return null
+    return given.value.some((it) => it.level === 'manage' && same(it.to, to)) ? [to] : []
   }
 
   return [
@@ -338,6 +388,8 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         const change = await giving(call, input)
         if (change instanceof Refusal) return change
         const { kind, id, thing, to, level } = change
+        const before = await managing(change, to)
+        if (before === null) return unavailable()
         const given = await access.give(
           kind,
           id,
@@ -346,8 +398,18 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         )
         if (!given.ok)
           return given.failure._tag === 'NotFound' ? new Refusal('NotFound') : unavailable()
+        // What the caller acts with may have ended since it was asked.
+        const holds = (await options.stillHolds?.(call.principal)) ?? ok(true)
+        if (!holds.ok || !holds.value) await access.take(kind, id, to)
+        const author = { kind: 'person', personId: call.person } as const
+        const left = await endWhatTheyGave(change, [...before, author])
         await options.changed(kind, id)
-        return null
+        if (!holds.ok) return unavailable()
+        if (!holds.value) return new Refusal('Unauthenticated')
+        if (left) return left
+        const kept = await access.of(kind, id)
+        if (!kept.ok) return unavailable()
+        return kept.value.some((it) => same(it.to, to)) ? null : new Refusal('Forbidden')
       },
     },
     {
@@ -358,7 +420,7 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         return found instanceof Refusal ? found : null
       },
       description:
-        'Stop sharing a thing with a person, an organization or everyone, at once. The person also uses it to leave what someone shares with them.',
+        'Stop sharing a thing with a person, an organization or everyone, at once, and with those they shared it with. The person also uses it to leave what someone shares with them.',
       input: object({ thing: THING, with: WITH }, ['thing', 'with']),
       async says(call, input) {
         const change = await taking(call, input)
@@ -367,15 +429,19 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         const who = leaves(call, to) ? 'you' : await nameOf(to)
         return who instanceof Refusal
           ? who
-          : `Stop sharing ${WORDS[kind]} ${quoted(thing.name)} with ${who}.`
+          : `Stop sharing ${WORDS[kind]} ${quoted(thing.name)} with ${who}, and with whoever got it from ${leaves(call, to) ? 'you' : 'them'}.`
       },
       async run(call, input) {
         const change = await taking(call, input)
         if (change instanceof Refusal) return change
         const { kind, id, to } = change
+        const before = await managing(change, to)
+        if (before === null) return unavailable()
         const taken = await access.take(kind, id, to)
         if (!taken.ok) return unavailable()
+        const left = await endWhatTheyGave(change, before)
         await options.changed(kind, id)
+        if (left) return left
         return taken.value ? null : new Refusal('NotFound')
       },
     },

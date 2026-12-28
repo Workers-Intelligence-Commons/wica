@@ -262,6 +262,28 @@ for (const [composition, compose] of Object.entries(composed))
         ])
       })
 
+      test('ends for everyone who got it from someone whose access is taken away', async () => {
+        const withDora = { with: { kind: 'person', id: 'dora' } }
+        const opens = async (person: Person) =>
+          (await as(person, 'GET', `/api/conversations/${t.agent}`)).status
+        for (const end of [
+          () => as('ada', 'DELETE', access(), withBob),
+          () => as('ada', 'PUT', access(), { ...withBob, level: 'use' }),
+          () => as('bob', 'DELETE', access(), withBob),
+        ]) {
+          await share('manage')
+          await as('bob', 'PUT', access(), { ...withDora, level: 'see' })
+          expect(await opens('dora')).toBe(200)
+          await end()
+          expect(await opens('dora')).toBe(404)
+        }
+        // What the owner gave stays.
+        await share('manage')
+        await as('ada', 'PUT', access(), { ...withDora, level: 'see' })
+        await as('ada', 'DELETE', access(), withBob)
+        expect(await opens('dora')).toBe(200)
+      })
+
       test('is shared with an organization by its admins, each member at the level', async () => {
         const acme = { with: { kind: 'organization', id: 'acme' }, level: 'see' }
         expect((await as('ada', 'PUT', access(), acme)).status).toBe(204)

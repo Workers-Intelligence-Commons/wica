@@ -54,6 +54,17 @@ async function startD1() {
   return { d1, tables: listed.results.map((row: { name: string }) => row.name) }
 }
 
+/** A new SQLite database as the migrations leave it, which each test opens a copy of. */
+let migratedSqlite: Uint8Array | undefined
+
+function migrated(): Uint8Array {
+  const client = new Database(':memory:')
+  migrateSqlite(drizzleSqlite(client), { migrationsFolder: migrations('sqlite') })
+  const copy = client.serialize()
+  client.close()
+  return copy
+}
+
 /** Fresh databases, migrated like a new server: PGlite for Postgres, bun:sqlite and D1 for SQLite. */
 export const databases: ConformanceDatabases = {
   async postgres() {
@@ -63,9 +74,8 @@ export const databases: ConformanceDatabases = {
     return { db, close: () => client.close() }
   },
   async sqlite() {
-    const client = new Database(':memory:')
+    const client = Database.deserialize((migratedSqlite ??= migrated()))
     const db = drizzleSqlite(client)
-    migrateSqlite(db, { migrationsFolder: migrations('sqlite') })
     client.run('PRAGMA foreign_keys = ON')
     return { db, close: async () => client.close() }
   },

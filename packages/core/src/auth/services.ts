@@ -29,9 +29,9 @@ import {
   untilOf,
   WithSecret,
 } from '../services/port.ts'
-import type { Agents } from '../agents/port.ts'
+import type { Agents, ChannelTarget } from '../agents/port.ts'
 import type { Clock } from './authenticator.ts'
-import { ALL_RIGHTS, type AuthStores, clientName, type SignIn, within } from './port.ts'
+import { ALL_RIGHTS, type AuthStores, basisOf, clientName, type SignIn, within } from './port.ts'
 import type { PermissionStore } from '../permissions/port.ts'
 import { programNamed as programIn } from '../services/port.ts'
 import { answerProgram, maySendOrWake } from './programs.ts'
@@ -40,7 +40,7 @@ import { hashToken, PREFIX, randomToken } from './tokens.ts'
 export type AuthServicesOptions = {
   readonly stores: Pick<
     AuthStores,
-    'people' | 'apiKeys' | 'oauth' | 'passwords' | 'passkeys' | 'sessions' | 'proofs'
+    'access' | 'people' | 'apiKeys' | 'oauth' | 'passwords' | 'passkeys' | 'sessions'
   >
   /** How people come in; `null` on a Wica of one person. */
   readonly signIn: Pick<SignIn, 'way' | 'view'> | null
@@ -49,10 +49,7 @@ export type AuthServicesOptions = {
   /** What each program may do without asking (ADR 0084). */
   readonly permissions: Pick<PermissionStore, 'set' | 'forget'>
   /** Where the notifications of the person go; absent where no agent lives. */
-  readonly notified?: Pick<
-    Agents,
-    'notificationSettings' | 'setNotificationSettings' | 'removeNotificationDevice'
-  >
+  readonly notified?: Pick<Agents, 'notificationSettings' | 'removeNotificationPlaces'>
 }
 
 const NAME_MAX = 100
@@ -221,40 +218,16 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
   }
   /** Ends the notifications of the person everywhere but at `endpoint` and their own address. */
   const quiet = async (person: string, endpoint: string | null): Promise<Refusal | null> => {
-    const places = await placesOf(person)
-    if (places instanceof Refusal) return places
-    const others = places.filter((it) => it.channel !== 'web-push' || it.endpoint !== endpoint)
+    const found = await stores.people.get(person)
+    if (!found.ok) return unavailable()
+    const own = found.value?.email
     const { notified } = options
-    if (others.length === 0 || !notified) return null
-    for (const it of others)
-      if (it.channel === 'web-push') {
-        const removed = await notified.removeNotificationDevice(person, it.endpoint)
-        if (!removed.ok) return unavailable()
-      }
-    const kept = await notified.notificationSettings(person)
-    if (!kept.ok) return unavailable()
-    const set = await notified.setNotificationSettings(
-      person,
-      {
-        quietHours: kept.value.quietHours,
-        targets: kept.value.targets.filter(
-          (it) =>
-            !others.some(
-              (other) =>
-                (other.channel === 'email' &&
-                  it.channel === 'email' &&
-                  other.address === it.address) ||
-                (other.channel === 'ntfy' &&
-                  it.channel === 'ntfy' &&
-                  other.server === it.server &&
-                  other.topic === it.topic),
-            ),
-        ),
-        // Nothing new is set, so no address waits for a link.
-      },
-      () => '',
-    )
-    return set.ok ? null : unavailable()
+    if (!notified) return null
+    const stays = (it: ChannelTarget) =>
+      (it.channel === 'web-push' && it.endpoint === endpoint) ||
+      (it.channel === 'email' && it.address.toLowerCase() === own)
+    const removed = await notified.removeNotificationPlaces(person, (it) => !stays(it))
+    return removed.ok ? null : unavailable()
   }
   /** What lets a person in is theirs to set only where Wica itself lets people in (ADR 0081). */
   const waysIn: readonly Service[] = [
@@ -352,21 +325,12 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         const { person } = call
         const otherWay = await linkLetsIn(person)
         if (otherWay === null) return unavailable()
-        const steps = [
-          // Links and challenges first: one of them would let someone in again.
-          () => stores.proofs.forgetOf(person),
-          () => stores.apiKeys.revokeAll(person, now()),
-          () => stores.oauth.signOutAll(person),
-          () => stores.sessions.closeAll(person, others.session),
-          ...(others.passkeysStay
-            ? []
-            : others.passkeys.map(
-                ({ id }) =>
-                  () =>
-                    stores.passkeys.remove(person, id, { otherWay }),
-              )),
-        ]
-        for (const step of steps) if (!(await step()).ok) return unavailable()
+        const ended = await stores.access.endAll(person, {
+          keep: others.session ?? null,
+          otherWay,
+          at: now(),
+        })
+        if (!ended.ok) return unavailable()
         const quieted = await quiet(
           person,
           typeof input.endpoint === 'string' ? input.endpoint : null,
@@ -456,12 +420,12 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
           createdAt: now(),
           expiresAt: until,
         }
-        const created = await stores.apiKeys.create({
-          ...key,
-          personId: person,
-          tokenHash: await hashToken(token),
-        })
+        const created = await stores.apiKeys.create(
+          { ...key, personId: person, tokenHash: await hashToken(token) },
+          basisOf(principal),
+        )
         if (!created.ok) return unavailable()
+        if (!created.value) return new Refusal('Unauthenticated')
         if (answer !== undefined) {
           const kept = await answerProgram(
             options.permissions,

@@ -919,9 +919,10 @@ export interface AgentStore {
   ): Promise<Result<Check | null, StorageUnavailable>>
 
   notificationSettings(personId: string): Promise<Result<NotificationSettings, StorageUnavailable>>
+  /** Changes them in one step: `change` gets what they are when it is written. */
   setNotificationSettings(
     personId: string,
-    settings: NotificationSettings,
+    change: NotificationSettings | ((current: NotificationSettings) => NotificationSettings),
   ): Promise<Result<void, StorageUnavailable>>
   /** Keeps a notification to send at its `until`. One kept already under its `id` stays as it is. */
   holdNotification(notification: KeptNotification): Promise<Result<void, StorageUnavailable>>
@@ -1000,6 +1001,9 @@ export interface Embeddings {
   ): Promise<Result<readonly (readonly number[])[], EmbeddingsFailure>>
 }
 
+/** Whether what asks for a change still has access, asked once the change is written. */
+export type StillHolds = () => Promise<Result<boolean, StorageUnavailable>>
+
 export type AgentFailure =
   | StorageUnavailable
   | UnknownConversation
@@ -1032,6 +1036,8 @@ export type AgentFailure =
   | { readonly _tag: 'NotInTrash'; readonly conversationId: string }
   /** Another agent of the same person has this name, case and surrounding spaces ignored. */
   | { readonly _tag: 'NameTaken'; readonly name: string }
+  /** What asked for it lost its access meanwhile, so nothing of it stays. */
+  | { readonly _tag: 'Unauthenticated' }
   /** None of the person's browsers has this address. */
   | { readonly _tag: 'UnknownDevice' }
   /** Wica has no such thing, such as a notification channel it does not send on. */
@@ -1621,17 +1627,24 @@ export interface Agents {
   notificationKey(): Promise<Result<string, AgentFailure>>
   /**
    * Turns the notifications of a browser on, in place of `replaces`, the address the same browser
-   * had before; fails with `NotOffered` where Wica sends none to browsers.
+   * had before; fails with `NotOffered` where Wica sends none to browsers, and with `Unauthenticated`
+   * when `still` says no once it is on, which turns it off again.
    */
   addNotificationDevice(
     personId: string,
     device: Pick<PushTarget, 'endpoint' | 'keys' | 'name'> & { readonly replaces?: string },
+    still?: StillHolds,
   ): Promise<Result<void, AgentFailure>>
   /** Turns a browser of the person off or on again; an unknown one fails with `UnknownDevice`. */
   turnNotificationDevice(
     personId: string,
     endpoint: string,
     on: boolean,
+  ): Promise<Result<void, AgentFailure>>
+  /** Removes the places `gone` names, in one step. */
+  removeNotificationPlaces(
+    personId: string,
+    gone: (place: ChannelTarget) => boolean,
   ): Promise<Result<void, AgentFailure>>
   /** Removes a browser of the person; one already gone is no failure. */
   removeNotificationDevice(personId: string, endpoint: string): Promise<Result<void, AgentFailure>>
@@ -1645,12 +1658,14 @@ export interface Agents {
   /**
    * Keeps `settings`; fails with `NotOffered` when a target is on a channel Wica lacks. A new
    * target on a channel that confirms waits for the link `confirmLink` makes of a fresh secret,
-   * sent to it; a target already confirmed stays so.
+   * sent to it; a target already confirmed stays so. Fails with `Unauthenticated` when `still` says no
+   * once they are kept, which removes the places it added.
    */
   setNotificationSettings(
     personId: string,
     settings: GivenNotificationSettings,
     confirmLink: (token: string) => string,
+    still?: StillHolds,
   ): Promise<Result<void, AgentFailure>>
   /**
    * Confirms the person's target that waits for `token`, and answers its address; fails with

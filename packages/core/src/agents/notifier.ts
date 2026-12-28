@@ -123,16 +123,16 @@ export function createNotifier(deps: {
     endpoint: string,
     change: ((target: PushTarget) => PushTarget) | null,
   ) {
-    const settings = await store.notificationSettings(personId)
-    if (!settings.ok) return
-    const targets = settings.value.targets.flatMap((target) =>
-      target.channel !== 'web-push' || target.endpoint !== endpoint
-        ? [target]
-        : change === null
-          ? []
-          : [change(target)],
-    )
-    await store.setNotificationSettings(personId, { ...settings.value, targets })
+    await store.setNotificationSettings(personId, (settings) => ({
+      ...settings,
+      targets: settings.targets.flatMap((target) =>
+        target.channel !== 'web-push' || target.endpoint !== endpoint
+          ? [target]
+          : change === null
+            ? []
+            : [change(target)],
+      ),
+    }))
   }
 
   /** A browser whose subscription ended receives nothing any more: it leaves the list. */
@@ -296,7 +296,10 @@ export function createNotifier(deps: {
         const before = Date.parse(settings.value.testedAt ?? '')
         if (at.getTime() - before < TEST_EVERY_MS) return fail({ _tag: 'TestedJustNow' })
         const testedAt = at.toISOString()
-        const kept = await store.setNotificationSettings(personId, { ...settings.value, testedAt })
+        const kept = await store.setNotificationSettings(personId, (current) => ({
+          ...current,
+          testedAt,
+        }))
         if (!kept.ok) return kept
         return await inTurn(personId, async () => {
           const sent = await sentTo(personId)

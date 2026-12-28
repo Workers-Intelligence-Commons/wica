@@ -41,6 +41,8 @@ export const DEFAULT_SETTINGS: Settings = {
     left: [],
   },
   scim: null,
+  sso: null,
+  proxy: null,
 }
 
 const NAMES = Object.keys(DEFAULT_SETTINGS) as SettingName[]

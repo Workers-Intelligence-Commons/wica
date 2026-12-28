@@ -128,6 +128,7 @@ const ENDS: Readonly<Record<string, string>> = {
   remove_notification_device: 'the device is turned on again',
   remove_passkey: 'the person makes another one',
   remove_password: 'the person sets another one',
+  remove_proxy: 'the administrator sets the proxy again',
   remove_scim: 'the administrator sets the directory again',
   sign_out_connector_account: 'the person signs in again',
   update_connector: 'a new address signs the accounts out, and the person signs in again',

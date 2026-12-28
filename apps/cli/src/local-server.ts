@@ -39,6 +39,7 @@ import { withEndpointLinks } from '@workers-intelligence-commons/wica-core/platf
 import {
   inProcessLinks,
   inProcessWake,
+  accessEndedOn,
 } from '@workers-intelligence-commons/wica-core/platform/process'
 import {
   sqliteAgentsStorage,
@@ -231,7 +232,7 @@ export type LocalServer = {
 export function localServer(options: LocalServerOptions): LocalServer {
   const now = options.now ?? (() => new Date())
   const wake = inProcessWake()
-  const ports = sqlitePorts(options.db)
+  const ports = sqlitePorts(options.db, {}, accessEndedOn(wake))
   const sockets = inProcessLinks()
   const secrets = options.masterKey
     ? createSecrets({ store: ports.secrets, masterKey: options.masterKey, now })

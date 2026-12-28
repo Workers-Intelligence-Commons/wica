@@ -9,6 +9,7 @@ import { knownTo } from '../../src/agents/shown.ts'
 import type { Instance } from '../../src/consent/port.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
+import { accessEndedOn } from '../../src/platform/access.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { createFiles } from '../../src/files/files.ts'
 import { ok } from '../../src/result.ts'
@@ -101,6 +102,7 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
   const stored = sqlitePorts(
     db,
     guestDailyMessages === undefined ? {} : { guestDailyMessages: () => guestDailyMessages },
+    accessEndedOn(wake),
   )
   const ports = extras.authorization
     ? { ...stored, authorization: extras.authorization(stored.authorization) }

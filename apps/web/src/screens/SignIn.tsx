@@ -3,7 +3,12 @@
 // the command line opens the interface already signed in (ADR 0003).
 
 import type { ClientResult, WayInView } from '@workers-intelligence-commons/wica-client'
-import { useWayIn, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import {
+  useAccount,
+  useSession,
+  useWayIn,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
 import {
   Button,
   CurrentPasswordField,
@@ -16,7 +21,7 @@ import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { useBusy } from '../ui/busy.ts'
 import { describe, SIGN_UP_CLOSED } from '../failures.ts'
-import { OutButton } from '../Link.tsx'
+import { LinkButton, OutButton } from '../Link.tsx'
 import {
   emailWrong,
   Form,
@@ -59,9 +64,13 @@ const SIGN_IN_ERRORS: Record<string, string> = {
   StorageUnavailable: 'Wica could not do this right now. Try again in a moment.',
   PersonDeactivated:
     'This account has no access to this Wica any more. Ask an administrator of this Wica.',
-  SignUpClosed: SIGN_UP_CLOSED,
+  SignUpClosed: `${SIGN_UP_CLOSED} If you already used this Wica, your account is still there: ask for the link that ties it to you.`,
   NotInDirectory:
     'Your company did not tell this Wica who you are, so it cannot let you in. Ask an administrator of this Wica.',
+  LinkEnded:
+    'The link that ties your account was used already, or is too old. Ask an administrator for a new one.',
+  OtherAccount:
+    'You already have another account on this Wica, so the link could not give you this one. If you do not need the other one, sign in, delete it in Settings under Your data, then open the link again.',
   // The session ended while the person was on a page of the settings.
   SessionEnded: 'You were signed out. Sign in again to continue.',
 }
@@ -79,9 +88,15 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
     <Standalone>
       <WicaMark height={56} />
       <Heading>
-        {way?.mode === 'single-person' ? 'Open Wica' : creating ? 'Create an account' : 'Sign in'}
+        {way?.mode === 'single-person'
+          ? 'Open Wica'
+          : creating
+            ? 'Create an account'
+            : props.error === 'NoAccountFound'
+              ? 'Are you new here?'
+              : 'Sign in'}
       </Heading>
-      {props.error ? (
+      {props.error === 'NoAccountFound' ? null : props.error ? (
         <Notice title={props.error === 'SessionEnded' ? 'sign in again' : 'the sign-in failed'}>
           {SIGN_IN_ERRORS[props.error] ?? 'The sign-in did not finish. Start it again.'}
         </Notice>
@@ -96,6 +111,8 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
           It has no sign-in: it opens signed in on the computer it runs on. On that computer, run{' '}
           <Ledger>wica</Ledger> and it opens this page for you.
         </Notice>
+      ) : way.way === 'sso' && props.error === 'NoAccountFound' ? (
+        <NoAccountFound sso={way.name} />
       ) : way.way === 'sso' ? (
         <>
           <P>You sign in with your usual account, on {way.name}. You then come back here.</P>
@@ -106,11 +123,57 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
               label={`Continue to ${way.name}`}
             />
           </Row>
+          {props.error ? <StillIn failed /> : null}
         </>
       ) : (
         <ByWica way={way} onSignedIn={props.onSignedIn} onCreating={setCreating} />
       )}
     </Standalone>
+  )
+}
+
+/**
+ * Someone the SSO let in, whom no account is tied to, while accounts from before are not tied yet:
+ * a second one would be empty, and look as if everything was lost.
+ */
+function NoAccountFound(props: { readonly sso: string }) {
+  const client = useWicaClient()
+  return (
+    <>
+      <P>
+        {props.sso} let you in, and this Wica found no account for you. If you already used this
+        Wica, your account is still there: ask an administrator for the link that ties it to{' '}
+        {props.sso}. A new account would be empty.
+      </P>
+      <Row>
+        <OutButton href={client.ssoNewAddress()} look="primary" label="I am new here" />
+        <OutButton href={client.ssoAddress()} look="quiet" label="Try again" />
+      </Row>
+      <StillIn failed={false} />
+    </>
+  )
+}
+
+/** The way back of someone still signed in here, and for an administrator the one to what is wrong. */
+function StillIn(props: { readonly failed: boolean }) {
+  const session = useSession()
+  return session.state === 'ready' && session.session.kind === 'person' ? (
+    <WayBack failed={props.failed} />
+  ) : null
+}
+function WayBack({ failed }: { readonly failed: boolean }) {
+  const account = useAccount()
+  return (
+    <Row>
+      {failed && account.state === 'ready' && account.value.administrator ? (
+        <LinkButton
+          look="ink"
+          to={{ page: 'settings', place: { group: 'wica', section: 'sign-in' } }}
+          label="See what is wrong"
+        />
+      ) : null}
+      <LinkButton look="quiet" to={{ page: 'home' }} label="Go back to Wica" />
+    </Row>
   )
 }
 
@@ -222,11 +285,11 @@ type FormProps = {
 function useAttempt() {
   const busy = useBusy()
   const [failure, setFailure] = useState<string | null>(null)
-  const run = (attempt: () => ClientResult<unknown>, then: () => void) =>
+  const run = <A,>(attempt: () => ClientResult<A>, then: (value: A) => void) =>
     busy.run('form', async () => {
       setFailure(null)
       const result = await attempt()
-      if (result.ok) then()
+      if (result.ok) then(result.value)
       else setFailure(describe(result.failure))
     })
   return { busy, failure, run }
@@ -266,6 +329,7 @@ function LinkForm(props: FormProps & { readonly onPassword: () => void }) {
   const client = useWicaClient()
   const { busy, failure, run } = useAttempt()
   const [sentTo, setSentTo] = useState<string | null>(null)
+  const [crowded, setCrowded] = useState(false)
   const fields = useFields()
   useFirstField(fields.box, props.leads && sentTo === null, 'link')
   const send = () => {
@@ -273,7 +337,10 @@ function LinkForm(props: FormProps & { readonly onPassword: () => void }) {
     const address = props.email.trim()
     void run(
       () => client.sendLink(address),
-      () => setSentTo(address),
+      ({ busy: many }) => {
+        setCrowded(many)
+        setSentTo(address)
+      },
     )
   }
   if (sentTo !== null)
@@ -283,12 +350,18 @@ function LinkForm(props: FormProps & { readonly onPassword: () => void }) {
           <Heading level={2}>Look at your emails</Heading>
           <P>
             If {sentTo} can come in here, a link is on its way to it. Open it on the device you want
-            to use: it brings you in. It works once, for 30 minutes.
+            to use: it brings you in, once. The email says how long it works.
           </P>
           <P>
-            Nothing after a minute? Look among the junk mail, check the address, or ask an
-            administrator of this Wica.
+            Nothing after a minute? Look among the junk mail, check the address, or use the link of
+            the last email you had from this Wica. An administrator can help you too.
           </P>
+          {crowded ? (
+            <P>
+              Many people are asking for a link at this moment, so an email may not leave. If none
+              comes, ask again in a quarter of an hour.
+            </P>
+          ) : null}
         </View>
         <Failure>{failure}</Failure>
         <Row>

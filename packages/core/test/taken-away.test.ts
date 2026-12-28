@@ -225,3 +225,61 @@ test('a message that waits its turn is never answered once its author lost the a
   await t.wica.agents.drain(agent)
   expect(asked.filter((request) => request.includes('And mine'))).toEqual([])
 })
+
+test('what someone shares at the very moment their access is taken away is not shared', async () => {
+  const { db, close } = await peopled.sqlite()
+  closing.push(close)
+  const ports = sqlitePorts(db)
+  const at = new Date()
+  await ports.auth.people.create({ id: 'dora', name: 'dora', at })
+  await ports.skills.create({
+    id: 's1',
+    name: 'letters',
+    description: 'Writes letters.',
+    body: 'Write them down.',
+    placement: { owner: { kind: 'person', personId: 'ada' }, visibility: { level: 'private' } },
+    createdBy: 'ada',
+    createdAt: at,
+    updatedAt: at,
+  } as never)
+  const bob = { kind: 'person', personId: 'bob' } as const
+  const giving = { to: bob, level: 'manage', givenBy: 'ada', givenAt: at } as const
+  const { give, take } = ports.access
+  /** Bob gives Dora the skill, while Ada takes it away from him just before or after it is written. */
+  for (const moment of ['before', 'after'] as const) {
+    expect(await give('skill', 's1', giving)).toMatchObject({ ok: true })
+    const wica = assembleWica({
+      ports: {
+        ...ports,
+        access: {
+          ...ports.access,
+          async give(...asked) {
+            if (moment === 'before') await take('skill', 's1', bob)
+            const given = await give(...asked)
+            if (moment === 'after') await take('skill', 's1', bob)
+            return given
+          },
+        },
+      },
+      agentsStorage: sqliteAgentsStorage(db),
+      files: memoryFiles(),
+      wake: inProcessWake(),
+      upgradeWebSocket,
+      auth: { mode: { kind: 'sign-in', signIn: closed } },
+      now: () => new Date(),
+      defaultModel: { id: 'scripted', port: scriptedModel(() => reply('ok')) },
+      quotas: { kind: 'none' },
+    })
+    const answer = await wica.app.request('http://localhost/api/access/skill/s1', {
+      method: 'PUT',
+      headers: {
+        ...(await arrive(ports.auth, 'bob')),
+        'content-type': 'application/json',
+        origin: 'http://localhost',
+      },
+      body: JSON.stringify({ with: { kind: 'person', id: 'dora' }, level: 'manage' }),
+    })
+    expect(answer.status).toBe(403)
+    expect(await ports.access.of('skill', 's1')).toEqual({ ok: true, value: [] })
+  }
+})

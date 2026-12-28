@@ -27,7 +27,7 @@ export type AdminOptions = {
    * How people come in, through which an admin makes a link for someone while Wica sends no email;
    * `null` on a Wica of one person.
    */
-  readonly signIn: Pick<SignIn, 'view' | 'linkFor' | 'awaited'> | null
+  readonly signIn: Pick<SignIn, 'view' | 'linkFor' | 'awaited' | 'ties'> | null
   /** Erases an account an administrator deletes; absent, the route answers `NotOffered`. */
   readonly erasure?: Erasure
 }

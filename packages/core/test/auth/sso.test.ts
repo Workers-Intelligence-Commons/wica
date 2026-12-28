@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test'
 import { blindWith } from '../../src/auth/blind.ts'
 import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
 import { wicaSignIn } from '../../src/auth/adapters/wica/sign-in.ts'
-import { signInConformance } from '../../src/auth/conformance.ts'
+import { type Browser, signInConformance } from '../../src/auth/conformance.ts'
 import type { ScimSetting } from '../../src/auth/port.ts'
 import type { SqliteDatabase } from '../../src/storage.ts'
 import { enterBySso, fakeSso, type Known, throughSso } from './fake-sso.ts'
@@ -14,6 +14,8 @@ import { hashToken } from '../../src/auth/tokens.ts'
 import { sqliteAuthStores } from '../../src/auth/adapters/sqlite/store.ts'
 
 const HOUR = 60 * 60_000
+/** Where someone goes who said that they are new. */
+const NEW = `${WICA}/auth/sso/start?new=1`
 
 async function open(
   options: { signUp?: 'open' | 'invitation'; db?: SqliteDatabase; scim?: ScimSetting } = {},
@@ -25,8 +27,8 @@ async function open(
   const t = await testWica(throughSso(sso, WICA, undefined, directory), now, options)
   const browser = () => browserOf({ 'wica.test': t.fetch, 'sso.test': sso })
   /** Comes in in a new browser; who the browser then is, and where Wica left it. */
-  const enter = async (who: string, tab = browser()) => {
-    const last = await enterBySso(tab, WICA, who)
+  const enter = async (who: string, tab = browser(), start?: string) => {
+    const last = await enterBySso(tab, WICA, who, start)
     return { tab, id: await t.wica.personOf(tab), to: last.headers.get('location') ?? '' }
   }
   const recheck = async () => expect(await t.signIn?.tend()).toEqual({ ok: true, value: undefined })
@@ -168,7 +170,7 @@ describe('a server that goes from Wica itself to an SSO', () => {
     const t = await moved()
     const eve = async (who: Known) => {
       t.sso.people.eve = who
-      return (await t.enter('eve')).id
+      return (await t.enter('eve', undefined, NEW)).id
     }
     // An address the SSO did not confirm.
     const first = await eve({ sub: 'eve-1', email: 'ada@example.org', email_verified: false })
@@ -180,7 +182,7 @@ describe('a server that goes from Wica itself to an SSO', () => {
     expect((await t.person(second)).email).toBeNull()
     // Bob's address changed at the SSO before he came: he is new, and his account opens to nobody.
     t.sso.people.bob = { sub: 'sub-bob', email: 'bob@new.example', email_verified: true }
-    expect((await t.enter('bob')).id?.startsWith('old-')).toBe(false)
+    expect((await t.enter('bob', undefined, NEW)).id?.startsWith('old-')).toBe(false)
   })
 
   test('the same subject at another provider is someone else', async () => {
@@ -298,7 +300,16 @@ describe('whether people still have access', () => {
 })
 
 const DAY = 24 * HOUR
-/** A server where Ada confirmed her address and Cy did not, which then moves to the SSO. */
+const post = (tab: Browser, path: string, token: string) =>
+  tab.fetch(
+    new Request(`${WICA}/auth/sso/${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+    }),
+  )
+
+/** A server where Ada and Dee confirmed their address and Cy did not, which then moves to the SSO. */
 const movedToSso = async (scim?: ScimSetting) => {
   const { db } = await databases.sqlite()
   const stores = sqliteAuthStores(db)
@@ -315,54 +326,216 @@ const movedToSso = async (scim?: ScimSetting) => {
       expiresAt: new Date('2027-12-01T10:00:00Z'),
     })
   const t = await open({ db, ...(scim ? { scim } : {}) })
+  await t.orgs.setInstanceAdmin('ada', true)
+  t.sso.people.dee = known('dee')
   const reached = async (personId: string) => {
     const headers = { cookie: `wica_session=${personId}` }
     return (await t.fetch(new Request(`${WICA}/auth/session`, { headers }))).status
   }
-  const waited = async () => {
+  const awaited = async () => {
     const found = await t.signIn?.awaited?.()
-    return found?.ok ? found.value.people.map((it) => it.id) : null
+    if (!found?.ok) throw new Error('unread')
+    return found.value
   }
-  return { ...t, reached, waited }
+  const waited = async () => (await awaited()).people.map((it) => it.id)
+  /** The token of a link that ties the account of `personId`. */
+  const link = async (personId: string) => {
+    const made = await t.signIn?.linkFor?.(personId)
+    if (!made?.ok || made.value === null) throw new Error('no link')
+    return new URL(made.value.url).hash.slice(1)
+  }
+  /** Opens the link, then signs in at the SSO as `who`; who the browser then is. */
+  const follow = async (token: string, who: string, tab = t.browser()) => {
+    const answer = await post(tab, 'link', token)
+    if (!answer.ok) return { status: answer.status, id: null, to: '' }
+    const { to } = (await answer.json()) as { to: string }
+    return { status: 200, ...(await t.enter(who, tab, to)) }
+  }
+  return { ...t, reached, awaited, waited, link, follow }
 }
+const known = (who: string): Known => ({ ...unconfirmed(who), email_verified: true })
+/** Someone the SSO says an address of, without saying that it confirmed it. */
+const unconfirmed = (who: string): Known => ({
+  sub: `sub-${who}`,
+  name: who,
+  email: `${who}@example.org`,
+})
 
 describe('after a Wica moved to an SSO', () => {
-  test('people have two weeks to come in through it once, then lose their access until they do', async () => {
+  test('people have two weeks from the day an administrator came in, then lose their access until they come', async () => {
     const t = await movedToSso()
     await t.recheck()
     expect(await t.waited()).toEqual(['ada', 'cy', 'dee'])
+    expect((await t.awaited()).until).toBeNull()
     t.later(13 * DAY)
     expect((await t.enter('ada')).id).toBe('ada')
     expect(await t.waited()).toEqual(['cy', 'dee'])
     await t.recheck()
-    expect([await t.reached('ada'), await t.reached('cy')]).toEqual([200, 200])
-    t.later(DAY)
+    t.later(13 * DAY)
     await t.recheck()
-    expect([await t.reached('ada'), await t.reached('cy')]).toEqual([200, 401])
+    expect([await t.reached('ada'), await t.reached('cy')]).toEqual([200, 200])
+    t.later(2 * DAY)
+    // Ada has to come in again meanwhile, as she would each day.
+    await t.recheck()
+    expect(await t.reached('cy')).toBe(401)
     expect(await t.person('cy')).toMatchObject({ deactivatedBy: 'sso' })
     // Whoever comes later finds everything again, and whoever is new is not waited for.
-    t.sso.people.dee = {
-      sub: 'sub-dee',
-      name: 'Dee',
-      email: 'dee@example.org',
-      email_verified: true,
-    }
     expect((await t.enter('dee')).id).toBe('dee')
-    await t.enter('bob')
+    await t.enter('bob', undefined, NEW)
     expect(await t.waited()).toEqual([])
   })
 
-  test('nobody is cut while the SSO does not answer; those of a directory are, like the others', async () => {
-    const t = await movedToSso({ tokenHash: 'x', groups: {} })
+  test('nobody is cut before an administrator came in, however long it takes', async () => {
+    const t = await movedToSso()
+    t.sso.does.refusesClient = true
     await t.recheck()
-    expect(await t.waited()).toEqual(['ada', 'cy', 'dee'])
-    t.sso.does.down = true
+    expect((await t.enter('ada')).id).toBeNull()
+    t.later(60 * DAY)
+    await t.recheck()
+    // Dee is nobody's administrator: that she can come in does not show that Ada can.
+    t.sso.does.refusesClient = false
+    expect((await t.enter('dee')).id).toBe('dee')
+    await t.recheck()
     t.later(20 * DAY)
     await t.recheck()
-    expect(await t.reached('cy')).toBe(200)
-    t.sso.does.down = false
-    t.later(60_000)
+    expect([await t.reached('ada'), await t.reached('cy')]).toEqual([200, 200])
+  })
+
+  test('nobody is cut while the SSO refuses Wica or does not answer; those of a directory are, like the others', async () => {
+    const t = await movedToSso({ tokenHash: 'x', groups: {} })
+    await t.enter('ada')
+    await t.recheck()
+    t.later(20 * DAY)
+    for (const wrong of ['down', 'refusesClient'] as const) {
+      t.sso.does[wrong] = true
+      await t.recheck()
+      expect(await t.reached('cy')).toBe(200)
+      t.sso.does[wrong] = false
+      t.later(60_000)
+    }
     await t.recheck()
     expect([await t.reached('cy'), await t.reached('dee')]).toEqual([401, 401])
   })
+
+  test('the administrators read why nobody comes in, in words they can act on', async () => {
+    const t = await movedToSso()
+    const why = async () => (await t.signIn?.trouble?.()) ?? null
+    expect(await why()).toBeNull()
+    t.sso.does.refusesClient = true
+    await t.enter('ada')
+    expect(await why()).toContain('WICA_SSO_CLIENT_SECRET')
+    t.sso.does.refusesClient = false
+    expect(await why()).toBeNull()
+    t.sso.does.down = true
+    expect(await why()).toContain('WICA_SSO_URL')
+    t.sso.does.down = false
+    t.later(60_000)
+    expect(await why()).toBeNull()
+    // An answer that proves nothing shows only when someone comes.
+    t.sso.does.claims = { aud: 'other' }
+    await t.enter('ada')
+    expect(await why()).toContain(`${WICA}/auth/sso/callback`)
+    t.sso.does.claims = {}
+    t.sso.people.dee = unconfirmed('dee')
+    expect((await t.enter('dee')).to).toContain('error=NoAccountFound')
+    expect(await why()).toContain('email_verified')
+    expect((await t.awaited()).byAddress).toBe(false)
+    expect((await t.enter('ada')).id).toBe('ada')
+    expect(await why()).toBeNull()
+  })
+
+  test('a stranger writes nothing of their own on the page of the administrators', async () => {
+    const t = await movedToSso()
+    t.sso.does.back = (to) => {
+      to.searchParams.delete('code')
+      to.searchParams.set('error', 'Call +33 1 23 45 67 89 at once')
+    }
+    await t.enter('eve')
+    expect(await t.signIn?.trouble?.()).toContain('no reason')
+    expect(await t.signIn?.trouble?.()).not.toContain('Call')
+  })
+})
+
+describe('a link that ties an account to the SSO', () => {
+  test('gives the account to whoever comes in with it, once, and from then on', async () => {
+    const t = await movedToSso()
+    t.sso.people.cy = unconfirmed('cy')
+    const token = await t.link('cy')
+    const read = await post(t.browser(), 'link/read', token)
+    expect(await read.json()).toEqual({ kind: 'tie', email: null, name: 'Cy' })
+    expect((await t.follow(token, 'cy')).id).toBe('cy')
+    expect((await t.enter('cy')).id).toBe('cy')
+    expect(await t.waited()).toEqual(['ada', 'dee'])
+    expect((await t.follow(token, 'dee')).status).toBe(404)
+  })
+
+  test('works for the administrator, whose coming in then counts', async () => {
+    const t = await movedToSso()
+    t.sso.people.ada = unconfirmed('ada')
+    expect((await t.enter('ada')).id).toBeNull()
+    expect((await t.follow(await t.link('ada'), 'ada')).id).toBe('ada')
+    expect((await t.awaited()).until).not.toBeNull()
+  })
+
+  test('gives back the access the SSO took for not coming, never the one its directory took', async () => {
+    const t = await movedToSso()
+    t.sso.people.cy = unconfirmed('cy')
+    await t.enter('ada')
+    await t.recheck()
+    t.later(20 * DAY)
+    await t.recheck()
+    expect(await t.reached('cy')).toBe(401)
+    expect((await t.awaited()).cut.map((it) => it.id)).toEqual(['cy', 'dee'])
+    expect((await t.follow(await t.link('cy'), 'cy')).id).toBe('cy')
+    const token = await t.link('dee')
+    await t.stores.people.setDeactivated('dee', { at: new Date(), by: 'scim' })
+    expect((await t.follow(token, 'dee')).id).toBeNull()
+  })
+
+  test('stays whole when the sign-in fails, and when that person has another account', async () => {
+    const t = await movedToSso()
+    t.sso.people.cy = unconfirmed('cy')
+    const token = await t.link('cy')
+    t.sso.does.claims = { aud: 'other' }
+    expect((await t.follow(token, 'cy')).id).toBeNull()
+    t.sso.does.claims = {}
+    await t.enter('dee')
+    const other = await t.follow(token, 'dee')
+    expect([other.id, other.to]).toEqual([null, '/sign-in?error=OtherAccount'])
+    expect((await t.follow(token, 'cy')).id).toBe('cy')
+  })
+
+  test('serves until it is too old, and lets nobody in without the SSO', async () => {
+    const t = await movedToSso()
+    const token = await t.link('cy')
+    const plain = await t
+      .browser()
+      .fetch(
+        new Request(`${WICA}/auth/sso/link`, { method: 'POST', body: JSON.stringify({ token }) }),
+      )
+    expect(plain.status).toBe(400)
+    const tab = t.browser()
+    await post(tab, 'link', token)
+    expect(await t.wica.personOf(tab)).toBeNull()
+    t.later(DAY)
+    expect((await t.follow(token, 'cy')).status).toBe(404)
+  })
+})
+
+test('someone the SSO opens no account to is told before a second one is made', async () => {
+  const t = await movedToSso()
+  t.sso.people.cy = unconfirmed('cy')
+  const first = await t.enter('cy')
+  expect([first.id, first.to]).toEqual([null, '/sign-in?error=NoAccountFound'])
+  // They say that they are new.
+  const { id } = await t.enter('cy', undefined, NEW)
+  expect(id).not.toBeNull()
+  expect(['ada', 'cy', 'dee']).not.toContain(id ?? '')
+  expect((await t.enter('cy')).id).toBe(id)
+  // Once every account from before is tied, there is nothing to tell.
+  await t.enter('ada')
+  await t.enter('dee')
+  t.sso.people.gus = unconfirmed('gus')
+  await t.follow(await t.link('cy'), 'gus')
+  expect((await t.enter('bob')).id).not.toBeNull()
 })

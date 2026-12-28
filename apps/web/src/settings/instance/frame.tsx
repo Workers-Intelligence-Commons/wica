@@ -126,9 +126,13 @@ export function SettingForm(props: {
   readonly onDone: () => Promise<void>
   /** Absent where nothing is set yet, and the form is all there is. */
   readonly onCancel?: (() => void) | undefined
+  /** What the fields hold: what was wrong with it is said until it changes. */
+  readonly typed?: string
   readonly children: ReactNode
 }) {
   const changes = useChanges(props.onDone)
+  const { setFailure } = changes
+  useEffect(() => setFailure(null), [props.typed, setFailure])
   const notice = useNotice()
   // A form a button opened takes the focus; the one a section opens with leaves it.
   const box = useFocusFirstField(props.onCancel !== undefined)

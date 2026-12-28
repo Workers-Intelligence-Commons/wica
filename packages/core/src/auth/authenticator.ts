@@ -1,9 +1,10 @@
-import { ok, type Result } from '../result.ts'
+import { fail, ok, type Result } from '../result.ts'
 import { clearCookie, GUEST_COOKIE, readCookie, SESSION_COOKIE, setCookie } from './cookies.ts'
 import {
   ALL_RIGHTS,
   type Authenticator,
   type AuthStores,
+  type Basis,
   type Credential,
   type Principal,
   type Session,
@@ -55,25 +56,33 @@ export async function sessionOf(
   return ok({ ...found.value, tokenHash })
 }
 
-type OpenedWith = { readonly lastsMs?: number; readonly passkeyId?: string | null }
+type OpenedWith = {
+  readonly lastsMs?: number
+  readonly passkeyId?: string | null
+  readonly from?: Basis | null
+}
 
-/** Opens a session for the person and returns its cookie. */
+/** Opens a session for the person, while what they came in with holds, and returns its cookie. */
 export async function openSession(
   stores: AuthStores,
   request: Request,
   personId: string,
   now: Date,
-  { lastsMs = SESSION_TTL_MS, passkeyId = null }: OpenedWith = {},
-): Promise<Result<string, StorageFailure>> {
+  { lastsMs = SESSION_TTL_MS, passkeyId = null, from = null }: OpenedWith = {},
+): Promise<Result<string, StorageFailure | { readonly _tag: 'ProofEnded' }>> {
   const token = randomToken(PREFIX.session)
-  const opened = await stores.sessions.open({
-    tokenHash: await hashToken(token),
-    personId,
-    signedInAt: now,
-    expiresAt: new Date(now.getTime() + lastsMs),
-    passkeyId,
-  })
+  const opened = await stores.sessions.open(
+    {
+      tokenHash: await hashToken(token),
+      personId,
+      signedInAt: now,
+      expiresAt: new Date(now.getTime() + lastsMs),
+      passkeyId,
+    },
+    from,
+  )
   if (!opened.ok) return opened
+  if (!opened.value) return fail({ _tag: 'ProofEnded' })
   return ok(setCookie(request, SESSION_COOKIE, token, { maxAgeSeconds: lastsMs / 1000 }))
 }
 

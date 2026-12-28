@@ -3,7 +3,7 @@
 // check emails open their links too.
 
 import type { LinkView } from '@workers-intelligence-commons/wica-client'
-import { useSession, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { useSession, useWayIn, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Skeleton, TextInput } from '@workers-intelligence-commons/components'
 import { useCallback, useEffect, useState } from 'react'
 import { describe } from '../failures.ts'
@@ -34,12 +34,16 @@ const YOUR_WAYS: Route = { page: 'settings', place: { group: 'you', section: 'si
 
 export function Enter() {
   const client = useWicaClient()
+  const way = useWayIn()
+  const bySso =
+    way.state === 'ready' ? way.value.mode === 'sign-in' && way.value.way === 'sso' : null
   const [read, setRead] = useState<Read>({ state: 'loading' })
   const look = useCallback(async () => {
+    if (bySso === null) return
     const token = decodeURIComponent(location.hash.slice(1))
     if (token === '') return setRead({ state: 'ended' })
     setRead({ state: 'loading' })
-    const link = await client.readLink(token)
+    const link = await (bySso ? client.readTie(token) : client.readLink(token))
     setRead(
       link.ok
         ? { state: 'ready', token, link: link.value }
@@ -47,7 +51,7 @@ export function Enter() {
           ? { state: 'ended' }
           : { state: 'failed', text: describe(link.failure) },
     )
-  }, [client])
+  }, [client, bySso])
   // Another link pasted in the same tab changes only what follows the `#`.
   useEffect(() => {
     void look()
@@ -69,13 +73,17 @@ export function Enter() {
         <>
           <Heading>This link no longer works</Heading>
           <P>
-            It was used already, it is too old, or a newer change replaced it. Ask for a new one on
-            the sign-in page.
+            It was used already, it is too old, or a newer change replaced it.{' '}
+            {bySso
+              ? 'Ask an administrator of this Wica for a new one.'
+              : 'Ask for a new one on the sign-in page.'}
           </P>
           <Row>
             <LinkButton look="primary" to={SIGN_IN} label="Go to sign-in" />
           </Row>
         </>
+      ) : read.link.kind === 'tie' ? (
+        <Tie token={read.token} name={read.link.name ?? ''} onEnded={ended} />
       ) : read.link.kind === 'confirm' ? (
         <ConfirmAddress token={read.token} email={read.link.email ?? ''} onEnded={ended} />
       ) : (
@@ -147,6 +155,50 @@ function ComeIn(props: {
         />
       </Row>
     </Form>
+  )
+}
+
+/** Ties an account from before to whom the SSO says this person is, by going there once. */
+function Tie(props: {
+  readonly token: string
+  readonly name: string
+  readonly onEnded: () => void
+}) {
+  const client = useWicaClient()
+  const way = useWayIn()
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const sso =
+    way.state === 'ready' && way.value.mode === 'sign-in' && way.value.way === 'sso'
+      ? way.value.name
+      : ''
+  const go = async () => {
+    if (busy) return
+    setBusy(true)
+    setFailure(null)
+    const next = await client.followTie(props.token)
+    if (next.ok) return location.assign(next.value.to)
+    setBusy(false)
+    if (next.failure._tag === 'LinkEnded') return props.onEnded()
+    setFailure(describe(next.failure))
+  }
+  return (
+    <>
+      <Heading>{`Welcome back, ${props.name}`}</Heading>
+      <P>
+        This Wica now lets people in through {sso}. Sign in there with your own account: it opens
+        your account here from then on, with everything you had.
+      </P>
+      <Failure>{failure}</Failure>
+      <Row>
+        <Button
+          variant="primary"
+          busy={busy}
+          onClick={() => void go()}
+          label={`Continue to ${sso}`}
+        />
+      </Row>
+    </>
   )
 }
 

@@ -92,3 +92,18 @@ test('answers EmailUnavailable to wrong credentials and to a server that does no
   const unreachable = await gone.send(email)
   expect(unreachable.ok ? null : unreachable.failure._tag).toBe('EmailUnavailable')
 })
+
+test('leaves no connection open behind an email, since a server takes only so many', async () => {
+  const server = await fakeSmtp({ security: 'none' })
+  const sending = () =>
+    smtpSender({
+      host: server.host,
+      port: server.port,
+      security: 'none',
+      from: 'wica@example.org',
+    }).send(email)
+  for (let i = 0; i < 10; i++) expect(await sending()).toEqual({ ok: true, value: undefined })
+  await Bun.sleep(50)
+  expect(server.open()).toBe(0)
+  await server.close()
+})

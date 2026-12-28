@@ -28,6 +28,8 @@ export function signInContext(
       if (person.value === null || person.value.deactivatedAt !== null)
         return fail({ _tag: 'PersonDeactivated' })
       const at = now()
+      const opened = await openSession(stores, request, personId, at, how)
+      if (!opened.ok) return opened
       // The browser's earlier session, if any, ends: it now signs in someone else, or anew.
       const previous = await sessionOf(stores, request, at)
       if (previous.ok && previous.value !== null)
@@ -35,7 +37,7 @@ export function signInContext(
       // The key of someone who became this account opens nothing more.
       const forgotten = await stores.guests.delete(personId)
       if (!forgotten.ok) return forgotten
-      return openSession(stores, request, personId, at, how)
+      return opened
     },
     async join(request, account, identity) {
       const guest = await guestOf(stores, request)
@@ -54,10 +56,9 @@ export function signInContext(
     async session(request) {
       const found = await sessionOf(stores, request, now())
       if (!found.ok || found.value === null) return found as Result<null, StorageFailure>
-      const { tokenHash: _, ...session } = found.value
-      const person = await stores.people.get(session.personId)
+      const person = await stores.people.get(found.value.personId)
       if (!person.ok) return person
-      return ok(person.value?.deactivatedAt === null ? session : null)
+      return ok(person.value?.deactivatedAt === null ? found.value : null)
     },
     async admits(address) {
       if (orgs) {

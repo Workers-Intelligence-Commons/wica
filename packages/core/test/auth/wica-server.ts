@@ -6,7 +6,7 @@ import type { ApiError } from '@workers-intelligence-commons/wica-client/api'
 import { blindWith } from '../../src/auth/blind.ts'
 import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
 import { wicaSignIn } from '../../src/auth/adapters/wica/sign-in.ts'
-import type { PasswordHasher } from '../../src/auth/port.ts'
+import type { PasswordHasher, SignIn } from '../../src/auth/port.ts'
 import type { Email } from '../../src/email/port.ts'
 import { fail, ok } from '../../src/result.ts'
 import { browserOf, testWica, WICA } from './harness.ts'
@@ -29,32 +29,46 @@ export async function open(
     emails?: boolean
     signUp?: 'open' | 'invitation'
     quick?: boolean
+    /** Checks the passwords in its own way. */
+    passwords?: PasswordHasher
     notified?: AuthServicesOptions['notified']
   } = {},
 ) {
   let at = new Date('2026-12-20T10:00:00Z').getTime()
   const sent: Email[] = []
-  const state = { emails: options.emails ?? true, down: false }
+  const state = {
+    emails: options.emails ?? true,
+    down: false,
+    /** How long an email takes to leave, in milliseconds. */
+    takes: 0,
+    leaving: 0,
+    /** The most emails that were leaving at the same moment. */
+    most: 0,
+  }
   const sender = {
     check: async () =>
       state.down ? fail({ _tag: 'EmailUnavailable', cause: 'down' } as const) : ok(undefined),
     send: async (email: Email) => {
       if (state.down) return fail({ _tag: 'EmailUnavailable', cause: 'down' } as const)
+      state.most = Math.max(state.most, ++state.leaving)
+      if (state.takes > 0) await Bun.sleep(state.takes)
+      state.leaving--
       sent.push(email)
       return ok(undefined)
     },
   }
   const now = () => new Date(at)
+  let signIn: SignIn | null = null
   const t = await testWica(
     (stores) =>
-      wicaSignIn({
+      (signIn = wicaSignIn({
         stores,
         now,
         interfaceAddress: WICA,
         email: () => (state.emails ? (sender as never) : null),
-        passwords: options.quick ? QUICK : scryptPasswords,
+        passwords: options.passwords ?? (options.quick ? QUICK : scryptPasswords),
         blind: blindWith('test'),
-      }),
+      })),
     now,
     {
       ...(options.signUp ? { signUp: options.signUp } : {}),
@@ -111,6 +125,11 @@ export async function open(
     passkey,
     byPasskey,
     who: t.wica.personOf,
+    /** Since when newcomers got no email for want of any left, as the administrators read it. */
+    turnedAway: async () => {
+      const since = await signIn?.turnedAway?.()
+      return since?.ok ? since.value : undefined
+    },
     later: (ms: number) => void (at += ms),
   }
 }

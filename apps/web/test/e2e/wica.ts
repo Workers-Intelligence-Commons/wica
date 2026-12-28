@@ -26,10 +26,12 @@ import {
 import {
   inProcessLinks,
   inProcessWake,
+  accessEndedOn,
 } from '@workers-intelligence-commons/wica-core/platform/process'
 import { notificationChannels } from '@workers-intelligence-commons/wica-core/platform/notifications'
 import {
   createInstanceSettings,
+  type InstancePlatform,
   type Settings,
 } from '@workers-intelligence-commons/wica-core/platform/settings'
 import { smtpSender } from '@workers-intelligence-commons/wica-core/platform/smtp'
@@ -223,6 +225,8 @@ export async function startDemoWica(
     readonly emails?: (email: { readonly to: string; readonly text: string }) => void
     /** How people come in with `accounts`: Wica itself when absent, or an SSO on this computer. */
     readonly signIn?: SignInChoice
+    /** Who sent each request, as a server behind a proxy sees it; nothing is left to set when absent. */
+    readonly visitors?: InstancePlatform['visitors']
     /** Takes the line that gives the code of the first administrator, as a server's log does. */
     readonly announce?: (line: string) => void
     /** Wica's clock, the computer's when absent, such as one a test moves on. */
@@ -240,7 +244,8 @@ export async function startDemoWica(
   const db = drizzle(client)
   migrate(db, { migrationsFolder: migrations })
   client.run('PRAGMA foreign_keys = ON')
-  const ports = sqlitePorts(db)
+  const wake = inProcessWake()
+  const ports = sqlitePorts(db, {}, accessEndedOn(wake))
   // The single person administers Wica, so the members and roles can be tried.
   if (mode !== 'accounts') await ports.orgs.setInstanceAdmin('local', true)
   // The server listens first, so the accounts know Wica's address when they are made.
@@ -337,6 +342,8 @@ export async function startDemoWica(
       return setting && sender(setting)
     },
     directory: () => settings.current().scim,
+    orgs: ports.orgs,
+    settings,
   })
   if (options.announce) await announceSetupToken(ports.orgs, clock(), options.announce)
   // Assembled as every platform assembles it, so that a Wicamarade has here all it has there.
@@ -344,7 +351,7 @@ export async function startDemoWica(
     ports,
     agentsStorage: sqliteAgentsStorage(db),
     files: memoryFiles(),
-    wake: inProcessWake(),
+    wake,
     upgradeWebSocket,
     auth: {
       mode:
@@ -368,6 +375,12 @@ export async function startDemoWica(
     instance: {
       several: options.alone !== true,
       email: { kind: 'smtp', sender },
+      ...(options.visitors
+        ? {
+            visitors: (request, proxy = settings.current().proxy ?? undefined) =>
+              options.visitors!(request, proxy),
+          }
+        : {}),
     },
     machines: {
       links: machineLinks,

@@ -61,6 +61,8 @@ export type InstancePlatform = {
   readonly movedAtOnce?: number
   /** The name of this server, where each one may reach other places under the same name. */
   readonly server?: string
+  /** Who sent a request, where a proxy that Wica does not know may stand in front of it. */
+  readonly visitors?: NonNullable<SettingAdministration['visitors']>
   /** How long a service that is tried may stay silent. */
   readonly trialMs?: number
 }
@@ -258,6 +260,7 @@ export function liveInstance(options: {
         email: platform.email?.kind ?? null,
         linkedBilling: platform.linkedBilling !== undefined,
       },
+      visitors: platform.visitors ?? null,
       providers: everyOne.map(({ provider, logo }) => ({
         id: provider.id,
         name: provider.name,

@@ -82,6 +82,7 @@ import {
   readWakeLimit,
 } from './bodies.ts'
 import {
+  type StillHolds,
   type Maker,
   type AgentFailure,
   type Agents,
@@ -118,6 +119,8 @@ export type AgentServicesOptions = {
   readonly authorization: Authorization
   readonly orgs: Pick<OrgStore, 'viewer' | 'organization'>
   readonly agents: Agents
+  /** Whether what a caller acts with still holds; absent, it always does. */
+  readonly stillHolds?: (principal: Principal) => ReturnType<StillHolds>
   /** Whether a message's model is one its conversation's access reaches. */
   readonly models: Pick<ModelAccess, 'reaches'>
   readonly log: Pick<SyncLog, 'snapshot'>
@@ -294,6 +297,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   const { agents, authorization, log } = options
   const webhookPath = options.webhookPath ?? ((token) => `/agents/hooks/${token}`)
   const { denyOwn, may } = rightsOf(authorization, options.orgs)
+  const { stillHolds } = options
+  const stillOf = (principal: Principal) => stillHolds && (() => stillHolds(principal))
 
   /**
    * Who writes through a call: an agent, with the trust of what it acts on, or a program, under the
@@ -1794,18 +1799,20 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'renew_agent_webhook',
       kind: 'permission',
-      right: onAgent('agent.manage'),
+      // Whoever read the address keeps it, so only the owner makes one: someone who manages the
+      // agent may stop doing so (ADR 0082).
+      right: onAgent('conversation.erase'),
       makesSecret: true,
       description:
         'Give an agent a new address that wakes it, for an outside program to call; the old one stops working. The address is shown once, to the person alone.',
       input: object({ agent: AGENT }),
       async says({ principal }, input) {
-        const agent = await reachAgent(principal, input.agent, 'agent.manage')
+        const agent = await reachAgent(principal, input.agent, 'conversation.erase')
         return agent instanceof Refusal
           ? agent
           : `Give ${quoted(agent.title)} a new address: whoever has it wakes this Wicamarade, and the old address stops working.`
       },
-      run: withAgent('agent.manage', async (agent, { address }) => {
+      run: withAgent('conversation.erase', async (agent, { address }) => {
         const renewed = await agents.newWebhook(agent.owner, agent.id)
         if (!renewed.ok) return agentRefusal(renewed.failure)
         const token = renewed.value
@@ -1896,7 +1903,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         },
         ['targets', 'quietHours'],
       ),
-      async run({ person, address }, input) {
+      async run({ person, principal, address }, input) {
         const settings = readNotificationSettings(input)
         if (settings === null) return invalid()
         // Only a request tells Wica's address: without one, the person agrees first, with theirs.
@@ -1905,7 +1912,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const origin = address === undefined ? '' : new URL(address).origin
         const link = (token: string) =>
           `${origin}/api/settings/notifications/confirm?token=${encodeURIComponent(token)}`
-        return given(agents.setNotificationSettings(person, settings, link))
+        return given(agents.setNotificationSettings(person, settings, link, stillOf(principal)))
       },
     },
     // A browser subscribes with a key of Wica's, once its person let it: only the interface does it.
@@ -1931,9 +1938,11 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         },
         ['endpoint', 'keys', 'name'],
       ),
-      async run({ person }, input) {
+      async run({ person, principal }, input) {
         const device = readNotificationDevice(input)
-        return device === null ? invalid() : given(agents.addNotificationDevice(person, device))
+        return device === null
+          ? invalid()
+          : given(agents.addNotificationDevice(person, device, stillOf(principal)))
       },
     },
     {

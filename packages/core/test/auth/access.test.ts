@@ -88,14 +88,8 @@ function destinations(first: readonly ChannelTarget[]) {
   let targets = first
   const notified: NonNullable<AuthServicesOptions['notified']> = {
     notificationSettings: async () => ok({ quietHours: null, targets }),
-    setNotificationSettings: async (_person, settings) => {
-      targets = targets.filter(
-        (it) => it.channel === 'web-push' || (settings.targets as unknown[]).includes(it),
-      )
-      return ok(undefined)
-    },
-    removeNotificationDevice: async (_person, endpoint) => {
-      targets = targets.filter((it) => it.channel !== 'web-push' || it.endpoint !== endpoint)
+    removeNotificationPlaces: async (_person, gone) => {
+      targets = targets.filter((it) => !gone(it))
       return ok(undefined)
     },
   }

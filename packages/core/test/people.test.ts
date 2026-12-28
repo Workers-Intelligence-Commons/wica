@@ -451,3 +451,65 @@ return { wake: true, prompt: 'Both made' }`)
   expect(read.at(-1)).toContain('Both made')
   expect((await planned()).timers).toHaveLength(1)
 })
+
+/** A socket pair as Workers have it: what one side sends, the other hears. */
+class Pair {
+  readonly 0: { readonly heard: string[] } = { heard: [] }
+  readonly 1 = {
+    listeners: new Map<string, (event: unknown) => void>(),
+    accept: () => undefined,
+    send: (text: string) => void this[0].heard.push(text),
+    close: () => undefined,
+    addEventListener: (type: string, listener: (event: unknown) => void) =>
+      void this[1].listeners.set(type, listener),
+    readyState: 1,
+    protocol: '',
+  }
+  constructor() {
+    Pair.last = this
+  }
+  static last: Pair | null = null
+}
+
+test("a stream in the person's object closes at once when the Worker ends the access it reads with", async () => {
+  const wica = await cloudflareLikeWica()
+  const workers = globalThis as { WebSocketPair?: unknown; Response: typeof Response }
+  const Standard = workers.Response
+  workers.WebSocketPair = Pair
+  // Only a Worker answers 101.
+  workers.Response = class extends Standard {
+    constructor(body?: ConstructorParameters<typeof Response>[0], init?: ResponseInit) {
+      super(body, init?.status === 101 ? { ...init, status: 200 } : init)
+    }
+  } as typeof Response
+  closing.push(async () => {
+    delete workers.WebSocketPair
+    workers.Response = Standard
+  })
+  const opened = await wica.front.request(
+    `/api/streams/${encodeURIComponent('index:local')}/socket`,
+    {
+      headers: { cookie: wica.cookie, upgrade: 'websocket' },
+    },
+  )
+  expect(opened.status).toBe(200)
+  const { 0: client, 1: server } = Pair.last ?? new Pair()
+  const heard = async (type: string) => {
+    for (let i = 0; i < 100; i++) {
+      const found = client.heard.map((it) => JSON.parse(it)).find((it) => it.t === type)
+      if (found) return found
+      await Bun.sleep(5)
+    }
+    return null
+  }
+  server.listeners.get('message')?.({
+    data: JSON.stringify({ t: 'open', attempt: 1, after: null }),
+  })
+  expect(await heard('reload')).not.toBeNull()
+  const out = await wica.front.request('/auth/session', {
+    method: 'DELETE',
+    headers: { cookie: wica.cookie },
+  })
+  expect(out.status).toBe(204)
+  expect(await heard('closed')).toMatchObject({ reason: 'reauthenticate' })
+})

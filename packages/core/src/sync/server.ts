@@ -4,7 +4,15 @@ import {
   type WicaMessage,
   parseClientMessage,
 } from '@workers-intelligence-commons/wica-client/protocol'
-import type { ServerSocket, StreamRights, SyncLog, Timers, Wake, WakeEvent } from './port.ts'
+import type {
+  ReaderCredential,
+  ServerSocket,
+  StreamRights,
+  SyncLog,
+  Timers,
+  Wake,
+  WakeEvent,
+} from './port.ts'
 
 export type SyncServerOptions = {
   /** A connection that sends nothing for this long is closed: the client pings more often. */
@@ -56,22 +64,17 @@ export type SyncConnection = {
 }
 
 /** Serves the streams of one server process to the sockets it accepts. */
-/**
- * Whether the credential a reader opened its socket with still holds: `false` once it was revoked
- * or its person deactivated, `null` when that cannot be checked now.
- */
-export type CredentialCheck = () => Promise<boolean | null>
-
 export type SyncServer<Viewer = string> = {
   /**
    * Serves `stream` to `viewer`, already authenticated, over `socket`. With `credential`, each
-   * check of the rights also checks that the credential still holds.
+   * check of the rights also checks that the credential still holds, and one follows at once when it
+   * may have ended.
    */
   accept(
     viewer: Viewer,
     stream: string,
     socket: ServerSocket,
-    credential?: CredentialCheck,
+    credential?: ReaderCredential,
   ): SyncConnection
 }
 
@@ -122,7 +125,7 @@ export function createSyncServer<Viewer = string>(
     viewer: Viewer,
     stream: string,
     socket: ServerSocket,
-    credential?: CredentialCheck,
+    credential?: ReaderCredential,
   ): SyncConnection {
     /** The reading the client asked for last; `null` before an open or once closed. */
     let attempt: number | null = null
@@ -170,6 +173,9 @@ export function createSyncServer<Viewer = string>(
     }
     const ownRights = dependencies.rightsStreamOf?.(viewer)
     if (ownRights !== undefined) join(ownRights, watching)
+    const unlisten = credential
+      ? wake.listen(credential.topic, (event) => connection.onWake(event))
+      : noop
 
     function stop() {
       if (stopped) return
@@ -178,6 +184,7 @@ export function createSyncServer<Viewer = string>(
       cancelDrainRetry?.()
       leave(stream, connection)
       if (ownRights !== undefined) leave(ownRights, watching)
+      unlisten()
     }
 
     function heard() {
@@ -199,7 +206,7 @@ export function createSyncServer<Viewer = string>(
       const current = attempt
       if (current === null) return false
       const result = await rights.canRead(viewer, stream)
-      const holds = credential ? await credential() : true
+      const holds = credential ? await credential.holds() : true
       if (attempt !== current || stopped) return false
       rightsCheckedAt = timers.now()
       if (result.ok && result.value && holds === true) return true

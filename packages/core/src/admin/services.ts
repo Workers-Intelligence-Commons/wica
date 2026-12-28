@@ -13,7 +13,7 @@ import {
   type SignUpView,
   type SpendingView,
 } from '@workers-intelligence-commons/wica-client/api'
-import { isInterface, type Person, SIGN_UP_MODES, type SignUpMode } from '../auth/port.ts'
+import { basisOf, isInterface, type Person, SIGN_UP_MODES, type SignUpMode } from '../auth/port.ts'
 import { type Action, type Principal, type Resource, rightsOf } from '../authz/port.ts'
 import {
   isOrganizationId,
@@ -70,6 +70,8 @@ const organizationView = (organization: Organization) => ({
 })
 
 /** A member with the name of their account. */
+const has = (all: readonly Person[], id: string) => all.some((it) => it.id === id)
+
 const memberView = (member: Member, accounts: ReadonlyMap<string, Person>): MemberView => ({
   personId: member.personId,
   name: accounts.get(member.personId)?.name ?? '',
@@ -691,7 +693,12 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         if (!admins.ok) return failed(admins.failure)
         const awaited = signIn?.awaited ? await signIn.awaited() : null
         if (awaited?.ok === false) return new Refusal('StorageUnavailable')
-        const late = new Set(awaited?.value.people.map((person) => person.id))
+        const {
+          people: late = [],
+          cut = [],
+          until = null,
+          byAddress = false,
+        } = awaited?.value ?? {}
         for (const person of listed.value)
           accounts.push({
             id: person.id,
@@ -700,8 +707,15 @@ export function adminServices(options: AdminOptions): readonly Service[] {
             createdAt: person.createdAt.toISOString(),
             deactivatedAt: person.deactivatedAt?.toISOString() ?? null,
             administrator: admins.value.includes(person.id),
-            signInBefore: late.has(person.id) ? (awaited?.value.until.toISOString() ?? null) : null,
-            linkOffered: givesLinks() && person.deactivatedAt === null,
+            move: has(late, person.id)
+              ? {
+                  until: until?.toISOString() ?? null,
+                  byAddress: byAddress && person.email !== null,
+                }
+              : null,
+            linkOffered: signIn?.ties
+              ? has(late, person.id) || has(cut, person.id)
+              : givesLinks() && person.deactivatedAt === null,
           })
         return { accounts }
       },
@@ -736,24 +750,36 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       right: administers,
       makesSecret: true,
       description:
-        'For an administrator of this Wica: make a link that lets one person in again, once, within a day, on a Wica that sends no email. It is shown to the administrator alone, who gives it to that person.',
+        'For an administrator of this Wica: make a link that lets one person in again, once, within a day. Where people come in through an SSO, it ties the account they had before to whom the SSO says they are. It is shown to the administrator alone, who gives it to that person.',
       input: object({ person: PERSON_ID }, ['person']),
       async says(_call, input) {
         const who = await personNamed(idOf(input.person))
         return who instanceof Refusal
           ? who
-          : `Make a link that lets whoever opens it in as ${who}, once, within a day.`
+          : signIn?.ties
+            ? `Make a link that gives the account of ${who} to whoever opens it and comes in through the SSO, once, within a day.`
+            : `Make a link that lets whoever opens it in as ${who}, once, within a day.`
       },
-      async run(_call, input) {
-        if (!givesLinks() || !signIn?.linkFor)
-          return new Refusal('NotOffered', 'People come in through the SSO here, without a link.')
+      async run(call, input) {
+        if (!signIn?.linkFor) return new Refusal('NotOffered', 'Nobody needs a link here.')
         const accounts = await everyone()
         if (accounts === null) return new Refusal('StorageUnavailable')
         const person = accounts.get(idOf(input.person))
-        if (person === undefined || person.deactivatedAt !== null)
-          return new Refusal('UnknownPerson')
-        const made = await signIn.linkFor(person.id)
+        if (person === undefined) return new Refusal('UnknownPerson')
+        if (signIn.ties) {
+          const awaited = await signIn.awaited?.()
+          if (!awaited?.ok) return new Refusal('StorageUnavailable')
+          const { people: late, cut } = awaited.value
+          if (!has([...late, ...cut], person.id))
+            return new Refusal('NotOffered', `${person.name} comes in through the SSO already.`)
+        } else if (person.deactivatedAt !== null) return new Refusal('UnknownPerson')
+        const basis = basisOf(call.principal)
+        const made = await signIn.linkFor(
+          person.id,
+          basis === null ? {} : { from: { of: call.person, basis } },
+        )
         if (!made.ok) return new Refusal('StorageUnavailable')
+        if (made.value === null) return new Refusal('Unauthenticated')
         const until = made.value.until.toISOString()
         return new WithSecret({ until }, { url: made.value.url, until } satisfies SignInLinkView)
       },

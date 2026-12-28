@@ -15,7 +15,7 @@ import { sqlitePorts } from '../src/platform/sqlite.ts'
 import { blindWith } from '../src/auth/blind.ts'
 import { scryptPasswords } from '../src/auth/adapters/wica/node/passwords.ts'
 import { wicaSignIn } from '../src/auth/adapters/wica/sign-in.ts'
-import { fakeSso, throughSso } from './auth/fake-sso.ts'
+import { enterBySso, fakeSso, throughSso } from './auth/fake-sso.ts'
 import { browserOf, testWica, WICA } from './auth/harness.ts'
 import { databases } from './storage.ts'
 
@@ -114,12 +114,28 @@ test('a command on the server lets in an account that has neither password nor p
   expect(await enter(late)).toBeNull()
 })
 
-test('with an SSO, the command gives no link and says what to do', async () => {
+test('with an SSO, the command gives a link that ties an account, and none to whom the SSO knows', async () => {
   const sso = await fakeSso(() => new Date())
   const t = await testWica(throughSso(sso, WICA))
-  const said = await giveSignInLink({ ...t.stores, orgs: t.orgs }, 'ada@example.org', t.signIn!)
-  expect(said.ok).toBe(false)
-  for (const words of ['SSO', 'WICA_SIGN_IN to wica']) expect(said.line).toContain(words)
+  const stores = { ...t.stores, orgs: t.orgs }
+  await t.stores.people.create({ id: 'boss', name: 'Boss', at: new Date('2026-12-01T10:00:00Z') })
+  const said = await giveSignInLink(stores, 'boss', t.signIn!)
+  expect(said).toMatchObject({ ok: true })
+  const token = new URL(said.line.split('\n').at(-1) ?? '').hash.slice(1)
+  const browser = browserOf({ 'wica.test': t.fetch, 'sso.test': sso })
+  const answer = await browser.fetch(
+    new Request(`${WICA}/auth/sso/link`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+    }),
+  )
+  const { to } = (await answer.json()) as { to: string }
+  await enterBySso(browser, WICA, 'ada', to)
+  expect(await t.wica.personOf(browser)).toBe('boss')
+  const again = await giveSignInLink(stores, 'boss', t.signIn!)
+  expect(again.ok).toBe(false)
+  for (const words of ['SSO', 'WICA_SIGN_IN to wica']) expect(again.line).toContain(words)
 })
 
 const now = () => new Date()

@@ -115,7 +115,6 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     'cancel_agent_timer',
     'restore_agent_timer',
     'postpone_agent_timer',
-    'renew_agent_webhook',
     'set_agent_budget',
     'set_agent_wake_limit',
     'save_note',
@@ -127,6 +126,8 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
   owner: [
     'erase_conversation',
     'erase_from_shelf',
+    // Whoever read the address could wake the Wicamarade once their access is taken away.
+    'renew_agent_webhook',
     'remove_machine',
     'share_machine',
     'write_to_agent',
