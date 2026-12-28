@@ -2,6 +2,7 @@
 // operator's key, which the multi-provider adapter calls as a provider of its own (ADR 0050).
 // Every agent that names no model of its own calls it, as `wica/<model>`.
 
+import { platformFetch } from './fetch.ts'
 import type { ReasoningLevel } from '@workers-intelligence-commons/harness'
 import { genericProvider, multiProviderModel } from '@workers-intelligence-commons/multi-provider'
 import { INSTANCE_PROVIDER, type InstanceModel } from '../models/port.ts'
@@ -36,7 +37,7 @@ export function defaultModel(options: DefaultModelOptions): InstanceModel {
       reasoningLevels: options.reasoningLevels ?? ['off', 'low', 'medium', 'high'],
     },
     credential: () => apiKey ?? '',
-    fetch: options.fetch ?? fetch,
+    fetch: options.fetch ?? platformFetch,
   })
   if ('_tag' in made) throw new Error(`the default model cannot be called: ${made._tag}`)
   return { id: options.model, port: made }

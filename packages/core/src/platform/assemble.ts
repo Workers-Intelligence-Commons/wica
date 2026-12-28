@@ -11,6 +11,7 @@ import {
 } from '@workers-intelligence-commons/harness'
 import { Effect, Result as Outcome } from 'effect'
 import type { Hono } from 'hono'
+import { platformFetch } from './fetch.ts'
 import { isPublic } from './public-fetch.ts'
 import type { UpgradeWebSocket } from 'hono/ws'
 import {
@@ -269,7 +270,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     },
     records: ports.files,
     now,
-    fetch: options.modelFetch ?? fetch,
+    fetch: options.modelFetch ?? platformFetch,
     background,
   })
   const files = createFiles({

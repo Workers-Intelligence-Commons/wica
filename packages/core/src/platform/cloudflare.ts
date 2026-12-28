@@ -5,6 +5,7 @@
 
 import type { AccessServicesOptions, SharedThing } from '../authz/access-services.ts'
 import type { SharedKind } from '../authz/port.ts'
+import { platformFetch } from './fetch.ts'
 import { ownerOfRoom, roomsApart } from './rooms-apart.ts'
 import { type TellRights, tellRights } from './told.ts'
 import { partedRooms } from './parted-rooms.ts'
@@ -485,7 +486,7 @@ export async function tidyFilesOnCloudflare(options: {
     platform: { here: options.files.objects, several: true, movedAtOnce: FILES_MOVED_AT_ONCE },
     records,
     now,
-    fetch,
+    fetch: platformFetch,
     background: () => undefined,
   })
   let outcome = await createFiles({
