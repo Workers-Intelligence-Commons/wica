@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import { index, integer, pgTable, primaryKey, text } from 'drizzle-orm/pg-core'
 import { people } from '../../../auth/adapters/postgres/schema.ts'
 import { rooms } from '../../../agents/adapters/postgres/schema.ts'
@@ -19,3 +20,7 @@ export const seenMarks = pgTable(
   },
   (t) => [primaryKey({ columns: [t.personId, t.journal] }), index('seen_marks_room').on(t.roomId)],
 )
+
+/** The room `id` where this database holds it, `null` elsewhere: what a mark's room is. */
+export const roomHere = (id: string) =>
+  sql<string | null>`(select ${rooms.id} from ${rooms} where ${rooms.id} = ${id})`

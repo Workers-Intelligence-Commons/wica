@@ -2,10 +2,16 @@
 // as sharing by name does, to whoever has it, so making one says so first. Closing it ends the
 // access of everyone who came by it.
 
-import { sharingWords } from '@workers-intelligence-commons/wica-client/api'
-import { type AccessServicesOptions, linkView, sharing } from '../authz/access-services.ts'
-import { isLinked, type LinkedKind } from '../authz/port.ts'
-import { PREFIX, randomToken } from '../auth/tokens.ts'
+import { type ReachView, sharingWords } from '@workers-intelligence-commons/wica-client/api'
+import type { Result } from '../result.ts'
+import {
+  type AccessStore,
+  isLinked,
+  type LinkedKind,
+  type SharedKind,
+  type SharedThing,
+} from '../authz/port.ts'
+import { newOpenToken } from '../auth/port.ts'
 import {
   type Input,
   object,
@@ -16,13 +22,25 @@ import {
   type ServiceCall,
   text,
 } from '../services/port.ts'
-import { LINK_LEVELS, type LinkLevel, type LinkStore } from './port.ts'
+import { LINK_LEVELS, type LinkLevel, type LinkStore, linkView } from './port.ts'
 
 /** The open links one room may have: each is an address to keep track of. */
 const LINKS_MAX = 20
 
-export type LinkServicesOptions = AccessServicesOptions & {
+type Shared = { readonly kind: SharedKind; readonly id: string; readonly thing: SharedThing }
+
+export type LinkServicesOptions = {
   readonly links: LinkStore
+  readonly access: Pick<AccessStore, 'through'>
+  /** The thing a call names, once its caller may share it. */
+  readonly shareable: (call: ServiceCall, input: Input) => Promise<Shared | Refusal>
+  /** Whether the caller shares it by an access of theirs, which the link then follows. */
+  readonly fromAccess: (call: ServiceCall, shared: Shared) => Promise<boolean | Refusal>
+  /** What a Wicamarade can reach; `null` for a channel. */
+  readonly reachOf: (id: string) => Promise<Result<ReachView | null, { readonly _tag: string }>>
+  /** Called once who a room is shared with changed, so that it holds at once. */
+  readonly changed: (kind: SharedKind, id: string) => Promise<void>
+  readonly now: () => Date
   readonly newId: () => string
 }
 
@@ -39,8 +57,7 @@ const ROOM = {
 const refusalOf = (found: object | Refusal) => (found instanceof Refusal ? found : null)
 
 export function linkServices(options: LinkServicesOptions): readonly Service[] {
-  const { links, access, now } = options
-  const { shareable, fromAccess } = sharing(options)
+  const { links, access, now, shareable, fromAccess } = options
 
   async function room(call: ServiceCall, input: Input) {
     const found = await shareable(call, input)
@@ -106,7 +123,7 @@ export function linkServices(options: LinkServicesOptions): readonly Service[] {
           return new Refusal('InvalidRequest', 'It has too many links. Close one first.')
         const link = {
           id: options.newId(),
-          token: randomToken(PREFIX.open),
+          token: newOpenToken(),
           roomId,
           kind,
           level,

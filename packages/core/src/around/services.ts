@@ -8,16 +8,16 @@ import type {
   PersonView,
   SharedRoomView,
 } from '@workers-intelligence-commons/wica-client/api'
-import type { Knowing, SharedThing } from '../authz/access-services.ts'
 import {
   type AccessLevel,
   type AccessStore,
   isLinked,
   type LinkedKind,
+  type SharedThing,
   wider,
 } from '../authz/port.ts'
 import type { PeopleStore } from '../auth/port.ts'
-import type { ContactStore } from '../contacts/port.ts'
+import type { ContactStore, Knowing } from '../contacts/port.ts'
 import type { LinkStore } from '../links/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Result } from '../result.ts'

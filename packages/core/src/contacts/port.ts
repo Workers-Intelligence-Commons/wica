@@ -4,6 +4,8 @@
 
 import type { AccessLevel } from '../access-rows.ts'
 import type { Result } from '../result.ts'
+import type { Refusal } from '../services/port.ts'
+import type { PersonView } from '@workers-intelligence-commons/wica-client/api'
 
 export * from './usernames.ts'
 
@@ -90,4 +92,29 @@ export interface ContactStore {
     personIds: readonly string[],
     since: Date,
   ): Promise<Result<ReadonlySet<string>, ContactsFailure>>
+}
+
+export type Usernames = {
+  /** The username of each of them who has an account, given now to whoever had none. */
+  of(personIds: readonly string[]): Promise<Result<ReadonlyMap<string, string>, ContactsFailure>>
+  /** Whose the username is, or was, once everyone who came before usernames has one. */
+  whose(username: string): Promise<Result<string | null, ContactsFailure>>
+}
+
+/** What the rest of Wica asks about people who find each other. */
+export type Knowing = {
+  /** Whose the username is, when the person may find them. */
+  readonly find: (person: string, username: string) => Promise<string | Refusal>
+  readonly between: (
+    person: string,
+    other: string,
+  ) => Promise<Result<Between, { readonly _tag: string }>>
+  /** Asks them to be a contact, with what opens then; `met` when they had asked too. */
+  readonly ask: (
+    person: string,
+    other: string,
+    share: RequestShare,
+  ) => Promise<'met' | 'asked' | Refusal>
+  /** How others see each of them. */
+  readonly views: (ids: readonly string[]) => Promise<ReadonlyMap<string, PersonView> | null>
 }

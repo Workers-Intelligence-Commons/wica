@@ -3,8 +3,8 @@
 // streams in its own SQLite, and serves their sockets. It forwards each machine's socket to the
 // machine's own Durable Object, through which the Worker and the people's objects reach it.
 
-import type { AccessServicesOptions, SharedThing } from '../authz/access-services.ts'
-import type { SharedKind } from '../authz/port.ts'
+import type { AccessServicesOptions } from '../authz/access-services.ts'
+import type { SharedKind, SharedThing } from '../authz/port.ts'
 import { ownerOfRoom, roomsApart } from './rooms-apart.ts'
 import { type TellRights, tellRights } from './told.ts'
 import { partedRooms } from './parted-rooms.ts'

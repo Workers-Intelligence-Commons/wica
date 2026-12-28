@@ -8,7 +8,7 @@ import type { Erasure } from './erasure.ts'
 export type { Erasure }
 import type { ApiKeyStore, PeopleStore, SignIn } from '../auth/port.ts'
 import type { Authorization } from '../authz/port.ts'
-import type { Usernames } from '../contacts/people.ts'
+import type { Usernames } from '../contacts/port.ts'
 import type { ConnectorStore } from '../connectors/port.ts'
 import type { Consents } from '../consent/port.ts'
 import type { OrgStore } from '../orgs/port.ts'

@@ -6,8 +6,7 @@ import type { ChangeInput, SyncLogOn, SyncStorageFailure } from '../../../sync/p
 import type { Result } from '../../../result.ts'
 import type { SeenStore, StorageUnavailable } from '../../port.ts'
 import { encodeAlone, entryOf, goneEntry, grown, onePerJournal, roomOf, toMark } from '../rows.ts'
-import { rooms } from '../../../agents/adapters/sqlite/schema.ts'
-import { seenMarks } from './schema.ts'
+import { roomHere, seenMarks } from './schema.ts'
 
 const unavailable = (cause: unknown) =>
   fail<StorageUnavailable>({ _tag: 'StorageUnavailable', cause })
@@ -72,16 +71,11 @@ export function sqliteSeenStore(
               ? db.delete(seenMarks).where(at(personId, mark.journal)).run()
               : db.update(seenMarks).set(row).where(at(personId, mark.journal)).run(),
           )
-          const room = tx
-            .select({ id: rooms.id })
-            .from(rooms)
-            .where(eq(rooms.id, roomOf(after.journal)))
-            .get()
           const kept = { upTo: after.upTo, alone: encodeAlone(after) }
           tx.insert(seenMarks)
             .values({
               personId,
-              roomId: room?.id ?? null,
+              roomId: roomHere(roomOf(after.journal)),
               journal: after.journal,
               ...kept,
             })

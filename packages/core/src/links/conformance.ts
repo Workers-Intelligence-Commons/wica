@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { accessStore } from '../authz/adapters/access.ts'
 import type { AccessStore } from '../authz/port.ts'
 import { withCast } from '../known-rows.ts'
-import type { ConformanceDatabases } from '../storage.ts'
+import type { ConformanceDatabases, PostgresDatabase, SqliteDatabase } from '../storage.ts'
 import { linkStore } from './adapters/store.ts'
 import type { Link, LinkStore } from './port.ts'
 
@@ -27,7 +26,10 @@ const link = (over: Partial<Link> = {}): Link => ({
  * Runs the behavior `LinkStore` promises against every adapter of the port, D1 included, with the
  * accesses that name the links, which end with them.
  */
-export function linkStoreConformance(bare: ConformanceDatabases): void {
+export function linkStoreConformance(
+  bare: ConformanceDatabases,
+  accessStore: (db: PostgresDatabase | SqliteDatabase) => AccessStore,
+): void {
   const databases = withCast(bare, {
     people: ['ada', 'bob', 'cy', 'dee'],
     rooms: { a1: 'ada', a2: 'ada' },

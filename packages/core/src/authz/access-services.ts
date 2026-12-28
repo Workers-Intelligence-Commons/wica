@@ -16,16 +16,9 @@ import {
   type Service,
   type ServiceCall,
 } from '../services/port.ts'
-import {
-  type AroundView,
-  type ConversationView,
-  type RoomLinkView,
-  type PersonView,
-  type ReachView,
-  sharingWords,
-} from '@workers-intelligence-commons/wica-client/api'
-import type { Between, RequestShare } from '../contacts/port.ts'
-import type { Link, LinkStore } from '../links/port.ts'
+import { type ReachView, sharingWords } from '@workers-intelligence-commons/wica-client/api'
+import type { Knowing } from '../contacts/port.ts'
+import { type LinkStore, linkView } from '../links/port.ts'
 import {
   type Access,
   ACCESS_LEVELS,
@@ -35,44 +28,12 @@ import {
   type Action,
   asPerson,
   isLinked,
-  type Resource,
   SHARED_KINDS,
   type SharedKind,
+  type SharedThing,
 } from './port.ts'
 import type { Rights } from './rights.ts'
 import { endWhatNoLongerHolds, managesBy, roleNow } from './shared-further.ts'
-
-/** A thing that can be shared, as it is now. */
-export type SharedThing = {
-  readonly name: string
-  readonly resource: Extract<Resource, { readonly placement: unknown }>
-  /** The room of a folder. */
-  readonly room?: string
-  /** A Wicamarade or a channel as those who have it see it. */
-  readonly view?: ConversationView
-  /** The Wicamarades of a channel, with whose each one is. */
-  readonly members?: AroundView['agents']
-  /** Those of a channel at work in it now. */
-  readonly working?: readonly string[]
-}
-
-/** What sharing asks of the people module. */
-export type Knowing = {
-  /** Whose the username is, when the person may find them. */
-  readonly find: (person: string, username: string) => Promise<string | Refusal>
-  readonly between: (
-    person: string,
-    other: string,
-  ) => Promise<Result<Between, { readonly _tag: string }>>
-  /** Asks them to be a contact, with what opens then; `met` when they had asked too. */
-  readonly ask: (
-    person: string,
-    other: string,
-    share: RequestShare,
-  ) => Promise<'met' | 'asked' | Refusal>
-  /** How others see each of them. */
-  readonly views: (ids: readonly string[]) => Promise<ReadonlyMap<string, PersonView> | null>
-}
 
 export type AccessServicesOptions = {
   readonly rights: Rights
@@ -128,15 +89,6 @@ const LEVEL_WORDS: Readonly<Record<AccessLevel, string>> = {
 
 const unavailable = () => new Refusal('StorageUnavailable')
 const NOBODY = 'Nobody here has this username. Check it with them: it must be exact.'
-
-export const linkView = (link: Link, came: number): RoomLinkView => ({
-  id: link.id,
-  token: link.token,
-  level: link.level,
-  by: link.madeBy,
-  since: link.createdAt.toISOString(),
-  people: came,
-})
 
 const THING = {
   type: 'object',

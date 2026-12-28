@@ -4,6 +4,7 @@
 
 import type { LinkedKind } from '../access-rows.ts'
 import type { Result } from '../result.ts'
+import type { RoomLinkView } from '@workers-intelligence-commons/wica-client/api'
 
 export type LinksFailure = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 
@@ -34,3 +35,13 @@ export interface LinkStore {
   /** Closes the link, and every access someone got by it ends in the same step; false when gone. */
   close(id: string): Promise<Result<boolean, LinksFailure>>
 }
+
+/** A link as those who may close it see it; `came`: how many came by it. */
+export const linkView = (link: Link, came: number): RoomLinkView => ({
+  id: link.id,
+  token: link.token,
+  level: link.level,
+  by: link.madeBy,
+  since: link.createdAt.toISOString(),
+  people: came,
+})

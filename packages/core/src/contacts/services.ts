@@ -9,12 +9,17 @@ import type {
   PersonView,
 } from '@workers-intelligence-commons/wica-client/api'
 import type { PeopleStore, SignInTryStore } from '../auth/port.ts'
-import type { Knowing } from '../authz/access-services.ts'
 import type { Rights } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 import { NOTHING, object, Refusal, type Service, type ServiceCall, text } from '../services/port.ts'
-import type { Usernames } from './people.ts'
-import { type ContactStore, mayTake, readUsername, type RequestShare } from './port.ts'
+import {
+  type ContactStore,
+  type Knowing,
+  mayTake,
+  readUsername,
+  type RequestShare,
+  type Usernames,
+} from './port.ts'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE

@@ -6,7 +6,8 @@
 
 import type { GrantedKind, Grants, Principal } from '../auth/port.ts'
 import { type Owner, ownerKey } from '../orgs/port.ts'
-import { type Action, ACTIONS } from './actions.ts'
+import type { AroundView, ConversationView } from '@workers-intelligence-commons/wica-client/api'
+import { type Action, ACTIONS, type Resource } from './actions.ts'
 
 export type { GrantedKind, Grants, Principal }
 export * from './actions.ts'
@@ -140,3 +141,17 @@ export * from './http.ts'
 export * from './rights.ts'
 export * from './shared-further.ts'
 export * from './under-way.ts'
+
+/** A thing that can be shared, as it is now. */
+export type SharedThing = {
+  readonly name: string
+  readonly resource: Extract<Resource, { readonly placement: unknown }>
+  /** The room of a folder. */
+  readonly room?: string
+  /** A Wicamarade or a channel as those who have it see it. */
+  readonly view?: ConversationView
+  /** The Wicamarades of a channel, with whose each one is. */
+  readonly members?: AroundView['agents']
+  /** Those of a channel at work in it now. */
+  readonly working?: readonly string[]
+}

@@ -17,7 +17,7 @@ import { shownBytes } from './files/shown.ts'
 import { stillHolds } from './auth/access.ts'
 import { clientName } from './auth/port.ts'
 import { authServices } from './auth/services.ts'
-import { accessServices, type AccessServicesOptions } from './authz/access-services.ts'
+import { accessServices, type AccessServicesOptions, sharing } from './authz/access-services.ts'
 import { type Deciding, deciding, goingAhead, type ThingOf } from './permissions/deciding.ts'
 import { permissionServices } from './permissions/services.ts'
 import { consentServices } from './consent/services.ts'
@@ -565,7 +565,7 @@ export function wicaServices(options: WicaOptions): Services {
       ...(agents ? { notified: agents.agents } : {}),
     }),
     ...sharingServices,
-    ...linkServices({ ...sharingOptions, links: ports.links, newId }),
+    ...linkServices({ ...sharingOptions, ...sharing(sharingOptions), links: ports.links, newId }),
     ...people.services,
     ...permissionServices({
       rights,

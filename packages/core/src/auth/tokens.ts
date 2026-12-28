@@ -59,6 +59,9 @@ export const PREFIX = {
   clientSecret: 'wica_cs',
 } as const
 
+/** The secret in the address of a link that opens a Wicamarade or a channel (ADR 0087). */
+export const newOpenToken = (): string => randomToken(PREFIX.open)
+
 /** A token for the directory that manages the people (ADR 0081), with the hash Wica keeps of it. */
 export async function newScimToken(): Promise<{ readonly token: string; readonly hash: string }> {
   const token = randomToken(PREFIX.scim)

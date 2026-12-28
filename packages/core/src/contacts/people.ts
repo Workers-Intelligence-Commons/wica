@@ -3,14 +3,7 @@
 
 import type { PeopleStore } from '../auth/port.ts'
 import { fail, ok, type Result } from '../result.ts'
-import { type ContactsFailure, type ContactStore, proposals } from './port.ts'
-
-export type Usernames = {
-  /** The username of each of them who has an account, given now to whoever had none. */
-  of(personIds: readonly string[]): Promise<Result<ReadonlyMap<string, string>, ContactsFailure>>
-  /** Whose the username is, or was, once everyone who came before usernames has one. */
-  whose(username: string): Promise<Result<string | null, ContactsFailure>>
-}
+import { type ContactsFailure, type ContactStore, proposals, type Usernames } from './port.ts'
 
 /** How many people get their first username in one read. */
 const BATCH = 200

@@ -3,7 +3,7 @@ import type { Hono } from 'hono'
 import type { Role } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
-export { newScimToken } from './tokens.ts'
+export { newOpenToken, newScimToken } from './tokens.ts'
 
 // The contract of the authentication module (ADR 0016, 0081). The rest of Wica sees only a
 // `Principal`, from `Authenticator`; the authorization narrows what agents may do. The stores
