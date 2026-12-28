@@ -210,6 +210,9 @@ test('a stranger opens a link, reads, talks, makes an account and keeps everythi
   expect(await problems(guest)).toEqual([])
   await say(guest, 'Et pour trois, combien ça coûterait ?')
   await message(guest, '640 €').waitFor()
+  // What answers is said, and is Ada's to choose.
+  await guest.getByRole('note', { name: /Only those who manage it change its model/u }).waitFor()
+  expect(await button(guest, /Change the model/u).count()).toBe(0)
   await guest.getByText('Create an account to keep this conversation').waitFor()
   expect(await problems(guest)).toEqual([])
   await wica.auth.signUp.invite({

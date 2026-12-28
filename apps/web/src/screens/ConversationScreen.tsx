@@ -84,11 +84,12 @@ export function ConversationScreen(props: {
   const { agents } = useRooms()
   const { known, rooms } = usePeople()
   // Once nobody shares the room with the person any more, nothing said in it stays on their screen.
-  const shared = known ? (rooms.get(conversationId)?.level ?? null) !== null : null
+  // Another level changes what they may do there, such as choosing the model.
+  const shared = known ? (rooms.get(conversationId)?.level ?? 'own') : null
   const was = useRef(shared)
   const { reload } = found
   useEffect(() => {
-    if (was.current === true && shared === false) void reload()
+    if (was.current !== null && shared !== null && was.current !== shared) void reload()
     if (shared !== null) was.current = shared
   }, [shared, reload])
   const { conversations } = useConversations()

@@ -115,7 +115,8 @@ export function MessageComposer(props: {
   readonly choice: ChoiceState
   /**
    * What answers, for someone who may not choose it (ADR 0082): the composer says it, and offers no
-   * choice. `null` where nobody can tell; absent, the person chooses.
+   * choice. `null` where nobody can tell, as in a channel, where each Wicamarade has its own model;
+   * absent, the person chooses.
    */
   readonly answersWith?: AnsweringModelView | null | undefined
   readonly onSend: (text: string) => Promise<void>
@@ -134,8 +135,6 @@ export function MessageComposer(props: {
    * is at hand, since on a touch screen the cursor would open one over the page.
    */
   readonly focus?: 'always' | 'keyboard'
-  /** The person does not choose what answers: each Wicamarade of a channel has its own model. */
-  readonly noModel?: boolean
 }) {
   const models = props.models.state === 'ready' ? props.models.value : null
   const { draft, focus, onCancel } = props
@@ -327,9 +326,7 @@ export function MessageComposer(props: {
         }}
         tools={
           props.answersWith === undefined ? (
-            props.noModel === true ? undefined : (
-              <ModelChoice models={models} choice={props.choice} />
-            )
+            <ModelChoice models={models} choice={props.choice} />
           ) : props.answersWith === null ? undefined : (
             <ModelSaid model={props.answersWith} />
           )

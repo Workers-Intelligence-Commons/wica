@@ -7,6 +7,7 @@ import {
   useAction,
   useConversation,
   useModels,
+  useResource,
   useWicaClient,
   type Resource,
 } from '@workers-intelligence-commons/wica-react'
@@ -420,7 +421,7 @@ function Reply(props: {
       ) : (
         <Field
           {...props}
-          noModel={!shared.manages}
+          manages={shared.manages}
           story={story}
           over={over}
           talk={talk}
@@ -441,7 +442,7 @@ function Field(props: {
   readonly talk: ReturnType<typeof roomTalkOf>
   readonly models: Resource<ModelsView>
   readonly name: string
-  readonly noModel: boolean
+  readonly manages: boolean
 }) {
   const { story, talk, name, shown, over } = props
   const client = useWicaClient()
@@ -459,6 +460,11 @@ function Field(props: {
           void keepModel.run(talk.id, { model, reasoning: reasoning ?? 'default' })
       : undefined,
   )
+  // Whoever only uses it reads what answers, and leaves the choice to who manages it (ADR 0082).
+  const info = useResource((api) => api.conversationInfo(talk.id), talk.id)
+  const told = info.state === 'ready' ? info.value.answersWith : undefined
+  const answersWith = !own || (told === undefined && !props.manages) ? null : told
+  const chooses = answersWith === undefined && info.state === 'ready'
   useEffect(() => {
     if (keepModel.failure) notice({ text: describe(keepModel.failure), warn: true })
   }, [keepModel.failure, notice])
@@ -499,7 +505,7 @@ function Field(props: {
       placeholder={words}
       models={props.models}
       choice={choice}
-      noModel={props.noModel || talk.id !== agent?.id}
+      answersWith={answersWith}
       draft={draftFor(story)}
       onSend={async (text) => {
         if (story.kind === 'request' && story.request.type === 'question' && !over) {
@@ -511,7 +517,7 @@ function Field(props: {
         }
         const taken = await client.send(talk.id, {
           parts: [{ type: 'text', text: addressed(text, story, props.stories) }],
-          ...sentChoice(choice),
+          ...(chooses ? sentChoice(choice) : {}),
         })
         if (!taken.ok) throw refused(taken.failure)
         if (story.kind === 'result') seen?.mark(markOf(story))

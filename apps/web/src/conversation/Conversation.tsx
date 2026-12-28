@@ -200,7 +200,9 @@ export function Conversation(props: {
       : undefined,
   )
   // Someone who does not manage it leaves the model to who does (ADR 0082).
-  const { answersWith } = props.conversation
+  const mayChoose = props.crab === null ? props.called === undefined : manages
+  const told = props.conversation.answersWith
+  const answersWith = told === undefined && !mayChoose ? null : told
   const choice = answersWith === undefined ? picked : { ...picked, model: null, reasoning: null }
   /** The person's message being edited, by its item. */
   const [editing, setEditing] = useState<string | null>(null)
@@ -822,7 +824,6 @@ export function Conversation(props: {
             choice={choice}
             answersWith={answersWith}
             draft={id}
-            noModel={props.crab === null ? props.called !== undefined : !manages}
             {...(byKey ? {} : { focus: 'keyboard' as const })}
             {...(question ||
             (readsFor === undefined &&
