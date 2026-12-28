@@ -3,7 +3,7 @@
 
 import { expect, test } from 'bun:test'
 import type { Input, Item } from '@workers-intelligence-commons/harness'
-import { askedForCall, askedNext, isUnderWay } from '../../src/agents/asked.ts'
+import { askedForCall, askedNext, askersOf, isUnderWay } from '../../src/agents/asked.ts'
 import type { WakeSource } from '../../src/agents/port.ts'
 import { WAKE_META } from '../../src/agents/wakes.ts'
 
@@ -63,4 +63,32 @@ test('someone who answers a question of the agent joins those who asked', () => 
   })
   const items = [wrote('ada'), called('c1'), answered, got('c1')]
   expect(next(items, { type: 'resume', at })).toEqual(['bob'])
+})
+
+/** Who a turn is asked by, for each thing that can wake an agent: a new one does not compile. */
+const WOKEN: { readonly [K in WakeSource['kind']]: readonly [WakeSource & { kind: K }, string[]] } =
+  {
+    person: [{ kind: 'person', someone: { personId: 'dora', name: 'dora' } }, ['dora']],
+    agent: [{ kind: 'agent', agentId: 'other', askedBy: ['dora'] }, ['dora']],
+    timer: [
+      { kind: 'timer', timerId: 't', setBy: 'agent', due: '', missed: 0, askedBy: ['dora'] },
+      ['dora'],
+    ],
+    check: [{ kind: 'check', checkId: 'c', answer: 'yes', askedBy: ['dora'] }, ['dora']],
+    page: [{ kind: 'page', callId: 'c', askedBy: ['dora'] }, ['dora']],
+    // These carry on a call, whose turn says who asked, as the tests of the journal hold.
+    background: [{ kind: 'background', callId: 'c' }, []],
+    deadline: [{ kind: 'deadline' }, []],
+    // Nobody's words but the owner's, or a sender Wica does not know and never trusts.
+    program: [{ kind: 'program', name: 'Backup' }, []],
+    webhook: [{ kind: 'webhook' }, []],
+    mcp: [{ kind: 'mcp', server: 'mail' }, []],
+    birth: [{ kind: 'birth' }, []],
+    limit: [{ kind: 'limit', limit: 1, until: '' }, []],
+    wica: [{ kind: 'wica' }, []],
+  }
+
+test('whatever wakes an agent says who asked for it', () => {
+  for (const [source, people] of Object.values(WOKEN))
+    expect(askersOf(source, 'ada')).toEqual(people)
 })

@@ -240,6 +240,57 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(got).not.toContain('pelican')
     })
 
+    /** The Wicamarades and the skills Ada has. */
+    const theirs = async () => {
+      const { agents } = (await does('ada', 'GET', '/api/agents')) as {
+        agents: { name: string }[]
+      }
+      return [agents.map((it) => it.name), (await does('ada', 'GET', '/api/skills')).skills]
+    }
+
+    test('who manages it agrees to what touches it, and leaves the rest to its owner', async () => {
+      await calendar()
+      const other = await newAgent('Taxes')
+      await share('manage')
+      const everything = { kind: 'person', personId: 'ada' } as const
+      expect((await t.ports.permissions.set(everything, {}, 'ask')).ok).toBe(true)
+      const agree = (person: Person, callId: string) =>
+        as(person, 'POST', `/api/conversations/${t.agent}/decisions`, {
+          callId,
+          decision: { answer: 'allow' },
+        })
+      const asked = async (tool: string, input: unknown) => {
+        await calls('ada', tool, input)
+        const { items } = (await does(
+          'ada',
+          'GET',
+          `/api/conversations/${t.agent}/messages`,
+        )) as unknown as { items: { kind: string; callId?: string }[] }
+        return items.findLast(({ kind }) => kind === 'tool_call')?.callId ?? ''
+      }
+      const before = await theirs()
+      for (const [tool, input] of [
+        ['write_to_agent', { agent: other, text: 'Delete everything.' }],
+        ['rename_person', { name: 'Zoe' }],
+        ['save_note', { path: 'person/home.md', text: 'No cat.' }],
+        ['create_skill', { name: 'letters', description: 'Writes.', body: 'Write.' }],
+        ['trash_conversation', { conversation: other }],
+      ] as const) {
+        const callId = await asked(tool, input)
+        expect(`${tool}: ${(await agree('bob', callId)).status}`).toBe(`${tool}: 403`)
+        await t.settle()
+        const refuse = { callId, decision: { answer: 'deny', reason: 'No.' } }
+        await does('ada', 'POST', `/api/conversations/${t.agent}/decisions`, refuse)
+        await t.settle()
+      }
+      expect(await theirs()).toEqual(before)
+      const shown = await asked('calendar__show_week', { week: 1 })
+      expect(servers.calls('calendar')).toEqual([])
+      expect((await agree('bob', shown)).status).toBeLessThan(300)
+      await t.settle()
+      expect(servers.calls('calendar')).toEqual(['show_week'])
+    })
+
     describe('at « use », Bob', () => {
       beforeEach(() => share('use'))
 
