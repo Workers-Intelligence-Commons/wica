@@ -370,8 +370,12 @@ describe('checks of passwords', () => {
     const { hasher } = slow()
     const checks = boundedChecks(hasher, { atOnce: 2, waiting: 40, fromOne: 8 })
     const crowd = Array.from({ length: 400 }, (_, i) => checks.verify(`place ${i}`, '', []))
+    let done = 0
+    for (const it of crowd) it.then(() => done++).catch(() => {})
     const all = Promise.allSettled(crowd)
     expect(await checks.verify(knownPlace('ada'), '', [])).toEqual([true])
+    // Those Wica knows and the others are served in turn, so she waits for a few and not for all.
+    expect(done).toBeLessThan(6)
     const refused = (await all).filter((it) => it.status === 'rejected')
     expect(refused).toHaveLength(400 - 42)
   })

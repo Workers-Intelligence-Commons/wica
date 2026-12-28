@@ -28,6 +28,8 @@ export type FakeSmtp = {
   readonly encrypted: boolean[]
   /** The server answers the next message with a permanent refusal. */
   refuseNext(): void
+  /** How many connections are open. */
+  open(): number
   close(): Promise<void>
 }
 
@@ -184,6 +186,7 @@ export async function fakeSmtp(
     port: address.port,
     delivered,
     encrypted,
+    open: () => sockets.size,
     refuseNext: () => {
       refuse = true
     },

@@ -42,7 +42,6 @@ export function smtpSender(options: SmtpOptions): EmailSender {
     ...(options.password === undefined ? {} : { password: options.password }),
     timeout: options.timeoutMs ?? 10_000,
   }
-  const client = new SMTPClient(server)
   return {
     async check() {
       const connection = new SMTPConnection(server)
@@ -62,6 +61,7 @@ export function smtpSender(options: SmtpOptions): EmailSender {
     },
     async send(email) {
       if (!isOneAddress(email.to)) return fail({ _tag: 'InvalidRecipient', to: email.to })
+      const client = new SMTPClient(server)
       try {
         await client.sendAsync({
           from: options.from,
@@ -72,6 +72,9 @@ export function smtpSender(options: SmtpOptions): EmailSender {
         return ok(undefined)
       } catch (cause) {
         return fail({ _tag: 'EmailUnavailable', cause })
+      } finally {
+        // The library would keep it open a second, and a server takes only so many at once.
+        client.close()
       }
     },
   }

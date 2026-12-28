@@ -32,6 +32,8 @@ export function boundedChecks(hasher: PasswordHasher, bounds: Bounds = BOUNDS) {
   /** What waits, by place, the place whose turn is next first. */
   const waiting = new Map<string, Waiting[]>()
   let running = 0
+  /** Whether the last that started was of someone Wica knows. */
+  let known = false
 
   /**
    * Whether one more from `from` may wait. When no more may, the place with the most gives one up for
@@ -48,9 +50,13 @@ export function boundedChecks(hasher: PasswordHasher, bounds: Bounds = BOUNDS) {
   }
 
   const next = () => {
-    const [first] = waiting
-    if (first === undefined || running >= bounds.atOnce) return
+    if (running >= bounds.atOnce) return
+    // Those Wica knows and the others start in turn, however many the others are.
+    const line = [...waiting]
+    const first = line.find(([place]) => isKnown(place) !== known) ?? line[0]
+    if (first === undefined) return
     const [from, those] = first
+    known = isKnown(from)
     const turn = those.shift()
     // The place goes behind the others.
     waiting.delete(from)
