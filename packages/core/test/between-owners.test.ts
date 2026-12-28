@@ -15,7 +15,6 @@ import {
 setDefaultTimeout(60_000)
 
 const withAda = { with: { kind: 'person', id: 'ada' } }
-const APART = 'each person apart, as on Cloudflare'
 
 /** What has a Wicamarade write a note of its own, which shows that it ran. */
 const note = (path: string) => `CALL save_note ${JSON.stringify({ path, text: 'It ran.' })}`
@@ -87,6 +86,10 @@ for (const [composition, compose] of Object.entries(everywhere))
       return `CALL read_conversation ${JSON.stringify({ id })}`
     }
 
+    /** What waits for Bob. */
+    const waiting = async () =>
+      ((await does('bob', 'GET', '/api/requests')).requests as { callId: string }[]) ?? []
+
     const channelOf = async (agents: readonly string[], host: string) => {
       const { id } = await does('ada', 'POST', '/api/channels', { name: 'Garden', agents, host })
       await t.settle()
@@ -120,22 +123,7 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(await kept('ran.md')).toBe(false)
     })
 
-    // Each person's Wicamarades are in a place of their own there, which another's do not reach.
-    test.if(composition === APART)(
-      'one shared from another place is refused, and nothing begins',
-      async () => {
-        await share()
-        expect(await writes(note('own/ran.md'))).toBeUndefined()
-        const made = await as('ada', 'POST', '/api/channels', {
-          name: 'Garden',
-          agents: [t.agent, bobs],
-        })
-        expect(made.status).toBe(404)
-        expect(await kept('ran.md')).toBe(false)
-      },
-    )
-
-    describe.if(composition !== APART)('once Bob lets Ada talk to his', () => {
+    describe('once Bob lets Ada talk to his', () => {
       beforeEach(share)
 
       test('hers writes to it, is answered, and gets nothing more of what Bob has', async () => {
@@ -222,5 +210,96 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect(await there(channel)).toEqual({ members: [t.agent], host: t.agent })
         expect(await says('ada', 'Hello.', channel)).toContain('Noted.')
       })
+
+      test('it writes back to hers in the same conversation, once Ada lets Bob talk to hers', async () => {
+        const channel = (await writes(note('own/ran.md'))) ?? ''
+        const back = `CALL write_to_agent ${JSON.stringify({ agent: t.agent, text: 'The roses are cut.' })}`
+        expect(await says('bob', back, bobs)).not.toContain(channel)
+        await does('ada', 'PUT', `/api/access/agent/${t.agent}`, {
+          with: { kind: 'person', id: 'bob' },
+          level: 'use',
+        })
+        expect(await says('bob', back, bobs)).toContain(channel)
+        expect(await read(channel)).toContain('The roses are cut.')
+      })
+
+      test('both answer in the channel, and each branch of it goes on as it was', async () => {
+        const channel = await channelOf([t.agent, bobs], bobs)
+        const both = `Gardener and Vie perso, ${note('own/ran.md')}`
+        expect((await says('ada', both, channel)).split('Got: ')).toHaveLength(3)
+        const { items } = (await does('ada', 'GET', `/api/conversations/${channel}/messages`)) as {
+          items: { id: string; kind: string }[]
+        }
+        const first = items.find(({ kind }) => kind === 'message')?.id
+        await does('ada', 'POST', `/api/conversations/${channel}/rewrite`, {
+          itemId: first,
+          text: `Gardener, ${note('own/other.md')}`,
+        })
+        await t.settle()
+        expect(await kept('other.md')).toBe(true)
+        expect(await read(channel)).not.toContain('own/ran.md')
+        await does('ada', 'PUT', `/api/conversations/${channel}/branch`, { journal: channel })
+        await t.settle()
+        const again = await says('ada', `Gardener, ${note('own/again.md')}`, channel)
+        expect(again).toContain('Got: ')
+        const seat = await read(`${channel}:${bobs}`, 'bob')
+        expect([seat.includes('own/ran.md'), seat.includes('own/other.md')]).toEqual([true, false])
+      })
+
+      test("what it asks waits for Bob, whom no sentence of Ada's answers for", async () => {
+        const everything = { kind: 'person', personId: 'bob' } as const
+        expect((await t.ports.permissions.set(everything, {}, 'ask')).ok).toBe(true)
+        const channel = await channelOf([t.agent, bobs], bobs)
+        const order = { path: 'own/asked.md', text: 'It ran.' }
+        await says('ada', `CALL save_note ${JSON.stringify(order)}`, channel)
+        const [request] = await waiting()
+        expect(request).toBeDefined()
+        await says('ada', 'Vie perso, no.', channel)
+        expect(await waiting()).toEqual([request!])
+      })
+
+      test('erasing the channel erases what it kept of it there', async () => {
+        const channel = await channelOf([t.agent, bobs], bobs)
+        await says('ada', 'Hello.', channel)
+        const seat = `/api/conversations/${encodeURIComponent(`${channel}:${bobs}`)}/messages`
+        expect((await as('bob', 'GET', seat)).status).toBe(200)
+        await does('ada', 'DELETE', `/api/conversations/${channel}`)
+        await does('ada', 'DELETE', `/api/trash/${channel}`)
+        await t.settle()
+        expect((await as('bob', 'GET', seat)).status).toBe(404)
+        expect(await says('bob', 'Hello.', bobs)).toContain('Noted.')
+      })
+
+      // Only agents apart reach one another by requests, which a stop of one object cuts.
+      for (const how of ['lost', 'unanswered'] as const)
+        for (const step of ['welcome', 'hand', 'say'] as const)
+          test.if(composition.startsWith('each person apart'))(
+            `a request to ${step} that is ${how} goes again, once`,
+            async () => {
+              let left = 1
+              t.apart?.failing((path) =>
+                path.endsWith(`/${step}`) && left-- > 0 ? how : undefined,
+              )
+              const channel = await channelOf([t.agent, bobs], bobs)
+              await says('ada', note('own/ran.md'), channel)
+              for (const person of ['ada', 'bob', 'ada'] as const) {
+                await t.apart?.alarm(person)
+                await t.settle()
+              }
+              expect(left).toBeLessThan(1)
+              expect(await kept('ran.md')).toBe(true)
+              expect((await read(channel)).split('Got: ')).toHaveLength(2)
+              const seat = await read(`${channel}:${bobs}`, 'bob')
+              expect(seat.split('You are in the channel')).toHaveLength(2)
+              expect(seat.split('CALL save_note')).toHaveLength(2)
+              // Nothing is left to do, so no alarm rings for it any more.
+              await t.apart?.alarm('ada')
+              await t.apart?.alarm('bob')
+              expect([t.apart?.lastAlarm.get('ada'), t.apart?.lastAlarm.get('bob')]).toEqual([
+                null,
+                null,
+              ])
+            },
+          )
     })
   })

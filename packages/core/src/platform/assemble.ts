@@ -71,6 +71,7 @@ import { generalNoteOf } from '../notes/services.ts'
 import { quotaModel, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
 import { createQuotas } from '../quotas/quotas.ts'
+import type { Elsewhere, Neighbour } from '../agents/elsewhere.ts'
 import { type AgentsRuntimeOptions, agentsRuntime } from '../runtime.ts'
 import type { EmailSender } from '../email/port.ts'
 import type { SecretRef, Secrets } from '../secrets/port.ts'
@@ -112,10 +113,18 @@ export type AssembleWicaOptions = {
   /** The agents' storage on the platform's database, and the wake of their streams' readers. */
   readonly agentsStorage: AgentsRuntimeOptions['storage']
   readonly wake: Wake
+  /**
+   * The one place that ever runs these agents, by a name it keeps when it starts again: it then goes
+   * on at once with those it was running, instead of waiting until another process may take them.
+   * Absent where several processes may run them.
+   */
+  readonly place?: string
   /** Tells people whose agents live apart from these that their rights may have changed. */
   readonly tellElsewhere?: TellRights
   /** Finds a room or a folder that lives with another person's agents, apart from these. */
   readonly sharedElsewhere?: WicaOptions['sharedElsewhere']
+  /** The agents of other people, where they live apart from these. */
+  readonly elsewhere?: Elsewhere
   /** Where the files are kept, without which Wica does not start (ADR 0072). */
   readonly files: FilesOptions
   /** The platform's WebSocket upgrade, for the streams and the machines. */
@@ -225,6 +234,8 @@ export type AssembledWica = {
   readonly services: Services
   /** The thing of this kind and identifier that can be shared, as this server alone knows it. */
   readonly sharedThing: AccessServicesOptions['thingOf']
+  /** What these agents do for those of others that live apart. */
+  readonly neighbour: Neighbour
   /** Closes the connections the agents hold to their Connectors. */
   readonly close: () => Promise<void>
 }
@@ -537,6 +548,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
 
   const decides = decidingOf(ports)
   const runtime = agentsRuntime({
+    ...(options.elsewhere ? { elsewhere: options.elsewhere } : {}),
     files,
     knownTo: knownOf(options),
     storage: (changed) => {
@@ -663,7 +675,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     now,
     newId,
     newToken: options.newToken ?? (() => newId().replaceAll('-', '')),
-    holder,
+    holder: options.place ?? holder,
     background,
     embeddings: live.embeddings,
   })
@@ -772,6 +784,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   return {
     app,
     sharedThing: sharedThings(here),
+    neighbour: runtime.agents.neighbour,
     services,
     agents: {
       ...runtime.agents,

@@ -51,3 +51,46 @@ test('the common database learns the rooms made before it had any, however many'
   expect((await parted().meet()).ok).toBe(true)
   expect(await roomsOf(common.db)).toHaveLength(120)
 })
+
+const place = (members: readonly string[]) =>
+  ({ kind: 'channel', members, host: null, between: false, replies: 0, held: null }) as const
+
+test('a channel takes an agent another database has, and none that is nowhere', async () => {
+  const kept = parted().storage(sqliteAgentsStorage(own.db, true)(async () => {})).store
+  await knowing(common.db, { rooms: { his: 'bob' } })
+  const channel = {
+    id: 'garden',
+    owner: 'ada',
+    organizationId: null,
+    agent: 'channel',
+    madeBy: null,
+    title: 'Garden',
+    instructions: '',
+    model: null,
+    reasoning: null,
+    toolMode: 'fixed',
+    stopped: false,
+    webhookToken: null,
+    rewrites: 0,
+    branch: 0,
+    branches: [],
+    earlier: [],
+    grants: { connector: [], machine: [], skill: [], model: [] },
+    toolsChanged: false,
+    folder: null,
+    favorite: false,
+    hidden: false,
+    createdAt: new Date(0),
+    deletedAt: null,
+    place: place(['his', 'nobody']),
+  } as const
+  expect((await kept.createConversation(channel)).ok).toBe(false)
+  expect((await kept.createConversation({ ...channel, place: place(['his']) })).ok).toBe(true)
+  const change = (members: readonly string[]) =>
+    kept.updateConversation(channel.id, { place: place(members) })
+  expect((await change(['his', 'nobody'])).ok).toBe(false)
+  // One erased since leaves by the next change, which its absence does not refuse.
+  await common.db.run(sql`delete from rooms where id = 'his'`)
+  expect((await change(['his'])).ok).toBe(true)
+  expect((await change([])).ok).toBe(true)
+})

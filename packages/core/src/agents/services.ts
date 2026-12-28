@@ -374,6 +374,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   }
   const reach = reachOf(agents, { may })
   const reachAgent = reachAgentOf(reach)
+  /** The same for an agent to write to, which another place may keep (ADR 0082). */
+  const reachWritten = reachAgentOf(reachOf({ find: agents.look }, { may }))
 
   /** The right of a service on the conversation, or the agent, that its call names. */
   const on = (action: Action) => async (call: ServiceCall, input: Input) => {
@@ -1313,7 +1315,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'write_to_agent',
       kind: 'change',
-      right: onAgent('conversation.talk'),
+      async right({ principal }, input) {
+        const found = await reachWritten(principal, input.agent, 'conversation.talk')
+        return found instanceof Refusal ? found : null
+      },
       // Agents write to one another under the default rules; a rule on tool calls can restrict it.
       own: async ({ principal }) => principal.kind === 'agent',
       description:
@@ -1325,7 +1330,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         },
         ['agent', 'text'],
       ),
-      run: withAgent('conversation.talk', async (agent, { principal, trust }, input) => {
+      async run({ principal, trust }, input) {
+        const agent = await reachWritten(principal, input.agent, 'conversation.talk')
+        if (agent instanceof Refusal) return agent
         if (principal.kind !== 'agent')
           return new Refusal(
             'Forbidden',
@@ -1344,7 +1351,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           ),
           (channel) => ({ conversation: channel.id }),
         )
-      }),
+      },
     },
     {
       name: 'create_channel',

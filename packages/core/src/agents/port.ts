@@ -52,6 +52,32 @@ export type UnknownConversation = {
 export type AgentKind = 'agent' | 'channel' | 'seat'
 
 /**
+ * What a channel has still to hand to its agents: a message of its journal, or its welcome to one
+ * that joins. It is kept before it goes and until every place took it, so a stop loses none.
+ */
+export type Handing =
+  | {
+      readonly kind: 'message'
+      readonly id: string
+      readonly wake: readonly string[]
+      readonly told: readonly string[]
+      /** The limit held it, and it wakes anew. */
+      readonly again?: boolean
+      /** Where each agent's journal is rewritten first. */
+      readonly rewrites?: Readonly<Record<string, SeatRewrite>>
+    }
+  | {
+      readonly kind: 'welcome'
+      /** The agent that joins. */
+      readonly id: string
+      /** How much the channel held then. */
+      readonly at: number
+    }
+
+/** Where a seat's journal is rewritten: before which of its items, and from how many rewrites. */
+export type SeatRewrite = { readonly before: string; readonly from: number }
+
+/**
  * Where a channel or a seat stands (ADR 0057). A conversation between two agents is a channel of
  * two, `between`, whose host is the agent that began it. `house` is the conversation without agent
  * in which Wica's house crab sets Wica up with its person, one per person (`house.ts`). `newcomer`
@@ -75,6 +101,8 @@ export type Place =
        * then, so that showing a branch of the channel shows the agents' own (ADR 0033, 0061).
        */
       readonly seatBranches?: Readonly<Record<string, Readonly<Record<string, number>>>>
+      /** What is still to hand to agents, where some are kept in another place (ADR 0082). */
+      readonly handing?: readonly Handing[]
     }
   | {
       readonly kind: 'seat'
@@ -82,6 +110,8 @@ export type Place =
       readonly channel: string
       /** The agent whose journal of the channel it is. */
       readonly agent: string
+      /** Since when it may owe the channel a reply, where some are kept in another place. */
+      readonly owes?: string
     }
   | { readonly kind: 'house' }
   | {
@@ -1320,6 +1350,11 @@ export interface Agents {
    * a caller acts as its owner.
    */
   find(conversationId: string): Promise<Result<Conversation | null, AgentFailure>>
+  /**
+   * The same, also for one that another place keeps (ADR 0082), whose journals and settings are only
+   * there: for writing to its agent.
+   */
+  look(conversationId: string): Promise<Result<Conversation | null, AgentFailure>>
   /**
    * Gives the conversation a new title, which is its agent's name when it has one; fails with
    * `NameTaken` when another agent of the person has that name (ADR 0034).

@@ -79,13 +79,15 @@ export { sqliteJournal } from '../agents/adapters/sqlite/journal.ts'
 
 /**
  * The agents' storage on one Sqlite database: their records, their conversations' journals and
- * shelves, and the streams' log, waking a stream's readers when the storage changes it.
+ * shelves, and the streams' log, waking a stream's readers when the storage changes it. `apart` when
+ * the agents of other people are in other databases.
  */
 export function sqliteAgentsStorage(
   db: SqliteSyncDatabase,
+  apart = false,
 ): (changed: (stream: string) => Promise<void>) => AgentsStorage {
   return (changed) => ({
-    store: agentStoreOf(db, logOf, changed),
+    store: agentStoreOf(db, logOf, changed, apart),
     journal: journalOf(db, logOf, changed),
     log: logOf(db),
     seen: sqliteSeenStore(db, logOf, changed),

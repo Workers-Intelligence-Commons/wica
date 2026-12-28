@@ -1,0 +1,92 @@
+// The agents of two people together where each person's agents live apart, as on Cloudflare
+// (ADR 0082). A channel is kept with its owner, and the seat of each agent with the owner of that
+// agent, who alone runs it. The two places send each other what is below, and nothing else: each one
+// writes only what it keeps, and checks for itself who may do what.
+
+import type { Part, Trust } from '@workers-intelligence-commons/harness'
+import type { Result } from '../result.ts'
+import type { AgentFailure, Conversation, Stopper, Wake } from './port.ts'
+
+/** What a seat needs to know of its channel. */
+export type ChannelNamed = Pick<Conversation, 'id' | 'owner' | 'title'> & {
+  readonly between: boolean
+}
+
+/** What an agent reads as it joins a channel. */
+export type Joining = {
+  readonly channel: ChannelNamed
+  readonly agentId: string
+  /** The names of the other agents there. */
+  readonly others: readonly string[]
+  /** Whose channel it is, by name, for an agent of someone else. */
+  readonly whose: string
+  /** What was said before it came. */
+  readonly past: string
+  /** Welcomes it once, however many times this is sent. */
+  readonly key: string
+}
+
+/** What an agent says in a channel. `id` has it said once, however many times this is sent. */
+export type SaidByAgent = {
+  readonly id: string
+  readonly agentId: string
+  readonly parts: readonly Part[]
+  readonly trust: Trust
+  readonly askedBy: readonly string[]
+}
+
+/** Where a seat stands: its journals, and in the one it uses, its own item of the message `said`. */
+export type SeatState = {
+  readonly branch: number
+  readonly rewrites: number
+  readonly before?: string
+}
+
+/** What the owner of a channel has every seat there do. */
+export type SeatOrder =
+  | { readonly kind: 'stop'; readonly by: Stopper }
+  | { readonly kind: 'resume' }
+  | { readonly kind: 'erase' }
+  | { readonly kind: 'branch'; readonly branch: number }
+
+/** What the place that keeps one person's agents does for the others'. */
+export type Neighbour = {
+  /** A conversation kept there, without what only its owner reads; `null` when none is. */
+  look(id: string): Promise<Result<Conversation | null, AgentFailure>>
+  /** Gives the agent its seat in the channel, and tells it where it is. */
+  welcome(joining: Joining): Promise<Result<void, AgentFailure>>
+  /** Queues `wake` for the agent's seat in the channel. */
+  hand(channel: ChannelNamed, agentId: string, wake: Wake): Promise<Result<void, AgentFailure>>
+  /** Where the seat stands; `null` when the agent has none there. */
+  seat(id: string, said: string): Promise<Result<SeatState | null, AgentFailure>>
+  order(seatId: string, order: SeatOrder): Promise<Result<void, AgentFailure>>
+  /** Writes what an agent says into the channel, and hands it on. */
+  say(channelId: string, said: SaidByAgent): Promise<Result<void, AgentFailure>>
+  /** Takes the agent out of the channel. */
+  leave(channelId: string, agentId: string): Promise<Result<void, AgentFailure>>
+}
+
+/** The agents kept in other places than this one; absent where all are together. */
+export type Elsewhere = {
+  /** The person whose agents this place keeps. */
+  readonly person: string
+  /** Whose the conversation is, wherever it is kept; `null` when nobody has it. */
+  ownerOf(id: string): Promise<Result<string | null, AgentFailure>>
+  /** The place that keeps the agents of this person. */
+  of(personId: string): Neighbour
+  /** The seats of the channel that other places keep, with their owners. */
+  seatsOf(
+    channelId: string,
+  ): Promise<Result<readonly { readonly id: string; readonly owner: string }[], AgentFailure>>
+  /**
+   * Runs what is queued here in a moment, and even if this place stops meanwhile: a turn that began
+   * within the request of another place would deepen the chain of requests at each reply.
+   */
+  soon(): Promise<void>
+}
+
+/** How long a seat may owe a reply before this place stops looking for it every minute. */
+export const OWED_MS = 60 * 60_000
+
+/** Whether sending again may work: the other place, or its storage, did not answer. */
+export const isPassing = (failure: AgentFailure) => failure._tag === 'StorageUnavailable'

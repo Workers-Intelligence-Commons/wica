@@ -171,6 +171,9 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
   return result.value
 }
 
+/** The storage of one person's agents, where those of others are in other databases (ADR 0082). */
+const APART = 'sqlite, each person apart'
+
 /** Runs the behavior `AgentStore` promises against every adapter of the port. */
 export function agentStoreConformance(
   bare: ConformanceDatabases,
@@ -188,6 +191,11 @@ export function agentStoreConformance(
     sqlite: async (changed) => {
       const { db, close } = await databases.sqlite()
       const store = sqliteAgentStore(db, logs.sqlite, changed)
+      return { value: store, log: logs.sqlite(db), close }
+    },
+    [APART]: async (changed) => {
+      const { db, close } = await databases.sqlite()
+      const store = sqliteAgentStore(db, logs.sqlite, changed, true)
       return { value: store, log: logs.sqlite(db), close }
     },
   }
@@ -287,6 +295,8 @@ export function agentStoreConformance(
     }
 
   for (const [name, open] of Object.entries(adapters)) {
+    // Every remote storage is that of one person: a Durable Object (ADR 0031).
+    const isApart = name === APART || name in remote
     describe(`AgentStore on ${name}`, () => {
       test('keeps conversations, channels and seats, and lists them by kind', async () => {
         const { value: store, close } = await open()
@@ -314,6 +324,39 @@ export function agentStoreConformance(
         expect(value(await store.conversation('ch1'))).toEqual(aChannel({ place }))
         await close()
       })
+
+      test.if(isApart)(
+        'keeps in a channel an agent that another database has, in its place among the others',
+        async () => {
+          const { value: store, log, close } = await open()
+          value(await store.createConversation(agent()))
+          value(await store.createConversation(agent({ id: 'a2' })))
+          const place = {
+            kind: 'channel',
+            members: ['a1', 'far', 'a2'],
+            host: 'far',
+            between: false,
+            replies: 0,
+            held: null,
+          } as const
+          value(await store.createConversation(aChannel({ place })))
+          expect(value(await store.conversation('ch1'))?.place).toEqual(place)
+          expect(value(await store.channelsWith('a2')).map((c) => c.place)).toEqual([place])
+          const entry = async () =>
+            value(await log.snapshot(indexStream('ada'))).entries.find(
+              ({ key }) => key === 'channel:ch1',
+            )?.value
+          expect(await entry()).toMatchObject({ members: ['a1', 'far', 'a2'], host: 'far' })
+          const next = { ...place, members: ['a2', 'far'], host: 'a2', replies: 1 }
+          value(await store.updateConversation('ch1', { place: next }))
+          expect(value(await store.conversation('ch1'))?.place).toEqual(next)
+          expect(value(await store.channelsWith('a1'))).toEqual([])
+          const alone = { ...next, members: ['a2'] }
+          value(await store.updateConversation('ch1', { place: alone }))
+          expect(value(await store.conversation('ch1'))?.place).toEqual(alone)
+          await close()
+        },
+      )
 
       test('keeps how the person arranged their list, and gives it to the index', async () => {
         const { value: store, log, close } = await open()
@@ -366,7 +409,11 @@ export function agentStoreConformance(
         // Another change leaves them, and nobody who is not there is ever named.
         value(await store.updateConversation('ch1', { title: 'Garden' }))
         const unknown = { ...next, members: ['b1', 'nobody'] }
-        expect((await store.updateConversation('ch1', { place: unknown })).ok).toBe(false)
+        // Where each person is apart, only the common database knows who is nowhere.
+        if (!isApart) {
+          const named = await store.updateConversation('ch1', { place: unknown })
+          expect(named.ok).toBe(false)
+        }
         expect(value(await store.conversation('ch1'))?.place).toEqual(next)
         value(await store.erase(['b1']))
         expect(value(await store.conversation('ch1'))?.place).toEqual({

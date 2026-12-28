@@ -29,6 +29,11 @@ export type World = {
   /** Moves the clock, then does what is due. */
   readonly later: (minutes: number) => Promise<void>
   readonly settle: () => Promise<unknown>
+  /** What only agents apart have: requests between their objects, which may fail, and alarms. */
+  readonly apart?: Pick<
+    Awaited<ReturnType<typeof cloudflareLikeWica>>,
+    'failing' | 'alarm' | 'lastAlarm'
+  >
   readonly close: () => Promise<void>
 }
 
@@ -92,6 +97,7 @@ export const composed: Readonly<
     const { id: agent } = (await made.json()) as { id: string }
     return {
       ...wica,
+      apart: wica,
       async close() {
         globalThis.fetch = platform
         await wica.close()

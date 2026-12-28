@@ -66,7 +66,7 @@ export class StorageObject {
         answer = { value: null, changed }
       } else {
         const port = (target === 'store'
-          ? sqliteAgentStore(db, sqliteSyncLog, wake)
+          ? sqliteAgentStore(db, sqliteSyncLog, wake, true)
           : target === 'journal'
             ? sqliteJournal(db, sqliteSyncLog, wake)
             : target === 'seen'

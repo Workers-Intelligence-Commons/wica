@@ -4,11 +4,11 @@
 // one learns the people and organizations it names.
 
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import type { AgentStore } from '../agents/port.ts'
+import type { AgentStore, Place } from '../agents/port.ts'
 import { people } from '../auth/adapters/sqlite/schema.ts'
 import { organizations } from '../orgs/adapters/sqlite/schema.ts'
 import { fail, ok, type Result } from '../result.ts'
-import { rooms } from '../agents/adapters/sqlite/schema.ts'
+import { conversations, rooms } from '../agents/adapters/sqlite/schema.ts'
 import type { AgentsStorage } from '../runtime.ts'
 import type { SeenStore } from '../seen/port.ts'
 import { chunks, type SqliteDatabase, type SqliteSyncDatabase } from '../storage.ts'
@@ -52,6 +52,30 @@ export function partedRooms(common: SqliteDatabase, own: SqliteSyncDatabase, per
         .onConflictDoUpdate({ target: rooms.id, set: { personId: sql`excluded.person_id` } })
   }
 
+  /**
+   * Refuses to a channel, whose place was `before`, an agent that no database has, which the foreign
+   * key of one cannot tell.
+   */
+  const members = async (place: Place | null | undefined, before?: Place | null) => {
+    if (place?.kind !== 'channel') return
+    const there = before?.kind === 'channel' ? before.members : []
+    const ids = place.members.filter((id) => !there.includes(id))
+    if (ids.length === 0) return
+    const here = own
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(inArray(conversations.id, ids))
+      .all()
+    const away = ids.filter((id) => !here.some((it) => it.id === id))
+    for (const some of chunks(away)) {
+      const known = await common
+        .select({ id: rooms.id })
+        .from(rooms)
+        .where(inArray(rooms.id, [...some]))
+      if (known.length < some.length) throw new Error('an agent of the channel is nowhere')
+    }
+  }
+
   const store = (agents: AgentStore): AgentStore => ({
     ...agents,
     async openRoom(id, owner) {
@@ -66,12 +90,18 @@ export function partedRooms(common: SqliteDatabase, own: SqliteSyncDatabase, per
       const known = await attempt(async () => {
         person(owner)
         organization(organizationId)
+        await members(conversation.place)
         await announce([{ id, personId: owner }])
       })
       return known.ok ? agents.createConversation(conversation, first) : known
     },
     async updateConversation(id, change) {
-      const known = await attempt(() => organization(change.organizationId))
+      const known = await attempt(async () => {
+        organization(change.organizationId)
+        if (change.place?.kind !== 'channel') return
+        const before = await agents.conversation(id)
+        await members(change.place, before.ok ? before.value?.place : null)
+      })
       return known.ok ? agents.updateConversation(id, change) : known
     },
     async setTimer(timer) {

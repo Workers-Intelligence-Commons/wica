@@ -7,6 +7,7 @@ import type { AccessServicesOptions, SharedThing } from '../authz/access-service
 import type { SharedKind } from '../authz/port.ts'
 import { platformFetch } from './fetch.ts'
 import { ownerOfRoom, roomsApart } from './rooms-apart.ts'
+import { agentsApart, answerNeighbour } from './neighbours.ts'
 import { type TellRights, tellRights } from './told.ts'
 import { partedRooms } from './parted-rooms.ts'
 import { bringEarlierPermissions, once } from './earlier-permissions.ts'
@@ -332,7 +333,10 @@ export function personAgents(options: PersonAgentsOptions): {
   })
   const wica = assembleWica({
     ports,
-    agentsStorage: (changed) => parted.storage(sqliteAgentsStorage(options.agentsDb)(changed)),
+    // Cloudflare runs one object of a person at a time.
+    place: `object:${options.personId}`,
+    agentsStorage: (changed) =>
+      parted.storage(sqliteAgentsStorage(options.agentsDb, true)(changed)),
     // The records are in D1 with everyone's. A guest's conversation keeps its identifier as it
     // moves to a person, so the guest's object must not remove the files that moved with it.
     files: { ...options.files, person: options.personId },
@@ -369,6 +373,12 @@ export function personAgents(options: PersonAgentsOptions): {
     // brings them.
     ...(options.forward
       ? {
+          elsewhere: agentsApart({
+            db: options.wicaDb,
+            person: options.personId,
+            forward: options.forward,
+            soon: () => options.setAlarm(now()),
+          }),
           tellElsewhere: toldApart(options.forward, options.personId),
           sharedElsewhere: sharedApart(options.forward, options.wicaDb, options.personId),
           guestsApart: guestsApartThrough(options.forward, () => wica.agents),
@@ -440,6 +450,8 @@ export function personAgents(options: PersonAgentsOptions): {
       }
       if (request.method === 'POST' && path === TIDY_FILES_PATH)
         return new Response(null, { status: (await wica.tidyFiles()).ok ? 204 : 503 })
+      const answered = await answerNeighbour(request, wica.neighbour)
+      if (answered !== null) return answered
       const response = await wica.app.fetch(request)
       options.background(tickAndMove())
       return response

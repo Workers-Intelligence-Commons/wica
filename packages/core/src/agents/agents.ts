@@ -49,7 +49,21 @@ import { asAsked, askedForPage } from './asked.ts'
 import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
 import { checkNotice, heldNotice, stillWaits } from './notices.ts'
 import { createNotifier, type Later } from './notifier.ts'
-import { channelPlace, createChannels, seated, seatId, withoutMember } from './channels.ts'
+import {
+  type ChannelPlace,
+  channelPlace,
+  createChannels,
+  seated,
+  seatId,
+  withoutMember,
+} from './channels.ts'
+import {
+  type Elsewhere,
+  isPassing,
+  type Neighbour,
+  type SeatOrder,
+  type ChannelNamed,
+} from './elsewhere.ts'
 import {
   type Maker,
   TRASH_DAYS,
@@ -220,6 +234,8 @@ export type AgentsDeps = {
   readonly newToken: () => string
   /** Names this process when it claims an agent. */
   readonly holder: string
+  /** The agents other places keep (ADR 0082); absent where all are together. */
+  readonly elsewhere?: Elsewhere
   /**
    * Keeps work going after a request answered, such as `waitUntil` on Cloudflare. Without it, the
    * work runs on as a promise nobody awaits.
@@ -270,6 +286,9 @@ const TRASH_MS = TRASH_DAYS * DAY_MS
 
 /** How long timers that wait go unlooked at: a person may be allowed to talk again at any moment. */
 const WAITING_AGAIN_MS = 60_000
+
+/** When what is under way between two places is looked at again, in case a stop cut it. */
+const CUT_AGAIN_MS = 15_000
 /** Conversations one tick erases from the trash at most; the next tick goes on. */
 const PURGE_BATCH = 50
 
@@ -381,6 +400,8 @@ function sameGrants(a: Grants, b: Grants): boolean {
 export function createAgents(deps: AgentsDeps): Agents & {
   /** The runner, for the platform that drains queues itself, and for tests. */
   readonly drain: (agentId: string) => Promise<void>
+  /** What this place does for the agents of others that other places keep. */
+  readonly neighbour: Neighbour
 } {
   // A seat runs as its agent, with its own journals (ADR 0057).
   const store = seated(deps.store)
@@ -465,7 +486,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     ...(deps.stopWatchMs === undefined ? {} : { stopWatchMs: deps.stopWatchMs }),
   })
 
-  const { services } = deps
+  const { services, elsewhere } = deps
   /** The scripts that wake agents; `null` when this Wica runs none. */
   const checks: Checks | null =
     deps.checks && services
@@ -509,7 +530,17 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const may = await mayTalkTo([personId], agent)
       return may.ok && may.value
     },
-    mayAsk: (id, askers) => mayAsk(id, askers),
+    look,
+    ...(elsewhere ? { elsewhere } : {}),
+    ...(deps.scheduled ? { scheduled: deps.scheduled } : {}),
+    async mayAsk(seat, askers) {
+      const here = await store.conversation(seat.id)
+      if (!here.ok) return here
+      if (here.value !== null || seat.place?.kind !== 'seat') return mayAsk(seat.id, askers)
+      const agent = await look(seat.place.agent)
+      if (!agent.ok) return agent
+      return agent.value === null ? ok(false) : mayTalkTo(askers, agent.value)
+    },
     wake: (seat, wake) => wakeAgent(seat, wake),
     nothingSeen: (seat) => nothingSeen(seat),
     held: (channel, names, message) => notifier.notify(heldNotice(channel, names, message)),
@@ -523,6 +554,56 @@ export function createAgents(deps: AgentsDeps): Agents & {
    */
   const nothingSeen = async ({ id, owner }: Conversation) =>
     void (await deps.seen.mark(owner, [{ journal: id, upTo: 0, alone: [] }]))
+
+  /** The conversation `id`, also when another place keeps it (ADR 0082). */
+  async function look(id: string): Promise<Result<Conversation | null, AgentFailure>> {
+    const here = await store.conversation(id)
+    if (!here.ok || here.value !== null) return here
+    const keeper = await channels.keeperOf(id)
+    if (!keeper.ok) return keeper
+    return keeper.value === null ? ok(null) : keeper.value.look(id)
+  }
+
+  /** Has each seat of the channel that another place keeps do what `order` says. */
+  async function orderAway(
+    channelId: string,
+    order: SeatOrder,
+  ): Promise<Result<void, AgentFailure>> {
+    if (elsewhere === undefined) return ok(undefined)
+    const away = await elsewhere.seatsOf(channelId)
+    if (!away.ok) return away
+    for (const { id, owner } of away.value) {
+      const done = await elsewhere.of(owner).order(id, order)
+      if (!done.ok) return done
+    }
+    return ok(undefined)
+  }
+
+  /** The channels of others where the agent has a seat, which other places keep. */
+  async function channelsAway(agentId: string): Promise<Result<string[], AgentFailure>> {
+    if (elsewhere === undefined) return ok([])
+    const seats = await store.seatsOf(agentId)
+    if (!seats.ok) return seats
+    const away: string[] = []
+    for (const { place } of seats.value) {
+      if (place?.kind !== 'seat' || place.agent !== agentId) continue
+      const here = await store.conversation(place.channel)
+      if (!here.ok) return here
+      if (here.value === null) away.push(place.channel)
+    }
+    return ok(away)
+  }
+
+  /** Takes the agent out of a channel another place keeps; one that is gone holds nobody. */
+  async function leaveAway(
+    channelId: string,
+    agentId: string,
+  ): Promise<Result<void, AgentFailure>> {
+    const keeper = await channels.keeperOf(channelId)
+    if (!keeper.ok) return keeper
+    const left = (await keeper.value?.leave(channelId, agentId)) ?? ok(undefined)
+    return left.ok || isPassing(left.failure) ? left : ok(undefined)
+  }
 
   /** The conversation, if it is the person's. */
   async function owned(
@@ -567,8 +648,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     if (agent.deletedAt !== null) return fail({ _tag: 'InTrash', conversationId: agent.id })
     const queued = await store.enqueue(agent.id, value, deps.now())
     if (!queued.ok) return queued
+    const owing = await channels.owing(agent, value)
     background(runner.drain(agent.id))
-    return ok(undefined)
+    return owing
   }
 
   /**
@@ -1033,10 +1115,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
         const forgotten = await deps.services.forget(id)
         if (!forgotten.ok) return fail({ _tag: 'StorageUnavailable', cause: forgotten.failure })
       }
-    if (root.agent === 'agent') {
-      const left = await leaveChannels(root)
-      if (!left.ok) return left
-    }
+    const left =
+      root.agent === 'agent'
+        ? await leaveChannels(root)
+        : root.agent === 'channel'
+          ? await orderAway(root.id, { kind: 'erase' })
+          : ok(undefined)
+    if (!left.ok) return left
     // The seat of an agent of someone else is counted by its own person.
     const owners = new Set(tree.value.map((it) => it.owner))
     for (const owner of owners) {
@@ -1079,7 +1164,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     askedBy: readonly string[],
     id: string,
   ): Promise<Result<Conversation, AgentFailure>> {
-    const found = await store.conversation(id)
+    const found = await look(id)
     if (!found.ok) return found
     const may =
       found.value === null ? ok(false) : await mayTalkTo([personId, ...askedBy], found.value)
@@ -1144,7 +1229,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
       organizationId: organizationId.value,
       agent: 'channel',
       madeBy,
-      place: { kind: 'channel', members: [...members], host, between, replies: 0, held: null },
+      place: {
+        kind: 'channel',
+        members: [...members],
+        host,
+        between,
+        replies: 0,
+        held: null,
+        ...(elsewhere ? { handing: members.map((id) => ({ kind: 'welcome', id, at: 0 })) } : {}),
+      },
       title,
       instructions: '',
       model: null,
@@ -1166,11 +1259,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       deletedAt: null,
     })
     if (!made.ok) return made
-    for (const member of members) {
-      const welcomed = await channels.welcome(made.value, member)
-      if (!welcomed.ok) return welcomed
-    }
-    return made
+    return channels.join(made.value, members, (place) => place)
   }
 
   /**
@@ -1183,10 +1272,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
     for (const channel of all.value) {
       const place = channelPlace(channel)
       if (place === null) continue
-      const changed = await store.updateConversation(channel.id, {
-        place: withoutMember(place, agent.id),
-      })
+      const changed = await channels.change(channel, (now) => withoutMember(now, agent.id))
       if (!changed.ok) return changed
+    }
+    const away = await channelsAway(agent.id)
+    if (!away.ok) return away
+    for (const id of away.value) {
+      const left = await leaveAway(id, agent.id)
+      if (!left.ok) return left
     }
     return ok(undefined)
   }
@@ -1212,6 +1305,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     if (!trashed.ok) return trashed
     const tree = await withSeats(trashed.value)
     if (tree.ok) for (const c of tree.value) stopWork(c, { kind: 'person' })
+    if (trashed.value.agent === 'channel')
+      background(orderAway(id, { kind: 'stop', by: { kind: 'person' } }))
     return trashed
   }
 
@@ -1221,6 +1316,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     if (!restored.ok) return restored
     const tree = await withSeats(restored.value)
     if (tree.ok) for (const c of tree.value) resumeWork(c.id)
+    if (restored.value.agent === 'channel') background(orderAway(id, { kind: 'resume' }))
     return restored
   }
 
@@ -1286,6 +1382,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     if (!agent.ok) return agent
     const channel = await store.conversation(place.channel)
     if (!channel.ok) return channel
+    // Another place keeps the channels of others, where only the agent itself says who may ask it.
+    if (elsewhere !== undefined && agent.value !== null && channel.value === null)
+      return mayTalkTo(askers, agent.value)
     if (agent.value === null || channel.value === null) return ok(false)
     if (agent.value.owner !== channel.value.owner) return mayTalkTo(askers, agent.value)
     for (const asker of askers) {
@@ -1303,6 +1402,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     for (const id of channelPlace(channel)?.members ?? []) {
       const agent = await store.conversation(id)
       if (agent.ok && agent.value?.owner === personId) return true
+      if (elsewhere === undefined || !agent.ok || agent.value !== null) continue
+      const owner = await elsewhere.ownerOf(id)
+      if (owner.ok && owner.value === personId) return true
     }
     return false
   }
@@ -1318,7 +1420,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (place === null || channel.owner === agent.owner) continue
       const may = await mayTalkTo([channel.owner], agent)
       if (may.ok && !may.value)
-        await store.updateConversation(channel.id, { place: withoutMember(place, agent.id) })
+        await channels.change(channel, (now) => withoutMember(now, agent.id))
+    }
+    const away = await channelsAway(agent.id)
+    for (const id of away.ok ? away.value : []) {
+      const owner = (await elsewhere?.ownerOf(id)) ?? ok(null)
+      if (!owner.ok || owner.value === null) continue
+      const may = await mayTalkTo([owner.value], agent)
+      if (may.ok && !may.value) await leaveAway(id, agent.id)
     }
   }
 
@@ -1452,8 +1561,81 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return holds.ok ? fail({ _tag: 'Unauthenticated' }) : holds
   }
 
-  return {
+  /** The person's channel that others say something in, out of the trash. */
+  async function channelFor(channelId: string): Promise<Result<Conversation, AgentFailure>> {
+    const found = await store.conversation(channelId)
+    if (!found.ok) return found
+    if (found.value === null || channelPlace(found.value) === null)
+      return fail({ _tag: 'UnknownConversation', conversationId: channelId })
+    return found.value.deletedAt === null
+      ? ok(found.value)
+      : fail({ _tag: 'InTrash', conversationId: channelId })
+  }
+
+  /** The agent here that the owner of the channel may talk to, for what its place asks of it. */
+  const talkedFrom = (channel: ChannelNamed, agentId: string) =>
+    talkedTo(channel.owner, [], agentId)
+
+  const neighbour: Neighbour = {
+    async look(id) {
+      const found = await store.conversation(id)
+      if (!found.ok || found.value === null) return found
+      return ok({ ...found.value, instructions: '', webhookToken: null })
+    },
+    async welcome(joining) {
+      const agent = await talkedFrom(joining.channel, joining.agentId)
+      return agent.ok ? channels.greet(joining) : agent
+    },
+    async hand(channel, agentId, wake) {
+      const agent = await talkedFrom(channel, agentId)
+      if (!agent.ok) return agent
+      const seat = await channels.seatOf(channel, agentId)
+      if (!seat.ok) return seat
+      const queued = await store.enqueue(seat.value.id, wake, deps.now())
+      if (!queued.ok) return queued
+      const owing = await channels.owing(seat.value, wake)
+      if (owing.ok) await elsewhere?.soon()
+      return owing
+    },
+    seat: channels.stateOf,
+    async order(id, order) {
+      const seat = await store.conversation(id)
+      if (!seat.ok) return seat
+      if (seat.value === null || seat.value.place?.kind !== 'seat') return ok(undefined)
+      switch (order.kind) {
+        case 'stop':
+          stopWork(seat.value, order.by)
+          return ok(undefined)
+        case 'resume':
+          resumeWork(id)
+          return ok(undefined)
+        case 'erase':
+          return eraseTree(seat.value)
+        case 'branch': {
+          const chosen = await whole.chooseBranch(seat.value.owner, id, order.branch)
+          return chosen.ok ? ok(undefined) : chosen
+        }
+      }
+    },
+    async say(channelId, said) {
+      const channel = await channelFor(channelId)
+      if (!channel.ok) return channel
+      return channelPlace(channel.value)?.members.includes(said.agentId)
+        ? channels.sayAs(channel.value, said)
+        : fail({ _tag: 'Forbidden', conversationId: channelId })
+    },
+    async leave(channelId, agentId) {
+      const channel = await store.conversation(channelId)
+      if (!channel.ok) return channel
+      if (channel.value === null || channelPlace(channel.value) === null) return ok(undefined)
+      const left = await channels.change(channel.value, (now) => withoutMember(now, agentId))
+      return left.ok ? ok(undefined) : left
+    },
+  }
+
+  const whole: ReturnType<typeof createAgents> = {
     drain: runner.drain,
+    neighbour,
 
     async create(personId, request, maker) {
       const started = await limitsFor(personId, request.organizationId, maker)
@@ -1499,6 +1681,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
     get: owned,
     find: (agentId) => store.conversation(agentId),
+    look,
     async rename(personId, agentId, title) {
       const agent = await live(personId, agentId)
       if (!agent.ok) return agent
@@ -1869,6 +2052,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
         // The seat of an agent of someone else belongs to them.
         if (seat.ok && seat.value !== null)
           await this.chooseBranch(seat.value.owner, seat.value.id, seatBranch)
+        if (!seat.ok || seat.value !== null) continue
+        const keeper = await channels.keeperOf(agentId)
+        if (keeper.ok)
+          await keeper.value?.order(seatId(conversationId, agentId), {
+            kind: 'branch',
+            branch: seatBranch,
+          })
       }
       return changed
     },
@@ -1885,9 +2075,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async changeChannel(personId, channelId, change, askedBy = []) {
       const channel = await liveChannel(personId, channelId)
       if (!channel.ok) return channel
-      let place = channelPlace(channel.value)
+      const place = channelPlace(channel.value)
       if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channelId })
-      const added = (change.add ?? []).filter((id) => !place?.members.includes(id))
+      const added = (change.add ?? []).filter((id) => !place.members.includes(id))
       const placed = await membersFor(
         personId,
         added,
@@ -1895,28 +2085,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
         askedBy,
       )
       if (!placed.ok) return placed
-      for (const id of change.remove ?? []) place = withoutMember(place, id)
-      place = {
-        ...place,
-        members: [...place.members, ...added],
-        host: place.host ?? added[0] ?? null,
+      const altered = (now: ChannelPlace): ChannelPlace => {
+        const left = (change.remove ?? []).reduce(withoutMember, now)
+        const members = [...left.members, ...added.filter((id) => !left.members.includes(id))]
+        return { ...left, members, host: change.host ?? left.host ?? added[0] ?? null }
       }
-      if (change.host !== undefined) {
-        if (!place.members.includes(change.host))
-          return fail({ _tag: 'NotAnAgent', conversationId: change.host })
-        place = { ...place, host: change.host }
-      }
+      if (change.host !== undefined && !altered(place).members.includes(change.host))
+        return fail({ _tag: 'NotAnAgent', conversationId: change.host })
       const title = change.name?.trim()
-      const changed = await store.updateConversation(channelId, {
-        place,
-        ...(title ? { title } : {}),
-      })
-      if (!changed.ok) return changed
-      for (const id of added) {
-        const welcomed = await channels.welcome(changed.value, id)
-        if (!welcomed.ok) return welcomed
-      }
-      return changed
+      return channels.join(channel.value, added, altered, title ? { title } : {})
     },
     async letGoOn(personId, channelId) {
       const channel = await liveChannel(personId, channelId)
@@ -1929,7 +2106,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const all = await store.channelsWith(fromAgentId)
       if (!all.ok) return all
       const pair = [fromAgentId, toAgentId]
-      let channel = all.value.find((c) => {
+      const away = await channelsAway(fromAgentId)
+      if (!away.ok) return away
+      const known = [...all.value]
+      for (const id of away.value) {
+        const there = await look(id)
+        if (!there.ok) return there
+        if (there.value !== null) known.push(there.value)
+      }
+      let channel = known.find((c) => {
         const place = channelPlace(c)
         return (
           c.deletedAt === null &&
@@ -1953,7 +2138,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
         if (!opened.ok) return opened
         channel = opened.value
       }
-      return channels.say(channel, parts, { kind: 'agent', agentId: fromAgentId, trust, askedBy })
+      const keeper = await channels.keeperOf(channel.id)
+      if (!keeper.ok) return keeper
+      if (keeper.value === null)
+        return channels.say(channel, parts, { kind: 'agent', agentId: fromAgentId, trust, askedBy })
+      const said = { id: deps.newId(), agentId: fromAgentId, parts, trust, askedBy }
+      const written = await keeper.value.say(channel.id, said)
+      return written.ok ? ok(channel) : written
     },
     async arrange(personId, conversationId, arrangement) {
       const found = await owned(personId, conversationId)
@@ -2110,7 +2301,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
         if (seat.value) stopWork(seat.value, by)
       }
       stopWork(agent.value, by)
-      return ok(undefined)
+      return agent.value.agent === 'channel'
+        ? orderAway(agentId, { kind: 'stop', by })
+        : ok(undefined)
     },
     async resume(personId, agentId) {
       const agent = await owned(personId, agentId)
@@ -2464,6 +2657,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const queued = await store.agentsWithQueue()
       if (!queued.ok) return queued
       for (const agentId of queued.value) background(runner.drain(agentId))
+      const cut = elsewhere ? await channels.takeUp(elsewhere.person) : ok(false)
+      if (!cut.ok) return cut
       const trashDue = await emptyTrash()
       if (!trashDue.ok) return trashDue
       const shelfDue = (await deps.shelf?.sweep()) ?? ok(null)
@@ -2475,12 +2670,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!checkDue.ok) return checkDue
       const notificationDue = await notifier.nextAt()
       if (!notificationDue.ok) return notificationDue
-      const again =
-        waiting.size + looked.value.size === 0
-          ? null
-          : new Date(deps.now().getTime() + WAITING_AGAIN_MS)
+      const waits = waiting.size + looked.value.size > 0
+      const wait = cut.value ? CUT_AGAIN_MS : waits ? WAITING_AGAIN_MS : null
+      const again = wait === null ? null : new Date(deps.now().getTime() + wait)
       const due = [timerDue, checkDue, trashDue, shelfDue, notificationDue]
       return ok(due.reduce<Date | null>((first, it) => earlier(first, it.value), again))
     },
   }
+  return whole
 }
