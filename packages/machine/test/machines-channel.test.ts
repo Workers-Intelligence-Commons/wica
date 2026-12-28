@@ -214,7 +214,7 @@ test('a machine that connects stops the programs whose conversation was put away
       conversationId: `c${i + 1}`,
       askedBy: [],
       bootId,
-      createdAt: new Date(),
+      createdAt: new Date(1000 + i),
     })
   cut()
   await store.leaveTasks(['c1'])
