@@ -1,6 +1,7 @@
 // A demonstration of what Wicamarades do without asking (ADR 0084), with invented French content: a
-// Wica in memory with one Wicamarade on each answer. The demonstration model answers, no provider is
-// called and nothing leaves the computer.
+// Wica in memory with one Wicamarade on each answer, and two people: Ada, who has them, and Bob, with
+// whom she shares one, and who shares one of his with her (ADR 0082). The demonstration model answers,
+// no provider is called and nothing leaves the computer. It prints how each one comes in.
 //
 //   bun run build && PORT=4233 bun scripts/permissions-demo.ts     # in apps/web
 //
@@ -31,7 +32,10 @@ const script: DemoScript = (request) => {
       },
     ]
   }
-  const said = JSON.stringify(request.view.findLast((entry) => entry.kind === 'message') ?? '')
+  const said = JSON.stringify(
+    request.view.findLast((entry) => entry.kind === 'message' || entry.kind === 'agent_message') ??
+      '',
+  )
   if (/efface/iu.test(said)) return use('use_wica_tool', { tool: 'delete_skill', input: { skill } })
   if (/permission/iu.test(said))
     return use('propose_change', { tool: 'set_permission', input: { answer: 'yolo' } })
@@ -39,26 +43,44 @@ const script: DemoScript = (request) => {
   return [{ type: 'text', text: 'Dis-moi « note », « efface » ou « permission ».' }]
 }
 
-const wica = await startDemoWica('single-person', Number(process.env['PORT'] ?? 0), {
+const wica = await startDemoWica('accounts', Number(process.env['PORT'] ?? 0), {
   delayMs: 25,
   script,
 })
-const opened = await fetch(wica.launch, { redirect: 'manual' })
-const cookie = opened.headers
-  .getSetCookie()
-  .map((c) => c.split(';')[0])
-  .join('; ')
-const call = async <A>(method: string, path: string, body: object) => {
-  const answer = await fetch(`${wica.url}${path}`, {
-    method,
-    headers: { cookie, origin: wica.url, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!answer.ok) throw new Error(`${path}: ${answer.status} ${await answer.text()}`)
-  return (await answer.json().catch(() => ({}))) as A
+const PASSWORD = 'des bateaux de papier'
+
+/** Makes the account of someone, and gives what calls Wica as them. */
+async function arrives(name: string) {
+  const cookies = new Map<string, string>()
+  const call = async <A>(method: string, path: string, body?: object) => {
+    const answer = await fetch(`${wica.url}${path}`, {
+      method,
+      headers: {
+        cookie: [...cookies].map(([key, value]) => `${key}=${value}`).join('; '),
+        origin: wica.url,
+        'content-type': 'application/json',
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+    for (const cookie of answer.headers.getSetCookie()) {
+      const [key = '', ...value] = cookie.split(';')[0]?.split('=') ?? []
+      cookies.set(key, value.join('='))
+    }
+    if (!answer.ok) throw new Error(`${path}: ${answer.status} ${await answer.text()}`)
+    return (await answer.json().catch(() => ({}))) as A
+  }
+  const email = `${name.toLowerCase()}@example.org`
+  await wica.auth.signUp.invite({ email, invitedBy: null, invitedAt: new Date() })
+  await call('POST', '/auth/wica/password/create', { name, email, password: PASSWORD })
+  await call('POST', '/api/me/setup', {})
+  const { id } = await call<{ id: string }>('GET', '/api/me')
+  return { id, email, call }
 }
 
-await call('POST', '/api/me/setup', {})
+const ada = await arrives('Ada')
+await wica.orgs.setInstanceAdmin(ada.id, true)
+const bob = await arrives('Bob')
+const { call } = ada
 const calendar = await call<{ id: string }>('POST', '/api/connectors', {
   name: 'agenda',
   url: CALENDAR_URL,
@@ -71,6 +93,7 @@ const made = await call<{ id: string }>('POST', '/api/skills', {
 skill = made.id
 await call('POST', '/auth/api-keys', { name: 'Script du jardin', unasked: 'pending' })
 
+let shared = ''
 for (const [name, answer] of [
   ['Celui qui demande', 'ask'],
   ['Celui qui fonce', 'yolo'],
@@ -78,6 +101,7 @@ for (const [name, answer] of [
   ['Celui qui suit', null],
 ] as const) {
   const { id } = await call<{ id: string }>('POST', '/api/agents', { name })
+  if (answer === null) shared = id
   await call('PUT', `/api/agents/${id}/grants`, { connectors: [calendar.id] })
   // Set beside the API, so that the first YOLO someone turns on here still warns them.
   if (answer !== null) await wica.permissions.set({ kind: 'agent', agentId: id }, {}, answer)
@@ -87,4 +111,12 @@ for (const [name, answer] of [
     parts: [{ type: 'text', text: 'Prends une note pour le plombier' }],
   })
 }
-console.log(`READY ${wica.launch}`)
+const giving = (id: string) => ({ with: { kind: 'person', id }, level: 'use' })
+await call('PUT', `/api/access/agent/${shared}`, giving(bob.id))
+const { id: his } = await bob.call<{ id: string }>('POST', '/api/agents', { name: 'Celui de Bob' })
+await bob.call('PUT', `/api/access/agent/${his}`, giving(ada.id))
+await bob.call('POST', `/api/conversations/${shared}/messages`, {
+  parts: [{ type: 'text', text: 'Bonjour, c’est Bob.' }],
+})
+for (const { email } of [ada, bob]) console.log(`${email} / ${PASSWORD}`)
+console.log(`READY ${wica.url}/sign-in`)
