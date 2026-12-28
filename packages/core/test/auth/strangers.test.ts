@@ -287,6 +287,22 @@ describe('emails asked for by a stranger', () => {
     expect(lefts(ada)).toBe(1)
   }, 60_000)
 
+  test('leave a few at a time, those for the people Wica knows first', async () => {
+    await t.byLink(t.browser(), ada, 'Ada')
+    t.later(31 * MINUTE)
+    t.sent.length = 0
+    Object.assign(t.state, { takes: 20, most: 0 })
+    const strangers = Array.from({ length: 60 }, (_, i) =>
+      t.post(t.browser(), 'link', { email: `someone${i}@example.org` }, `203.0.${i}.1`),
+    )
+    await Promise.all(strangers)
+    expect(await ask(ada, EVE)).toBe(202)
+    while (t.sent.length < 61) await Bun.sleep(10)
+    // A server of emails refuses who opens many connections at once, and their emails with it.
+    expect(t.state.most).toBeLessThanOrEqual(5)
+    expect(t.sent.findIndex((it) => it.to === ada)).toBeLessThan(40)
+  })
+
   test('that did not leave count for nothing', async () => {
     await t.byLink(t.browser(), ada, 'Ada')
     t.later(31 * MINUTE)

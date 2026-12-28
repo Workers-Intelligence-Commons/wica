@@ -36,12 +36,23 @@ export async function open(
 ) {
   let at = new Date('2026-12-20T10:00:00Z').getTime()
   const sent: Email[] = []
-  const state = { emails: options.emails ?? true, down: false }
+  const state = {
+    emails: options.emails ?? true,
+    down: false,
+    /** How long an email takes to leave, in milliseconds. */
+    takes: 0,
+    leaving: 0,
+    /** The most emails that were leaving at the same moment. */
+    most: 0,
+  }
   const sender = {
     check: async () =>
       state.down ? fail({ _tag: 'EmailUnavailable', cause: 'down' } as const) : ok(undefined),
     send: async (email: Email) => {
       if (state.down) return fail({ _tag: 'EmailUnavailable', cause: 'down' } as const)
+      state.most = Math.max(state.most, ++state.leaving)
+      if (state.takes > 0) await Bun.sleep(state.takes)
+      state.leaving--
       sent.push(email)
       return ok(undefined)
     },

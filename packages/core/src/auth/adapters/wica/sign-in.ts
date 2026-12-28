@@ -36,6 +36,7 @@ import {
   takenEmail,
   unconfirmedEmail,
 } from './texts.ts'
+import { fewAtOnce } from './leaving.ts'
 import { boundedChecks, knownPlace, NOWHERE, TooBusy } from './checks.ts'
 import {
   ANYONE,
@@ -123,13 +124,6 @@ function afterAnswer(c: Context, work: Promise<unknown>): void {
   } catch {
     // Only Workers end what goes on after an answer.
   }
-}
-
-/** Sends an email, and says in the log that it did not leave: the person may not learn it. */
-const send = async (sender: EmailSender, email: Email): Promise<boolean> => {
-  const sent = await sender.send(email)
-  if (!sent.ok) console.error('an email of a sign-in did not leave', sent.failure._tag)
-  return sent.ok
 }
 
 const failed = (c: Context, failure: SignInFailure | { readonly _tag: string }) =>
@@ -292,6 +286,14 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
     )
   }
 
+  const inLine = fewAtOnce()
+  /** Sends an email, and says in the log that it did not leave: the person may not learn it. */
+  const send = async (sender: EmailSender, email: Email, goesFirst = true): Promise<boolean> => {
+    const sent = await inLine(goesFirst, () => sender.send(email))
+    if (!sent.ok) console.error('an email of a sign-in did not leave', sent.failure._tag)
+    return sent.ok
+  }
+
   let checked: { readonly at: number; readonly leaves: Promise<boolean> } | null = null
   /** Whether emails leave now, asked once for everyone who asks at the same time. */
   const leaves = (sender: EmailSender): Promise<boolean> => {
@@ -310,13 +312,15 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
     sender: EmailSender,
     ways: readonly W[],
     write: (way: W) => Promise<{ readonly email: Email; readonly link: MadeLink | null }>,
+    /** Whether Wica knows whom it is for, whom strangers then keep waiting less. */
+    goesFirst = true,
   ): Promise<boolean> => {
     for (const way of ways) {
       const turn = await takeTurn(...way.counted)
       if (!turn.ok) throw new Error('could not count an email', { cause: turn.failure })
       if (turn.value instanceof Date) continue
       const { email, link: made } = await write(way)
-      if (await send(sender, email)) return true
+      if (await send(sender, email, goesFirst)) return true
       await turn.value.back()
       if (made !== null)
         await stores.proofs.take(await hashToken(made.token), ['enter', 'confirm'], now())
@@ -544,6 +548,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
                     : enterEmail(address, host, url, lastsMs)
               return { email, link: made }
             },
+            expected,
           )
           // Without an invitation, nobody new was to come in.
           if (left || expected || !enters) return
