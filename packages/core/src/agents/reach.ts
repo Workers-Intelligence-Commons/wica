@@ -18,6 +18,11 @@ export function agentRefusal(failure: AgentFailure): Refusal {
     case 'NotOffered':
     case 'DailyLimitReached':
       return new Refusal(failure._tag, failure.reason)
+    case 'NotTheirMessage':
+      return new Refusal(
+        'Forbidden',
+        'Only whoever wrote a message changes it or has it answered again, or someone who manages this.',
+      )
     case 'OutsidePlace':
       return new Refusal('Forbidden', 'What you make works where you work: name no organization.')
     case 'NameTaken':

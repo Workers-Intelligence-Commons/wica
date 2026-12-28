@@ -1219,7 +1219,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       personal: true,
       right: on('conversation.talk'),
       description:
-        'Change an earlier message, or have a reply made again: everything after it is dropped and the conversation goes on from there.',
+        'Change an earlier message of the person, or have the reply to one made again: everything after it is dropped and the conversation goes on from there.',
       input: object(
         {
           conversation: CONVERSATION,
@@ -1239,6 +1239,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const { itemId, parts, reasoning, id, model } = edit
         const sender = await senderOf(call, conversation)
         if (sender instanceof Refusal) return sender
+        const { person: personId, principal } = call
+        const manages = await reach(principal, conversation.id, 'conversation.manage')
+        if (manages instanceof Refusal && manages.error === 'StorageUnavailable') return manages
         return given(
           agents.rewrite(conversation.owner, conversation.id, {
             itemId,
@@ -1246,6 +1249,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             ...(reasoning === undefined ? {} : { reasoning }),
             ...(model === undefined ? {} : { model }),
             ...(id === undefined ? {} : { actionId: id }),
+            ...(personId === conversation.owner
+              ? {}
+              : { by: { personId, manages: !(manages instanceof Refusal) } }),
             ...sender,
           }),
           conversationView,

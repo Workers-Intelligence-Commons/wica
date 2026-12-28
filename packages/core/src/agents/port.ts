@@ -1054,6 +1054,8 @@ export type AgentFailure =
   | { readonly _tag: 'HasAgent'; readonly conversationId: string }
   /** The conversation holds no message of the person with this identifier. */
   | { readonly _tag: 'UnknownMessage'; readonly conversationId: string; readonly itemId: string }
+  /** Someone else wrote the message, and whoever edits it may change only their own. */
+  | { readonly _tag: 'NotTheirMessage'; readonly conversationId: string }
   /** The conversation is in the trash: it takes no input until it is restored (ADR 0027). */
   | { readonly _tag: 'InTrash'; readonly conversationId: string }
   /** Only a conversation in the trash can be erased at once. */
@@ -1186,7 +1188,12 @@ export type EditedMessage = {
   readonly actionId?: string
   /** Who writes the new `parts` when it is not the person. */
   readonly from?: Sender | undefined
+  /** Who edits, when it is not the owner: only what they wrote, unless they `manage` it. */
+  readonly by?: Editing | undefined
 }
+
+/** Someone other than its owner who edits a conversation (ADR 0082). */
+export type Editing = { readonly personId: string; readonly manages: boolean }
 
 /**
  * The conversations and agents of Wica, as Wica's API and other modules use them. A conversation

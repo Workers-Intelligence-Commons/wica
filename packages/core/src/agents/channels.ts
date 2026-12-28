@@ -15,6 +15,7 @@ import {
   type AgentStore,
   type Conversation,
   currentJournal,
+  type EditedMessage,
   type HeldMessage,
   type Place,
   type Wake,
@@ -23,7 +24,7 @@ import {
 import { GENERAL_NOTE_HEAD } from './rewrite.ts'
 import { choseSilence, turnStart } from './silence.ts'
 import { askedAtEnd, askersOf } from './asked.ts'
-import { WAKE_META, wakeSourceOf } from './wakes.ts'
+import { isSent, mayEdit, WAKE_META, wakeSourceOf } from './wakes.ts'
 
 /** How many replies agents give one another in a channel before the person must let them go on. */
 export const REPLY_LIMIT = 10
@@ -181,7 +182,9 @@ export type ChannelAuthor =
       readonly kind: 'person'
       readonly actionId?: string | undefined
       /** Who, when it is not the owner but someone the channel is shared with (ADR 0082). */
-      readonly someone?: Someone
+      readonly someone?: Someone | undefined
+      /** Who has it said again, when it is not the one who said it nor the owner. */
+      readonly askedBy?: readonly string[] | undefined
     }
   | {
       readonly kind: 'agent'
@@ -329,6 +332,7 @@ export function createChannels(deps: ChannelsDeps) {
       author.kind === 'person'
         ? (author.someone?.name ?? 'The person')
         : ((await names([author.agentId])).get(author.agentId) ?? author.agentId)
+    const asked = author.kind === 'person' && author.askedBy ? { askedBy: author.askedBy } : {}
     for (const agentId of [...to.wake, ...to.told]) {
       const seat = await seatOf(channel, agentId)
       if (!seat.ok) continue
@@ -339,12 +343,12 @@ export function createChannels(deps: ChannelsDeps) {
         ? author.kind === 'person'
           ? author.someone === undefined
             ? {
-                source: { kind: 'person', said },
+                source: { kind: 'person', said, ...asked },
                 input: { type: 'message', parts: [...parts] },
                 key,
               }
             : {
-                source: { kind: 'person', someone: author.someone, said },
+                source: { kind: 'person', someone: author.someone, said, ...asked },
                 input: {
                   type: 'agent_message',
                   agent: author.someone.name,
@@ -423,19 +427,8 @@ export function createChannels(deps: ChannelsDeps) {
     return { to, answers }
   }
 
-  /**
-   * Writes a message into the channel and hands it on. The person's message lets the agents go
-   * on: their count of replies starts again. An agent's message counts toward the limit, past
-   * which the agents it would wake wait for the person.
-   */
-  async function say(
-    channel: Conversation,
-    parts: readonly Part[],
-    author: ChannelAuthor,
-    id?: string,
-  ): Promise<Result<Conversation, AgentFailure>> {
-    const place = channelPlace(channel)
-    if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channel.id })
+  /** What `author` says in a channel, as the channel keeps it. */
+  function itemOf(parts: readonly Part[], author: ChannelAuthor, id?: string): Item {
     const at = deps.now().toISOString()
     const itemId =
       id ??
@@ -450,21 +443,37 @@ export function createChannels(deps: ChannelsDeps) {
               kind: 'person',
               ...(author.actionId ? { actionId: author.actionId } : {}),
               ...(author.someone ? { someone: author.someone } : {}),
+              ...(author.askedBy ? { askedBy: author.askedBy } : {}),
             }
           : { kind: 'agent', agentId: author.agentId, askedBy: author.askedBy },
     }
-    const item: Item =
-      author.kind === 'person' && author.someone === undefined
-        ? { id: itemId, at, kind: 'message', parts: [...parts], meta }
-        : {
-            id: itemId,
-            at,
-            kind: 'agent_message',
-            agent: author.kind === 'agent' ? author.agentId : (author.someone?.name ?? ''),
-            trust: author.kind === 'agent' ? author.trust : 'known',
-            parts: [...parts],
-            meta,
-          }
+    return author.kind === 'person' && author.someone === undefined
+      ? { id: itemId, at, kind: 'message', parts: [...parts], meta }
+      : {
+          id: itemId,
+          at,
+          kind: 'agent_message',
+          agent: author.kind === 'agent' ? author.agentId : (author.someone?.name ?? ''),
+          trust: author.kind === 'agent' ? author.trust : 'known',
+          parts: [...parts],
+          meta,
+        }
+  }
+
+  /**
+   * Writes a message into the channel and hands it on. The person's message lets the agents go
+   * on: their count of replies starts again. An agent's message counts toward the limit, past
+   * which the agents it would wake wait for the person.
+   */
+  async function say(
+    channel: Conversation,
+    parts: readonly Part[],
+    author: ChannelAuthor,
+    id?: string,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const place = channelPlace(channel)
+    if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channel.id })
+    const item = itemOf(parts, author, id)
     const posted = await post(channel, item)
     if (!posted.ok) return posted
     const from = author.kind === 'person' ? null : author.agentId
@@ -599,20 +608,21 @@ export function createChannels(deps: ChannelsDeps) {
      */
     async rewrite(
       channel: Conversation,
-      itemId: string,
-      parts: readonly Part[] | undefined,
-      actionId?: string,
+      edit: EditedMessage,
     ): Promise<Result<Conversation, AgentFailure>> {
+      const { itemId, parts, actionId, by } = edit
       const place = channelPlace(channel)
       if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channel.id })
       const items = await read(currentJournal(channel))
       if (!items.ok) return items
       const named = items.value.findIndex((item) => item.id === itemId)
-      // Making a reply again rewrites from the person's message it answers, as it was.
-      const at = items.value.findLastIndex((item, i) => i <= named && item.kind === 'message')
+      // Making a reply again rewrites from the message of a person it answers, as it was.
+      const at = items.value.findLastIndex((item, i) => i <= named && byPerson(item))
       const original = items.value[at]
-      if (named < 0 || original === undefined || original.kind !== 'message')
+      if (named < 0 || original === undefined || !isSaid(original))
         return fail({ _tag: 'UnknownMessage', conversationId: channel.id, itemId })
+      if (!mayEdit(original, by))
+        return fail({ _tag: 'NotTheirMessage', conversationId: channel.id })
       const kept = items.value.slice(0, at)
       const rewrites = channel.rewrites + 1
       const target = journalId(channel.id, rewrites)
@@ -656,26 +666,41 @@ export function createChannels(deps: ChannelsDeps) {
       })
       if (!changed.ok) return changed
       if (place.held !== null) deps.freed(channel)
-      const message: Item = {
-        id: actionId === undefined ? deps.newId() : `message:${actionId}`,
-        at: deps.now().toISOString(),
-        kind: 'message',
-        parts: [...(parts ?? original.parts)],
-        meta: {
-          [SAID_IN_CHANNEL_META]: true,
-          [WAKE_META]: { kind: 'person', ...(actionId ? { actionId } : {}) },
-        },
-      }
+      const author = editorOf(original, edit)
+      const words = parts ?? original.parts
+      const message = itemOf(words, { ...author, actionId })
       const posted = await post(changed.value, message)
       if (!posted.ok) return posted
-      const to = recipients(place, null, namedIn(ownWords(message.parts), await membersOf(place)))
-      await deliver(changed.value, message, { kind: 'person' }, to, seatRewrites)
+      const to = recipients(place, null, namedIn(ownWords(words), await membersOf(place)))
+      await deliver(changed.value, message, author, to, seatRewrites)
       return changed
     },
   }
 }
 
 export type Channels = ReturnType<typeof createChannels>
+
+/** Whether a person wrote the item, its owner or someone the channel is shared with. */
+const byPerson = (item: Item) => isSent(item) && (wakeSourceOf(item)?.kind ?? 'person') === 'person'
+const isSaid = (item: Item): item is Extract<Item, { kind: 'message' | 'agent_message' }> =>
+  isSent(item)
+
+/** Who says the message once edited: whoever writes new words, or whoever wrote it at first. */
+function editorOf(
+  original: Item,
+  { parts, from, by }: Pick<EditedMessage, 'parts' | 'from' | 'by'>,
+): Extract<ChannelAuthor, { kind: 'person' }> {
+  if (parts !== undefined)
+    return from?.kind === 'someone'
+      ? { kind: 'person', someone: { personId: from.personId, name: from.name } }
+      : { kind: 'person' }
+  const source = wakeSourceOf(original)
+  return {
+    kind: 'person',
+    ...(source?.kind === 'person' ? { someone: source.someone } : {}),
+    ...(by === undefined ? {} : { askedBy: [by.personId] }),
+  }
+}
 
 /** What a seat keeps of its own: its journals and where it is; the rest is its agent's. */
 const SEAT_OWN = ['rewrites', 'branch', 'branches', 'earlier', 'toolsChanged'] as const

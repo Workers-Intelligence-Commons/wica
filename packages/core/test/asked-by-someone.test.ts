@@ -178,6 +178,68 @@ for (const [composition, compose] of Object.entries(everywhere))
       })
     })
 
+    /** What people said in a conversation, with its item and who said it. */
+    const messages = async (id = t.agent) => {
+      const { items } = (await does(
+        'ada',
+        'GET',
+        `/api/conversations/${id}/messages`,
+      )) as unknown as { items: { id: string; kind: string; from?: string; text?: string }[] }
+      // The answers of the Wicamarades of a channel are messages too.
+      return items.filter(({ kind, text }) => kind === 'message' && text !== 'Noted.')
+    }
+
+    test('someone changes their own messages, and those of others only once they manage it', async () => {
+      const channel = await does('ada', 'POST', '/api/channels', {
+        name: 'Trip',
+        agents: [t.agent],
+      })
+      for (const [kind, id] of [
+        ['agent', t.agent],
+        ['channel', channel.id as string],
+      ] as const) {
+        const sharing = async (level: Level) =>
+          does('ada', 'PUT', access(id, kind), { ...withPerson('bob'), level })
+        await sharing('use')
+        await says('ada', `Hers in the ${kind}.`, id)
+        await says('bob', 'His own.', id)
+        const [hers, his] = await messages(id)
+        const edit = async (person: Person, itemId: string | undefined, text?: string) => {
+          const path = `/api/conversations/${id}/rewrite`
+          const { status } = await as(person, 'POST', path, {
+            itemId,
+            ...(text === undefined ? {} : { text }),
+          })
+          await t.settle()
+          return status
+        }
+        expect(await edit('bob', hers?.id, 'Changed.')).toBe(403)
+        expect(await edit('bob', hers?.id)).toBe(403)
+        expect((await messages(id)).map(({ text }) => text)).toEqual([hers?.text, 'His own.'])
+        expect(await edit('bob', his?.id, 'His, better.')).toBeLessThan(300)
+        expect(await messages(id)).toMatchObject([
+          { text: hers?.text },
+          { text: 'His, better.', from: 'bob' },
+        ])
+        await sharing('manage')
+        expect(await edit('bob', (await messages(id))[0]?.id, 'By Bob.')).toBeLessThan(300)
+        // The words are then those of whoever wrote them.
+        expect(await messages(id)).toMatchObject([{ text: 'By Bob.', from: 'bob' }])
+      }
+    })
+
+    test('what someone has answered again is asked by them too', async () => {
+      const asked = await question('My salary is pelican.')
+      await calls('ada', 'read_conversation', { id: asked })
+      await share('manage')
+      const [hers] = await messages()
+      await does('bob', 'POST', `/api/conversations/${t.agent}/rewrite`, { itemId: hers?.id })
+      await t.settle()
+      const got = (await read()).split('Got: ')[1]
+      expect(got).toBeDefined()
+      expect(got).not.toContain('pelican')
+    })
+
     describe('at « use », Bob', () => {
       beforeEach(() => share('use'))
 

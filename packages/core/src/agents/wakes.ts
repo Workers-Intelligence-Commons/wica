@@ -2,10 +2,12 @@
 // source. Pure.
 
 import type { Input, Item, Meta, Part, Trust } from '@workers-intelligence-commons/harness'
+import { union } from '../authz/port.ts'
 import { quoted } from '../services/port.ts'
 import type {
   Check,
   CheckAnswer,
+  Editing,
   QueuedWake,
   Saw,
   Sender,
@@ -111,8 +113,32 @@ export function openInEditor(items: readonly Item[]): boolean {
   return source?.kind === 'person' && source.editor === true
 }
 
-/** The same message again, from whoever sent it first, under what `options` chooses for it now. */
-export function sentAgain(item: Item, options: Omit<SendOptions, 'from'>): Wake | null {
+/** Whether `by` may edit the message, or have its answer made again: it is theirs, or they manage. */
+export function mayEdit(item: Item, by: Editing | undefined): boolean {
+  if (by === undefined || by.manages) return true
+  const source = wakeSourceOf(item)
+  return source?.kind === 'person' && source.someone?.personId === by.personId
+}
+
+/**
+ * The same message again, from whoever sent it first, under what `options` chooses for it now. It is
+ * asked by whoever has it sent again too, so nobody gets more from it than from their own words.
+ */
+export function sentAgain(
+  item: Item,
+  options: Omit<SendOptions, 'from'>,
+  by?: Editing,
+): Wake | null {
+  const wake = again(item, options)
+  return wake === null || by === undefined
+    ? wake
+    : {
+        ...wake,
+        source: { ...wake.source, askedBy: union(wake.source.askedBy ?? [], [by.personId]) },
+      }
+}
+
+function again(item: Item, options: Omit<SendOptions, 'from'>): Wake | null {
   if (item.kind === 'message') return messageWake(item.parts, options)
   if (item.kind !== 'agent_message') return null
   const source = wakeSourceOf(item)

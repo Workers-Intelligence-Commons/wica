@@ -96,6 +96,7 @@ import {
   pageWake,
   permissionDecision,
   isSent,
+  mayEdit,
   messageWake,
   sentAgain,
   sourceOf,
@@ -1708,8 +1709,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async rewrite(personId, conversationId, edit) {
       const source = await live(personId, conversationId)
       if (!source.ok) return source
-      if (source.value.agent === 'channel')
-        return channels.rewrite(source.value, edit.itemId, edit.parts, edit.actionId)
+      if (source.value.agent === 'channel') return channels.rewrite(source.value, edit)
       if (source.value.stopped) return fail({ _tag: 'AgentStopped', conversationId })
       const items = await journalOf(conversationId)
       if (!items.ok) return items
@@ -1738,12 +1738,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
           ? found.items.findLastIndex((item, i) => i <= named && isSent(item))
           : named
       const original = named < 0 ? undefined : found.items[at]
+      if (original !== undefined && !mayEdit(original, edit.by))
+        return fail({ _tag: 'NotTheirMessage', conversationId })
       const chosen = { reasoning: edit.reasoning, actionId: edit.actionId, model: edit.model }
       const message =
         original === undefined
           ? null
           : edit.parts === undefined || !isSent(original)
-            ? sentAgain(original, chosen)
+            ? sentAgain(original, chosen, edit.by)
             : messageWake([...edit.parts], { ...chosen, from: edit.from })
       if (original === undefined || message === null)
         return fail({ _tag: 'UnknownMessage', conversationId, itemId: edit.itemId })
