@@ -382,6 +382,7 @@ describe.each([360, 1440])('for an organization, at %ipx', (width) => {
     ;({ context, page } = await arrive(wica, width, 'reduce'))
     await post(page, '/api/admin/organizations', { id: 'coop', name: 'Coop' })
     const { role } = coop(wica)
+    await done(wica.auth.people.create({ id: 'someone', name: 'Someone', at: new Date() }))
     await done(wica.orgs.setMember('coop', { personId: 'someone', role: 'owner' }))
     await role('member')
     // An administrator of Wica may act for every organization, whatever their role in it.

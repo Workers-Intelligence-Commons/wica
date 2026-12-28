@@ -287,8 +287,10 @@ describe('the permissions', () => {
 
     // By keyboard, one Tab for each line: the arrows go through its answers and Space gives one.
     const notion = answers(page, 'Notion')
-    await everything.getByRole('radio', { checked: true }).focus()
+    await notion.getByRole('radio', { checked: true }).focus()
     await page.keyboard.press('Tab')
+    expect(await notion.evaluate((line) => line.contains(document.activeElement))).toBe(false)
+    await page.keyboard.press('Shift+Tab')
     expect(await notion.getByRole('radio', { checked: true }).evaluate(isFocused)).toBe(true)
     await page.keyboard.press('ArrowRight')
     expect(await notion.getByRole('radio', { name: 'No', exact: true }).evaluate(isFocused)).toBe(
