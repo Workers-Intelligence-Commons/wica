@@ -71,19 +71,26 @@ test('what others say while a call waits changes nothing of who asked for it', (
   expect(asAsked(agent, items, 'c1').askedBy).toEqual([])
 })
 
-test.each(['interrupted', 'model_failed'])(
+const cuts: readonly (readonly [string, Record<string, unknown>])[] = [
+  ['interrupted before a word', { kind: 'interrupted' }],
+  ['failed', { kind: 'model_failed' }],
+  // The harness marks the last thing that had come, and writes nothing after it.
+  ['stopped while it was written', { kind: 'text', text: 'Her sal', stopped: true }],
+  ['stopped while it was thought', { kind: 'reasoning', text: 'Bob wants', stopped: true }],
+]
+test.each(cuts)(
   'a request left without an answer, %s, stays with the next turn until it is answered',
-  (kind) => {
-    const items = [wrote('bob'), item({ kind })]
+  (_, cut) => {
+    const items = [wrote('bob'), item(cut)]
     expect(next(items, message, 'ada')).toEqual(['bob'])
     expect(next(items, { type: 'resume', at })).toEqual(['bob'])
     const again = [...items, wrote('ada'), called('c1'), got('c1')]
     expect(next(again, { type: 'resume', at })).toEqual(['bob'])
     expect(askedForCall(again, 'ada', 'c1')).toEqual(['bob'])
-    expect(next([...again, item({ kind }), wrote('ada')], message, 'ada')).toEqual(['bob'])
+    expect(next([...again, item(cut), wrote('ada')], message, 'ada')).toEqual(['bob'])
     expect(next([...again, said()], message, 'ada')).toEqual([])
     // A text cut short by the interruption answered nothing.
-    expect(next([wrote('bob'), said(), item({ kind })], message, 'ada')).toEqual(['bob'])
+    expect(next([wrote('bob'), said(), item(cut)], message, 'ada')).toEqual(['bob'])
   },
 )
 

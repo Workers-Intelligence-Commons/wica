@@ -5,6 +5,7 @@ import type { Database } from 'bun:sqlite'
 import type { ToolsPort } from '@workers-intelligence-commons/harness'
 import { setSystemTime } from 'bun:test'
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
+import { holding } from './holds.ts'
 import { defaultSuite, webSuites } from '../../src/protocol/suites/index.ts'
 import { upgradeWebSocket } from 'hono/bun'
 import type { NotificationChannel } from '../../src/agents/port.ts'
@@ -117,7 +118,7 @@ export async function whole(
       upgradeWebSocket,
       auth: { mode: { kind: 'sign-in', signIn: options.signIn ?? closed } },
       now,
-      defaultModel: { id: 'scripted', port: model },
+      defaultModel: { id: 'scripted', port: holding(model) },
       quotas: { kind: 'none' },
       modelFetch: options.modelFetch ?? nowhere,
       secrets,

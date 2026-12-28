@@ -2,6 +2,7 @@
 // each person's agents, here on a second SQLite database in place of their Durable Object.
 
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
+import { holding } from './holds.ts'
 import type { AuthMode } from '../../src/auth/routes.ts'
 import { cloudflareFront, HAND_OVER_PATH, personAgents } from '../../src/platform/cloudflare.ts'
 import { createInstanceSettings } from '../../src/platform/settings.ts'
@@ -65,7 +66,7 @@ export async function cloudflareLikeWica(
       files: store,
       personId,
       auth: mode,
-      model: { id: 'scripted', port: scriptedModel(script) },
+      model: { id: 'scripted', port: holding(scriptedModel(script)) },
       now: () => new Date(Date.now() + ahead),
       scripts: scriptsHere(),
       masterKey: MASTER_KEY,

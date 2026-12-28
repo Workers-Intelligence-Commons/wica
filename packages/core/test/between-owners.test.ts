@@ -3,6 +3,7 @@
 // nothing more of what Bob has.
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { BEGUN, HOLDS } from './fixtures/holds.ts'
 import { arrive } from './fixtures/signed-in.ts'
 import {
   type Answer,
@@ -256,6 +257,22 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect(request).toBeDefined()
         await says('ada', 'Vie perso, no.', channel)
         expect(await waiting()).toEqual([request!])
+      })
+
+      test('a reply of his that someone stops is never posted, even once a stop is taken up', async () => {
+        const channel = await channelOf([t.agent, bobs], bobs)
+        await does('ada', 'POST', `/api/conversations/${channel}/messages`, { text: HOLDS })
+        const seat = `/api/conversations/${encodeURIComponent(`${channel}:${bobs}`)}/messages`
+        const his = async () => JSON.stringify((await as('bob', 'GET', seat)).body)
+        for (let tries = 0; tries < 200 && !(await his()).includes(HOLDS); tries++)
+          await Bun.sleep(10)
+        await Bun.sleep(100)
+        await does('ada', 'POST', `/api/conversations/${channel}/interrupt`)
+        await t.settle()
+        expect(await his()).toContain(BEGUN)
+        for (const person of ['bob', 'ada'] as const) await t.apart?.alarm(person)
+        await t.settle()
+        expect(await read(channel)).not.toContain(BEGUN)
       })
 
       test('erasing the channel erases what it kept of it there', async () => {

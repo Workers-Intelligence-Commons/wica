@@ -35,7 +35,7 @@ import {
 } from './elsewhere.ts'
 import { GENERAL_NOTE_HEAD } from './rewrite.ts'
 import { choseSilence, turnStart } from './silence.ts'
-import { askedAtEnd, askersOf, isUnderWay } from './asked.ts'
+import { askedAtEnd, askersOf, cutsTurn, isUnderWay } from './asked.ts'
 import { isSent, mayEdit, WAKE_META, wakeSourceOf } from './wakes.ts'
 
 /** How many replies agents give one another in a channel before the person must let them go on. */
@@ -847,10 +847,9 @@ export function createChannels(deps: ChannelsDeps) {
     const items = await read(currentJournal(seat))
     if (!items.ok) return true
     if (isUnderWay(items.value, seat.owner)) return isRecent
-    const end = items.value.findLast((item) =>
-      ['text', 'interrupted', 'model_failed'].includes(item.kind),
-    )
-    if (end?.kind === 'text') return !(await replied(seat)).ok
+    // A reply someone stopped is not posted, as when nothing cuts this place.
+    const end = items.value.findLast((item) => item.kind === 'text' || cutsTurn(item))
+    if (end !== undefined && !cutsTurn(end)) return !(await replied(seat)).ok
     await settled(seat)
     return false
   }

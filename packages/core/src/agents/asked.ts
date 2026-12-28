@@ -59,6 +59,15 @@ type Asked = {
 const answersIt = (item: Item) =>
   item.kind === 'tool_answer' || (item.kind === 'permission' && item.answer === 'deny')
 
+/**
+ * Whether the item ends a turn before its answer. A reply stopped while it came keeps what had come,
+ * and its last item says so, with nothing after it.
+ */
+export const cutsTurn = (item: Item): boolean =>
+  item.kind === 'interrupted' ||
+  item.kind === 'model_failed' ||
+  ('stopped' in item && item.stopped === true)
+
 /** Follows the turns of a journal of an agent of `owner` to its end. */
 function follow(items: readonly Item[], owner: string): Asked {
   let turn = NO_ONE
@@ -75,6 +84,11 @@ function follow(items: readonly Item[], owner: string): Asked {
     return all
   }
   for (const item of items) {
+    if (cutsTurn(item)) {
+      left = union(left, allOf(turn))
+      goesOn = false
+      continue
+    }
     switch (item.kind) {
       case 'message':
       case 'agent_message':
@@ -98,11 +112,6 @@ function follow(items: readonly Item[], owner: string): Asked {
         goesOn = false
         break
       case 'reasoning':
-        goesOn = false
-        break
-      case 'interrupted':
-      case 'model_failed':
-        left = union(left, allOf(turn))
         goesOn = false
         break
       case 'permission':
