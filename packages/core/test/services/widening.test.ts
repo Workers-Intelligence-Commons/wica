@@ -72,6 +72,8 @@ const allowed = () =>
     'shelf_folder_access',
   ])
 
+const ids = (rows = '[]') => (JSON.parse(rows) as { id: string }[]).map(({ id }) => id)
+
 /** What would give the one held back more, or someone more over it, each a call a person may make. */
 const WIDER = (): readonly (readonly [string, object])[] => [
   ['set_permission', { answer: 'yolo' }],
@@ -210,7 +212,6 @@ test('over the API and the Wica MCP, a key that goes ahead changes no permission
   // A key also keeps when it was last used.
   const { api_keys: keys, ...rest } = allowed()
   const { api_keys: earlierKeys, ...earlier } = before
-  const ids = (rows = '[]') => (JSON.parse(rows) as { id: string }[]).map(({ id }) => id)
   expect(ids(keys)).toEqual(ids(earlierKeys))
   expect(rest).toEqual(earlier)
 })
