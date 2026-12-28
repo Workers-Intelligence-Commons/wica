@@ -24,7 +24,7 @@ import { acceptMachine } from '../../core/src/machines/session.ts'
 import { sqlitePorts } from '../../core/src/platform/sqlite.ts'
 import { ok } from '../../core/src/result.ts'
 import { description } from './fixtures/machines.ts'
-import { databases } from '../../core/test/storage.ts'
+import { peopled } from '../../core/test/storage.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
 afterEach(async () => {
@@ -33,7 +33,7 @@ afterEach(async () => {
 
 /** A server with one paired machine whose private key is in memory, and a socket pair that records. */
 async function setUp() {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   cleanups.push(close)
   const store = sqlitePorts(db).machines
   const keys = await defaultSuite.generate()
