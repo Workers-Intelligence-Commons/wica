@@ -26,8 +26,12 @@ export async function shareWithCircle(
   const read = await client.access(kind, id)
   if (!read.ok) return read
   const { access } = read.value
-  for (const { with: other } of access) {
-    if (other.kind === 'person' || same(other, to)) continue
+  // Several people may have shared it with one circle, which loses it once.
+  const others = access
+    .map((it) => it.with)
+    .filter((other) => other.kind !== 'person' && !same(other, to))
+  for (const [at, other] of others.entries()) {
+    if (others.findIndex((it) => same(it, other)) !== at) continue
     const taken = await client.takeAccess(kind, id, { with: other })
     if (!taken.ok) return taken
   }

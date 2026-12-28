@@ -584,11 +584,42 @@ export function accessStoreConformance(bare: ConformanceDatabases): void {
         const given = { ok: true, value: SHARED.map((kind) => ({ kind, id: 'thing' })) } as const
         expect(await store.givenFromAccess('bob')).toEqual(given)
         expect(await store.givenFromAccess('ada')).toEqual({ ok: true, value: [] })
-        await store.give('skill', 'thing', gives(acme, 'use'))
+        await store.give('skill', 'thing', { ...gives(acme, 'use'), givenBy: 'bob' })
         expect(await store.givenFromAccess('bob')).toEqual({
           ok: true,
           value: given.value.filter(({ kind }) => kind !== 'skill'),
         })
+        await close()
+      })
+
+      test('keeps what each person gave the same ones apart, and takes back one or all', async () => {
+        const { store, close } = await open()
+        for (const kind of SHARED) {
+          const give = (access: Access) =>
+            store.give(kind, 'thing', access, kind === 'folder' ? 'thing' : undefined)
+          const kept = async () => {
+            const found = await store.of(kind, 'thing')
+            return found.ok ? found.value.map(({ level, givenBy }) => [givenBy, level]) : null
+          }
+          const eve = { kind: 'person', personId: 'eve' } as const
+          await give(gives(eve, 'see'))
+          await give({ ...gives(eve, 'manage'), givenBy: 'bob', fromAccess: true })
+          await give({ ...gives(eve, 'use'), givenBy: null })
+          await give({ ...gives(eve, 'see'), givenBy: null })
+          expect(await kept()).toEqual([
+            [null, 'see'],
+            ['ada', 'see'],
+            ['bob', 'manage'],
+          ])
+          expect(await store.take(kind, 'thing', eve, 'ada')).toEqual({ ok: true, value: true })
+          expect(await store.take(kind, 'thing', eve, 'ada')).toEqual({ ok: true, value: false })
+          expect(await kept()).toEqual([
+            [null, 'see'],
+            ['bob', 'manage'],
+          ])
+          expect(await store.take(kind, 'thing', eve)).toEqual({ ok: true, value: true })
+          expect(await kept()).toEqual([])
+        }
         await close()
       })
 

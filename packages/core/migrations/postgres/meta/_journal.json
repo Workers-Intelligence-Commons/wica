@@ -372,6 +372,13 @@
       "when": 1798467550402,
       "tag": "0052_who_asked",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798468418089,
+      "tag": "0053_one_access_for_each_giver",
+      "breakpoints": true
     }
   ]
 }

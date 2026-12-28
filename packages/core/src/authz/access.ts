@@ -14,7 +14,10 @@ export type AccessFailure = {
  * authorization reads it.
  */
 export interface AccessStore {
-  /** The accesses to a thing, everyone's first, then organizations' and people's by identifier. */
+  /**
+   * The accesses to a thing, everyone's first, then organizations' and people's by identifier. What
+   * several people gave the same ones is one access for each giver.
+   */
   of(kind: SharedKind, id: string): Promise<Result<readonly Access[], AccessFailure>>
   /** Those of them that reach the audience: theirs, their organizations' and everyone's. */
   reaching(
@@ -39,7 +42,7 @@ export interface AccessStore {
     personId: string,
   ): Promise<Result<readonly { readonly kind: SharedKind; readonly id: string }[], AccessFailure>>
   /**
-   * Shares a thing, or changes how far it is shared with the same ones. `room` is the room of a
+   * Shares a thing, or changes how far the same giver shares it with the same ones. `room` is the room of a
    * folder. It fails when the thing, the person or the organization is unknown.
    */
   give(
@@ -48,8 +51,15 @@ export interface AccessStore {
     access: Access,
     room?: string,
   ): Promise<Result<void, AccessFailure | { readonly _tag: 'NotFound' }>>
-  /** Takes back what was given; whether there was something. */
-  take(kind: SharedKind, id: string, to: AccessTo): Promise<Result<boolean, AccessFailure>>
+  /**
+   * Takes back what was given, whoever gave it, or only what `by` gave; whether there was something.
+   */
+  take(
+    kind: SharedKind,
+    id: string,
+    to: AccessTo,
+    by?: string | null,
+  ): Promise<Result<boolean, AccessFailure>>
   /** Forgets the folders of shelves that are gone, and who they were shared with. */
   forgetFolders(ids: readonly string[]): Promise<Result<void, AccessFailure>>
 }

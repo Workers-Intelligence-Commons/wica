@@ -88,7 +88,7 @@ export async function endWhatNoLongerHolds(
   if (!held.ok) return held
   for (const one of all.value) {
     if (held.value.includes(one)) continue
-    const taken = await access.take(kind, id, one.to)
+    const taken = await access.take(kind, id, one.to, one.givenBy)
     if (!taken.ok) return taken
   }
   return ok(undefined)
@@ -123,7 +123,7 @@ export async function forgetWhatTheyShared(
     if (!all.ok) return all
     for (const { to, givenBy, fromAccess } of all.value) {
       if (givenBy !== personId || fromAccess !== true) continue
-      const taken = await stores.access.take(kind, id, to)
+      const taken = await stores.access.take(kind, id, to, personId)
       if (!taken.ok) return taken
     }
     const ended = await endWhatNoLongerHolds(stores, kind, id)

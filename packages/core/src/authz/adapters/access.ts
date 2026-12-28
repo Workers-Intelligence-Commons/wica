@@ -49,7 +49,7 @@ export function accessStore(db: PostgresDatabase | SqliteDatabase): AccessStore 
       })
       return given.ok || !namesNothing(given.failure.cause) ? given : fail({ _tag: 'NotFound' })
     },
-    take: (kind, id, to) => attempt(() => rows(kind).take(id, to)),
+    take: (kind, id, to, by) => attempt(() => rows(kind).take(id, to, by)),
     forgetFolders: (ids) =>
       attempt(async () => {
         for (const some of chunks(ids))

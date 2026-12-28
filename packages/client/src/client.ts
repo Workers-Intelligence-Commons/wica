@@ -554,8 +554,12 @@ export function createWicaClient(options: WicaClientOptions) {
       id: string,
       body: { readonly with: SharedWithView; readonly level: AccessView['level'] },
     ) => call('PUT', apiPaths.access(kind, id), body, none),
-    takeAccess: (kind: SharedKindView, id: string, body: { readonly with: SharedWithView }) =>
-      call('DELETE', apiPaths.access(kind, id), body, none),
+    /** Takes it back from them, whoever gave it, or only what `by` gave. */
+    takeAccess: (
+      kind: SharedKindView,
+      id: string,
+      body: { readonly with: SharedWithView; readonly by?: string },
+    ) => call('DELETE', apiPaths.access(kind, id), body, none),
     /** The machines Wica reaches at their address. */
     machineEndpoints: () =>
       call<{ endpoints: MachineEndpointView[] }>('GET', apiPaths.machineEndpoints()),

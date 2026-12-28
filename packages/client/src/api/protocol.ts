@@ -1351,7 +1351,10 @@ export type SharedWithView =
   | { readonly kind: 'organization'; readonly id: string }
   | { readonly kind: 'everyone' }
 
-/** One access to a thing: whom it is shared with, how far, and who shared it since when. */
+/**
+ * One access to a thing: whom it is shared with, how far, and who shared it since when. The same ones
+ * have one access from each person who shared it with them, and what the widest one gives.
+ */
 export type AccessView = {
   readonly with: SharedWithView
   readonly level: 'see' | 'use' | 'manage'

@@ -69,6 +69,14 @@ test('one circle takes the place of the others, which end first', async () => {
   })
 })
 
+test('a circle several people shared it with loses it once', async () => {
+  const shared = [
+    [acme, 'use'],
+    [acme, 'manage'],
+  ] as const
+  expect(await saving(shared, ALONE)).toEqual({ ok: true, did: ['take acme'] })
+})
+
 test('someone named one by one keeps their access', async () => {
   expect(
     await saving(

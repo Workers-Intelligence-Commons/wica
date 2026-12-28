@@ -71,7 +71,8 @@ const columnsOf = (to: AccessTo) => ({
   organization: to.kind === 'organization' ? to.organizationId : null,
 })
 
-const orderOf = ({ to }: Access) =>
+const orderOf = ({ to, givenBy }: Access) => `${placeOf(to)} ${givenBy ?? ''}`
+const placeOf = (to: AccessTo) =>
   to.kind === 'everyone'
     ? '0'
     : to.kind === 'organization'
@@ -92,7 +93,7 @@ export function visibilityOf(accesses: readonly Access[]): Visibility {
     : { level: 'organization', organizationId: organization.organizationId }
 }
 
-/** The row of a thing that shares it with exactly these. */
+/** The rows of a thing that share it with exactly these, one for each person who gave it. */
 const same = (to: AccessTo): SQL => {
   const { person, organization } = columnsOf(to)
   return sql`coalesce(person_id, '') = ${person ?? ''} and coalesce(organization_id, '') = ${organization ?? ''}`
@@ -116,15 +117,23 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
           )})`
     return sql`(${table}.person_id = ${personId}${theirs} or (${table}.person_id is null and ${table}.organization_id is null))`
   }
+  /** The rows given by exactly this person, or by nobody anyone knows of. */
+  const givenBy = (personId: string | null): SQL =>
+    personId === null ? sql`given_by is null` : sql`given_by = ${personId}`
   const write = async (id: string, access: Access): Promise<void> => {
     const { person, organization } = columnsOf(access.to)
     const at = lite ? access.givenAt.getTime() : access.givenAt.toISOString()
     const from = lite ? Number(access.fromAccess === true) : access.fromAccess === true
+    // No two rows without a giver are ever the same one to the database.
+    if (access.givenBy === null)
+      await read(
+        sql`delete from ${table} where ${thing} = ${id} and ${same(access.to)} and ${givenBy(null)} returning level`,
+      )
     await read(
       sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at, from_access)
         values (${id}, ${person}, ${organization}, ${access.level}, ${access.givenBy}, ${at}, ${from})
-        on conflict (${thing}, coalesce(person_id, ''), coalesce(organization_id, ''))
-        do update set level = excluded.level, given_by = excluded.given_by, given_at = excluded.given_at, from_access = excluded.from_access
+        on conflict (${thing}, coalesce(person_id, ''), coalesce(organization_id, ''), given_by)
+        do update set level = excluded.level, given_at = excluded.given_at, from_access = excluded.from_access
         returning level`,
     )
   }
@@ -189,13 +198,14 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
       return rows.map((row) => row.thing)
     },
 
-    /** Gives the thing, or changes how far it is given. */
+    /** Gives the thing, or changes how far the same person gives it. */
     give: write,
 
-    /** Takes it back; whether it was given. */
-    async take(id: string, to: AccessTo): Promise<boolean> {
+    /** Takes it back, from everyone who gave it or only what `by` gave; whether it was given. */
+    async take(id: string, to: AccessTo, by?: string | null): Promise<boolean> {
+      const only = by === undefined ? sql`` : sql` and ${givenBy(by)}`
       const taken = await read(
-        sql`delete from ${table} where ${thing} = ${id} and ${same(to)} returning level`,
+        sql`delete from ${table} where ${thing} = ${id} and ${same(to)}${only} returning level`,
       )
       return taken.length > 0
     },

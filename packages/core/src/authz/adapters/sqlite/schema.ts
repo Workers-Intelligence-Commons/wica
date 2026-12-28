@@ -28,15 +28,19 @@ export const accessColumns = () => ({
   fromAccess: integer('from_access', { mode: 'boolean' }).notNull().default(false),
 })
 
-/** One row for each of those a thing is shared with, found from either side. */
+/**
+ * One row for each of those a thing is shared with and each person who gave it, found from either
+ * side. Rows whose givers are gone are never the same, so forgetting a person always works.
+ */
 export const accessKeys = (
   name: string,
   thing: AnySQLiteColumn,
-  t: Readonly<Record<'personId' | 'organizationId' | 'level', AnySQLiteColumn>>,
+  t: Readonly<Record<'personId' | 'organizationId' | 'level' | 'givenBy', AnySQLiteColumn>>,
 ) => [
   uniqueIndex(`${name}_one`).on(
     sql`${sql.identifier(thing.name)}`,
     ...distinct(t.personId, t.organizationId),
+    t.givenBy,
   ),
   index(`${name}_person`).on(t.personId),
   index(`${name}_organization`).on(t.organizationId),

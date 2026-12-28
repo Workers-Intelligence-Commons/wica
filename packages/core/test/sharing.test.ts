@@ -244,6 +244,41 @@ for (const [composition, compose] of Object.entries(composed))
         expect(await opens('dora')).toBe(200)
       })
 
+      test('counts only while it comes from its owner, whoever gave it to whom', async () => {
+        const to = (id: Person, level?: Level) => ({
+          with: { kind: 'person', id },
+          ...(level === undefined ? {} : { level }),
+        })
+        const gives = async (by: Person, id: Person, level: Level) =>
+          (await as(by, 'PUT', access(), to(id, level))).status
+        // Nobody gives themself an access, to go further or to keep it.
+        await share('manage')
+        expect(await gives('bob', 'bob', 'manage')).toBe(400)
+        // Two people who gave it to each other keep nothing once the owner takes back the first.
+        expect(await gives('bob', 'dora', 'manage')).toBe(204)
+        expect(await gives('dora', 'bob', 'manage')).toBe(204)
+        expect((await as('ada', 'DELETE', access(), { ...to('bob'), by: 'ada' })).status).toBe(204)
+        expect([await opens('bob'), await opens('dora')]).toEqual([404, 404])
+        // The same access from two people is two: one taken back leaves the other, at its level.
+        await share('manage')
+        expect(await gives('bob', 'dora', 'manage')).toBe(204)
+        expect(await gives('ada', 'dora', 'see')).toBe(204)
+        const talks = async () =>
+          (await as('dora', 'POST', `/api/conversations/${t.agent}/messages`, { text: 'Hi' }))
+            .status
+        expect(await talks()).toBeLessThan(300)
+        expect((await as('bob', 'DELETE', access(), { ...to('dora'), by: 'bob' })).status).toBe(204)
+        expect([await opens('dora'), await talks()]).toEqual([200, 403])
+        expect(await gives('bob', 'dora', 'use')).toBe(204)
+        await as('ada', 'DELETE', access(), to('bob'))
+        expect([await opens('dora'), await talks()]).toEqual([200, 403])
+        // Without a giver, it is taken back from them for good.
+        await share('manage')
+        expect(await gives('bob', 'dora', 'use')).toBe(204)
+        expect((await as('ada', 'DELETE', access(), to('dora'))).status).toBe(204)
+        expect(await opens('dora')).toBe(404)
+      })
+
       test('ends for everyone who got it through an organization its giver leaves or that loses it', async () => {
         const withDora = { with: { kind: 'person', id: 'dora' } }
         const withAcme = { with: { kind: 'organization', id: 'acme' } }

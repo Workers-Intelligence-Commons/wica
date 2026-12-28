@@ -204,6 +204,8 @@ export function accessServices(options: AccessServicesOptions): readonly Service
     if (to.kind === 'person') {
       if (owner.kind === 'person' && owner.personId === to.personId)
         return new Refusal('InvalidRequest', 'It is theirs already.')
+      if (to.personId === call.person)
+        return new Refusal('InvalidRequest', 'Nobody gives themself an access.')
       const found = await people.get(to.personId)
       if (!found.ok) return unavailable()
       if (found.value === null) return new Refusal('UnknownPerson')
@@ -240,9 +242,12 @@ export function accessServices(options: AccessServicesOptions): readonly Service
   }
   async function taking(call: ServiceCall, input: Input) {
     const to = readTo(input.with)
+    const { by } = input
     const found = await (to !== null && leaves(call, to) ? named : shareable)(call, input)
     if (found instanceof Refusal) return found
-    return to === null ? new Refusal('InvalidRequest') : { ...found, to }
+    if (to === null || (by !== undefined && typeof by !== 'string'))
+      return new Refusal('InvalidRequest')
+    return { ...found, to, by }
   }
 
   /** Takes back what nobody who may share the thing stands behind any more. */
@@ -418,7 +423,7 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         // What the caller acts with may have ended since it was asked.
         const holds = (await options.stillHolds?.(call.principal)) ?? ok(true)
         const may = await stillShares(call, change)
-        if (!holds.ok || !holds.value || may !== true) await access.take(kind, id, to)
+        if (!holds.ok || !holds.value || may !== true) await access.take(kind, id, to, call.person)
         const left = await settle(change)
         await options.changed(kind, id)
         if (!holds.ok || may === null) return unavailable()
@@ -426,7 +431,9 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         if (left) return left
         const kept = await access.of(kind, id)
         if (!kept.ok) return unavailable()
-        return kept.value.some((it) => same(it.to, to)) ? null : new Refusal('Forbidden')
+        return kept.value.some((it) => same(it.to, to) && it.givenBy === call.person)
+          ? null
+          : new Refusal('Forbidden')
       },
     },
     {
@@ -437,22 +444,33 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         return found instanceof Refusal ? found : null
       },
       description:
-        'Stop sharing a thing with a person, an organization or everyone, at once, and with those they shared it with. The person also uses it to leave what someone shares with them.',
-      input: object({ thing: THING, with: WITH }, ['thing', 'with']),
+        'Stop sharing a thing with a person, an organization or everyone, at once, and with those they shared it with. Several people may have shared it with the same ones: give `by`, the id of one of them from read_access, to take back what that one gave and leave the rest. The person also uses it to leave what someone shares with them.',
+      input: object(
+        {
+          thing: THING,
+          with: WITH,
+          by: { type: 'string', description: 'Takes back only what this person gave.' },
+        },
+        ['thing', 'with'],
+      ),
       async says(call, input) {
         const change = await taking(call, input)
         if (change instanceof Refusal) return change
-        const { kind, thing, to } = change
+        const { kind, thing, to, by } = change
         const who = leaves(call, to) ? 'you' : await nameOf(to)
-        return who instanceof Refusal
-          ? who
-          : `Stop sharing ${WORDS[kind]} ${quoted(thing.name)} with ${who}, and with whoever got it from ${leaves(call, to) ? 'you' : 'them'}.`
+        if (who instanceof Refusal) return who
+        if (by !== undefined) {
+          const giver = by === call.person ? 'you' : await nameOf({ kind: 'person', personId: by })
+          if (giver instanceof Refusal) return giver
+          return `Take back what ${giver} gave ${who} of ${WORDS[kind]} ${quoted(thing.name)}, and what others got from it. What someone else gave ${who} stays.`
+        }
+        return `Stop sharing ${WORDS[kind]} ${quoted(thing.name)} with ${who}, and with whoever got it from ${leaves(call, to) ? 'you' : 'them'}.`
       },
       async run(call, input) {
         const change = await taking(call, input)
         if (change instanceof Refusal) return change
-        const { kind, id, to } = change
-        const taken = await access.take(kind, id, to)
+        const { kind, id, to, by } = change
+        const taken = await access.take(kind, id, to, by)
         if (!taken.ok) return unavailable()
         const left = await settle(change)
         await options.changed(kind, id)
