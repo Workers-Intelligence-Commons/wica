@@ -45,8 +45,25 @@ export type Asker = {
   readonly program?: Extract<PermissionLevel, { readonly kind: 'program' }>['program']
 }
 
-/** The answer to a call and the permission it comes from; `null` when nobody set one. */
-export type Decision = { readonly answer: Answer; readonly from: Permission | null }
+/**
+ * The answer to a call and the permission it comes from; `null` when nobody set one. `byOwner` when
+ * it comes from someone else who owns the service or the machine.
+ */
+export type Decision = {
+  readonly answer: Answer
+  readonly from: Permission | null
+  readonly byOwner?: true
+}
+
+/**
+ * Permissions that only hold a call back, as those of whoever owns the service it is on: of them,
+ * the most precise one on `on` counts, unless it is a YOLO.
+ */
+export type Limit = {
+  readonly permissions: readonly Permission[]
+  readonly on: PermissionTarget
+  readonly byOwner?: true
+}
 
 /** How precisely a target names a call; 0 when it does not name it. */
 function precision(on: PermissionTarget, call: PermissionTarget): number {
@@ -72,14 +89,16 @@ function mostPrecise(set: readonly Permission[], call: PermissionTarget): Permis
 /**
  * The answer to a call. Among a person's own answers, theirs and their Wicamarade's or program's,
  * the most precise one holds, wider or narrower. One of the organization or of the instance holds
- * where they set none, and is never widened by theirs. Where nobody set any, `unset` holds. A YOLO a
- * person gives is for their Wicamarades: a program goes ahead only by an answer of its own.
+ * where they set none, and is never widened by theirs. Where nobody set any, `unset` holds. A YOLO
+ * is for Wicamarades: a program goes ahead only by an answer of its own, so that of the instance or
+ * of the organization is for it a limit alone. `limits` hold the call back too.
  */
 export function answerTo(
   permissions: readonly Permission[],
   asker: Pick<Asker, 'program'>,
   call: PermissionTarget,
   unset: Answer,
+  limits: readonly Limit[] = [],
 ): Decision {
   const at = (...kinds: readonly PermissionLevel['kind'][]) =>
     permissions.filter(({ level }) => kinds.includes(level.kind))
@@ -87,16 +106,23 @@ export function answerTo(
     ({ level, answer }) =>
       asker.program === undefined || level.kind !== 'person' || answer !== 'yolo',
   )
-  const held = [own, at('organization'), at('instance')]
-    .flatMap((level) => mostPrecise(level, call) ?? [])
-    .reduce<Permission | null>(
-      (strictest, it) =>
-        strictest === null || ANSWERS.indexOf(it.answer) < ANSWERS.indexOf(strictest.answer)
-          ? it
-          : strictest,
-      null,
-    )
-  return held === null ? { answer: unset, from: null } : { answer: held.answer, from: held }
+  const above = [at('organization'), at('instance')].map((level) => mostPrecise(level, call))
+  const only = limits.map(({ permissions: set, on, byOwner }) => ({
+    from: mostPrecise(set, on),
+    ...(byOwner ? { byOwner } : {}),
+  }))
+  const holds = [
+    mostPrecise(own, call),
+    ...above.filter((it) => asker.program === undefined || it?.answer !== 'yolo'),
+  ].map((from) => ({ from }))
+  return [...holds, ...only.filter(({ from }) => from?.answer !== 'yolo')].reduce<Decision>(
+    (strictest, { from, ...whose }) =>
+      from === null ||
+      (strictest.from !== null && ANSWERS.indexOf(from.answer) >= ANSWERS.indexOf(strictest.answer))
+        ? strictest
+        : { answer: from.answer, from, ...whose },
+    { answer: unset, from: null },
+  )
 }
 
 /** Why the answers cannot be read or kept. */

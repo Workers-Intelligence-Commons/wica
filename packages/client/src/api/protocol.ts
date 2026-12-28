@@ -1573,7 +1573,8 @@ export type PermissionPlace = {
 
 /** The answer that decides, where it was set and about what. */
 export type PermissionSource = {
-  readonly level: PermissionLevelName
+  /** `owner` for someone else, who owns the service or the machine it is about. */
+  readonly level: PermissionLevelName | 'owner'
   /** The name of the organization. */
   readonly name?: string
   readonly on: PermissionPlace

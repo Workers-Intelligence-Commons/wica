@@ -110,12 +110,41 @@ for (const [composition, compose] of Object.entries(everywhere))
       ).status === 200
 
     /** Connects Ada's calendar and gives it to a Wicamarade of hers. */
-    const calendar = async (id = t.agent) => {
-      const connector = { name: 'calendar', url: CALENDAR_URL }
+    const calendar = async (id = t.agent, owner: object = {}) => {
+      const connector = { name: 'calendar', url: CALENDAR_URL, ...owner }
       const { id: connectorId } = await does('ada', 'POST', '/api/connectors', connector)
       await does('ada', 'PUT', `/api/agents/${id}/grants`, { connectors: [connectorId] })
       return connectorId as string
     }
+
+    test("what an organization refuses on its own service is refused to a member's Wicamarade too", async () => {
+      const organization = { kind: 'organization', id: 'acme' }
+      const service = await calendar(t.agent, { owner: organization })
+      await yolo(t.ports, 'ada')
+      const acme = { kind: 'organization', organizationId: 'acme' } as const
+      const answers = async (answer: 'no' | 'yolo') =>
+        expect((await t.ports.permissions.set(acme, { connectorId: service }, answer)).ok).toBe(
+          true,
+        )
+      await answers('yolo')
+      await calls('ada', 'calendar__show_week', { week: 1 })
+      expect(servers.calls('calendar')).toEqual(['show_week'])
+      await answers('no')
+      expect(await calls('ada', 'calendar__show_week', { week: 1 })).toContain('does not allow')
+      expect(servers.calls('calendar')).toEqual(['show_week'])
+      // The screen of the Wicamarade says so.
+      const { permissions } = (await does(
+        'ada',
+        'GET',
+        `/api/agents/${t.agent}/permissions`,
+      )) as unknown as { permissions: { on: object; holds: object }[] }
+      expect(permissions).toContainEqual(
+        expect.objectContaining({
+          on: { service },
+          holds: { answer: 'no', from: { level: 'organization', name: 'Acme', on: { service } } },
+        }),
+      )
+    })
 
     describe('a page of a Connector it showed', () => {
       test('acts for whoever may agree to what it asks, and for nobody else', async () => {

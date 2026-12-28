@@ -99,6 +99,10 @@ const same = (to: AccessTo): SQL => {
   return sql`coalesce(person_id, '') = ${person ?? ''} and coalesce(organization_id, '') = ${organization ?? ''}`
 }
 
+/** The rows given by exactly this person, or by nobody anyone knows of. */
+const givenBy = (personId: string | null): SQL =>
+  personId === null ? sql`given_by is null` : sql`given_by = ${personId}`
+
 /** The rows of one kind of thing in `db`, of either dialect. */
 export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKind) {
   const { table: name, thing: column } = ACCESS_TABLES[kind]
@@ -117,9 +121,6 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
           )})`
     return sql`(${table}.person_id = ${personId}${theirs} or (${table}.person_id is null and ${table}.organization_id is null))`
   }
-  /** The rows given by exactly this person, or by nobody anyone knows of. */
-  const givenBy = (personId: string | null): SQL =>
-    personId === null ? sql`given_by is null` : sql`given_by = ${personId}`
   const write = async (id: string, access: Access): Promise<void> => {
     const { person, organization } = columnsOf(access.to)
     const at = lite ? access.givenAt.getTime() : access.givenAt.toISOString()

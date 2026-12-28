@@ -16,6 +16,7 @@ import type {
   PermissionStore,
   PermissionTarget,
 } from '../port.ts'
+import { levelsOf } from '../port.ts'
 
 type Row = {
   readonly person_id: string | null
@@ -131,14 +132,10 @@ export function permissionStore(db: PostgresDatabase | SqliteDatabase): Permissi
 
   return {
     at: (level) => read(exactly(LEVEL, levelColumns(level))),
-    reaching({ personId, organizationId, agentId, program }) {
-      const levels: PermissionLevel[] = [{ kind: 'instance' }, { kind: 'person', personId }]
-      if (organizationId !== null) levels.push({ kind: 'organization', organizationId })
-      if (agentId !== undefined) levels.push({ kind: 'agent', agentId })
-      if (program !== undefined) levels.push({ kind: 'program', personId, program })
+    reaching(asker) {
       return read(
         sql.join(
-          levels.map((level) => sql`(${exactly(LEVEL, levelColumns(level))})`),
+          levelsOf(asker).map((level) => sql`(${exactly(LEVEL, levelColumns(level))})`),
           sql` or `,
         ),
       )

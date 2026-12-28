@@ -17,6 +17,12 @@ import {
   type World,
 } from './fixtures/two-people.ts'
 
+/** Whom an access is given to, and how far. */
+const to = (id: Person, level?: Level) => ({
+  with: { kind: 'person', id },
+  ...(level === undefined ? {} : { level }),
+})
+
 for (const [composition, compose] of Object.entries(composed))
   describe(composition, () => {
     let t: World
@@ -245,10 +251,6 @@ for (const [composition, compose] of Object.entries(composed))
       })
 
       test('counts only while it comes from its owner, whoever gave it to whom', async () => {
-        const to = (id: Person, level?: Level) => ({
-          with: { kind: 'person', id },
-          ...(level === undefined ? {} : { level }),
-        })
         const gives = async (by: Person, id: Person, level: Level) =>
           (await as(by, 'PUT', access(), to(id, level))).status
         // Nobody gives themself an access, to go further or to keep it.

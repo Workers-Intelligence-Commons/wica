@@ -3,6 +3,7 @@
 // permission, so an agent reads them and only proposes a change.
 
 import type {
+  PermissionHeld,
   PermissionLevelName,
   PermissionSource,
   PermissionsView,
@@ -26,11 +27,12 @@ import {
   type ServiceCall,
   text,
 } from '../services/port.ts'
-import { placeOf } from './deciding.ts'
+import { limitsOn, placeOf, type ThingOf } from './deciding.ts'
 import {
   type Answer,
   ANSWERS,
   answerTo,
+  type Decision,
   type Permission,
   type PermissionLevel,
   type PermissionStore,
@@ -56,6 +58,8 @@ type AgentNamed = {
 export type PermissionServicesOptions = {
   readonly rights: Rights
   readonly store: PermissionStore
+  /** Whose the service or the machine of an answer is. */
+  readonly thingOf: ThingOf
   readonly orgs: Pick<OrgStore, 'organizations' | 'viewer'>
   /** A program of the person in words, such as `the key “Backup”`; `null` for one Wica lost. */
   readonly programSaid: (person: string, program: ProgramName) => Promise<string | null | Refusal>
@@ -272,8 +276,12 @@ export function permissionServices(options: PermissionServicesOptions): readonly
     return all
   }
 
-  const sourceOf = async (from: Permission): Promise<PermissionSource | Refusal> => {
+  const sourceOf = async (
+    from: Permission,
+    byOwner?: true,
+  ): Promise<PermissionSource | Refusal> => {
     const { level, on } = from
+    if (byOwner && level.kind === 'person') return { level: 'owner', on: placeOf(on) }
     if (level.kind !== 'organization') return { level: level.kind, on: placeOf(on) }
     const found = await organizationNamed(level.organizationId)
     return found instanceof Refusal
@@ -295,13 +303,24 @@ export function permissionServices(options: PermissionServicesOptions): readonly
   }
 
   const answered = async (
-    { answer, from }: { readonly answer: Answer; readonly from: Permission | null },
+    { answer, from, byOwner }: Decision,
     on: PermissionTarget,
     place: Place,
   ) => {
     if (from === null) return { answer: unsetOf(on, place), from: null }
-    const source = await sourceOf(from)
+    const source = await sourceOf(from, byOwner)
     return source instanceof Refusal ? source : { answer, from: source }
+  }
+
+  /** What `all` answers for `on` at the level, held back by whoever owns what it names. */
+  const decidedAt = async (
+    place: Place,
+    all: readonly Permission[],
+    on: PermissionTarget,
+  ): Promise<PermissionHeld | Refusal> => {
+    const limits = await limitsOn({ ...store, thingOf: options.thingOf }, place.chain, all, on)
+    if (!limits.ok) return unavailable()
+    return answered(answerTo(all, askerAt(place), on, 'ask', limits.value), on, place)
   }
 
   /** One line of the level: what is set there, and what holds with it and without it. */
@@ -314,8 +333,8 @@ export function permissionServices(options: PermissionServicesOptions): readonly
   ): Promise<PermissionView | Refusal> => {
     const without = all.filter((it) => !(sameLevel(it.level, place.level) && sameTarget(it.on, on)))
     const [above, holds] = await Promise.all([
-      answered(answerTo(without, askerAt(place), on, 'ask'), on, place),
-      answered(answerTo(all, askerAt(place), on, 'ask'), on, place),
+      decidedAt(place, without, on),
+      decidedAt(place, all, on),
     ])
     if (above instanceof Refusal) return above
     if (holds instanceof Refusal) return holds
@@ -461,8 +480,9 @@ export function permissionServices(options: PermissionServicesOptions): readonly
         const without = all.filter(
           (it) => !(sameLevel(it.level, place.level) && sameTarget(it.on, on)),
         )
-        const left = answerTo(without, askerAt(place), on, 'ask')
-        const then = left.from === null ? unsetOf(on, place) : left.answer
+        const left = await decidedAt(place, without, on)
+        if (left instanceof Refusal) return left
+        const then = left.answer
         const does =
           then === null
             ? on.action === undefined

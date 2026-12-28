@@ -139,7 +139,11 @@ test('each field of a change of permission is in its sentence, or is refused', a
     ],
     take_access: [
       { thing: { kind: 'agent', id: t.agent }, with: { kind: 'person', id: 'bob' } },
-      { thing: { kind: 'agent', id: t.other }, with: { kind: 'organization', id: 'acme' } },
+      {
+        thing: { kind: 'agent', id: t.other },
+        with: { kind: 'organization', id: 'acme' },
+        by: 'bob',
+      },
     ],
     take_from_agent: [grant, { agent: t.other, kind: 'machine', resource: bye }],
   }

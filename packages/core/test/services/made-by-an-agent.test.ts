@@ -272,6 +272,14 @@ test('what a program makes keeps what the person refuses that program', async ()
     action: 'rename_person',
     answer: 'no',
   })
+  // A YOLO given to everyone here lets no program go ahead.
+  for (const action of ['create_agent', 'start_conversation'])
+    await t.wica.services.byPerson(ada, 'set_permission', {
+      level: 'program',
+      id: 'key:k1',
+      action,
+      answer: 'yolo',
+    })
   for (const [name, input] of [
     ['create_agent', { name: 'From a script' }],
     ['start_conversation', { title: 'From a script' }],

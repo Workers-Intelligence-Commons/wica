@@ -37,6 +37,8 @@ function whose(from: NonNullable<PermissionHeld['from']>, here: PermissionLevelN
       return 'from this Wica'
     case 'organization':
       return `from ${from.name ?? 'the organization'}`
+    case 'owner':
+      return 'from its owner'
     default: {
       if (from.level !== here) return 'from all your Wicamarades'
       const { service, machine, action } = from.on

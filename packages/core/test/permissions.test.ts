@@ -10,6 +10,7 @@ import type {
 } from '../src/permissions/port.ts'
 import { grantStoreConformance } from '../src/grants/conformance.ts'
 import { knowing } from '../src/known-rows.ts'
+import { ok } from '../src/result.ts'
 import { databases, peopled } from './storage.ts'
 
 permissionStoreConformance(databases)
@@ -90,27 +91,102 @@ for (const [where, place, meta, input] of [
       expect(wrong).toEqual([])
     })
 
-test('a program goes ahead by its own answer alone, and follows the refusals of its person', async () => {
+const strictest = (...set: readonly Set[]) =>
+  STRICT.find((it) => set.some((one) => one === it)) ?? 'ask'
+
+test('a program goes ahead by its own answer alone, and every other one only holds it back', async () => {
   const { db, close } = await peopled.sqlite()
-  await knowing(db, { keys: { k1: 'ada' }, machines: { m1: 'ada' } })
+  await knowing(db, { keys: { k1: 'ada' }, organizations: ['acme'] })
   const store = permissionStore(db)
   const { decide } = deciding({ store })
   const program = { kind: 'key', id: 'k1' } as const
-  for (const person of SETS)
-    for (const own of SETS) {
-      await store.set(PERSON, {}, person === 'above' ? null : person)
-      await store.set(
-        { kind: 'program', personId: 'ada', program },
-        {},
-        own === 'above' ? null : own,
-      )
-      const given = await decide(
-        { personId: 'ada', organizationId: null, program },
-        { tool: 'set_theme', input: {}, meta: {} },
-        'ask',
-      )
-      const wanted = own === 'above' ? (person === 'no' ? 'no' : 'ask') : own
-      expect([person, own, given.ok && given.value.answer]).toEqual([person, own, wanted])
-    }
+  for (const above of [INSTANCE, ORGANIZATION])
+    for (const ceiling of SETS)
+      for (const person of SETS)
+        for (const own of SETS) {
+          await store.set(above, {}, ceiling === 'above' ? null : ceiling)
+          await store.set(PERSON, {}, person === 'above' ? null : person)
+          await store.set(
+            { kind: 'program', personId: 'ada', program },
+            {},
+            own === 'above' ? null : own,
+          )
+          const given = await decide(
+            { personId: 'ada', organizationId: 'acme', program },
+            { tool: 'set_theme', input: {}, meta: {} },
+            'ask',
+          )
+          // Where the program has no answer, a YOLO given to others leaves it asking.
+          const theirs = own === 'above' ? (person === 'no' ? 'no' : 'ask') : own
+          const wanted = ceiling === 'above' ? theirs : strictest(theirs, ceiling)
+          const asked = `${ceiling}, ${person}, ${own}`
+          expect([asked, given.ok ? given.value.answer : null]).toEqual([asked, wanted])
+          await store.set(above, {}, null)
+        }
+  await close()
+})
+
+test("whoever owns the service or the machine a call is on holds back everyone who uses it, and widens nobody's", async () => {
+  const { db, close } = await peopled.sqlite()
+  await knowing(db, {
+    organizations: ['acme'],
+    connectors: { crm: 'ada', bobs: 'bob', local: 'ada' },
+    machines: { m1: 'bob' },
+  })
+  const store = permissionStore(db)
+  const acme = { kind: 'organization', organizationId: 'acme' } as const
+  const bob = { kind: 'person', personId: 'bob' } as const
+  const { decide } = deciding({
+    store,
+    things: {
+      ...store,
+      thingOf: async ({ connectorId }) =>
+        ok(
+          connectorId === 'crm'
+            ? { owner: acme }
+            : connectorId === 'bobs'
+              ? { owner: bob }
+              : { owner: PERSON, through: { machineId: 'm1', owner: bob } },
+        ),
+    },
+  })
+  // Ada's own Wicamarade, which spends for no organization.
+  const answers = async (connector: string, unset: Answer = 'ask') => {
+    const given = await decide(
+      { personId: 'ada', organizationId: null },
+      { tool: 'crm__send', input: {}, meta: { ...CONNECTOR_TOOL_META, connector } },
+      unset,
+    )
+    return given.ok && given.value.answer
+  }
+  const set = async (level: PermissionLevel, on: PermissionTarget, answer: Answer | null) =>
+    expect((await store.set(level, on, answer)).ok).toBe(true)
+
+  await set(PERSON, {}, 'yolo')
+  expect(await answers('crm')).toBe('yolo')
+  for (const on of [{}, { action: 'send' }, { connectorId: 'crm' }]) {
+    await set(ORGANIZATION, on, 'no')
+    expect(await answers('crm')).toBe('no')
+    expect(await answers('bobs')).toBe('yolo')
+    await set(ORGANIZATION, on, null)
+  }
+  await set(ORGANIZATION, {}, 'ask')
+  expect(await answers('crm', 'yolo')).toBe('ask')
+  // What Bob answers for all his own Wicamarades is not about what he shares.
+  await set(bob, {}, 'no')
+  expect(await answers('bobs')).toBe('yolo')
+  await set(bob, { connectorId: 'bobs' }, 'no')
+  expect(await answers('bobs')).toBe('no')
+  // A service reached through a machine does no more than the machine.
+  expect(await answers('local')).toBe('yolo')
+  await set(PERSON, { machineId: 'm1' }, 'ask')
+  expect(await answers('local')).toBe('ask')
+  await set(bob, { machineId: 'm1' }, 'no')
+  expect(await answers('local')).toBe('no')
+
+  // Their YOLO gives nothing to someone who set nothing.
+  await set(PERSON, {}, null)
+  await set(ORGANIZATION, {}, 'yolo')
+  expect(await answers('crm')).toBe('ask')
   await close()
 })

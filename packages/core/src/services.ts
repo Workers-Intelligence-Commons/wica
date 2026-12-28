@@ -20,7 +20,7 @@ import { clientName } from './auth/port.ts'
 import { authServices } from './auth/services.ts'
 import { hashToken } from './auth/tokens.ts'
 import { accessServices, type AccessServicesOptions } from './authz/access-services.ts'
-import { type Deciding, deciding, goingAhead } from './permissions/deciding.ts'
+import { type Deciding, deciding, goingAhead, type ThingOf } from './permissions/deciding.ts'
 import { permissionServices } from './permissions/services.ts'
 import { consentServices } from './consent/services.ts'
 import { modelServices } from './models/services.ts'
@@ -72,12 +72,35 @@ import type { WicaOptions } from './options.ts'
 import { GUEST_FINGERPRINT_HEADER } from '@workers-intelligence-commons/wica-client/api'
 import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 
+const machineAt = async (machines: WicaOptions['ports']['machines'], id: string) => {
+  const found = await machines.machine(id)
+  return found.ok && found.value !== null
+    ? ok({ machineId: id, owner: { kind: 'person', personId: found.value.owner } as const })
+    : found.ok
+      ? ok(null)
+      : found
+}
+
+/** Whose what a permission names is, and the machine a Connector goes through (ADR 0084). */
+const thingOf =
+  ({ machines, connectors }: Pick<WicaOptions['ports'], 'machines' | 'connectors'>): ThingOf =>
+  async ({ connectorId, machineId }) => {
+    if (connectorId === undefined)
+      return machineId === undefined ? ok(null) : machineAt(machines, machineId)
+    const connector = await connectors.get(connectorId)
+    if (!connector.ok || connector.value === null) return connector.ok ? ok(null) : connector
+    const { owner } = connector.value.placement
+    if (connector.value.machineId === null) return ok({ owner })
+    const through = await machineAt(machines, connector.value.machineId)
+    if (!through.ok) return through
+    return ok({ owner, ...(through.value === null ? {} : { through: through.value }) })
+  }
+
 /** What decides which calls go ahead without asking (ADR 0084), over the ports of a Wica. */
-export function decidingOf({
-  permissions,
-  machines,
-  orgs,
-}: Pick<WicaOptions['ports'], 'permissions' | 'machines' | 'orgs'>): Deciding {
+export function decidingOf(
+  ports: Pick<WicaOptions['ports'], 'permissions' | 'machines' | 'connectors' | 'orgs'>,
+): Deciding {
+  const { permissions, machines, orgs } = ports
   const names = machineNames({
     store: machines,
     async organizationsOf(personId) {
@@ -89,6 +112,7 @@ export function decidingOf({
   })
   return deciding({
     store: permissions,
+    things: { ...permissions, thingOf: thingOf(ports) },
     async machineOf(person, machine) {
       const found = await names.find(person, machine)
       if (found.ok) return ok(found.value.kind === 'machine' ? found.value.id : null)
@@ -458,6 +482,7 @@ export function wicaServices(options: WicaOptions): Services {
     ...permissionServices({
       rights,
       store: ports.permissions,
+      thingOf: thingOf(ports),
       orgs,
       async programSaid(person, program) {
         const found = await programOf(person, program)

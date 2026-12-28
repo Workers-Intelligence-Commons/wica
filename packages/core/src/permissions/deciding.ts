@@ -6,15 +6,18 @@ import type { PermissionAnswer, PermissionRequest } from '@workers-intelligence-
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import type { PermissionPlace } from '@workers-intelligence-commons/wica-client/api'
 import type { Principal } from '../auth/port.ts'
-import { ok, type Result } from '../result.ts'
+import type { Owner } from '../orgs/port.ts'
+import { fail, ok, type Result } from '../result.ts'
 import { programNamed } from './programs.ts'
 import {
   type Answer,
   answerTo,
   type Asker,
   type Decision,
+  type Limit,
   type Permission,
   type PermissionFailure,
+  type PermissionLevel,
   type PermissionTarget,
 } from './answers.ts'
 import type { PermissionStore } from './store.ts'
@@ -32,8 +35,24 @@ const ASKING: readonly string[] = [ASK_USER_TOOL, PROPOSE_TOOL]
 /** What is read of a call to know what it is on. */
 export type PermissionCall = Pick<PermissionRequest, 'tool' | 'input' | 'meta'>
 
+/** What a call is on: whose it is, and the machine a service is reached through. */
+export type Thing = {
+  readonly owner: Owner
+  readonly through?: { readonly machineId: string; readonly owner: Owner }
+}
+
+/** Whose the service or the machine of a target is; `null` for one that is gone. */
+export type ThingOf = (
+  on: PermissionTarget,
+) => Promise<Result<Thing | null, { readonly _tag: string; readonly cause?: unknown }>>
+
+/** What says whose a thing is, and what was answered by whoever owns it. */
+export type Things = { readonly thingOf: ThingOf } & Pick<PermissionStore, 'at'>
+
 export type DecidingOptions = {
   readonly store: Pick<PermissionStore, 'reaching'>
+  /** Absent, nothing a call is on belongs to anyone else, nor goes through a machine. */
+  readonly things?: Things
   /**
    * The identifier of the machine `person` names by `machine`; `null` when it is none of the paired
    * ones. Absent, no machine is reached here.
@@ -87,7 +106,88 @@ const same = (a: Permission, b: Permission) =>
   a.on.machineId === b.on.machineId &&
   a.on.action === b.on.action
 
-export function deciding({ store, machineOf }: DecidingOptions): Deciding {
+const levelOfOwner = (owner: Owner): PermissionLevel =>
+  owner.kind === 'person'
+    ? { kind: 'person', personId: owner.personId }
+    : owner.kind === 'organization'
+      ? { kind: 'organization', organizationId: owner.organizationId }
+      : { kind: 'instance' }
+
+/** Whether the answers of the level are among those read for whoever calls. */
+const reads = (all: readonly PermissionLevel[], level: PermissionLevel) =>
+  all.some(
+    (it) =>
+      it.kind === level.kind &&
+      (it.kind !== 'person' || level.kind !== 'person' || it.personId === level.personId) &&
+      (it.kind !== 'organization' ||
+        level.kind !== 'organization' ||
+        it.organizationId === level.organizationId),
+  )
+
+const names = ({ on }: Permission, { connectorId, machineId }: PermissionTarget) =>
+  (connectorId !== undefined && on.connectorId === connectorId) ||
+  (machineId !== undefined && on.machineId === machineId)
+
+/**
+ * What holds a call back beside the answers that reach whoever makes it. Whoever owns the service or
+ * the machine it is on says no there for everyone who uses it: an organization by all its answers,
+ * and a person by those that name the thing, since the others are about their own Wicamarades. A
+ * service reached through a machine does no more than the machine: what is answered for that one,
+ * whole, holds there too. `callers` are the levels `set` was read at.
+ */
+export async function limitsOn(
+  { thingOf, at }: Things,
+  callers: readonly PermissionLevel[],
+  set: readonly Permission[],
+  on: PermissionTarget,
+): Promise<Result<readonly Limit[], PermissionFailure>> {
+  if (on.connectorId === undefined && on.machineId === undefined) return ok([])
+  const found = await thingOf(on)
+  if (!found.ok) return fail({ _tag: 'StorageUnavailable', cause: found.failure })
+  if (found.value === null) return ok([])
+  const { owner, through } = found.value
+  const limits: Limit[] = []
+  const ofOwner = async (whose: Owner, target: PermissionTarget) => {
+    const level = levelOfOwner(whose)
+    if (reads(callers, level)) return ok(undefined)
+    const theirs = await at(level)
+    if (!theirs.ok) return theirs
+    const permissions =
+      level.kind === 'person' ? theirs.value.filter((it) => names(it, target)) : theirs.value
+    limits.push({ permissions, on: target, byOwner: true })
+    return ok(undefined)
+  }
+  const read = await ofOwner(owner, on)
+  if (!read.ok) return read
+  if (through) {
+    const machine = { machineId: through.machineId }
+    const there = set.filter((it) => names(it, machine))
+    for (const kinds of [['person', 'agent', 'program'], ['organization'], ['instance']])
+      limits.push({
+        permissions: there.filter(({ level }) => kinds.includes(level.kind)),
+        on: machine,
+      })
+    const also = await ofOwner(through.owner, machine)
+    if (!also.ok) return also
+  }
+  return ok(limits)
+}
+
+/** The levels whose answers reach a call of `asker`. */
+export const levelsOf = ({
+  personId,
+  organizationId,
+  agentId,
+  program,
+}: Asker): readonly PermissionLevel[] => [
+  { kind: 'instance' },
+  { kind: 'person', personId },
+  ...(organizationId === null ? [] : [{ kind: 'organization', organizationId } as const]),
+  ...(agentId === undefined ? [] : [{ kind: 'agent', agentId } as const]),
+  ...(program === undefined ? [] : [{ kind: 'program', personId, program } as const]),
+]
+
+export function deciding({ store, machineOf, things }: DecidingOptions): Deciding {
   const targetOf: Deciding['targetOf'] = async (person, { tool, input, meta }) => {
     if (meta.source === CONNECTOR_TOOL_META.source) {
       const at = tool.indexOf(SEPARATOR)
@@ -111,7 +211,9 @@ export function deciding({ store, machineOf }: DecidingOptions): Deciding {
       const set = await store.reaching(asker)
       if (!set.ok) return set
       const all = [...set.value.filter((it) => !also.some((one) => same(one, it))), ...also]
-      const decided = answerTo(all, asker, target.value, unset)
+      const limits = things ? await limitsOn(things, levelsOf(asker), all, target.value) : ok([])
+      if (!limits.ok) return limits
+      const decided = answerTo(all, asker, target.value, unset, limits.value)
       if (ASKING.includes(call.tool) && decided.answer === 'ask')
         return ok({ ...decided, answer: 'yolo' })
       // A conversation opened before its tools named their Connector cannot tell a refused one.
@@ -168,7 +270,7 @@ const WHOSE = {
 } as const satisfies Readonly<Record<Permission['level']['kind'], string>>
 
 /** The answer as the harness takes it, for one a permission gave. */
-export function harnessAnswer({ answer, from }: Decision): PermissionAnswer {
+export function harnessAnswer({ answer, from, byOwner }: Decision): PermissionAnswer {
   const decidedBy = from === null ? 'wica' : 'permissions'
   switch (answer) {
     case 'yolo':
@@ -179,7 +281,9 @@ export function harnessAnswer({ answer, from }: Decision): PermissionAnswer {
       return {
         answer: 'deny',
         decidedBy,
-        reason: `${from === null ? 'Wica does' : WHOSE[from.level.kind]} not allow this: do without it, or propose the change of permission to the person if they asked for something that needs it.`,
+        reason: byOwner
+          ? 'Whoever owns what this uses does not allow it: do without it, and tell the person.'
+          : `${from === null ? 'Wica does' : WHOSE[from.level.kind]} not allow this: do without it, or propose the change of permission to the person if they asked for something that needs it.`,
       }
   }
 }
