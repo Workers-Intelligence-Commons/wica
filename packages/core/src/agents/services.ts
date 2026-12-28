@@ -34,6 +34,7 @@ import {
   rightsOf,
   askersFor,
   askersIn,
+  asPerson,
 } from '../authz/port.ts'
 import type { ModelAccess } from '../models/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
@@ -125,8 +126,8 @@ export type AgentServicesOptions = {
   readonly agents: Agents
   /** Whether what a caller acts with still holds; absent, it always does. */
   readonly stillHolds?: (principal: Principal) => ReturnType<StillHolds>
-  /** Whether a message's model is one its conversation's access reaches. */
-  readonly models: Pick<ModelAccess, 'reaches'>
+  /** Whether a message's model is one its conversation's access reaches, and which one answers. */
+  readonly models: Pick<ModelAccess, 'reaches' | 'chosen' | 'models'>
   readonly log: Pick<SyncLog, 'snapshot'>
   /** What Wica hides in the calls of a conversation, which a waiting call is read without. */
   readonly sight: (conversation: Conversation) => Promise<Result<Sight, { readonly _tag: string }>>
@@ -452,6 +453,50 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       : new Refusal('NotOffered', 'No access you have reaches this model: pick another one.')
   }
 
+  /**
+   * Whether the caller chooses the model that answers in the conversation: its owner, whatever they
+   * write through, and whoever may manage it, since its owner's access pays for the choice (ADR
+   * 0082); `null` when that cannot be read.
+   */
+  const choosesModel = async (principal: Principal, conversation: Conversation) =>
+    principal.kind === 'person' && principal.personId === conversation.owner
+      ? true
+      : may(principal, 'conversation.manage', conversationResource(conversation))
+
+  /** Why the caller may not choose the model, or its thinking level, as they do; `null` if they may. */
+  const refusedChoice = async (
+    { principal }: ServiceCall,
+    conversation: Conversation,
+    { model, reasoning }: Pick<SendBody, 'model' | 'reasoning'>,
+  ) => {
+    if (model === undefined && reasoning === undefined) return null
+    const chooses = await choosesModel(principal, conversation)
+    if (chooses === null) return unavailable()
+    return chooses
+      ? unreachable(conversation, model)
+      : new Refusal(
+          'Forbidden',
+          'Only those who manage it choose its model and how much it thinks: send this without them.',
+        )
+  }
+
+  /** What answers in the conversation, for someone who does not choose it; `null` when unknown. */
+  const answeringModel = async (conversation: Conversation) => {
+    const { owner, organizationId } = conversation
+    const [chosen, reached] = await Promise.all([
+      options.models.chosen(conversation),
+      options.models.models({
+        principal: asPerson(owner),
+        ...(organizationId === null ? {} : { organizationId }),
+      }),
+    ])
+    const found =
+      chosen.ok && reached.ok && reached.value.models.find((it) => it.id === chosen.value.model)
+    if (!chosen.ok || !found) return null
+    const { id, name, provider, reasoningLevels } = found
+    return { id, name, provider, reasoningLevels, reasoning: chosen.value.reasoning }
+  }
+
   /** Why someone without an account yet may not do this; `null` for anyone else. */
   const refusedToGuests = async (person: string) => {
     const guest = await authorization.isGuest(person)
@@ -516,8 +561,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   const approves = async ({ principal }: ServiceCall, conversation: Conversation) =>
     (await may(principal, 'conversation.approve', conversationResource(conversation))) === true
 
-  const send = async (call: ServiceCall, conversation: Conversation, message: SendBody) => {
-    const refused = (await unreachable(conversation, message.model)) ?? (await counted(call))
+  /** `makes`: the caller just made the conversation, and so chooses the model it begins with. */
+  const send = async (
+    call: ServiceCall,
+    conversation: Conversation,
+    message: SendBody,
+    { makes = false } = {},
+  ) => {
+    const refused =
+      (await (makes
+        ? unreachable(conversation, message.model)
+        : refusedChoice(call, conversation, message))) ?? (await counted(call))
     if (refused) return refused
     const { parts, reasoning, id, model, answers } = message
     // The interface reads the conversation's stream, so only the others need the place to read from.
@@ -1119,7 +1173,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         )
         if (!made.ok) return agentRefusal(made.failure)
         if (message === undefined) return conversationView(made.value)
-        const sent = await send(call, made.value, message)
+        const sent = await send(call, made.value, message, { makes: true })
         return sent instanceof Refusal ? sent : { ...conversationView(made.value), ...sent }
       },
     },
@@ -1146,7 +1200,14 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       right: on('conversation.see'),
       description: 'Read what a conversation is: its title, its model, whether it is stopped.',
       input: object({ conversation: CONVERSATION }),
-      run: withConversation('conversation.see', async (it) => conversationView(it)),
+      run: withConversation('conversation.see', async (it, { principal }) => {
+        const chooses = await choosesModel(principal, it)
+        if (chooses === null) return unavailable()
+        if (chooses) return conversationView(it)
+        // Each agent of a channel answers with its own model.
+        const isChannel = it.place?.kind === 'channel'
+        return { ...conversationView(it), answersWith: isChannel ? null : await answeringModel(it) }
+      }),
     },
     {
       name: 'read_messages',
@@ -1244,7 +1305,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           typeof said === 'string' ? { ...rest, parts: [{ type: 'text', text: said }] } : rest,
         )
         if (edit === null) return invalid()
-        const refused = (await unreachable(conversation, edit.model)) ?? (await counted(call))
+        const refused = (await refusedChoice(call, conversation, edit)) ?? (await counted(call))
         if (refused) return refused
         const { itemId, parts, reasoning, id, model } = edit
         const sender = await senderOf(call, conversation)

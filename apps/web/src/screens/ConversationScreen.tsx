@@ -116,11 +116,18 @@ export function ConversationScreen(props: { readonly conversationId: string }) {
   if (info === null) return <Skeleton lines={6} label="Loading the conversation" />
   if (info.deletedAt !== null) return <InTrash conversation={info} />
   if (info.agent === 'channel') return <ChannelRoom info={info} />
-  return info.agent === null ? <WithoutAgent info={info} /> : <WithAgent info={info} />
+  return info.agent === null ? (
+    <WithoutAgent info={info} />
+  ) : (
+    <WithAgent info={info} reread={found.reload} />
+  )
 }
 
 /** A Wicamarade's room, under its name as the person's list keeps it. */
-function WithAgent(props: { readonly info: ConversationView }) {
+function WithAgent(props: {
+  readonly info: ConversationView
+  readonly reread: () => Promise<unknown>
+}) {
   const { info } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -223,6 +230,7 @@ function WithAgent(props: { readonly info: ConversationView }) {
         stopped={stopped}
         onRestart={() => setStopped(false)}
         placeholder={`Write to ${name}`}
+        reread={props.reread}
         {...(reads === null
           ? {}
           : {

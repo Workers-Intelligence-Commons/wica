@@ -3,6 +3,7 @@
 
 import { groupOptions } from '@workers-intelligence-commons/components'
 import type {
+  AnsweringModelView,
   ModelProviderView,
   ModelsView,
   ModelView,
@@ -151,6 +152,24 @@ export function buttonWords(models: ModelsView | null, choice: Choice): ButtonWo
   const text =
     levels.length === 0 ? name : `${name} · ${level === null ? 'Default' : LEVEL_CHIPS[level]}`
   return { provider, text, label: `${text}, through ${provider.name}. Change the model.` }
+}
+
+/** The same words for a model the person does not choose, and who does. */
+export function saidWords(model: AnsweringModelView): {
+  readonly text: string
+  readonly label: string
+} {
+  const models: ModelsView = {
+    default: model.id,
+    defaultReasoning: model.reasoning,
+    defaultLevel: 'reachable',
+    models: [{ ...model, contextSize: 0, access: null }],
+  }
+  const { text } = buttonWords(models, { model: null, reasoning: null })
+  return {
+    text,
+    label: `${text}, through ${model.provider.name}. Only those who manage it change its model.`,
+  }
 }
 
 /** What the person chose for the next message: `null` leaves it to the conversation. */
