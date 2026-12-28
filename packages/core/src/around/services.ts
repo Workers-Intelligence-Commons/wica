@@ -126,7 +126,8 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
 
         const met = new Map<string, MetAgent>()
         const known = new Set<string>([person])
-        const rooms: SharedRoomView[] = []
+        /** Each room, with those who came by its link: who they are is read with everyone. */
+        const gathered: { readonly room: SharedRoomView; readonly byLink: readonly string[] }[] = []
         const add = (
           room: {
             id: string
@@ -161,13 +162,14 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
           const mine = given.find(
             ({ to, link }) => link === undefined && to.kind === 'person' && to.personId === person,
           )
-          rooms.push({
+          const came = guest.value ? [] : [...byLink].filter((id) => id !== person)
+          const kept: SharedRoomView = {
             id: room.id,
             kind: room.kind,
             owner,
             level,
             people: shown,
-            guests: byLink.size - (byLink.has(person) ? 1 : 0),
+            guests: 0,
             link: linked.has(room.id) && !guest.value,
             agents: room.kind === 'agent' ? [room.id] : (view.members ?? []),
             ...(room.working.length === 0 ? {} : { working: room.working }),
@@ -178,7 +180,8 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
             ...(mine === undefined
               ? {}
               : { given: { by: mine.givenBy, at: mine.givenAt.toISOString() } }),
-          })
+          }
+          gathered.push({ room: kept, byLink: came })
         }
         for (const room of ownRooms) add(room, person, room.view, null)
         for (const room of theirs) add(room, room.owner, room.view, room.level)
@@ -186,15 +189,27 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
         const { asks, blocked, contacts: friends, asked } = circle.value
         const asking = asks.filter((id) => !blocked.includes(id))
         for (const id of [...friends, ...asked, ...asking, ...blocked]) known.add(id)
-        const seen = await knows.views([...known])
+        const came = gathered.flatMap(({ byLink }) => byLink)
+        const seen = await knows.views([...new Set([...known, ...came])])
         const me = seen?.get(person)
         if (seen === null || me === undefined) return unavailable()
+        // Whoever made an account since they came by a link is someone like the others there; only a
+        // guest, who has no username, is counted and not named.
+        const rooms = gathered.map(({ room, byLink }): SharedRoomView => {
+          const named = byLink.filter((id) => seen.get(id)?.username != null)
+          for (const id of named) known.add(id)
+          return {
+            ...room,
+            people: [...new Set([...room.people, ...named])],
+            guests: byLink.length - named.length,
+          }
+        })
         const strangers = new Set([...asked, ...asking, ...blocked])
         const view = ({ here, ...rest }: PersonView): PersonView =>
           here && !strangers.has(rest.id) ? { ...rest, here } : rest
         return {
           me,
-          people: [...seen.values()].filter(({ id }) => id !== person).map(view),
+          people: [...seen.values()].filter(({ id }) => id !== person && known.has(id)).map(view),
           agents: [...met.values()],
           rooms,
           contacts: friends,

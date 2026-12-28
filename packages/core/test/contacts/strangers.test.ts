@@ -167,6 +167,9 @@ for (const [composition, compose] of Object.entries(everywhere))
       const guest = await guestThrough(t.fetch, 'http://localhost', token)
       const room = `/api/conversations/${t.agent}`
       expect((await send({ cookie: guest }, 'GET', room)).status).toBe(200)
+      const mine = async () =>
+        ((await as('ada', 'GET', '/api/around')).body as unknown as AroundView).rooms[0]
+      expect(await mine()).toMatchObject({ people: [], guests: 1 })
       expect(await opens('dora')).toBe(404)
       const session = (headers.dora as { cookie: string }).cookie
       // Dora is signed in and opens the same link, in the browser that had the guest.
@@ -175,6 +178,8 @@ for (const [composition, compose] of Object.entries(everywhere))
       )
       expect(opened.status).toBe(200)
       expect(await opens('dora')).toBe(200)
+      // Whoever has an account is named; the guest of the browser is still one, and only counted.
+      expect(await mine()).toMatchObject({ people: ['dora'], guests: 1 })
       const id = link.body.id as string
       expect((await as('ada', 'DELETE', `${access()}/links/${id}`)).status).toBe(204)
       expect(await opens('dora')).toBe(404)
