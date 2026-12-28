@@ -1,5 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm'
-import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
+import { indexStream, journalOf } from '@workers-intelligence-commons/wica-client/protocol'
 import { fail, ok } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn } from '../../../sync/port.ts'
@@ -53,7 +53,13 @@ export function postgresSeenStore(
           // reads what this one leaves.
           const made = await tx
             .insert(seenMarks)
-            .values({ personId, journal: mark.journal, upTo: mark.upTo, alone: encodeAlone(mark) })
+            .values({
+              personId,
+              roomId: journalOf(mark.journal).conversationId,
+              journal: mark.journal,
+              upTo: mark.upTo,
+              alone: encodeAlone(mark),
+            })
             .onConflictDoNothing()
             .returning({ journal: seenMarks.journal })
           if (made.length > 0) {

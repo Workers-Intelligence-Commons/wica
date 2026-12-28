@@ -1,6 +1,7 @@
 // The contract of the shelf's storage (ADR 0073): what is kept in each room, the versions of its
 // texts, and what the person has open; and of the shelf over it, which the rest of Wica uses. A change and its entry in the shelf's stream commit together.
 
+import { placed } from '../authz/port.ts'
 import type { ThingKind } from '@workers-intelligence-commons/wica-client/api'
 import type { Place } from '@workers-intelligence-commons/wica-client/passage'
 import type { StoredFile } from '../files/port.ts'
@@ -115,6 +116,13 @@ export interface ShelfStore {
   /** Erases the whole shelves of the rooms with their streams. */
   eraseRooms(rooms: readonly string[]): Promise<Result<void, StorageUnavailable>>
 }
+
+/** A folder as the authorization sees it: its owner's, and shared by itself (ADR 0082). */
+export const folderResource = (id: string, owner: string): ReturnType<typeof placed> =>
+  placed('folder', id, {
+    owner: { kind: 'person', personId: owner },
+    visibility: { level: 'private' },
+  })
 
 /** Characters a text holds at most. */
 export const TEXT_MAX = 200_000

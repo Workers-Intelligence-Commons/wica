@@ -17,7 +17,7 @@ import {
 import { rewrapDataKeysAtStart } from '../src/platform/secrets.ts'
 import { createSecrets, REFRESH_LEASE_MS } from '../src/secrets/secrets.ts'
 import { fakeAwsKms, memoryKeychain } from './secrets-fakes.ts'
-import { databases } from './storage.ts'
+import { databases, peopled } from './storage.ts'
 
 secretStoreConformance(databases)
 masterKeyConformance({ kms: () => fakeAwsKms(), keychain: memoryKeychain })
@@ -41,7 +41,7 @@ async function thrownTag(fn: () => Promise<unknown>): Promise<string> {
 }
 
 async function sqliteSecrets(masterKey: MasterKey = masterA()) {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   let clock = start
   const store = sqliteSecretStore(db)
   const secrets = createSecrets({ store, masterKey, now: () => clock, sleep: () => Bun.sleep(1) })
@@ -97,7 +97,7 @@ describe('secrets at rest', () => {
   })
 
   test('a new master key rewraps the data keys and leaves the secrets as they are', async () => {
-    const { db, close } = await databases.sqlite()
+    const { db, close } = await peopled.sqlite()
     const store = sqliteSecretStore(db)
     const at = { now: () => start, store }
     await createSecrets({ ...at, masterKey: masterA() }).write(anthropic, {
@@ -135,7 +135,7 @@ describe('secrets at rest', () => {
   })
 
   test('the start of a server rewraps the data keys and reports the secrets left unreadable', async () => {
-    const { db, close } = await databases.sqlite()
+    const { db, close } = await peopled.sqlite()
     const store = sqliteSecretStore(db)
     const at = { now: () => start, store }
     await createSecrets({ ...at, masterKey: masterA() }).write(anthropic, { kind: 'key', key: 'k' })
@@ -177,7 +177,7 @@ describe('secrets at rest', () => {
   test('the keychain keeps the master key it created for the next start of the local server', async () => {
     const keychain = memoryKeychain()
     const master = () => keychainMasterKey({ keychain, service: 'wica', name: 'master-key' })
-    const { db, close } = await databases.sqlite()
+    const { db, close } = await peopled.sqlite()
     const store = sqliteSecretStore(db)
     await createSecrets({ store, masterKey: master(), now: () => start }).write(anthropic, {
       kind: 'key',
@@ -267,7 +267,7 @@ describe('the authenticated fetch', () => {
   })
 
   test('refreshes through the standard OAuth 2 grant, keeping a refresh token not replaced', async () => {
-    const { db, close } = await databases.sqlite()
+    const { db, close } = await peopled.sqlite()
     let clock = start
     const forms: Record<string, string>[] = []
     const send = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -306,7 +306,7 @@ describe('the authenticated fetch', () => {
   })
 
   test('the standard grant loses the token only when the endpoint refuses it', async () => {
-    const { db, close } = await databases.sqlite()
+    const { db, close } = await peopled.sqlite()
     // The token endpoint answers each refresh with the next status.
     const statuses = [503, 400]
     const send = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -339,11 +339,11 @@ describe('the exclusive OAuth refresh', () => {
   const stores: Record<string, () => Promise<{ store: SecretStore; close: () => Promise<void> }>> =
     {
       postgres: async () => {
-        const { db, close } = await databases.postgres()
+        const { db, close } = await peopled.postgres()
         return { store: postgresSecretStore(db), close }
       },
       sqlite: async () => {
-        const { db, close } = await databases.sqlite()
+        const { db, close } = await peopled.sqlite()
         return { store: sqliteSecretStore(db), close }
       },
     }

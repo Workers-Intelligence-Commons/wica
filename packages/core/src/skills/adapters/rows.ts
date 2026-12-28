@@ -1,44 +1,32 @@
-// Conversions between rows and the port's records, which both dialects share. An owner and a
-// visibility are kept as one key each, so one unique index holds a name per owner and one
-// comparison finds what an audience may see.
+// Conversions between rows and the port's records, which both dialects share.
 
-import {
-  ownerKey,
-  ownerOfKey,
-  type Placement,
-  visibilityKey,
-  visibilityOfKey,
-} from '../../orgs/port.ts'
+import { type Access, visibilityOf } from '../../access-rows.ts'
+import { type Owner, ownerColumns, ownerOfColumns, type Placement } from '../../orgs/port.ts'
 import type { Skill, SkillPatch } from '../port.ts'
 
-export { audienceKeys, ownerKey } from '../../orgs/port.ts'
+export { ownerColumns } from '../../orgs/port.ts'
 
 export type SkillRow = {
   id: string
   name: string
   description: string
   body: string
-  ownerKey: string
-  visibilityKey: string
-  createdBy: string
+  ownerPersonId: string | null
+  ownerOrganizationId: string | null
+  createdBy: string | null
   createdAt: Date
   updatedAt: Date
 }
 
-export const toSkill = (row: SkillRow): Skill => ({
+export const toSkill = (row: SkillRow, accesses: readonly Access[] = []): Skill => ({
   id: row.id,
   name: row.name,
   description: row.description,
   body: row.body,
-  placement: { owner: ownerOfKey(row.ownerKey), visibility: visibilityOfKey(row.visibilityKey) },
+  placement: { owner: ownerOfColumns(row), visibility: visibilityOf(accesses) },
   createdBy: row.createdBy,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
-})
-
-const placementColumns = (placement: Placement) => ({
-  ownerKey: ownerKey(placement.owner),
-  visibilityKey: visibilityKey(placement.visibility),
 })
 
 export const skillRow = (skill: Skill): SkillRow => ({
@@ -46,7 +34,7 @@ export const skillRow = (skill: Skill): SkillRow => ({
   name: skill.name,
   description: skill.description,
   body: skill.body,
-  ...placementColumns(skill.placement),
+  ...ownerColumns(skill.placement.owner),
   createdBy: skill.createdBy,
   createdAt: skill.createdAt,
   updatedAt: skill.updatedAt,
@@ -58,11 +46,11 @@ export function patchColumns(patch: SkillPatch, at: Date): Partial<SkillRow> {
     ...(patch.name === undefined ? {} : { name: patch.name }),
     ...(patch.description === undefined ? {} : { description: patch.description }),
     ...(patch.body === undefined ? {} : { body: patch.body }),
-    ...(patch.placement === undefined ? {} : placementColumns(patch.placement)),
+    ...(patch.placement === undefined ? {} : ownerColumns(patch.placement.owner)),
     updatedAt: at,
   }
 }
 
-/** The owner key a patch leaves the skill with. */
-export const ownerKeyAfter = (row: SkillRow, placement: Placement | undefined): string =>
-  placement === undefined ? row.ownerKey : ownerKey(placement.owner)
+/** The owner a patch leaves the skill with. */
+export const ownerAfter = (row: SkillRow, placement: Placement | undefined): Owner =>
+  placement === undefined ? ownerOfColumns(row) : placement.owner

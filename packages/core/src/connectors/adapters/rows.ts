@@ -1,15 +1,9 @@
 // Conversions between rows and the port's records, which both dialects share: their columns have
-// the same names and kinds of values. An owner and a visibility are kept as one key each, so one
-// unique index holds a name per owner and one comparison finds what an audience may see. An
-// account row holds a label unique in its Connector.
+// the same names and kinds of values. A visibility is kept as one key, so that one comparison finds
+// what an audience may see. An account row holds a label unique in its Connector.
 
-import {
-  ownerKey,
-  ownerOfKey,
-  type Placement,
-  visibilityKey,
-  visibilityOfKey,
-} from '../../orgs/port.ts'
+import { type Access, visibilityOf } from '../../access-rows.ts'
+import { ownerColumns, ownerOfColumns } from '../../orgs/port.ts'
 import type {
   AccountPatch,
   Connector,
@@ -19,17 +13,20 @@ import type {
   ConnectorStatus,
 } from '../port.ts'
 
-export { audienceKeys, ownerKey } from '../../orgs/port.ts'
+import { machineColumns, machineOfColumns } from '../../machines/port.ts'
+
+export { ownerColumns } from '../../orgs/port.ts'
 
 export type ConnectorRow = {
   id: string
   name: string
   url: string
   catalogId: string | null
+  throughMachine: boolean
   machineId: string | null
-  ownerKey: string
-  visibilityKey: string
-  createdBy: string
+  ownerPersonId: string | null
+  ownerOrganizationId: string | null
+  createdBy: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -42,7 +39,7 @@ export type AccountRow = {
   status: ConnectorStatus
   clientTokenUrl: string | null
   clientId: string | null
-  createdBy: string
+  createdBy: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -67,13 +64,17 @@ const byCreation = (a: AccountRow, b: AccountRow) =>
   a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 /** The Connector of `row` with its accounts, found among `accounts` by their Connector's id. */
-export const toConnector = (row: ConnectorRow, accounts: readonly AccountRow[]): Connector => ({
+export const toConnector = (
+  row: ConnectorRow,
+  accounts: readonly AccountRow[],
+  accesses: readonly Access[] = [],
+): Connector => ({
   id: row.id,
   name: row.name,
   url: row.url,
   catalogId: row.catalogId,
-  machineId: row.machineId,
-  placement: { owner: ownerOfKey(row.ownerKey), visibility: visibilityOfKey(row.visibilityKey) },
+  machineId: machineOfColumns(row),
+  placement: { owner: ownerOfColumns(row), visibility: visibilityOf(accesses) },
   accounts: accounts
     .filter((account) => account.connectorId === row.id)
     .toSorted(byCreation)
@@ -83,18 +84,13 @@ export const toConnector = (row: ConnectorRow, accounts: readonly AccountRow[]):
   updatedAt: row.updatedAt,
 })
 
-const placementColumns = (placement: Placement) => ({
-  ownerKey: ownerKey(placement.owner),
-  visibilityKey: visibilityKey(placement.visibility),
-})
-
 export const connectorRow = (connector: Connector): ConnectorRow => ({
   id: connector.id,
   name: connector.name,
   url: connector.url,
   catalogId: connector.catalogId,
-  machineId: connector.machineId,
-  ...placementColumns(connector.placement),
+  ...machineColumns(connector.machineId),
+  ...ownerColumns(connector.placement.owner),
   createdBy: connector.createdBy,
   createdAt: connector.createdAt,
   updatedAt: connector.updatedAt,
@@ -118,8 +114,7 @@ export function patchColumns(patch: ConnectorPatch, at: Date): Partial<Connector
   return {
     ...(patch.name === undefined ? {} : { name: patch.name }),
     ...(patch.url === undefined ? {} : { url: patch.url }),
-    ...(patch.machineId === undefined ? {} : { machineId: patch.machineId }),
-    ...(patch.visibility === undefined ? {} : { visibilityKey: visibilityKey(patch.visibility) }),
+    ...(patch.machineId === undefined ? {} : machineColumns(patch.machineId)),
     updatedAt: at,
   }
 }

@@ -1,14 +1,17 @@
 import { bigint, index, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 import { HERE } from '../../../settings/port.ts'
 import type { FileOrigin, FileState } from '../../port.ts'
+import { people } from '../../../auth/adapters/postgres/schema.ts'
+import { rooms } from '../../../agents/adapters/postgres/schema.ts'
 
 /** What Wica knows of each file it keeps (ADR 0072), whose bytes are in the store of objects. */
 export const files = pgTable(
   'files',
   {
     id: text('id').primaryKey(),
-    person: text('person').notNull(),
-    conversationId: text('conversation_id').notNull(),
+    /** `null` once they are gone, while the bytes still have to go. */
+    person: text('person').references(() => people.id, { onDelete: 'set null' }),
+    conversationId: text('conversation_id').references(() => rooms.id, { onDelete: 'set null' }),
     origin: text('origin').$type<FileOrigin>().notNull(),
     name: text('name').notNull(),
     mediaType: text('media_type').notNull(),

@@ -10,15 +10,22 @@ const adapterUsers = [
   `${coreSrc}[^/]+/conformance[.]ts$`,
 ]
 
+/** The tables of each module, one file per database. */
+const tables = `${coreSrc}[^/]+/adapters/(sqlite|postgres)/schema[.]ts$`
+
 const machineKeys = '^packages/machine/src/keys/'
 
 module.exports = {
   forbidden: [
     {
       name: 'wica-module-through-port',
-      comment: 'A module of Wica reaches another module only through its port.ts.',
+      comment:
+        'A module of Wica reaches another module only through its port.ts. Its tables, which the next rule holds, also name those of others.',
       severity: 'error',
-      from: { path: `${coreSrc}([^/]+)/`, pathNot: `${coreSrc}platform/` },
+      from: {
+        path: `${coreSrc}([^/]+)/`,
+        pathNot: [`${coreSrc}platform/`, tables],
+      },
       to: {
         path: `${coreSrc}[^/]+/`,
         pathNot: [
@@ -26,6 +33,21 @@ module.exports = {
           `${coreSrc}[^/]+/port[.]ts$`,
           // The protocol of the machines is a contract as a whole, which these two files hold.
           `${coreSrc}protocol/(suites/)?index[.]ts$`,
+        ],
+      },
+    },
+    {
+      name: 'wica-tables-name-tables',
+      comment:
+        'ADR 0082: a foreign key is written between two tables, so the tables of a module may name those of another in the same database, and nothing else of it but its port.',
+      severity: 'error',
+      from: { path: `${coreSrc}([^/]+)/adapters/(sqlite|postgres)/schema[.]ts$` },
+      to: {
+        path: `${coreSrc}[^/]+/`,
+        pathNot: [
+          `${coreSrc}$2/`,
+          `${coreSrc}[^/]+/port[.]ts$`,
+          `${coreSrc}[^/]+/adapters/$3/schema[.]ts$`,
         ],
       },
     },

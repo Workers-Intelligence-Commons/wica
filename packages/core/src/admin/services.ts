@@ -14,7 +14,7 @@ import {
   type SpendingView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { isInterface, type Person, SIGN_UP_MODES, type SignUpMode } from '../auth/port.ts'
-import { type Action, isGuest, type Principal, type Resource, rightsOf } from '../authz/port.ts'
+import { type Action, type Principal, type Resource, rightsOf } from '../authz/port.ts'
 import {
   isOrganizationId,
   type Member,
@@ -107,19 +107,7 @@ const capRefusal = (failure: QuotaFailure) =>
 export function adminServices(options: AdminOptions): readonly Service[] {
   const { orgs, quotas, now, signIn, signUp } = options
   const { deny } = rightsOf(options.authorization, orgs)
-  /**
-   * The accounts: a guest is a person without an account yet (ADR 0040), so the lists of the
-   * administration leave guests out.
-   */
-  const people = {
-    ...options.people,
-    list: async () => {
-      const listed = await options.people.list()
-      return listed.ok
-        ? ({ ok: true, value: listed.value.filter((person) => !isGuest(person.id)) } as const)
-        : listed
-    },
-  }
+  const { people } = options
   /** Every account, by id, for the names of members and limits. */
   const everyone = async (): Promise<ReadonlyMap<string, Person> | null> => {
     const listed = await people.list()
@@ -187,7 +175,9 @@ export function adminServices(options: AdminOptions): readonly Service[] {
     administrator: boolean,
     input: Input,
   ): Promise<Refusal | null> => {
-    if (isGuest(personId)) return new Refusal('InvalidRequest', 'A guest has no account yet.')
+    const guest = await options.authorization.isGuest(personId)
+    if (!guest.ok) return new Refusal('StorageUnavailable')
+    if (guest.value) return new Refusal('InvalidRequest', 'A guest has no account yet.')
     const until = untilOf(input, now())
     if (until instanceof Refusal) return until
     // The store keeps an administrator at every moment to come.
@@ -482,8 +472,12 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         const cap = readCap(input.cap)
         if (cap === undefined) return new Refusal('InvalidRequest')
         const path: QuotaPath = [
-          ...(typeof input.organization === 'string' ? [`organization:${input.organization}`] : []),
-          ...(typeof input.person === 'string' ? [`person:${input.person}`] : []),
+          ...(typeof input.organization === 'string'
+            ? [{ kind: 'organization', id: input.organization } as const]
+            : []),
+          ...(typeof input.person === 'string'
+            ? [{ kind: 'person', id: input.person } as const]
+            : []),
         ]
         const set = await quotas.setCap(path, cap)
         return set.ok ? null : capRefusal(set.failure)
@@ -502,7 +496,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         if (!listed.ok) return new Refusal('StorageUnavailable')
         const at = now()
         const read = await quotas.spending(
-          [[], ...listed.value.map((person) => [`person:${person.id}`])],
+          [[], ...listed.value.map((person) => [{ kind: 'person', id: person.id } as const])],
           at,
         )
         if (!read.ok) return capRefusal(read.failure)
@@ -533,9 +527,15 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         const accounts = await everyone()
         if (accounts === null) return new Refusal('StorageUnavailable')
         const at = now()
-        const node = `organization:${id}`
+        const node = { kind: 'organization', id } as const
         const read = await quotas.spending(
-          [[node], ...members.value.map((member) => [node, `person:${member.personId}`])],
+          [
+            [node],
+            ...members.value.map((member) => [
+              node,
+              { kind: 'person', id: member.personId } as const,
+            ]),
+          ],
           at,
         )
         if (!read.ok) return capRefusal(read.failure)
@@ -595,7 +595,9 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       secrets: [{ name: 'token', label: 'Setup code' }],
       says: async () => 'Make you the first administrator of this Wica.',
       async run({ person, secrets }) {
-        if (isGuest(person)) return new Refusal('Forbidden', 'Create your account first.')
+        const guest = await options.authorization.isGuest(person)
+        if (!guest.ok) return new Refusal('StorageUnavailable')
+        if (guest.value) return new Refusal('Forbidden', 'Create your account first.')
         const token = secrets?.token?.trim() ?? ''
         if (token === '' || token.length > 200) return new Refusal('InvalidRequest')
         const used = await orgs.useSetupToken(await setupTokenHash(token), person, now())
@@ -785,12 +787,15 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       input: object({ organization: text('The organization; their own work when left out.') }),
       async run({ person }, input) {
         const { organization: named } = input
-        let path: QuotaPath = [`person:${person}`]
+        let path: QuotaPath = [{ kind: 'person', id: person }]
         if (typeof named === 'string' && named !== '') {
           const viewer = await orgs.viewer(person)
           if (!viewer.ok) return new Refusal('StorageUnavailable')
           if (!viewer.value.organizations.has(named)) return new Refusal('UnknownOrganization')
-          path = [`organization:${named}`, `person:${person}`]
+          path = [
+            { kind: 'organization', id: named },
+            { kind: 'person', id: person },
+          ]
         }
         const at = now()
         const read = await quotas.spending([path], at)

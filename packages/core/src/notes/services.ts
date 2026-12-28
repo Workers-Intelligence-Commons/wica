@@ -5,7 +5,7 @@
 // instance's. An agent writes a note only at the version it read in the same conversation, and
 // what it changes outside its own notes waits for its person by default.
 
-import { type Authorization, isGuest } from '../authz/port.ts'
+import type { Authorization } from '../authz/port.ts'
 import { type Conversation, conversationResource } from '../agents/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
@@ -20,7 +20,7 @@ import {
   type ServiceCall,
   text,
 } from '../services/port.ts'
-import { type Note, type NoteRoot, type NoteStore, rootKey } from './port.ts'
+import { type Note, type NoteRoot, type NoteStore, sameRoot } from './port.ts'
 
 /** The note every conversation of an agent starts with, at the root of its own notes. */
 export const GENERAL_NOTE = 'general.md'
@@ -145,20 +145,24 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
             ? under({ kind: 'agent', id }, `agent/${id}/`, inside)
             : new Refusal('Forbidden', 'A Wicamarade reads only its own notes and shared ones.')
         const found = await options.conversation(id)
-        if (found === null || found.agent === null || found.owner !== call.person) return notFound()
-        // The agent's notes follow the agent: a person who became a viewer of the organization
+        if (found === null || found.agent === null) return notFound()
+        const resource = conversationResource(found)
+        const seen = await options.authorization.may(call.principal, 'conversation.see', resource)
+        if (!seen.ok) return new Refusal('StorageUnavailable')
+        if (!seen.value) return notFound()
+        // Those the agent is shared with read what it knows (ADR 0082). The agent's notes follow the agent: a person who became a viewer of the organization
         // it was made for reads them and writes none (ADR 0040).
-        return may(
-          under({ kind: 'agent', id }, `agent/${id}/`, inside),
-          conversationResource(found),
-        )
+        return may(under({ kind: 'agent', id }, `agent/${id}/`, inside), resource)
       }
-      case 'person':
-        if (isGuest(call.person)) return new Refusal('Forbidden')
+      case 'person': {
+        const guest = await options.authorization.isGuest(call.person)
+        if (!guest.ok) return new Refusal('StorageUnavailable')
+        if (guest.value) return new Refusal('Forbidden')
         return may(under({ kind: 'person', id: call.person }, 'person/', rest), {
           kind: 'person',
           id: call.person,
         })
+      }
       case 'organization': {
         const [id = '', ...inside] = rest
         return may(under({ kind: 'organization', id }, `organization/${id}/`, inside), {
@@ -499,7 +503,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
             ? { ...place, path: `${TRASH}${place.path}` }
             : await placeOf(call, input.to, 'write')
         if (target instanceof Refusal) return target
-        if (rootKey(target.root) !== rootKey(place.root))
+        if (!sameRoot(target.root, place.root))
           return new Refusal('InvalidRequest', 'A note moves only within its root.')
         if (target.path === '') return new Refusal('InvalidRequest')
         const found = await store.read(place.root, place.path)

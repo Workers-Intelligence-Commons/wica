@@ -28,7 +28,7 @@ import {
 } from '@workers-intelligence-commons/harness/mcp'
 import { Effect } from 'effect'
 import type { Conversation } from '../agents/port.ts'
-import { asAgent, type Authorization } from '../authz/port.ts'
+import { asAgent, type Authorization, type WhileAllowed } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 import { type Refresher, SecretUseError, type Secrets } from '../secrets/port.ts'
 import { catalogEntry, type ConnectorClients, signsInRegistered } from './catalog.ts'
@@ -93,6 +93,10 @@ export type ConnectorToolsDeps = {
   /** Reaches the servers of the Connectors kept with a machine; absent, none of them is reached. */
   readonly machines?: ConnectorMachines
   readonly newId?: () => string
+  /** Stops a call that runs once its agent may not use its Connector any more. */
+  readonly whileAllowed?: WhileAllowed
+  /** The agent as it is now, with what it is given; `null` once it is gone. */
+  readonly current?: (agent: Conversation) => Promise<Conversation | null>
 }
 
 /**
@@ -121,6 +125,10 @@ export type AccountApps = {
 }
 
 /** The Connectors of every agent of a process, and a way to close their connections. */
+/** What the agent reads of a call that its person's access ended. */
+const NO_LONGER =
+  'This service was taken away while the call ran, so Wica stopped waiting for it; it may have acted.'
+
 export type ConnectorTools = {
   /** The tools of `agent`'s Connectors, listed and run only while its person may use them. */
   readonly forAgent: (agent: Conversation) => ToolsPort
@@ -433,7 +441,19 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
         async run(request, signal): Promise<ToolRun> {
           for (const [{ prefix, account }, tools] of await clients(agent)) {
             if (!request.tool.startsWith(`${prefix}${SEPARATOR}`)) continue
-            const ran = await Effect.runPromise(tools.run(request), { signal })
+            const run = (running: AbortSignal | undefined) =>
+              Effect.runPromise(tools.run(request), running ? { signal: running } : {})
+            const allowed = async () => {
+              const now = deps.current ? await deps.current(agent) : agent
+              if (now === null) return false
+              return (await usable(now)).some((one) => one.account.id === account.id)
+            }
+            const ended = deps.whileAllowed
+              ? await deps.whileAllowed(agent.owner, allowed, signal, run)
+              : ({ kind: 'done', value: await run(signal) } as const)
+            if (ended.kind === 'lost')
+              return { type: 'done', output: [{ type: 'text', text: NO_LONGER }], isError: true }
+            const ran = ended.value
             // A page may call back only the account that brought it, whatever prefix it has later.
             return ran.type === 'done' && isMcpAppDisplay(ran.display)
               ? { ...ran, display: { ...ran.display, account: account.id } }

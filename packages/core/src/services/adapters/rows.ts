@@ -1,9 +1,53 @@
 // Conversions between rows and the port's records, which both dialects share.
 
 import type { CallPatch, CallRecord, CallStatus, Wait } from '../port.ts'
+import { callerNamed, callerText, type ProgramName } from '../callers.ts'
 
-export type CallRow = {
-  caller: string
+/** The columns that name who calls, beside the person the call is made for. */
+export type CallerColumns = {
+  agentId: string | null
+  checkId: string | null
+  apiKeyId: string | null
+  oauthClientId: string | null
+}
+
+const NOBODY: CallerColumns = { agentId: null, checkId: null, apiKeyId: null, oauthClientId: null }
+
+/**
+ * The columns that find the calls of who `text` names. Those of a program are found with its person,
+ * since several people may connect the same one.
+ */
+export function callerColumns(text: string): CallerColumns & { person?: string } {
+  const caller = callerNamed(text)
+  if (caller === null) throw new Error(`no caller is named ${text}`)
+  if (caller.kind === 'program') {
+    const { person, program } = caller
+    return {
+      ...NOBODY,
+      ...(program.kind === 'key' ? { apiKeyId: program.id } : {}),
+      ...(program.kind === 'client' ? { oauthClientId: program.id } : {}),
+      person,
+    }
+  }
+  const { agentId } = caller
+  return { ...NOBODY, agentId, checkId: caller.kind === 'check' ? caller.checkId : null }
+}
+
+const callerOf = ({ agentId, checkId, apiKeyId, oauthClientId, person }: CallRow): string => {
+  if (agentId !== null)
+    return callerText(
+      checkId === null ? { kind: 'agent', agentId } : { kind: 'check', agentId, checkId },
+    )
+  const program: ProgramName =
+    apiKeyId !== null
+      ? { kind: 'key', id: apiKeyId }
+      : oauthClientId !== null
+        ? { kind: 'client', id: oauthClientId }
+        : { kind: 'unknown' }
+  return callerText({ kind: 'program', person, program })
+}
+
+export type CallRow = CallerColumns & {
   callId: string
   person: string
   rights: string | null
@@ -24,7 +68,14 @@ const written = (value: unknown): string | null =>
 const read = (column: string | null): unknown => (column === null ? null : JSON.parse(column))
 
 export const toCall = (row: CallRow): CallRecord => ({
-  ...row,
+  caller: callerOf(row),
+  callId: row.callId,
+  person: row.person,
+  service: row.service,
+  joint: row.joint,
+  reason: row.reason,
+  createdAt: row.createdAt,
+  updatedAt: row.updatedAt,
   rights: read(row.rights) as readonly string[] | null,
   input: JSON.parse(row.input) as unknown,
   status: row.status as CallStatus,
@@ -33,7 +84,8 @@ export const toCall = (row: CallRow): CallRecord => ({
   result: read(row.result),
 })
 
-export const callRow = (call: CallRecord): CallRow => ({
+export const callRow = ({ caller, ...call }: CallRecord): CallRow => ({
+  ...callerColumns(caller),
   ...call,
   rights: written(call.rights),
   input: JSON.stringify(call.input ?? null),

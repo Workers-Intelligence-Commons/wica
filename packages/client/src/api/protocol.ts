@@ -486,10 +486,10 @@ export type ModelProviderView = {
 }
 
 /**
- * Whose access pays a model's calls: the person's, the organization's the agent spends for, the
- * instance's, or nobody's for a model that needs no access, such as the Test provider's.
+ * Whose access pays a model's calls: the person's, the organization's the agent spends for,
+ * one someone shares with them, the instance's, or nobody's for a model that needs no access, such as the Test provider's.
  */
-export type ModelAccessLevel = 'person' | 'organization' | 'instance' | null
+export type ModelAccessLevel = 'person' | 'organization' | 'shared' | 'instance' | null
 
 /** A model the caller's access reaches, as the model picker shows it. */
 export type ModelView = {
@@ -984,7 +984,8 @@ export type SignUpView = {
   readonly invitations: readonly {
     readonly email: string
     /** The person who invited it. */
-    readonly invitedBy: string
+    /** `null` once they are gone. */
+    readonly invitedBy: string | null
     /** ISO 8601. */
     readonly invitedAt: string
   }[]
@@ -1390,7 +1391,7 @@ export type SkillView = {
   readonly owner: OwnerView
   readonly visibility: VisibilityView
   /** The person who created it. */
-  readonly createdBy: string
+  readonly createdBy: string | null
   /** Whether the person may change it or remove it. */
   readonly manage: boolean
   /** ISO 8601 dates. */

@@ -9,6 +9,7 @@ import {
   JournalFailed,
   type PromiseJournal,
 } from '@workers-intelligence-commons/harness'
+import { CAST, type Known } from '../../src/known-rows.ts'
 import type { Miniflare } from 'miniflare'
 import type { AgentStore } from '../../src/agents/port.ts'
 import type { SeenStore } from '../../src/seen/port.ts'
@@ -110,10 +111,11 @@ export type DurableAgentsStorage = {
 
 /**
  * A new Durable Object's storage of agents: `changed` hears each stream a call woke, once the
- * call is over, as the object's own readers would.
+ * call is over, as the object's own readers would. It holds `known` from the start.
  */
 export async function openDurableAgents(
   changed: (stream: string) => Promise<void> = async () => {},
+  known: Known = CAST,
 ): Promise<DurableAgentsStorage> {
   const namespace = await (started ??= start())
   const stub = namespace.get(namespace.idFromName(crypto.randomUUID()))
@@ -127,6 +129,7 @@ export async function openDurableAgents(
     if ('threw' in answer) throw thrown(answer.threw)
     return answer.value
   }
+  await call('known', '', [known])
   const port = <T>(target: Call['target']) =>
     remote<T>((method, args) => call(target, method, args))
   return {

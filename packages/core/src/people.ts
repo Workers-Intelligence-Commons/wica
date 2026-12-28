@@ -5,7 +5,7 @@
 import type { ApiError } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
 import type { Authenticator, PeopleStore } from './auth/port.ts'
-import { isGuest, ownerIdOf } from './authz/port.ts'
+import { ownerIdOf } from './authz/port.ts'
 import { mcpChallenge } from './wica-mcp/routes.ts'
 
 export type PeopleOptions = {
@@ -14,6 +14,11 @@ export type PeopleOptions = {
    * conversations live under the guest's owner id.
    */
   readonly forward: (personId: string, request: Request) => Promise<Response>
+  /**
+   * The people whose agents may hold what a request of `personId` names, to ask one after the
+   * other until one knows it (ADR 0082); the person's own alone when absent.
+   */
+  readonly holders?: (request: Request, personId: string) => Promise<readonly string[]>
 }
 
 const encode = (text: string) =>
@@ -75,8 +80,16 @@ export function peopleRoutes(
     const found = await authenticator.authenticate(c.req.raw)
     if (!found.ok) return c.json({ error: 'StorageUnavailable' } satisfies ApiError, 503)
     const principal = found.value
-    if (principal === null || (isGuest(principal.personId) && guests === 'refuse')) return refuse(c)
-    return options.forward(ownerIdOf(principal), c.req.raw)
+    if (principal === null) return refuse(c)
+    if (principal.kind === 'person' && principal.credential === 'guest' && guests === 'refuse')
+      return refuse(c)
+    const personId = ownerIdOf(principal)
+    const holders = (await options.holders?.(c.req.raw, personId)) ?? [personId]
+    for (const holder of holders.slice(0, -1)) {
+      const answer = await options.forward(holder, c.req.raw.clone())
+      if (answer.status !== 404) return answer
+    }
+    return options.forward(holders.at(-1) ?? personId, c.req.raw)
   }
   for (const path of PERSON_PATHS) app.all(path, (c) => toPerson(c, unauthenticated, 'forward'))
   app.all('/mcp', (c) => toPerson(c, mcpChallenge, 'refuse'))

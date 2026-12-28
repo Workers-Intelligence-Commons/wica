@@ -451,6 +451,7 @@ describe('access to models through the client', () => {
     expect(value(await client.models('acme')).models.some((m) => m.id === terra)).toBe(true)
     expect(value(await client.models()).models.some((m) => m.id === terra)).toBe(false)
 
+    await wica.ports.auth.people.create({ id: 'olga', name: 'Olga', at: new Date() })
     value(await wica.ports.orgs.setMember('acme', { personId: 'olga', role: 'owner' }))
     value(await wica.ports.orgs.setMember('acme', { personId: ada, role: 'member' }))
     expect(tagOf(await client.connectModelKey('openai', { key: 'x' }, acme))).toBe('Forbidden')

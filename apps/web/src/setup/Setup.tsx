@@ -94,7 +94,10 @@ export function offered(
       models: own,
       ...(kept || first === undefined
         ? {}
-        : { default: first.id, defaultLevel: first.access ?? 'reachable' }),
+        : {
+            default: first.id,
+            defaultLevel: first.access === 'shared' ? 'reachable' : (first.access ?? 'reachable'),
+          }),
     },
   }
 }

@@ -4,9 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { describe, expect, test } from 'bun:test'
 import { drizzle as drizzleSqlite } from 'drizzle-orm/bun-sqlite'
-import { migrate as migrateSqlite } from 'drizzle-orm/bun-sqlite/migrator'
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
-import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
 import { withEarlierPrograms } from '../src/auth/programs.ts'
 import { rightsOf } from '../src/authz/port.ts'
 import { postgresAgentsStorage, postgresPorts } from '../src/platform/postgres.ts'
@@ -15,7 +13,7 @@ import type { WicaPorts } from '../src/wica.ts'
 
 // ADR 0025 renamed values that a database written before it holds. Rows written with the old
 // values are put in a migrated database, and the renaming migration runs on them again, as it
-// runs on a database that held them when it was upgraded.
+// runs on a database that held them when it was upgraded. A queue needed no conversation then.
 
 const folder = (dialect: string) =>
   fileURLToPath(new URL(`../migrations/${dialect}`, import.meta.url))
@@ -96,8 +94,11 @@ describe('the migration that lets temporary roles overlap', () => {
 describe('the migration that renames stored values to wica', () => {
   test('on Postgres', async () => {
     const client = new PGlite()
-    await migratePglite(drizzlePglite(client), { migrationsFolder: folder('postgres') })
-    for (const statement of [...before("'2026-01-01T00:00:00Z'"), ...renaming('postgres')])
+    for (const statement of [
+      ...statementsUpTo('postgres', 47),
+      ...before("'2026-01-01T00:00:00Z'"),
+      ...renaming('postgres'),
+    ])
       await client.exec(statement)
     const read = async (sql: string) => (await client.query(sql)).rows
     expect(await read(reads.rights)).toEqual(expected.rights)
@@ -108,8 +109,12 @@ describe('the migration that renames stored values to wica', () => {
 
   test('on SQLite', () => {
     const client = new Database(':memory:')
-    migrateSqlite(drizzleSqlite(client), { migrationsFolder: folder('sqlite') })
-    for (const statement of [...before('1'), ...renaming('sqlite')]) client.run(statement)
+    for (const statement of [
+      ...statementsUpTo('sqlite', 47),
+      ...before('1'),
+      ...renaming('sqlite'),
+    ])
+      client.run(statement)
     const read = (sql: string) => client.query(sql).all()
     expect(read(reads.rights)).toEqual(expected.rights)
     expect(read(reads.wakes)).toEqual(expected.wakes)

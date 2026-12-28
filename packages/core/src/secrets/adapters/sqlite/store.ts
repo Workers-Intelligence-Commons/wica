@@ -1,7 +1,8 @@
 import { and, asc, eq, isNull, lte, ne, or, sql } from 'drizzle-orm'
-import type { SqliteDatabase } from '../../../storage.ts'
+import { holds, type SqliteDatabase } from '../../../storage.ts'
+import { ownerColumns } from '../../../orgs/port.ts'
 import type { SealedSecret, SecretRef, SecretStore } from '../../port.ts'
-import { attempt, ownerId, secretId, toStored } from '../rows.ts'
+import { attempt, secretId, toStored } from '../rows.ts'
 import { secrets } from './schema.ts'
 
 const sealedColumns = (sealed: SealedSecret) => ({
@@ -14,8 +15,7 @@ const sealedColumns = (sealed: SealedSecret) => ({
 
 const firstRow = (ref: SecretRef, sealed: SealedSecret, at: Date) => ({
   id: secretId(ref),
-  ownerKind: ref.owner.kind,
-  ownerId: ownerId(ref.owner),
+  ...ownerColumns(ref.owner),
   name: ref.name,
   ...sealedColumns(sealed),
   version: 1,
@@ -63,16 +63,10 @@ export function sqliteSecretStore(db: SqliteDatabase): SecretStore {
       }),
     list: (owner) =>
       attempt(async () => {
-        const id = ownerId(owner)
         const rows = await db
           .select()
           .from(secrets)
-          .where(
-            and(
-              eq(secrets.ownerKind, owner.kind),
-              id === null ? isNull(secrets.ownerId) : eq(secrets.ownerId, id),
-            ),
-          )
+          .where(holds(secrets, ownerColumns(owner)))
           .orderBy(asc(secrets.name))
         return rows.map(toStored)
       }),

@@ -7,6 +7,7 @@
 import type {
   ModelAccessView,
   ModelChoiceLevel,
+  ModelProviderView,
   ModelConnectedView,
   ModelServerApi,
   ModelServerBody,
@@ -25,7 +26,7 @@ import type { Conversation } from '../agents/port.ts'
 import type { Refresh, SecretMaterial } from '../secrets/port.ts'
 import type { Principal } from '../auth/port.ts'
 import type { Result } from '../result.ts'
-import { type Owner, ownerKey } from '../orgs/port.ts'
+import type { Owner } from '../orgs/port.ts'
 
 /** The secret that holds an owner's credential for a provider. */
 export const modelSecretName = (provider: string) => `model:${provider}`
@@ -125,14 +126,11 @@ export type OfferedProvider = {
   readonly preferredModel?: string
 }
 
-/** An owner as one key, for the rows of this module: `person:<id>`, `organization:<id>`, `instance`. */
-export { ownerKey }
-
 /** A sign-in to a provider between its start and its end, which may wait for the person. */
 export type PendingModelSignIn = {
   readonly id: string
-  /** `ownerKey` of whose access it connects. */
-  readonly ownerKey: string
+  /** Whose access it connects. */
+  readonly owner: Owner
   readonly provider: string
   /** The person who started it, the only one who may answer it. */
   readonly personId: string
@@ -147,8 +145,8 @@ export type PendingModelSignIn = {
 export type ModelServer = {
   /** `server-` and a random part, unique on this Wica. */
   readonly id: string
-  /** `ownerKey` of whose access it is. */
-  readonly ownerKey: string
+  /** Whose access it is. */
+  readonly owner: Owner
   readonly name: string
   /** The base address of its API, without a trailing slash. */
   readonly baseUrl: string
@@ -175,12 +173,28 @@ export type { ModelChoiceLevel }
 /** The model a conversation uses, and the level that chose it (ADR 0065). */
 export type ChosenModel = ModelChoice & { readonly level: ModelChoiceLevel }
 
+/** An access an owner connected to a provider, or to its own server, which `serverId` then names. */
+export type ModelConnection = {
+  readonly id: string
+  readonly owner: Owner
+  readonly provider: string
+  readonly serverId: string | null
+}
+
 /**
  * Storage of the sign-ins in progress and of the subscription warnings given. A sign-in's prompt
  * and answer go through it because the person's answer may reach another process than the one
  * that runs the sign-in. On failure nothing has changed.
  */
 export interface ModelAccessStore {
+  /** Records that `owner` connected its access to `provider`, so that it can be shared and given. */
+  connect(connection: ModelConnection): Promise<Result<void, StorageUnavailable>>
+  /** Forgets it, with who it was shared with. */
+  disconnect(owner: Owner, provider: string): Promise<Result<void, StorageUnavailable>>
+  /** Those of the connected accesses that `ids` name, by identifier. */
+  connections(
+    ids: readonly string[],
+  ): Promise<Result<readonly ModelConnection[], StorageUnavailable>>
   /**
    * Keeps a sign-in, with no prompt, until it is closed or expires, and forgets those that expired
    * before it was created.
@@ -212,11 +226,7 @@ export interface ModelAccessStore {
   signInEnd(id: string, now: Date): Promise<Result<string | null, StorageUnavailable>>
   closeSignIn(id: string): Promise<Result<void, StorageUnavailable>>
   /** Records that the owner was warned about the provider's subscription: `true` the first time. */
-  markWarned(
-    ownerKey: string,
-    provider: string,
-    at: Date,
-  ): Promise<Result<boolean, StorageUnavailable>>
+  markWarned(owner: Owner, provider: string, at: Date): Promise<Result<boolean, StorageUnavailable>>
   /**
    * The identifier of this installation of Wica, which some providers ask of a sign-in, as the
    * ChatGPT subscription does. The first call keeps `candidate`; every later call returns it.
@@ -226,22 +236,22 @@ export interface ModelAccessStore {
   putServer(server: ModelServer): Promise<Result<void, StorageUnavailable>>
   /** The server with this identifier, or `null`. */
   server(id: string): Promise<Result<ModelServer | null, StorageUnavailable>>
-  /** The servers of the owner `ownerKey`, oldest first. */
-  servers(ownerKey: string): Promise<Result<readonly ModelServer[], StorageUnavailable>>
+  /** The servers of the owner `owner`, oldest first. */
+  servers(owner: Owner): Promise<Result<readonly ModelServer[], StorageUnavailable>>
   /** Removes the owner's server: `false` when the owner has no server with this identifier. */
-  removeServer(ownerKey: string, id: string): Promise<Result<boolean, StorageUnavailable>>
-  /** The model `ownerKey` set as its default (ADR 0065), or `null` when it set none. */
-  defaultModel(ownerKey: string): Promise<Result<ModelChoice | null, StorageUnavailable>>
-  /** Sets the model `ownerKey` uses by default, replacing its earlier one; `null` sets none. */
+  removeServer(owner: Owner, id: string): Promise<Result<boolean, StorageUnavailable>>
+  /** The model `owner` set as its default (ADR 0065), or `null` when it set none. */
+  defaultModel(owner: Owner): Promise<Result<ModelChoice | null, StorageUnavailable>>
+  /** Sets the model `owner` uses by default, replacing its earlier one; `null` sets none. */
   setDefaultModel(
-    ownerKey: string,
+    owner: Owner,
     choice: ModelChoice | null,
   ): Promise<Result<void, StorageUnavailable>>
   /**
    * Forgets the sign-ins the person started, and the warnings given to, the servers added by and
-   * the default model of the owner `ownerKey`, as when the person deletes their account (ADR 0027).
+   * the default model of the owner `owner`, as when the person deletes their account (ADR 0027).
    */
-  forget(personId: string, ownerKey: string): Promise<Result<void, StorageUnavailable>>
+  forget(personId: string, owner: Owner): Promise<Result<void, StorageUnavailable>>
 }
 
 /** No provider has this identifier, or it offers no such way to connect. */
@@ -322,6 +332,12 @@ export type ModelsAudience = {
   readonly everyone?: true
 }
 
+/** An access to models someone reaches: whose it is, and its provider. */
+export type ReachedAccess = {
+  readonly owner: Owner
+  readonly provider: Pick<ModelProviderView, 'id' | 'name'>
+}
+
 /**
  * The models module, as the API and the agents use it. Callers ask the authorization whether a
  * principal may manage an owner's access before they call `connectKey`, `disconnect` or `signIn`.
@@ -333,6 +349,8 @@ export interface ModelAccess {
    * the audience that names none uses (ADR 0065).
    */
   models(audience: ModelsAudience): Promise<Result<ModelsView, ModelAccessFailure>>
+  /** The accesses those models come through, each once: what an agent can be given. */
+  reached(audience: ModelsAudience): Promise<Result<readonly ReachedAccess[], ModelAccessFailure>>
   /**
    * The model the conversation uses, with its thinking level (ADR 0065): the one it names, else
    * the nearest level's, else a model its payer's access reaches, else the Test provider's. Read

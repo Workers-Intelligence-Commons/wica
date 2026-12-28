@@ -299,7 +299,10 @@ export function createFiles(deps: {
         let outcome: Result<void, StorageUnavailable> = ok(undefined)
         for (const conversationId of conversations) {
           const files = page.filter((file) => file.conversationId === conversationId)
-          const named = await naming(conversationId)
+          const named =
+            conversationId === null
+              ? ok({ exists: false, names: new Set<string>() })
+              : await naming(conversationId)
           const done = named.ok
             ? await all(files, async (file) => {
                 const { exists, names } = named.value

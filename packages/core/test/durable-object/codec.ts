@@ -32,7 +32,7 @@ export function decode(text: string): unknown {
 /** One call of a port inside the object. */
 export type Call = {
   /** The port called, or what the object does to its database. */
-  readonly target: 'store' | 'journal' | 'log' | 'seen' | 'shelf' | 'rolled-back' | 'gone'
+  readonly target: 'store' | 'journal' | 'log' | 'seen' | 'shelf' | 'known' | 'rolled-back' | 'gone'
   readonly method: string
   readonly args: readonly unknown[]
 }

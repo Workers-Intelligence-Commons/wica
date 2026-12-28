@@ -1,6 +1,6 @@
 export { withoutEcho } from './echo.ts'
 
-import { placed, type Resource } from '../authz/port.ts'
+import { placed } from '../authz/port.ts'
 import { type Owner, ownVisibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
@@ -19,7 +19,7 @@ export type SecretRef = { readonly owner: Owner; readonly name: string }
  * A secret as the authorization sees it: a person's is theirs alone, an organization's is its
  * members' (ADR 0013), the instance's is everyone's to use.
  */
-export const secretResource = (ref: SecretRef): Resource =>
+export const secretResource = (ref: SecretRef): ReturnType<typeof placed> =>
   placed('secret', ref.name, { owner: ref.owner, visibility: ownVisibility(ref.owner) })
 
 export type KeyMaterial = {

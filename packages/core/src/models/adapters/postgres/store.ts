@@ -1,14 +1,18 @@
-import { and, asc, eq, gt, isNotNull, lte } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNotNull, lte } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
-import type { PostgresDatabase } from '../../../storage.ts'
+import { chunks, holds, type PostgresDatabase } from '../../../storage.ts'
+import { machineColumns, machineOfColumns } from '../../../machines/port.ts'
+import { ownerColumns, ownerOfColumns } from '../../../orgs/port.ts'
 import type {
   ModelAccessStore,
   ModelChoice,
+  ModelConnection,
   ModelServer,
   PendingModelSignIn,
   StorageUnavailable,
 } from '../../port.ts'
 import {
+  modelConnections,
   modelDefaults,
   modelInstallation,
   modelServers,
@@ -27,7 +31,7 @@ async function attempt<A>(run: () => Promise<A>): Promise<Result<A, StorageUnava
 
 const pending = (row: typeof modelSignIns.$inferSelect): PendingModelSignIn => ({
   id: row.id,
-  ownerKey: row.ownerKey,
+  owner: ownerOfColumns(row),
   provider: row.provider,
   personId: row.personId,
   createdAt: row.createdAt,
@@ -36,11 +40,11 @@ const pending = (row: typeof modelSignIns.$inferSelect): PendingModelSignIn => (
 
 const server = (row: typeof modelServers.$inferSelect): ModelServer => ({
   id: row.id,
-  ownerKey: row.ownerKey,
+  owner: ownerOfColumns(row),
   name: row.name,
   baseUrl: row.baseUrl,
   api: row.api === 'responses' ? 'responses' : 'chat-completions',
-  machineId: row.machineId,
+  machineId: machineOfColumns(row),
   createdAt: row.createdAt,
 })
 
@@ -52,9 +56,13 @@ export function postgresModelAccessStore(db: PostgresDatabase): ModelAccessStore
     openSignIn: (signIn) =>
       attempt(async () => {
         await db.delete(modelSignIns).where(lte(modelSignIns.expiresAt, signIn.createdAt))
-        await db
-          .insert(modelSignIns)
-          .values({ ...signIn, waiting: false, answer: null, ended: null })
+        await db.insert(modelSignIns).values({
+          ...signIn,
+          ...ownerColumns(signIn.owner),
+          waiting: false,
+          answer: null,
+          ended: null,
+        })
       }),
     signIn: (id, now) =>
       attempt(async () => {
@@ -99,64 +107,108 @@ export function postgresModelAccessStore(db: PostgresDatabase): ModelAccessStore
           .returning({ id: modelSignIns.id })
         return taken.length > 0 ? row.answer : null
       }),
-    forget: (personId, ownerKey) =>
+    forget: (personId, owner) =>
       attempt(async () => {
         await db.delete(modelSignIns).where(eq(modelSignIns.personId, personId))
-        await db.delete(modelWarnings).where(eq(modelWarnings.ownerKey, ownerKey))
-        await db.delete(modelServers).where(eq(modelServers.ownerKey, ownerKey))
-        await db.delete(modelDefaults).where(eq(modelDefaults.ownerKey, ownerKey))
+        await db.delete(modelWarnings).where(holds(modelWarnings, ownerColumns(owner)))
+        await db.delete(modelConnections).where(holds(modelConnections, ownerColumns(owner)))
+        await db.delete(modelServers).where(holds(modelServers, ownerColumns(owner)))
+        await db.delete(modelDefaults).where(holds(modelDefaults, ownerColumns(owner)))
       }),
-    defaultModel: (ownerKey) =>
+    defaultModel: (owner) =>
       attempt(async (): Promise<ModelChoice | null> => {
         const [row] = await db
           .select()
           .from(modelDefaults)
-          .where(eq(modelDefaults.ownerKey, ownerKey))
+          .where(holds(modelDefaults, ownerColumns(owner)))
         return row === undefined
           ? null
           : { model: row.model, reasoning: reasoningOf(row.reasoning) }
       }),
-    setDefaultModel: (ownerKey, choice) =>
+    setDefaultModel: (owner, choice) =>
       attempt(async () => {
         if (choice === null) {
-          await db.delete(modelDefaults).where(eq(modelDefaults.ownerKey, ownerKey))
+          await db.delete(modelDefaults).where(holds(modelDefaults, ownerColumns(owner)))
           return
         }
         const set = { model: choice.model, reasoning: choice.reasoning }
-        await db
+        const added = await db
           .insert(modelDefaults)
-          .values({ ownerKey, ...set })
-          .onConflictDoUpdate({ target: modelDefaults.ownerKey, set })
+          .values({ ...ownerColumns(owner), ...set })
+          .onConflictDoNothing()
+          .returning({ model: modelDefaults.model })
+        if (added.length === 0)
+          await db
+            .update(modelDefaults)
+            .set(set)
+            .where(holds(modelDefaults, ownerColumns(owner)))
       }),
     putServer: (added) =>
       attempt(async () => {
-        const { id: _id, ...rest } = added
+        const { id, owner, machineId, ...rest } = added
+        const set = { ...rest, ...ownerColumns(owner), ...machineColumns(machineId) }
         await db
           .insert(modelServers)
-          .values(added)
-          .onConflictDoUpdate({ target: modelServers.id, set: rest })
+          .values({ id, ...set })
+          .onConflictDoUpdate({ target: modelServers.id, set })
       }),
     server: (id) =>
       attempt(async () => {
         const [row] = await db.select().from(modelServers).where(eq(modelServers.id, id))
         return row === undefined ? null : server(row)
       }),
-    servers: (ownerKey) =>
+    servers: (owner) =>
       attempt(async () => {
         const rows = await db
           .select()
           .from(modelServers)
-          .where(eq(modelServers.ownerKey, ownerKey))
+          .where(holds(modelServers, ownerColumns(owner)))
           .orderBy(asc(modelServers.createdAt), asc(modelServers.id))
         return rows.map(server)
       }),
-    removeServer: (ownerKey, id) =>
+    removeServer: (owner, id) =>
       attempt(async () => {
         const rows = await db
           .delete(modelServers)
-          .where(and(eq(modelServers.id, id), eq(modelServers.ownerKey, ownerKey)))
+          .where(and(eq(modelServers.id, id), holds(modelServers, ownerColumns(owner))))
           .returning({ id: modelServers.id })
         return rows.length > 0
+      }),
+    connect: ({ owner, ...connection }) =>
+      attempt(async () => {
+        await db
+          .insert(modelConnections)
+          .values({ ...connection, ...ownerColumns(owner) })
+          .onConflictDoNothing()
+      }),
+    disconnect: (owner, provider) =>
+      attempt(async () => {
+        await db
+          .delete(modelConnections)
+          .where(
+            and(
+              eq(modelConnections.provider, provider),
+              holds(modelConnections, ownerColumns(owner)),
+            ),
+          )
+      }),
+    connections: (ids) =>
+      attempt(async () => {
+        const found: ModelConnection[] = []
+        for (const some of chunks(ids)) {
+          const rows = await db
+            .select()
+            .from(modelConnections)
+            .where(inArray(modelConnections.id, some))
+          for (const row of rows)
+            found.push({
+              id: row.id,
+              owner: ownerOfColumns(row),
+              provider: row.provider,
+              serverId: row.serverId,
+            })
+        }
+        return found.toSorted((a, b) => (a.id < b.id ? -1 : 1))
       }),
     endSignIn: (id, end) =>
       attempt(async () => {
@@ -177,11 +229,11 @@ export function postgresModelAccessStore(db: PostgresDatabase): ModelAccessStore
       attempt(async () => {
         await db.delete(modelSignIns).where(eq(modelSignIns.id, id))
       }),
-    markWarned: (ownerKey, provider, at) =>
+    markWarned: (owner, provider, at) =>
       attempt(async () => {
         const rows = await db
           .insert(modelWarnings)
-          .values({ ownerKey, provider, warnedAt: at })
+          .values({ ...ownerColumns(owner), provider, warnedAt: at })
           .onConflictDoNothing()
           .returning({ provider: modelWarnings.provider })
         return rows.length > 0

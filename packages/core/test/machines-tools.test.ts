@@ -21,14 +21,16 @@ import type {
 } from '../src/machines/port.ts'
 import { machinesTools } from '../src/machines/tools.ts'
 import { fail, ok } from '../src/result.ts'
-import { databases } from './storage.ts'
+import { knowing } from '../src/known-rows.ts'
+import { peopled } from './storage.ts'
 
 const now = new Date('2026-12-05T10:00:00.000Z')
 const later = (ms: number) => new Date(now.getTime() + ms)
 
 /** A SQLite store holding Ada's machine `laptop`, as `m1`. */
 async function storeWithLaptop() {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
+  await knowing(db, { rooms: { agent1: 'ada' } })
   const store = sqliteMachineStore(db)
   await store.createPairing({
     id: 'p1',

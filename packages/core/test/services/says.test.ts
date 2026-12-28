@@ -118,6 +118,18 @@ test('each field of a change of permission is in its sentence, or is refused', a
     close_folder: [{ path: '/home/ada/one' }, { path: '/home/ada/two' }],
     open_terminal: [{}, {}],
     close_terminal: [{}, {}],
+    give_access: [
+      { thing: { kind: 'agent', id: t.agent }, with: { kind: 'person', id: 'bob' }, level: 'see' },
+      {
+        thing: { kind: 'agent', id: t.other },
+        with: { kind: 'organization', id: 'acme' },
+        level: 'manage',
+      },
+    ],
+    take_access: [
+      { thing: { kind: 'agent', id: t.agent }, with: { kind: 'person', id: 'bob' } },
+      { thing: { kind: 'agent', id: t.other }, with: { kind: 'organization', id: 'acme' } },
+    ],
     take_from_agent: [grant, { agent: t.other, kind: 'machine', resource: bye, until: later }],
   }
 

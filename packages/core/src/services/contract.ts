@@ -264,7 +264,7 @@ export const VISIBILITY_INPUT = {
 export type CallStatus = 'waiting' | 'allowed' | 'denied' | 'running' | 'done'
 
 export type CallKey = {
-  /** Who calls: `agent:<conversation>` or `program:<id>`. */
+  /** Who calls, as `callerText` writes it. */
   readonly caller: string
   /** The identifier of the call, which its caller sends again when it repeats it. */
   readonly callId: string

@@ -1,16 +1,12 @@
-import { ownerId, ownerOf } from '../../orgs/port.ts'
+import { ownerId, type OwnerColumns, ownerOfColumns } from '../../orgs/port.ts'
 import { fail, ok, type Result } from '../../result.ts'
-import type { Owner, SecretRef, StorageUnavailable, StoredSecret } from '../port.ts'
-
-export { ownerId }
+import type { SecretRef, StorageUnavailable, StoredSecret } from '../port.ts'
 
 /** The primary key of a secret: its owner and name, encoded so that no two refs share one. */
 export const secretId = ({ owner, name }: SecretRef): string =>
   JSON.stringify([owner.kind, ownerId(owner), name])
 
-type Row = {
-  ownerKind: string
-  ownerId: string | null
+type Row = OwnerColumns & {
   name: string
   kind: string
   nonce: string
@@ -22,19 +18,13 @@ type Row = {
   updatedAt: Date
 }
 
-const toOwner = (kind: string, id: string | null): Owner => {
-  if (kind === 'instance' || ((kind === 'organization' || kind === 'person') && id !== null))
-    return ownerOf(kind, id)
-  throw new Error(`a secret row has an unknown owner ${kind}`)
-}
-
 const toKind = (kind: string): StoredSecret['kind'] => {
   if (kind === 'key' || kind === 'oauth') return kind
   throw new Error(`a secret row has an unknown kind ${kind}`)
 }
 
 export const toStored = (row: Row): StoredSecret => ({
-  ref: { owner: toOwner(row.ownerKind, row.ownerId), name: row.name },
+  ref: { owner: ownerOfColumns(row), name: row.name },
   kind: toKind(row.kind),
   nonce: row.nonce,
   ciphertext: row.ciphertext,

@@ -321,7 +321,7 @@ describe('a call of a check that needs the person', () => {
       last: { answer: 'yes', text: 'sent' },
     })
     // Nothing is left of the calls of a run that ended.
-    expect(rows('service_calls')).not.toContain('"check:')
+    expect(rows('service_calls')).not.toMatch(/"check_id":"[^"]+"/u)
   })
 
   test('leaves the devices of the person once it is answered, or its check is stopped or paused', async () => {
@@ -605,7 +605,7 @@ describe('a check stopped in the middle of a run', () => {
       expect(sent).toEqual([{ n: 1 }, { n: 2 }])
       // The script reads what it had read before it was stopped.
       expect(await only()).toMatchObject({ last: { answer: 'yes', text: 'both sent, 1' } })
-      expect(rows('service_calls')).not.toContain('"check:')
+      expect(rows('service_calls')).not.toMatch(/"check_id":"[^"]+"/u)
     })
 
   test('tells its agent of a call whose result nobody knows, and does not make it again', async () => {
@@ -744,16 +744,16 @@ describe('a check stopped in the middle of a run', () => {
     await open({ free: ['mail', 'send'] })
     await set(TWO)
     await does('cancel_agent_timer', { agent: t.agent, timer: (await only()).id })
-    expect(rows('service_calls')).toContain('"check:')
+    expect(rows('service_calls')).toMatch(/"check_id":"[^"]+"/u)
     await pass(24 * 60 + 90)
-    expect(rows('service_calls')).not.toContain('"check:')
+    expect(rows('service_calls')).not.toMatch(/"check_id":"[^"]+"/u)
     expect(rows('agent_checks')).toBe('[]')
     await set(TWO)
     await does('cancel_agent_timer', { agent: t.agent, timer: (await only()).id })
     await t.wica.agents.trash('ada', t.agent)
     await t.wica.agents.erase('ada', t.agent)
     await t.settle()
-    expect(rows('service_calls')).not.toContain('"check:')
+    expect(rows('service_calls')).not.toMatch(/"check_id":"[^"]+"/u)
   })
 })
 

@@ -189,6 +189,7 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
     now,
     agents: {
       agents: runtime.agents,
+      accessChanged: runtime.accessChanged,
       files,
       shelf: runtime.shelf,
       newId: () => `request${++ids}`,

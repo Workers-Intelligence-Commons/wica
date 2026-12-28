@@ -11,6 +11,7 @@ import type { Files, StoredFile } from '../../src/files/port.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { fail, ok } from '../../src/result.ts'
 import { memoryFiles, onePlace } from '../fixtures/memory-files.ts'
+import { knowing, withCast } from '../../src/known-rows.ts'
 import { databases } from '../storage.ts'
 
 const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
@@ -24,7 +25,10 @@ afterEach(async () => {
 })
 
 async function start() {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await withCast(databases, {
+    people: ['ada', 'bob', 'guest:g'],
+    rooms: { garden: 'ada', kitchen: 'bob', c: 'guest:g', gone: 'ada' },
+  }).sqlite()
   closing.push(close)
   const records = sqlitePorts(db).files
   const store = memoryFiles(1000)
@@ -267,6 +271,8 @@ test('a guest whose conversation could not be copied keeps its files, until the 
     }),
   })
   closing.push(fx.close)
+  // The copy says whose the room is now, before the guest's files follow it.
+  await knowing(fx.db, { rooms: { c: 'ada' } })
   const files = fx.files as Files
   const file = value(
     await add(files, 'hello', { person: 'guest:g', conversationId: 'c', origin: 'call' }),

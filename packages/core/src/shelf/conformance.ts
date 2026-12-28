@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
 import { shelfStream } from '@workers-intelligence-commons/wica-client/protocol'
 import type { ConformanceDatabases, PostgresDatabase, SqliteSyncDatabase } from '../storage.ts'
 import type { SyncLog, SyncLogOn } from '../sync/port.ts'
@@ -48,7 +49,7 @@ const entries = async (log: SyncLog, room = 'r1') =>
 
 /** Runs the behavior `ShelfStore` promises against every adapter of the port. */
 export function shelfStoreConformance(
-  databases: ConformanceDatabases,
+  bare: ConformanceDatabases,
   logs: {
     readonly postgres: SyncLogOn<PostgresDatabase>
     readonly sqlite: SyncLogOn<SqliteSyncDatabase>
@@ -65,6 +66,7 @@ export function shelfStoreConformance(
     >
   > = {},
 ): void {
+  const databases = withCast(bare)
   const adapters: Record<string, (changed?: Changed) => Promise<Opened>> = {
     postgres: async (changed) => {
       const { db, close } = await databases.postgres()

@@ -3,7 +3,7 @@ import { sqliteConsentStore } from '../src/consent/adapters/sqlite/store.ts'
 import { consentStoreConformance } from '../src/consent/conformance.ts'
 import { createConsents } from '../src/consent/consents.ts'
 import type { ConsentText, Consents, Instance } from '../src/consent/port.ts'
-import { databases } from './storage.ts'
+import { databases, peopled } from './storage.ts'
 
 consentStoreConformance(databases)
 
@@ -13,7 +13,7 @@ const at = new Date('2026-12-05T10:00:00Z')
 const later = new Date('2026-12-06T10:00:00Z')
 
 async function open(instance: Instance) {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const store = sqliteConsentStore(db)
   return { store, consents: (i: Instance): Consents => createConsents(store, i), instance, close }
 }

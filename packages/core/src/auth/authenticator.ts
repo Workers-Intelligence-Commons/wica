@@ -1,5 +1,5 @@
-import { fail, ok, type Result } from '../result.ts'
-import { clearCookie, readCookie, SESSION_COOKIE, setCookie } from './cookies.ts'
+import { ok, type Result } from '../result.ts'
+import { clearCookie, GUEST_COOKIE, readCookie, SESSION_COOKIE, setCookie } from './cookies.ts'
 import {
   ALL_RIGHTS,
   type Authenticator,
@@ -17,11 +17,27 @@ export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000
 /** Header of a guest's key: its identifier, a dot, its secret. */
 export const GUEST_HEADER = 'x-wica-guest'
 
+/** How long a browser keeps the key of its guest: Wica forgets an idle guest long before. */
+const GUEST_COOKIE_SECONDS = 365 * 24 * 60 * 60
+
+export const guestCookie = (request: Request, key: { id: string; secret: string }): string =>
+  setCookie(request, GUEST_COOKIE, `${key.id}.${key.secret}`, {
+    maxAgeSeconds: GUEST_COOKIE_SECONDS,
+  })
+
 /**
- * The person id of the guest of key `guestId`: a person created without an account (ADR 0040),
- * whose conversations their account takes once they create it.
+ * The guest whose key `request` proves, in its header or else in the cookie of the browser; `null`
+ * without one, and once the guest has an account.
  */
-export const guestPersonId = (guestId: string): string => `guest:${guestId}`
+export async function guestOf(
+  stores: Pick<AuthStores, 'guests'>,
+  request: Request,
+): Promise<Result<string | null, StorageFailure>> {
+  const key = request.headers.get(GUEST_HEADER) ?? readCookie(request, GUEST_COOKIE) ?? ''
+  const [id, secret] = key.split('.')
+  if (!id || !secret) return ok(null)
+  return stores.guests.verify(id, await hashToken(secret))
+}
 
 export type Clock = () => Date
 
@@ -123,12 +139,10 @@ export function createAuthenticator(stores: AuthStores, now: Clock, local: boole
         })
         if (!found.ok || found.value !== null) return found
       }
-      // A guest is a person created without an account (ADR 0040), signed in by its guest key.
-      const [id, secret] = (request.headers.get(GUEST_HEADER) ?? '').split('.')
-      if (!id || !secret) return ok(null)
-      const verified = await stores.guests.verify(id, await hashToken(secret))
-      if (!verified.ok) return fail(verified.failure)
-      return verified.value ? person(guestPersonId(id), 'guest', [ALL_RIGHTS]) : ok(null)
+      // A guest is a person without an account yet (ADR 0040), signed in by its guest key.
+      const guest = await guestOf(stores, request)
+      if (!guest.ok || guest.value === null) return guest as Result<null, StorageFailure>
+      return person(guest.value, 'guest', [ALL_RIGHTS])
     },
   }
 }

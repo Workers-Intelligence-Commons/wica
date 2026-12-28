@@ -1,6 +1,6 @@
 import type { OrgStore } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
-import { type Clock, openSession, sessionOf } from './authenticator.ts'
+import { type Clock, guestOf, openSession, sessionOf } from './authenticator.ts'
 import { placeOf } from './place.ts'
 import type { AuthStores, SignInContext, StorageFailure } from './port.ts'
 
@@ -32,7 +32,24 @@ export function signInContext(
       const previous = await sessionOf(stores, request, at)
       if (previous.ok && previous.value !== null)
         await stores.sessions.close(previous.value.tokenHash)
+      // The key of someone who became this account opens nothing more.
+      const forgotten = await stores.guests.delete(personId)
+      if (!forgotten.ok) return forgotten
       return openSession(stores, request, personId, at, how)
+    },
+    async join(request, account, identity) {
+      const guest = await guestOf(stores, request)
+      if (!guest.ok) return guest
+      const personId = guest.value ?? crypto.randomUUID()
+      const person = { ...account, id: personId, at: now() }
+      const made =
+        guest.value === null
+          ? await stores.people.createWithIdentity(person, identity(personId))
+          : await stores.people.adopt(person, identity(personId))
+      if (!made.ok) return made
+      const undo = () =>
+        guest.value === null ? stores.people.erase(personId) : stores.people.release(personId)
+      return ok({ personId, undo })
     },
     async session(request) {
       const found = await sessionOf(stores, request, now())

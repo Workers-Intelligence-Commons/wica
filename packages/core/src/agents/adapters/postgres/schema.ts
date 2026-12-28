@@ -1,16 +1,39 @@
+import { accessColumns, accessKeys } from '../../../authz/adapters/postgres/schema.ts'
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
+  foreignKey,
   index,
   integer,
   pgTable,
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
+import { people } from '../../../auth/adapters/postgres/schema.ts'
+import { organizations } from '../../../orgs/adapters/postgres/schema.ts'
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
+
+/**
+ * Every room there is, which is every conversation, channel and seat, with the person it belongs to
+ * (ADR 0082). What names a room names this row, wherever the room itself is kept.
+ */
+export const rooms = pgTable(
+  'rooms',
+  {
+    id: text('id').primaryKey(),
+    /**
+     * `null` only on Cloudflare after the upgrade that made this table, until the object that holds
+     * the person's rooms says whose the room is.
+     */
+    personId: text('person_id').references(() => people.id, { onDelete: 'cascade' }),
+  },
+  (t) => [unique('rooms_id_person').on(t.id, t.personId)],
+)
 
 /**
  * Conversations, with an agent or none (ADR 0023), channels and the seats of their agents (ADR
@@ -21,11 +44,13 @@ export const conversations = pgTable(
   {
     id: text('id').primaryKey(),
     owner: text('owner').notNull(),
-    organizationId: text('organization_id'),
+    organizationId: text('organization_id').references(() => organizations.id),
     /** `agent`, `channel` or `seat` (ADR 0057); `null` for a conversation without agent. */
     agent: text('agent'),
     /** The agent that made this one (ADR 0057). */
-    madeBy: text('parent_id'),
+    madeBy: text('parent_id').references((): AnyPgColumn => conversations.id, {
+      onDelete: 'set null',
+    }),
     /** Where a channel or a seat stands (ADR 0057), as JSON text; `null` for the others. */
     place: text('place'),
     title: text('title').notNull(),
@@ -76,6 +101,14 @@ export const conversations = pgTable(
     deletedAt: at('deleted_at'),
   },
   (t) => [
+    // The directory of the rooms says whose each one is, and a room there and its row here agree.
+    foreignKey({
+      name: 'conversations_room',
+      columns: [t.id, t.owner],
+      foreignColumns: [rooms.id, rooms.personId],
+    })
+      .onUpdate('cascade')
+      .onDelete('cascade'),
     index('conversations_owner_agent').on(t.owner, t.agent),
     index('conversations_parent').on(t.madeBy),
     index('conversations_deleted').on(t.deletedAt),
@@ -86,7 +119,9 @@ export const conversations = pgTable(
 export const agentQueue = pgTable(
   'agent_queue',
   {
-    agentId: text('agent_id').notNull(),
+    agentId: text('agent_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
     seq: integer('seq').notNull(),
     key: text('key'),
     /** The wake-up, as JSON text. */
@@ -102,7 +137,9 @@ export const agentQueue = pgTable(
 export const agentTimers = pgTable(
   'agent_timers',
   {
-    agentId: text('agent_id').notNull(),
+    agentId: text('agent_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
     id: text('id').notNull(),
     setBy: text('set_by').notNull(),
     note: text('note').notNull(),
@@ -120,7 +157,9 @@ export const agentTimers = pgTable(
 export const agentChecks = pgTable(
   'agent_checks',
   {
-    agentId: text('agent_id').notNull(),
+    agentId: text('agent_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
     id: text('id').notNull(),
     note: text('note').notNull(),
     script: text('script').notNull(),
@@ -144,7 +183,9 @@ export const agentChecks = pgTable(
 
 /** Each person's notification settings and permission rules, as JSON text. */
 export const agentPersonSettings = pgTable('agent_person_settings', {
-  personId: text('person_id').primaryKey(),
+  personId: text('person_id')
+    .primaryKey()
+    .references(() => people.id, { onDelete: 'cascade' }),
   notifications: text('notifications'),
   rules: text('rules'),
 })
@@ -154,8 +195,12 @@ export const agentHeldNotifications = pgTable(
   'agent_held_notifications',
   {
     id: text('id').primaryKey(),
-    personId: text('person_id').notNull(),
-    agentId: text('agent_id').notNull(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    agentId: text('agent_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
     text: text('text').notNull(),
     urgency: text('urgency').notNull(),
@@ -176,19 +221,58 @@ export const agentHeldNotifications = pgTable(
 export const agentEmbeddings = pgTable(
   'agent_embeddings',
   {
+    /** The journal, and the room it is of. */
     conversationId: text('conversation_id').notNull(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
     itemId: text('item_id').notNull(),
     /** The vector, as JSON text. */
     vector: text('vector').notNull(),
     /** What made it: vectors of two models cannot be compared. */
     source: text('source').notNull().default(''),
   },
-  (t) => [primaryKey({ columns: [t.conversationId, t.itemId] })],
+  (t) => [
+    primaryKey({ columns: [t.conversationId, t.itemId] }),
+    index('agent_embeddings_room').on(t.roomId),
+  ],
 )
 
 /** The last item of each conversation's journal, which a conditional append compares. */
-export const agentJournals = pgTable('agent_journals', {
-  conversationId: text('conversation_id').primaryKey(),
-  lastId: text('last_id').notNull(),
-  count: integer('count').notNull(),
-})
+export const agentJournals = pgTable(
+  'agent_journals',
+  {
+    /** The journal, and the room it is of. */
+    conversationId: text('conversation_id').primaryKey(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    lastId: text('last_id').notNull(),
+    count: integer('count').notNull(),
+  },
+  (t) => [index('agent_journals_room').on(t.roomId)],
+)
+
+/** Who each Wicamarade is shared with, whole (ADR 0082). */
+export const agentAccess = pgTable(
+  'agent_access',
+  {
+    agentId: text('agent_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    ...accessColumns(),
+  },
+  (t) => accessKeys('agent_access', t.agentId, t),
+)
+
+/** Who each channel is shared with (ADR 0082). */
+export const channelAccess = pgTable(
+  'channel_access',
+  {
+    channelId: text('channel_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    ...accessColumns(),
+  },
+  (t) => accessKeys('channel_access', t.channelId, t),
+)

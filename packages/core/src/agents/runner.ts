@@ -104,6 +104,14 @@ export type RunnerDeps = {
    * waits, and a running step is stopped within `accessWatchMs`. Without it, everyone may.
    */
   readonly mayWork?: (agentId: string) => Promise<Result<boolean, { readonly _tag: string }>>
+  /**
+   * Whether who sent this may still talk to the agent (ADR 0082): what they sent leaves the queue
+   * once they may not, and the turn it started stops. Without it, everyone may.
+   */
+  readonly mayAsk?: (
+    agentId: string,
+    source: WakeSource,
+  ) => Promise<Result<boolean, { readonly _tag: string }>>
   readonly accessWatchMs?: number
   /** Called once a timer moved, for a platform that sets an alarm for its moment. */
   readonly scheduled?: () => void
@@ -136,12 +144,14 @@ export type Runner = {
    * written stops where it is and stays in the conversation.
    */
   stop(agentId: string, by: Stopper): Promise<void>
+  /** Looks at once whether who the agent works for may still talk to it, rather than in a moment. */
+  accessChanged(agentId: string): Promise<void>
 }
 
 /** Wake-ups an agent's daily limit counts: those it did not get from the person or its own work. */
-/** Whether it is a message of the person, or of a program they connected. */
+/** Whether it is a message of a person, or of a program the owner connected. */
 const isOutsideMessage = ({ source, input }: Wake) =>
-  (source.kind === 'person' && input.type === 'message') ||
+  (source.kind === 'person' && (input.type === 'message' || input.type === 'agent_message')) ||
   (source.kind === 'program' && input.type === 'agent_message')
 
 const countsAsWake = (wake: Wake) =>
@@ -321,18 +331,11 @@ function watchStop(
   }
 }
 
-/** Calls `stop` once `mayWork` says no, until the returned function. A check that fails says nothing. */
-function watchAccess(mayWork: () => Promise<boolean | null>, everyMs: number, stop: () => void) {
-  const handle = setInterval(
-    () => void mayWork().then((may) => (may === false ? stop() : undefined)),
-    everyMs,
-  )
-  return () => clearInterval(handle)
-}
-
 export function createRunner(deps: RunnerDeps): Runner {
   const leaseMs = deps.leaseMs ?? 10 * 60_000
   const maxSteps = deps.maxSteps ?? 200
+  /** What looks whether the step each agent runs here may go on. */
+  const looking = new Map<string, () => Promise<void>>()
   /** What stops the step each agent runs here, as whoever asks for the stop. */
   const running = new Map<string, (by: Stopper) => void>()
   const draining = new Set<string>()
@@ -347,6 +350,13 @@ export function createRunner(deps: RunnerDeps): Runner {
   async function mayWork(agentId: string): Promise<boolean | null> {
     if (deps.mayWork === undefined) return true
     const may = await deps.mayWork(agentId).catch(() => null)
+    return may?.ok ? may.value : null
+  }
+
+  /** Whether who sent `source` may still talk to the agent; `null` when that cannot be known. */
+  async function mayAsk(agentId: string, source: WakeSource | undefined): Promise<boolean | null> {
+    if (deps.mayAsk === undefined || source === undefined) return true
+    const may = await deps.mayAsk(agentId, source).catch(() => null)
     return may?.ok ? may.value : null
   }
 
@@ -375,6 +385,8 @@ export function createRunner(deps: RunnerDeps): Runner {
     agent: Conversation,
     input: Input,
     wake: Wake | undefined,
+    /** What the turn it belongs to began with. */
+    asked: WakeSource | undefined = wake?.source,
   ): Promise<StepResult> {
     const clock = callClock(agent.model, deps.now)
     let stoppedBy: Stopper | undefined
@@ -391,11 +403,12 @@ export function createRunner(deps: RunnerDeps): Runner {
     }
     running.set(agent.id, stopHere)
     const watching = watchStop(deps.store, agent.id, deps.stopWatchMs ?? 500, stopHere)
-    const watchingAccess = watchAccess(
-      () => mayWork(agent.id),
-      deps.accessWatchMs ?? 10_000,
-      () => stopHere({ kind: 'access' }),
-    )
+    const look = async () => {
+      if ((await mayWork(agent.id)) === false || (await mayAsk(agent.id, asked)) === false)
+        stopHere({ kind: 'access' })
+    }
+    looking.set(agent.id, look)
+    const watchingAccess = setInterval(() => void look(), deps.accessWatchMs ?? 10_000)
     const stream = deps.streamOf(currentJournal(agent))
     let last: Item | undefined
     /** What each live channel sent: the reply's and the reasoning's, until their item is written. */
@@ -448,10 +461,11 @@ export function createRunner(deps: RunnerDeps): Runner {
       }
     } finally {
       watching()
-      watchingAccess()
+      clearInterval(watchingAccess)
       unlisten?.()
       await endLive()
       if (running.get(agent.id) === stopHere) running.delete(agent.id)
+      if (looking.get(agent.id) === look) looking.delete(agent.id)
     }
   }
 
@@ -526,7 +540,12 @@ export function createRunner(deps: RunnerDeps): Runner {
     const queue = await deps.store.queued(agentId)
     if (!queue.ok) return undefined
     // A message that rewrites the conversation waits for its own turn.
-    return queue.value.find((w) => isOutsideMessage(w) && w.rewrite === undefined)
+    for (const wake of queue.value.filter((w) => isOutsideMessage(w) && w.rewrite === undefined)) {
+      if ((await mayAsk(agentId, wake.source)) !== false) return wake
+      // What someone wrote before they lost the access is dropped, and the turn goes on without it.
+      await deps.store.dequeue(agentId, wake.seq)
+    }
+    return undefined
   }
 
   /**
@@ -540,8 +559,15 @@ export function createRunner(deps: RunnerDeps): Runner {
     let current: Wake | undefined = wake
     let pending: number | undefined = wake.seq
     let conflicts = 0
+    /** Who the turn works for: whoever sent the last message it took. */
+    let asked = wake.source
     for (let steps = 0; ;) {
-      const result = await step(agent, input, current)
+      // Nothing more is done for someone who may not talk to the agent any more.
+      if ((await mayAsk(agent.id, asked)) === false) {
+        if (pending !== undefined) await deps.store.dequeue(agent.id, pending)
+        return true
+      }
+      const result = await step(agent, input, current, asked)
       if (result.kind === 'failed') {
         // Someone wrote in between: the input is sent again, and its key makes it write once.
         if (result.failure._tag === 'JournalConflict' && conflicts++ < 3) continue
@@ -593,6 +619,7 @@ export function createRunner(deps: RunnerDeps): Runner {
             agent = await withChosenModel(agent, message)
             input = inputOf(message, deps.now())
             current = message
+            asked = message.source
             pending = message.seq
           } else {
             input = { type: 'resume', at: deps.now().toISOString() }
@@ -605,17 +632,21 @@ export function createRunner(deps: RunnerDeps): Runner {
           const state = await (await deps.harness(agent, deps.journal)).replay(agent.id)
           if ('_tag' in state) return false
           const toolMode = state.opened?.toolMode ?? 'fixed'
-          const asked = state.calls.find((c) => {
+          const compacting = state.calls.find((c) => {
             if (!final.callIds.includes(c.callId) || c.permission !== 'allow') return false
             return reachedTool(c, toolMode).tool === COMPACT
           })
-          if (asked !== undefined) {
-            const reached = reachedTool(asked, toolMode)
+          if (compacting !== undefined) {
+            const reached = reachedTool(compacting, toolMode)
             const keep = (reached.input as { keep?: unknown } | null)?.keep
-            const outcome = await compact(agent, asked.callId, typeof keep === 'string' ? keep : '')
+            const outcome = await compact(
+              agent,
+              compacting.callId,
+              typeof keep === 'string' ? keep : '',
+            )
             input = {
               type: 'tool_outcome',
-              callId: asked.callId,
+              callId: compacting.callId,
               output: [{ type: 'text', text: outcome.text }],
               ...(outcome.isError ? { isError: true } : {}),
               at: deps.now().toISOString(),
@@ -848,6 +879,7 @@ export function createRunner(deps: RunnerDeps): Runner {
       running.get(agentId)?.(by)
       await drain(agentId)
     },
+    accessChanged: async (agentId) => looking.get(agentId)?.(),
   }
 }
 

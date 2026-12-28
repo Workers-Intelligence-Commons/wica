@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test'
+import { CAST, type Known, withCast } from '../known-rows.ts'
 import { journalFromPromise, type PromiseJournal } from '@workers-intelligence-commons/harness'
 import { journalConformance, runSuite } from '@workers-intelligence-commons/testing'
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
@@ -36,6 +37,13 @@ export type SyncLogs = {
 
 type Opened<T> = { value: T; log: SyncLog; close: () => Promise<void> }
 
+/** Those the suites speak of; each conversation makes its own room, so none is there before. */
+const AGENTS_CAST: Known = {
+  ...CAST,
+  people: [...CAST.people, 'guest:x', 'guest:y'],
+  rooms: {},
+}
+
 /**
  * The agents' storage whose adapters run apart from the suite, such as inside a Durable Object in
  * Miniflare (ADR 0031), by name: each call opens a new, empty one, whose `changed` hears each
@@ -44,7 +52,10 @@ type Opened<T> = { value: T; log: SyncLog; close: () => Promise<void> }
 export type RemoteAgentsStorage = Readonly<
   Record<
     string,
-    (changed?: (stream: string) => Promise<void>) => Promise<{
+    (
+      changed: ((stream: string) => Promise<void>) | undefined,
+      known: Known,
+    ) => Promise<{
       readonly store: AgentStore
       readonly journal: PromiseJournal
       readonly log: SyncLog
@@ -161,10 +172,11 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 
 /** Runs the behavior `AgentStore` promises against every adapter of the port. */
 export function agentStoreConformance(
-  databases: ConformanceDatabases,
+  bare: ConformanceDatabases,
   logs: SyncLogs,
   remote: RemoteAgentsStorage = {},
 ): void {
+  const databases = withCast(bare, AGENTS_CAST)
   type Changed = (stream: string) => Promise<void>
   const adapters: Record<string, (changed?: Changed) => Promise<Opened<AgentStore>>> = {
     postgres: async (changed) => {
@@ -269,7 +281,7 @@ export function agentStoreConformance(
     })
   for (const [name, open] of Object.entries(remote))
     adapters[name] = async (changed) => {
-      const { store, log, close } = await open(changed)
+      const { store, log, close } = await open(changed, AGENTS_CAST)
       return { value: store, log, close }
     }
 
@@ -1023,6 +1035,7 @@ export function agentStoreConformance(
 
       test('holds notifications until their time, and keeps those sent until they are released', async () => {
         const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
         const held = { ...notification, id: 'n1', until: at(30), sentAt: null }
         const other = { ...held, id: 'n2', personId: 'bob', until: at(50) }
         expect(value(await store.nextNotificationAt())).toBeNull()
@@ -1052,6 +1065,7 @@ export function agentStoreConformance(
 
       test('lets one process alone send a notification, however many try at once', async () => {
         const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
         value(
           await store.holdNotification({ ...notification, id: 'n1', until: at(1), sentAt: null }),
         )
@@ -1064,6 +1078,7 @@ export function agentStoreConformance(
 
       test('keeps the vectors of the items it was given', async () => {
         const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
         const kept = async (source: string) =>
           [...value(await store.embeddings('a1', source))].toSorted()
         expect(await kept('m1')).toEqual([])
@@ -1210,10 +1225,11 @@ export function agentStoreConformance(
  * adapter: each item is an entry of the conversation's sync stream.
  */
 export function journalAdapterConformance(
-  databases: ConformanceDatabases,
+  bare: ConformanceDatabases,
   logs: SyncLogs,
   remote: RemoteAgentsStorage = {},
 ): void {
+  const databases = withCast(bare)
   const closers: (() => Promise<void>)[] = []
   afterAll(async () => {
     for (const close of closers) await close()
@@ -1232,7 +1248,7 @@ export function journalAdapterConformance(
   }
   for (const [name, open] of Object.entries(remote))
     adapters[name] = async () => {
-      const { journal, log, close } = await open()
+      const { journal, log, close } = await open(undefined, CAST)
       closers.push(close)
       return { journal, log }
     }

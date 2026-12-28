@@ -1,12 +1,17 @@
 import type { Result } from '../result.ts'
 
+/** One step of a path of the tree of caps. */
+export type QuotaSegment = {
+  readonly kind: 'organization' | 'person' | 'agent'
+  readonly id: string
+}
+
 /**
- * A place in the tree of caps, as the segments from the instance down, for example
- * `['organization:acme', 'person:ada', 'agent:a1']`. The instance is the empty path. A node is
- * its whole path, so the same person under two organizations is two nodes. Each segment is
- * non-empty and holds no `/`.
+ * A place in the tree of caps, as the segments from the instance down: an organization, a person,
+ * then an agent, each when there is one. The instance is the empty path. A node is its whole path,
+ * so the same person under two organizations is two nodes.
  */
-export type QuotaPath = readonly string[]
+export type QuotaPath = readonly QuotaSegment[]
 
 /** The path of a person, under their organization when they spend for one, or of their agent. */
 export function quotaPath(spender: {
@@ -15,9 +20,11 @@ export function quotaPath(spender: {
   readonly agentId?: string
 }): QuotaPath {
   return [
-    ...(spender.organizationId === undefined ? [] : [`organization:${spender.organizationId}`]),
-    `person:${spender.personId}`,
-    ...(spender.agentId === undefined ? [] : [`agent:${spender.agentId}`]),
+    ...(spender.organizationId === undefined
+      ? []
+      : [{ kind: 'organization', id: spender.organizationId } as const]),
+    { kind: 'person', id: spender.personId },
+    ...(spender.agentId === undefined ? [] : [{ kind: 'agent', id: spender.agentId } as const]),
   ]
 }
 
@@ -55,37 +62,36 @@ export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly
  */
 export interface QuotaStore {
   /** Sets the cap of a node, or removes it with `null`. */
-  setCap(node: string, cap: Cap | null): Promise<Result<void, StorageUnavailable>>
+  setCap(node: QuotaPath, cap: Cap | null): Promise<Result<void, StorageUnavailable>>
   /** The cap of each node, in the order given; `null` for a node without one. */
-  caps(nodes: readonly string[]): Promise<Result<readonly (Cap | null)[], StorageUnavailable>>
+  caps(nodes: readonly QuotaPath[]): Promise<Result<readonly (Cap | null)[], StorageUnavailable>>
   /** Adds `amount` to the usage of every node in the period that starts at `period`, at once. */
   record(
-    nodes: readonly string[],
+    nodes: readonly QuotaPath[],
     period: Date,
     amount: number,
   ): Promise<Result<void, StorageUnavailable>>
   /** The usage of each node in the period that starts at `period`, in the order given. */
   usage(
-    nodes: readonly string[],
+    nodes: readonly QuotaPath[],
     period: Date,
   ): Promise<Result<readonly number[], StorageUnavailable>>
   /** Sets the daily limit of wake-ups of a node, or removes it with `null`. */
-  setWakeLimit(node: string, daily: number | null): Promise<Result<void, StorageUnavailable>>
-  wakeLimit(node: string): Promise<Result<number | null, StorageUnavailable>>
+  setWakeLimit(node: QuotaPath, daily: number | null): Promise<Result<void, StorageUnavailable>>
+  wakeLimit(node: QuotaPath): Promise<Result<number | null, StorageUnavailable>>
   /**
    * Counts one wake-up of the node on `day` if fewer than `limit` were counted, as one step, and
    * returns the count after it.
    */
   takeWake(
-    node: string,
+    node: QuotaPath,
     day: Date,
     limit: number,
   ): Promise<Result<number, StorageUnavailable | { readonly _tag: 'WakeLimitReached' }>>
   /**
-   * Forgets the caps, usage, wake-up limits and wake-ups of every node whose key ends with `part`
-   * or holds `part` followed by `/`.
+   * Forgets the caps, usage, wake-up limits and wake-ups of every node whose path holds `segment`.
    */
-  forgetNodesWith(part: string): Promise<Result<void, StorageUnavailable>>
+  forgetNodesWith(segment: QuotaSegment): Promise<Result<void, StorageUnavailable>>
 }
 
 export type QuotaFailure =
@@ -147,7 +153,7 @@ export interface Quotas {
   setWakeLimit(path: QuotaPath, daily: number | null): Promise<Result<void, QuotaFailure>>
   /**
    * Forgets every node whose path holds the segment `segment`, and the nodes under them, such as
-   * `person:<id>` once the person is erased (ADR 0027). Their parents keep what they recorded.
+   * a person's once they are erased (ADR 0027). Their parents keep what they recorded.
    */
-  forget(segment: string): Promise<Result<void, QuotaFailure>>
+  forget(segment: QuotaSegment): Promise<Result<void, QuotaFailure>>
 }

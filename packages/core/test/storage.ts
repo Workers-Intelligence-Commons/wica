@@ -7,6 +7,7 @@ import { drizzle as drizzleD1 } from 'drizzle-orm/d1'
 import { migrate as migrateD1 } from 'drizzle-orm/d1/migrator'
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
 import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
+import { withCast } from '../src/known-rows.ts'
 import type { ConformanceDatabases } from '../src/storage.ts'
 import { startMiniflare } from './miniflare.ts'
 
@@ -65,6 +66,7 @@ export const databases: ConformanceDatabases = {
     const client = new Database(':memory:')
     const db = drizzleSqlite(client)
     migrateSqlite(db, { migrationsFolder: migrations('sqlite') })
+    client.run('PRAGMA foreign_keys = ON')
     return { db, close: async () => client.close() }
   },
   async d1() {
@@ -92,3 +94,33 @@ export const databases: ConformanceDatabases = {
     }
   },
 }
+
+/** The same databases, where the people the tests speak of are already known, and nothing else. */
+export const peopled: ConformanceDatabases = withCast(databases, {
+  people: [
+    'local',
+    'ada',
+    'bob',
+    'carl',
+    'carol',
+    'cy',
+    'dee',
+    'eve',
+    'olga',
+    'vic',
+    'zoe',
+    'alice',
+    'mallory',
+    'founder',
+    'gone',
+    'newcomer',
+    'owner',
+    'admin',
+    'member',
+    'viewer',
+    'guest:g',
+    'guest:g1',
+  ],
+  organizations: [],
+  rooms: {},
+})

@@ -29,7 +29,7 @@ import {
   readVisibility,
   rightsOf,
 } from '../authz/port.ts'
-import { type OrgStore, ownerKey, ownVisibility, type Placement } from '../orgs/port.ts'
+import { type OrgStore, ownVisibility, type Placement, sameOwner } from '../orgs/port.ts'
 import { secretWithheldReason } from '../machines/port.ts'
 import type { SecretRef, Secrets } from '../secrets/port.ts'
 import {
@@ -107,6 +107,7 @@ export type ConnectorServicesOptions = {
 
 /** The actions on Connectors, and how the API names one it does not find. */
 const CONNECTORS: KindRights = {
+  see: 'connector.see',
   use: 'connector.use',
   manage: 'connector.manage',
   unknown: 'UnknownConnector',
@@ -304,7 +305,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
   const clients = () => options.clients?.() ?? {}
   const allow = options.allow ?? ((url: URL) => url.protocol === 'https:')
   const reserved = new Set(options.reservedNames ?? [])
-  const { may, deny, managed: managedBy, usable, placementRefusal } = rightsOf(authorization, orgs)
+  const { may, deny, managed: managedBy, seen, placementRefusal } = rightsOf(authorization, orgs)
 
   /**
    * The address, when people may connect it: directly, as this Wica allows, or through a machine,
@@ -480,7 +481,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
       organizationIds: [...viewer.value.organizations.keys()],
     })
     if (!visible.ok) return new Refusal('StorageUnavailable')
-    const mine = visible.value.filter((it) => ownerKey(it.placement.owner) === ownerKey(owner))
+    const mine = visible.value.filter((it) => sameOwner(it.placement.owner, owner))
     const plan: { entry: CatalogEntry; present: Connector | undefined; id: string }[] = []
     for (const entry of suiteEntries(suite)) {
       const present = mine.find((it) => it.catalogId === entry.id)
@@ -587,7 +588,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
         other.machineId !== null ||
         other.catalogId === null ||
         !suite.services.includes(other.catalogId) ||
-        ownerKey(other.placement.owner) !== ownerKey(connector.placement.owner)
+        !sameOwner(other.placement.owner, connector.placement.owner)
       )
         continue
       const waiting = other.accounts.find(
@@ -615,7 +616,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
           organizationIds: [...viewer.value.organizations.keys()],
         })
         if (!visible.ok) return new Refusal('StorageUnavailable')
-        const shown = await usable(principal, CONNECTORS, visible.value, connectorResource)
+        const shown = await seen(principal, CONNECTORS, visible.value, connectorResource)
         if (shown instanceof Refusal) return shown
         return { connectors: shown.map(({ item, manage }) => connectorView(item, manage)) }
       },
@@ -814,7 +815,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
             ...(patch.name === undefined ? {} : { name: patch.name }),
             ...(moved ? { url } : {}),
             ...(machineId === connector.machineId ? {} : { machineId }),
-            ...(patch.visibility ? { visibility: patch.visibility } : {}),
+            ...(patch.visibility ? { visibility: patch.visibility, by: call.person } : {}),
           },
           at,
         )

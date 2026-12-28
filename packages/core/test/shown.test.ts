@@ -158,6 +158,9 @@ beforeAll(async () => {
     { tools: doorTools(), secrets: true },
   )
   if (!wica.secrets) throw new Error('no secrets')
+  for (const personId of ['local', 'bob'])
+    await wica.ports.auth.people.create({ id: personId, name: personId, at: new Date() })
+  await wica.ports.orgs.createOrganization({ id: 'beta', name: 'Beta', createdAt: new Date() })
   await keep(wica.secrets, 'local')
   cookie = await wica.launch()
   client = createWicaClient({
@@ -347,6 +350,7 @@ test('an agent that reads its conversation again gets it without them, and the s
     },
   })
   try {
+    await t.ports.orgs.createOrganization({ id: 'beta', name: 'Beta', createdAt: t.now() })
     await keep(t.secrets, 'ada')
     const acme = { kind: 'organization', organizationId: 'acme' } as const
     value(await t.secrets.write({ owner: acme, name: 'connector:y' }, { kind: 'key', key: ACME }))

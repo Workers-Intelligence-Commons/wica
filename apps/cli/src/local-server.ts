@@ -85,6 +85,8 @@ export function openWicaDatabase(path: string): {
   client.exec('PRAGMA journal_mode = WAL')
   const db = drizzle(client)
   withMigrations((migrationsFolder) => migrate(db, { migrationsFolder }))
+  // SQLite checks foreign keys only where each connection asks for it (ADR 0082).
+  client.exec('PRAGMA foreign_keys = ON')
   return { db, close: () => client.close() }
 }
 

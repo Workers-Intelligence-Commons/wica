@@ -3,6 +3,11 @@
 // streams in its own SQLite, and serves their sockets. It forwards each machine's socket to the
 // machine's own Durable Object, through which the Worker and the people's objects reach it.
 
+import type { AccessServicesOptions, SharedThing } from '../authz/access-services.ts'
+import type { SharedKind } from '../authz/port.ts'
+import { ownerOfRoom, roomsApart } from './rooms-apart.ts'
+import { type TellRights, tellRights } from './told.ts'
+import { partedRooms } from './parted-rooms.ts'
 import { defaultSuite, type Suite, webSuites } from '../protocol/suites/index.ts'
 import { Hono } from 'hono'
 import { defineWebSocketHelper, WSContext } from 'hono/ws'
@@ -108,6 +113,15 @@ export const ERASE_OWNER_PATH = '/.wica/erase-owner'
  */
 export const HAND_OVER_PATH = '/.wica/hand-over'
 
+/**
+ * The path at which another person's object asks this one to look again at what is under way for its
+ * person, whose rights changed (ADR 0082). The front never forwards it.
+ */
+export const RIGHTS_CHANGED_PATH = '/.wica/rights-changed'
+
+/** Where another person's object asks what a thing they share is, by its kind and identifier. */
+export const SHARED_THING_PATH = '/.wica/shared/'
+
 /** The path at which the Worker asks a person's object to settle the files it holds (ADR 0072). */
 export const TIDY_FILES_PATH = '/.wica/tidy-files'
 
@@ -183,6 +197,31 @@ async function eraseOwnerApart(
   return fail({ _tag: 'StorageUnavailable', cause: answer })
 }
 
+/** How many objects one change of rights wakes: the others find it when they ask by themselves. */
+const TOLD_MAX = 40
+
+/** Tells the objects of the people named that their rights may have changed. */
+const toldApart =
+  (forward: Forward, self: string): TellRights =>
+  async (people) => {
+    const others = (people ?? []).filter((id) => id !== self).slice(0, TOLD_MAX)
+    await Promise.all(others.map((id) => ask(forward, id, RIGHTS_CHANGED_PATH)))
+  }
+
+/** Asks the object of its owner what a room or a folder is, which only that object knows. */
+const sharedApart =
+  (forward: Forward, db: SqliteDatabase, self: string): AccessServicesOptions['thingOf'] =>
+  async (kind, id) => {
+    const owner = await ownerOfRoom(db, id)
+    if (!owner.ok) return owner
+    if (owner.value === null || owner.value === self) return ok(null)
+    const path = `${SHARED_THING_PATH}${kind}/${encodeURIComponent(id)}`
+    const answer = await ask(forward, owner.value, path)
+    if (answer instanceof Response && answer.ok)
+      return ok((await answer.json()) as SharedThing | null)
+    return fail({ _tag: 'StorageUnavailable', cause: answer })
+  }
+
 /** A conversation as JSON carries it, its dates as text. */
 type HandedJson = { readonly conversation: Record<string, unknown>; readonly items: Item[] }
 
@@ -254,9 +293,18 @@ export function personAgents(options: PersonAgentsOptions): {
   // A master key that changed leaves data keys under the older one until they are rewrapped;
   // the conditional rewrap lets several objects do it at once.
   if (secrets) options.background(rewrapDataKeysAtStart(secrets, (line) => console.error(line)))
+  const parted = partedRooms(options.wicaDb, options.agentsDb, options.personId)
+  let met: ReturnType<typeof parted.meet> | undefined
+  /** Both databases name the person and their rooms before anything is written. */
+  const meet = async () => {
+    const done = await (met ??= parted.meet())
+    // One that failed is tried again by the next request.
+    if (!done.ok) met = undefined
+    return done
+  }
   const wica = assembleWica({
     ports,
-    agentsStorage: sqliteAgentsStorage(options.agentsDb),
+    agentsStorage: (changed) => parted.storage(sqliteAgentsStorage(options.agentsDb)(changed)),
     // The records are in D1 with everyone's. A guest's conversation keeps its identifier as it
     // moves to a person, so the guest's object must not remove the files that moved with it.
     files: { ...options.files, person: options.personId },
@@ -293,6 +341,8 @@ export function personAgents(options: PersonAgentsOptions): {
     // brings them.
     ...(options.forward
       ? {
+          tellElsewhere: toldApart(options.forward, options.personId),
+          sharedElsewhere: sharedApart(options.forward, options.wicaDb, options.personId),
           guestsApart: guestsApartThrough(options.forward, () => wica.agents),
           eraseConversations: (ownerId: string) =>
             ownerId === options.personId
@@ -318,8 +368,8 @@ export function personAgents(options: PersonAgentsOptions): {
    * minute later, since an alarm handler that returns is not retried and no alarm would follow.
    */
   const tick = async () => {
-    const ticked = await wica.agents.tick()
-    const next = ticked.ok ? ticked.value : after(RETRY_FAILED_TICK_MS)
+    const ticked = (await meet()).ok ? await wica.agents.tick() : null
+    const next = ticked?.ok ? ticked.value : after(RETRY_FAILED_TICK_MS)
     await options.setAlarm(next)
     return next
   }
@@ -334,6 +384,7 @@ export function personAgents(options: PersonAgentsOptions): {
   }
   return {
     async fetch(request) {
+      if (!(await meet()).ok) return new Response(null, { status: 503 })
       const path = new URL(request.url).pathname
       if (request.method === 'POST' && path === ERASE_OWNER_PATH) {
         const erased = await wica.agents.eraseOwner(options.personId)
@@ -345,6 +396,15 @@ export function personAgents(options: PersonAgentsOptions): {
         return handed.ok
           ? Response.json({ conversations: handed.value })
           : new Response(null, { status: 503 })
+      }
+      if (request.method === 'POST' && path === RIGHTS_CHANGED_PATH) {
+        await tellRights(wake)([options.personId])
+        return new Response(null, { status: 204 })
+      }
+      if (request.method === 'POST' && path.startsWith(SHARED_THING_PATH)) {
+        const [kind = '', id = ''] = path.slice(SHARED_THING_PATH.length).split('/')
+        const found = await wica.sharedThing(kind as SharedKind, decodeURIComponent(id))
+        return found.ok ? Response.json(found.value) : new Response(null, { status: 503 })
       }
       if (request.method === 'POST' && path === TIDY_FILES_PATH)
         return new Response(null, { status: (await wica.tidyFiles()).ok ? 204 : 503 })
@@ -411,7 +471,7 @@ export async function tidyFilesOnCloudflare(options: {
   for (let after: string | undefined = ''; after !== undefined;) {
     const page = await records.due({ states: ['waiting'], before, after, limit: 100 })
     if (!page.ok) return page
-    for (const { person } of page.value) people.add(person)
+    for (const { person } of page.value) if (person !== null) people.add(person)
     after = page.value.at(-1)?.id
   }
   for (const person of people) {
@@ -477,10 +537,11 @@ export function cloudflareFront(
   },
 ): Hono {
   const machines = options.machines
+  const ports = sqlitePorts(options.db, {
+    guestDailyMessages: () => options.settings.current().limits.guestDailyMessages,
+  })
   return createWica({
-    ports: sqlitePorts(options.db, {
-      guestDailyMessages: () => options.settings.current().limits.guestDailyMessages,
-    }),
+    ports,
     refreshed: () => options.settings.refresh(),
     scim: () => options.settings.current().scim,
     auth: options.auth,
@@ -494,7 +555,7 @@ export function cloudflareFront(
           },
         }
       : {}),
-    people: { forward: options.forward },
+    people: { forward: options.forward, holders: roomsApart(options.db, ports).holders },
     ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
   })
 }

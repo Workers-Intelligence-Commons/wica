@@ -1,4 +1,6 @@
+import { accessColumns, accessKeys } from '../../../authz/adapters/postgres/schema.ts'
 import {
+  type AnyPgColumn,
   bigint,
   index,
   integer,
@@ -9,16 +11,19 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
 import type { ThingKind, Writer } from '../../port.ts'
+import { rooms } from '../../../agents/adapters/postgres/schema.ts'
 
 /** What is kept in each room (ADR 0073): texts, pages, files and the folders that hold them. */
 export const shelfThings = pgTable(
   'shelf_things',
   {
     id: text('id').primaryKey(),
-    room: text('room').notNull(),
+    room: text('room')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
     kind: text('kind').$type<ThingKind>().notNull(),
     name: text('name').notNull(),
-    folder: text('folder'),
+    folder: text('folder').references((): AnyPgColumn => shelfThings.id, { onDelete: 'set null' }),
     source: text('source'),
     fileId: text('file_id'),
     mediaType: text('media_type'),
@@ -69,4 +74,27 @@ export const shelfSaves = pgTable(
     action: text('action').notNull(),
   },
   (t) => [primaryKey({ columns: [t.thing, t.action] })],
+)
+
+/**
+ * The folders of shelves that are shared, with the room each is in: like the rooms, they are named
+ * where the accesses are, wherever the shelf itself is kept (ADR 0082).
+ */
+export const shelfFolders = pgTable('shelf_folders', {
+  id: text('id').primaryKey(),
+  roomId: text('room_id')
+    .notNull()
+    .references(() => rooms.id, { onDelete: 'cascade' }),
+})
+
+/** Who each folder of a shelf is shared with (ADR 0082). */
+export const shelfFolderAccess = pgTable(
+  'shelf_folder_access',
+  {
+    folderId: text('folder_id')
+      .notNull()
+      .references(() => shelfFolders.id, { onDelete: 'cascade' }),
+    ...accessColumns(),
+  },
+  (t) => accessKeys('shelf_folder_access', t.folderId, t),
 )

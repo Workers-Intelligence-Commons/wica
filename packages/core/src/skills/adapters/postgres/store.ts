@@ -1,11 +1,12 @@
-import { and, asc, eq, inArray, ne, or } from 'drizzle-orm'
+import { accessRows } from '../../../access-rows.ts'
+import { and, asc, eq, inArray, ne, or, sql } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
-import type { PostgresDatabase } from '../../../storage.ts'
-import type { SkillStore, StorageUnavailable } from '../../port.ts'
+import { holds, type PostgresDatabase } from '../../../storage.ts'
+import type { OwnerColumns } from '../../../orgs/port.ts'
+import type { Skill, SkillStore, StorageUnavailable } from '../../port.ts'
 import {
-  audienceKeys,
-  ownerKey,
-  ownerKeyAfter,
+  ownerAfter,
+  ownerColumns,
   patchColumns,
   skillRow,
   type SkillRow,
@@ -18,13 +19,18 @@ const unavailable = (cause: unknown) =>
 
 export function postgresSkillStore(db: PostgresDatabase): SkillStore {
   /** Whether another skill than `id` of the owner holds `name`. */
-  const nameHeld = async (owner: string, name: string, id: string) =>
+  const nameHeld = async (owner: OwnerColumns, name: string, id: string) =>
     (
       await db
         .select({ id: skills.id })
         .from(skills)
-        .where(and(eq(skills.ownerKey, owner), eq(skills.name, name), ne(skills.id, id)))
+        .where(and(holds(skills, owner), eq(skills.name, name), ne(skills.id, id)))
     ).length > 0
+  const accesses = accessRows(db, 'skill')
+  const shown = async (rows: readonly SkillRow[]) => {
+    const shared = await accesses.of(rows.map(({ id }) => id))
+    return rows.map((row) => toSkill(row, shared.get(row.id)))
+  }
   const rowOf = async (id: string): Promise<SkillRow | null> =>
     ((await db.select().from(skills).where(eq(skills.id, id)))[0] as SkillRow | undefined) ?? null
 
@@ -37,8 +43,12 @@ export function postgresSkillStore(db: PostgresDatabase): SkillStore {
           .values(row)
           .onConflictDoNothing()
           .returning({ id: skills.id })
-        if (rows.length > 0) return ok(skill)
-        if (await nameHeld(row.ownerKey, row.name, row.id))
+        if (rows.length > 0) {
+          const { placement, createdBy, createdAt } = skill
+          await accesses.publish(row.id, placement.visibility, createdBy, createdAt)
+          return ok(skill)
+        }
+        if (await nameHeld(ownerColumns(skill.placement.owner), row.name, row.id))
           return fail({ _tag: 'NameTaken', name: row.name })
         return unavailable(new Error(`a skill already has the id ${row.id}`))
       } catch (cause) {
@@ -48,7 +58,7 @@ export function postgresSkillStore(db: PostgresDatabase): SkillStore {
     async get(id) {
       try {
         const row = await rowOf(id)
-        return ok(row === null ? null : toSkill(row))
+        return ok(row === null ? null : ((await shown([row]))[0] ?? null))
       } catch (cause) {
         return unavailable(cause)
       }
@@ -57,7 +67,7 @@ export function postgresSkillStore(db: PostgresDatabase): SkillStore {
       try {
         const row = await rowOf(id)
         if (row === null) return fail({ _tag: 'UnknownSkill', skillId: id })
-        const owner = ownerKeyAfter(row, patch.placement)
+        const owner = ownerColumns(ownerAfter(row, patch.placement))
         const name = patch.name ?? row.name
         if (await nameHeld(owner, name, id)) return fail({ _tag: 'NameTaken', name })
         const [changed] = await db
@@ -66,7 +76,10 @@ export function postgresSkillStore(db: PostgresDatabase): SkillStore {
           .where(eq(skills.id, id))
           .returning()
         if (!changed) return fail({ _tag: 'UnknownSkill', skillId: id })
-        return ok(toSkill(changed as SkillRow))
+        if (patch.placement !== undefined)
+          await accesses.publish(id, patch.placement.visibility, patch.by ?? null, at)
+        const [skill] = await shown([changed as SkillRow])
+        return ok(skill as Skill)
       } catch (cause) {
         return unavailable(cause)
       }
@@ -80,14 +93,19 @@ export function postgresSkillStore(db: PostgresDatabase): SkillStore {
       }
     },
     async visibleTo(audience) {
-      const { owners, visibilities } = audienceKeys(audience)
       try {
         const rows = await db
           .select()
           .from(skills)
-          .where(or(inArray(skills.ownerKey, owners), inArray(skills.visibilityKey, visibilities)))
+          .where(
+            or(
+              eq(skills.ownerPersonId, audience.personId),
+              inArray(skills.ownerOrganizationId, [...audience.organizationIds]),
+              accesses.shared(sql`${skills.id}`, audience),
+            ),
+          )
           .orderBy(asc(skills.name), asc(skills.id))
-        return ok(rows.map((row) => toSkill(row as SkillRow)))
+        return ok(await shown(rows as SkillRow[]))
       } catch (cause) {
         return unavailable(cause)
       }
@@ -97,9 +115,9 @@ export function postgresSkillStore(db: PostgresDatabase): SkillStore {
         const rows = await db
           .select()
           .from(skills)
-          .where(eq(skills.ownerKey, ownerKey({ kind: 'person', personId })))
+          .where(eq(skills.ownerPersonId, personId))
           .orderBy(asc(skills.name), asc(skills.id))
-        return ok(rows.map((row) => toSkill(row as SkillRow)))
+        return ok(await shown(rows as SkillRow[]))
       } catch (cause) {
         return unavailable(cause)
       }

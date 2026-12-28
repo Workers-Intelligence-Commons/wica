@@ -1,4 +1,12 @@
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  unique,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core'
 
 const at = (name: string) => integer(name, { mode: 'timestamp_ms' })
 
@@ -119,7 +127,7 @@ export const sessions = sqliteTable(
     signedInAt: at('signed_in_at').notNull(),
     expiresAt: at('expires_at').notNull(),
     /** The passkey it was opened with, if it was. */
-    passkeyId: text('passkey_id'),
+    passkeyId: text('passkey_id').references(() => passkeys.id, { onDelete: 'set null' }),
   },
   (t) => [index('sessions_person').on(t.personId)],
 )
@@ -153,18 +161,28 @@ export const earlierPrograms = sqliteTable(
     personId: text('person_id')
       .notNull()
       .references(() => people.id, { onDelete: 'cascade' }),
-    /** The program as the rules name it, such as `key:<id>`. */
-    program: text('program').notNull(),
+    /** The program: the API key or the OAuth client it comes in with. */
+    apiKeyId: text('api_key_id').references(() => apiKeys.id, { onDelete: 'cascade' }),
+    oauthClientId: text('oauth_client_id').references(() => oauthClients.id, {
+      onDelete: 'cascade',
+    }),
     name: text('name').notNull(),
     /** Every right of its credentials, space-separated. */
     rights: text('rights').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.personId, t.program] })],
+  (t) => [unique('earlier_programs_program').on(t.personId, t.apiKeyId, t.oauthClientId)],
 )
 
-/** Guest keys: only the hash of their secret is stored. */
+/**
+ * The keys that prove the guests, who have the identity `guest` (ADR 0083): only the hash of their
+ * secret is stored.
+ */
 export const guests = sqliteTable('guests', {
   id: text('id').primaryKey(),
+  personId: text('person_id')
+    .notNull()
+    .unique()
+    .references(() => people.id, { onDelete: 'cascade' }),
   secretHash: text('secret_hash').notNull(),
   createdAt: at('created_at').notNull(),
   /** When the guest last sent a message; `null` before the first (ADR 0029). */
@@ -192,7 +210,7 @@ export const instanceSettings = sqliteTable('instance_settings', {
 /** The addresses, in lowercase, an administrator invited to create an account (ADR 0036). */
 export const signUpInvitations = sqliteTable('sign_up_invitations', {
   email: text('email').primaryKey(),
-  invitedBy: text('invited_by').notNull(),
+  invitedBy: text('invited_by').references(() => people.id, { onDelete: 'set null' }),
   invitedAt: at('invited_at').notNull(),
 })
 

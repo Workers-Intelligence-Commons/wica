@@ -14,7 +14,7 @@ import { changesBetween } from '@workers-intelligence-commons/wica-client/merge'
 import { readPlace } from '@workers-intelligence-commons/wica-client/passage'
 import { seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { type Conversation, journalsOf } from '../agents/port.ts'
-import { isGuest, type Action } from '../authz/port.ts'
+import type { Action, Authorization } from '../authz/port.ts'
 import type { Files, StoredFile } from '../files/port.ts'
 import {
   flag,
@@ -42,12 +42,19 @@ import {
 } from './port.ts'
 
 export type ShelfServicesOptions = {
+  readonly authorization: Pick<Authorization, 'isGuest'>
   readonly shelf: Shelf
   readonly files: Files
   /** The conversation a call names, once its caller may do `action` on it. */
   readonly conversationOf: (
     call: ServiceCall,
     id: unknown,
+    action: Action,
+  ) => Promise<Conversation | Refusal>
+  /** The room of a folder that is itself shared with the caller, once they may do `action` there. */
+  readonly sharedFolder: (
+    call: ServiceCall,
+    folder: { readonly id: string; readonly room: string },
     action: Action,
   ) => Promise<Conversation | Refusal>
   /** The items of a journal; `null` when the storage did not answer. */
@@ -260,8 +267,31 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
     )
       return new Refusal('UnknownConversation')
     if (action === 'conversation.see') return conversation
-    if (isGuest(call.person)) return new Refusal('Forbidden', 'Sign in to keep things on a shelf.')
+    const guest = await options.authorization.isGuest(call.person)
+    if (!guest.ok) return unavailable()
+    if (guest.value) return new Refusal('Forbidden', 'Sign in to keep things on a shelf.')
     return conversation.deletedAt === null ? conversation : new Refusal('InTrash')
+  }
+
+  /**
+   * The room of a thing whose folder alone is shared with the caller (ADR 0082): they read what the
+   * folder holds, or write in it, and see nothing else of the room.
+   */
+  async function sharedRoom(
+    call: ServiceCall,
+    thing: Pick<Thing, 'id' | 'kind' | 'room' | 'folder' | 'takenAt'>,
+    action: Action,
+  ) {
+    const folder = thing.kind === 'folder' ? thing.id : thing.folder
+    // What is erased for good is the owner's to erase, and what was taken off is no longer shared.
+    if (action === 'conversation.erase' || thing.takenAt !== null) return unknown()
+    if (folder === null) return unknown()
+    const room = await options.sharedFolder(
+      call,
+      { id: folder, room: thing.room },
+      action === 'conversation.see' ? 'folder.see' : 'folder.write',
+    )
+    return room instanceof Refusal && room.error === 'UnknownConversation' ? unknown() : room
   }
 
   /** The thing a call names, once its caller may do `action` in its room. */
@@ -269,8 +299,20 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
     const found = await shelf.thing(idOf(id))
     if (!found.ok) return refusalOf(found.failure)
     const room = await roomOf(call, found.value.room, action)
-    if (room instanceof Refusal) return room.error === 'UnknownConversation' ? unknown() : room
-    return { thing: found.value, room }
+    const reached =
+      room instanceof Refusal && room.error === 'UnknownConversation'
+        ? await sharedRoom(call, found.value, action)
+        : room
+    return reached instanceof Refusal ? reached : { thing: found.value, room: reached }
+  }
+
+  /** The room a new text goes to: the one named, or that of a folder shared by itself. */
+  async function roomToWriteIn(call: ServiceCall, input: Input) {
+    const room = await roomOf(call, input.conversation, 'conversation.talk')
+    const outside = room instanceof Refusal && room.error === 'UnknownConversation'
+    if (!outside || typeof input.folder !== 'string') return room
+    const folder = await thingOf(call, input.folder, 'conversation.talk')
+    return folder instanceof Refusal ? room : folder.room
   }
 
   type Reached = (call: ServiceCall, input: Input) => Promise<Conversation | Refusal>
@@ -411,7 +453,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
       direct: true,
       kind: 'change',
       ...reaching(async (call, input) =>
-        input.thing === undefined ? inRoom(talk)(call, input) : ofThing(talk)(call, input),
+        input.thing === undefined ? roomToWriteIn(call, input) : ofThing(talk)(call, input),
       ),
       description:
         'Put a new text on the shelf, in Markdown, when the person wants something they will read again, correct or use after this conversation, such as a letter, a list or a plan: write it here instead of in your answer, then tell them its name. Before you put one, list the shelf: when a text about the same thing is there, change that one. To write a whole text again, give `thing` and the version you read; to change a passage, use edit_on_shelf. What only you need goes in your notes, never here.',
@@ -434,7 +476,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
         const action =
           typeof input.action === 'string' && input.action !== '' ? { action: input.action } : {}
         if (input.thing === undefined) {
-          const room = await roomOf(call, input.conversation, talk)
+          const room = await roomToWriteIn(call, input)
           if (room instanceof Refusal) return room
           if (isAgent(call) && idOf(input.name).trim() === '')
             return new Refusal('InvalidRequest', 'Give the text a name.')
@@ -727,8 +769,8 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
           const file = await files.find(id)
           if (!file.ok) return unavailable()
           // A file of another conversation is unknown here, whatever its id.
-          if (file.value !== null && [from.id, room.id].includes(file.value.conversationId))
-            own.push(file.value)
+          const of = file.value?.conversationId
+          if (file.value !== null && (of === from.id || of === room.id)) own.push(file.value)
         }
         if (own.length === 0)
           return new Refusal('UnknownFile', 'No file of this conversation is there.')
@@ -773,12 +815,12 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
     {
       name: 'erase_from_shelf',
       kind: 'always',
-      right: reaching(ofThing(talk)).right,
+      right: reaching(ofThing('conversation.erase')).right,
       description:
         'Erase a thing of the shelf for good, with its versions and its file; a folder with what it holds. Nothing brings it back.',
       input: object({ thing: THING }, ['thing']),
       async run(call, input) {
-        const found = await thingOf(call, input.thing, talk)
+        const found = await thingOf(call, input.thing, 'conversation.erase')
         return found instanceof Refusal ? found : settled(shelf.erase(found.thing.id))
       },
     },
@@ -795,6 +837,8 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
       async run(call, input) {
         const room = await roomOf(call, input.conversation, talk)
         if (room instanceof Refusal) return room
+        // What its owner has open is not changed by those it is shared with.
+        if (room.owner !== call.person) return null
         const id = typeof input.thing === 'string' ? input.thing : null
         const opened = await shelf.open(room.id, id)
         return opened.ok ? null : unavailable()

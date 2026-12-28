@@ -35,13 +35,12 @@ import {
   type Action,
   asAgent,
   type Authorization,
-  isGuest,
   modelAccessId,
   placed,
   type Resource,
 } from '../authz/port.ts'
 import { type SecretWithheld, secretWithheldReason } from '../machines/port.ts'
-import { ownerOfKey, ownVisibility } from '../orgs/port.ts'
+import { ownerKey, ownVisibility, sameOwner } from '../orgs/port.ts'
 import { challengeOf, randomToken } from '../pkce.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
@@ -63,17 +62,18 @@ import {
   type ModelChoice,
   type ModelAccessFailure,
   type ModelAccessStore,
+  type ModelConnection,
   type ModelPrices,
   type ModelServer,
   type StorageUnavailable,
   modelSecretName,
   NOT_LENT,
   type OfferedProvider,
-  ownerKey,
   type ProviderSignIn,
   SUBSCRIPTION_WARNING,
   TERMS_NOTICE,
   TEST_PROVIDER,
+  type ReachedAccess,
 } from './port.ts'
 import { serverAddressProblem, serverBase, serverProvider, sizeServerModels } from './servers.ts'
 import { wayOf } from './sign-in.ts'
@@ -85,7 +85,7 @@ export type ModelAccessOptions = {
   /** Absent, nobody connects access and only the instance's model and the Test provider run. */
   readonly secrets?: Pick<Secrets, 'write' | 'remove' | 'list' | 'material'>
   /** Asked before each call whether the agent may use the model and the access that pays it. */
-  readonly authorization: Pick<Authorization, 'may'>
+  readonly authorization: Pick<Authorization, 'may' | 'isGuest'>
   /** The providers people connect now, the preferred first (ADR 0050). */
   readonly providers: () => readonly OfferedProvider[]
   /** Every provider this Wica knows, for the name of one it no longer offers and the end of its sign-in. */
@@ -94,6 +94,10 @@ export type ModelAccessOptions = {
   readonly instanceModel?: () => InstanceModel | null
   /** What the instance's own model costs now; nothing when absent. */
   readonly instancePrices?: () => ModelPrices
+  /** The accesses of others that are shared with `payer` to be used (ADR 0082); none when absent. */
+  readonly sharedWith?: (
+    payer: Owner,
+  ) => Promise<Result<readonly ModelConnection[], StorageUnavailable>>
   readonly now: () => Date
   readonly newId: () => string
   readonly testModels?: TestModelOptions
@@ -161,7 +165,7 @@ export function payerOf(agent: Pick<Conversation, 'owner' | 'organizationId'>): 
  * The access `owner` connected to `provider`, as the authorization sees it (ADR 0040): an agent
  * calls a model of the provider only through an access its person may use and gave it.
  */
-export const modelResource = (owner: Owner, provider: string): Resource =>
+export const modelResource = (owner: Owner, provider: string): ReturnType<typeof placed> =>
   placed('model', modelAccessId(owner, provider), { owner, visibility: ownVisibility(owner) })
 
 /** The provider of a model's name `<provider>/<model>`. */
@@ -371,20 +375,28 @@ const keyRefused = (name: string, status: number | undefined) =>
   `${name} refused this key${status === undefined ? '' : `, with the error ${status}`}.`
 
 /** Where the key of `server` is kept, under its owner. */
-const serverKeyRef = (server: Pick<ModelServer, 'id' | 'ownerKey'>): SecretRef => ({
-  owner: ownerOfKey(server.ownerKey),
+const serverKeyRef = (server: Pick<ModelServer, 'id' | 'owner'>): SecretRef => ({
+  owner: server.owner,
   name: modelSecretName(server.id),
 })
 
+/** The access of `owner` to a provider, or to its server `serverId`, as others name it. */
+const connectedAs = (
+  owner: Owner,
+  provider: string,
+  serverId: string | null = null,
+): ModelConnection => ({ id: modelAccessId(owner, provider), owner, provider, serverId })
+
 const nothing = () => {}
 
-/** The payer of what `principal` asks for: `null` for a guest, who has no access of its own. */
-const payerFor = (principal: Principal, organizationId: string | null | undefined) =>
-  isGuest(principal.personId)
-    ? null
-    : organizationId === undefined || organizationId === null
-      ? ({ kind: 'person', personId: principal.personId } as const)
-      : ({ kind: 'organization', organizationId } as const)
+/** The payer of what `principal` asks for. */
+const payerFor = (principal: Principal, organizationId: string | null | undefined): Owner =>
+  organizationId === undefined || organizationId === null
+    ? { kind: 'person', personId: principal.personId }
+    : { kind: 'organization', organizationId }
+
+/** A model someone may choose, with the owner of the access that pays it. */
+type ListedModel = { readonly owner: Owner; readonly view: ModelView }
 
 export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   const { store, secrets, authorization, now } = options
@@ -424,6 +436,8 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     }
     return ok(byProvider)
   }
+
+  const sharedWith = async (payer: Owner) => (await options.sharedWith?.(payer)) ?? ok([])
 
   /** The material of `owner`'s secret for `providerId`, refreshed when its sign-in can. */
   const materialOf = (owner: Owner, providerId: string, signIn: ProviderSignIn | null) =>
@@ -475,11 +489,22 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   ): Promise<Result<Usage, ModelFailed>> {
     const { provider } = offered
     if (!secrets) return fail(new ModelFailed({ message: 'no secrets', retryable: false }))
-    for (const owner of isHouse(agent) ? [payerOf(agent)] : [payerOf(agent), INSTANCE]) {
+    const payer = payerOf(agent)
+    // What someone shared comes after what the payer connected, and before what everyone has.
+    const shared = isHouse(agent) ? ok([]) : await sharedWith(payer)
+    if (!shared.ok) return fail(useFailureMessage(provider.name, shared.failure))
+    const sharers = shared.value.filter((it) => it.provider === provider.id).map((it) => it.owner)
+    for (const owner of isHouse(agent) ? [payer] : [payer, ...sharers, INSTANCE]) {
       const ref: SecretRef = { owner, name: modelSecretName(provider.id) }
       const refused = await mayUse(authorization, agent, [
         ['model.use', modelResource(owner, provider.id)],
-        ['secret.use', secretResource(ref)],
+        [
+          'secret.use',
+          {
+            ...secretResource(ref),
+            sharedAs: { kind: 'model', id: modelAccessId(owner, provider.id) },
+          },
+        ],
       ])
       if (refused) return fail(refused)
       const material = await materialOf(owner, provider.id, offered.signIn)
@@ -588,16 +613,16 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
           new ModelFailed({ message: 'Wica could not read its storage.', retryable: true }),
         )
       const server = found.value
-      const payer = ownerKey(payerOf(agent))
-      const lent = server?.ownerKey === 'instance' && !isHouse(agent)
-      if (server === null || (server.ownerKey !== payer && !lent))
+      const payer = payerOf(agent)
+      const lent = server?.owner.kind === 'instance' && !isHouse(agent)
+      if (server === null || (!sameOwner(server.owner, payer) && !lent))
         return fail(
           new ModelFailed({
             message: `Wica knows no model named ${serverId}/${modelId}.`,
             retryable: false,
           }),
         )
-      const owner = ownerOfKey(server.ownerKey)
+      const owner = server.owner
       const refused = await mayUse(authorization, agent, [
         ['model.use', modelResource(owner, server.id)],
       ])
@@ -718,41 +743,63 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   async function modelList(
     payer: Owner | null,
     principal: Principal,
-  ): Promise<Result<readonly ModelView[], ModelAccessFailure>> {
+  ): Promise<Result<readonly ListedModel[], ModelAccessFailure>> {
     const own = payer ? await connected(payer) : ok(new Map<string, SecretInfo>())
     if (!own.ok) return own
     const shared = payer ? await connected(INSTANCE) : ok(new Map<string, SecretInfo>())
     if (!shared.ok) return shared
+    const others = payer ? await sharedWith(payer) : ok([])
+    if (!others.ok) return others
     const level: ModelAccessLevel = payer?.kind ?? 'person'
-    const paid: ModelView[] = []
+    const paid: ListedModel[] = []
     for (const offered of options.providers()) {
       const id = offered.provider.id
+      const sharer = others.value.find((it) => it.provider === id)?.owner
       const [owner, access]: [Owner, ModelAccessLevel] | [null, null] =
         payer && own.value.has(id)
           ? [payer, level]
-          : shared.value.has(id)
-            ? [INSTANCE, 'instance']
-            : [null, null]
+          : sharer !== undefined
+            ? [sharer, 'shared']
+            : shared.value.has(id)
+              ? [INSTANCE, 'instance']
+              : [null, null]
       if (owner === null) continue
       for (const model of await providerModels(owner, offered))
-        paid.push(modelView(offered.provider, offered.logo, model, access))
+        paid.push({ owner, view: modelView(offered.provider, offered.logo, model, access) })
     }
-    const owners: [Owner, ModelAccessLevel][] = []
-    if (payer) owners.push([payer, level])
-    if (payer && payer.kind !== 'instance') owners.push([INSTANCE, 'instance'])
-    for (const [owner, access] of owners) {
-      const servers = await store.servers(ownerKey(owner))
+    const reached: [ModelServer, ModelAccessLevel][] = []
+    for (const owner of payer === null
+      ? []
+      : payer.kind === 'instance'
+        ? [payer]
+        : [payer, INSTANCE]) {
+      const servers = await store.servers(owner)
       if (!servers.ok) return servers
-      for (const server of servers.value) {
-        const models = await serverModels(server, principal)
-        // A server that does not answer now, or a machine offline, offers no model for now.
-        if (!models.ok) continue
-        for (const model of models.value)
-          paid.push(modelView({ id: server.id, name: server.name }, null, model, access))
-      }
+      for (const server of servers.value)
+        reached.push([server, owner === payer ? level : 'instance'])
     }
+    for (const { serverId } of others.value) {
+      const server = serverId === null ? ok(null) : await store.server(serverId)
+      if (!server.ok) return server
+      if (server.value !== null) reached.push([server.value, 'shared'])
+    }
+    for (const [server, access] of reached) {
+      const models = await serverModels(server, principal)
+      // A server that does not answer now, or a machine offline, offers no model for now.
+      if (!models.ok) continue
+      for (const model of models.value)
+        paid.push({
+          owner: server.owner,
+          view: modelView({ id: server.id, name: server.name }, null, model, access),
+        })
+    }
+    const ofWica = (view: ModelView): ListedModel => ({ owner: INSTANCE, view })
     const instance = instanceNow()
-    return ok([...(instance ? [instanceView(instance)] : []), ...paid, ...testModelViews()])
+    return ok([
+      ...(instance ? [ofWica(instanceView(instance))] : []),
+      ...paid,
+      ...testModelViews().map(ofWica),
+    ])
   }
 
   /** Writes a sign-in's credential, if the person may still manage the owner's access. */
@@ -765,7 +812,8 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     const written = await secrets.write({ owner, name: modelSecretName(providerId) }, material)
     if (!written.ok) return fail({ _tag: 'SecretsUnavailable', cause: written.failure })
     listed.delete(`${ownerKey(owner)}|${providerId}`)
-    return ok(written.value)
+    const known = await store.connect(connectedAs(owner, providerId))
+    return known.ok ? ok(written.value) : known
   }
 
   /** The models of `payer`'s access and the instance's that `principal` may use. */
@@ -779,11 +827,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     // authorization decides by access, so one answer serves every model of that access.
     const decisions = new Map<string, boolean>()
     const usable: ModelView[] = []
-    for (const model of found.value) {
-      const owner: Owner =
-        model.access === 'person' || model.access === 'organization'
-          ? (payer ?? INSTANCE)
-          : INSTANCE
+    for (const { owner, view: model } of found.value) {
       const key = `${ownerKey(owner)}|${providerOf(model.id)}`
       let allowed = decisions.get(key)
       if (allowed === undefined) {
@@ -817,11 +861,11 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     let instanceLevel: ModelLevels['instance'] = null
     if (own === null) {
       if (payer !== null && payer.kind !== 'instance') {
-        const set = await store.defaultModel(ownerKey(payer))
+        const set = await store.defaultModel(payer)
         if (!set.ok) return set
         payerLevel = { kind: payer.kind, choice: set.value }
       }
-      const set = await store.defaultModel(ownerKey(INSTANCE))
+      const set = await store.defaultModel(INSTANCE)
       if (!set.ok) return set
       instanceLevel = set.value
     }
@@ -851,7 +895,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     if (!found.ok) return found
     const own = found.value.filter((model) => model.access === payer.kind)
     const named = agent.model === null ? null : { model: agent.model, reasoning: agent.reasoning }
-    const set = named === null ? await store.defaultModel(ownerKey(payer)) : ok(named)
+    const set = named === null ? await store.defaultModel(payer) : ok(named)
     if (!set.ok) return set
     const choice = set.value
     if (choice !== null && own.some((model) => model.id === choice.model))
@@ -862,9 +906,21 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       : ok({ model: first.id, reasoning: null, level: 'reachable' })
   }
 
+  /** The payer, or `null` for a guest, who has no access of their own. */
+  const ownPayer = async (personId: string, payer: Owner) => {
+    const guest = await authorization.isGuest(personId)
+    return guest.ok
+      ? ok(guest.value ? null : payer)
+      : fail({ _tag: 'StorageUnavailable', cause: guest.failure } as const)
+  }
+
   return {
     async models({ principal, organizationId, everyone }) {
-      const payer = everyone ? INSTANCE : payerFor(principal, organizationId)
+      const paying = everyone
+        ? ok(INSTANCE)
+        : await ownPayer(principal.personId, payerFor(principal, organizationId))
+      if (!paying.ok) return paying
+      const payer = paying.value
       const usable = await usableModels(payer, principal)
       if (!usable.ok) return usable
       const chosen = await choose(null, payer, async () => usable)
@@ -877,9 +933,24 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       })
     },
 
+    async reached({ principal, organizationId }) {
+      const paying = await ownPayer(principal.personId, payerFor(principal, organizationId))
+      if (!paying.ok) return paying
+      const found = await modelList(paying.value, principal)
+      if (!found.ok) return found
+      const accesses = new Map<string, ReachedAccess>()
+      for (const { owner, view } of found.value) {
+        const { id, name } = view.provider
+        accesses.set(modelAccessId(owner, id), { owner, provider: { id, name } })
+      }
+      return ok([...accesses.values()])
+    },
+
     async chosen(agent) {
       if (isHouse(agent)) return chooseOwn(agent)
-      const payer = isGuest(agent.owner) ? null : payerOf(agent)
+      const paying = await ownPayer(agent.owner, payerOf(agent))
+      if (!paying.ok) return paying
+      const payer = paying.value
       const own = agent.model === null ? null : { model: agent.model, reasoning: agent.reasoning }
       const found = await choose(own, payer, () =>
         usableModels(payer, asAgent(agent as Conversation)),
@@ -890,23 +961,25 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         : found
     },
 
-    defaultModel: (owner) => store.defaultModel(ownerKey(owner)),
+    defaultModel: (owner) => store.defaultModel(owner),
 
-    setDefaultModel: (owner, choice) => store.setDefaultModel(ownerKey(owner), choice),
+    setDefaultModel: (owner, choice) => store.setDefaultModel(owner, choice),
 
     async reaches(agent, model) {
-      const payer = isGuest(agent.owner) ? null : payerOf(agent)
+      const paying = await ownPayer(agent.owner, payerOf(agent))
+      if (!paying.ok) return paying
+      const payer = paying.value
       const found = await modelList(payer, asAgent(agent as Conversation))
       if (!found.ok) return found
       // The house crab's conversation takes no model its payer does not pay for.
-      const own = (m: ModelView) => !isHouse(agent) || m.access === payer?.kind
-      return ok(found.value.some((m) => m.id === model && own(m)))
+      const own = ({ view: m }: ListedModel) => !isHouse(agent) || m.access === payer?.kind
+      return ok(found.value.some((m) => m.view.id === model && own(m)))
     },
 
     async access(owner) {
       const found = await connected(owner)
       if (!found.ok) return found
-      const servers = await store.servers(ownerKey(owner))
+      const servers = await store.servers(owner)
       if (!servers.ok) return servers
       const inUse = new Set([
         ...options.providers().map((p) => p.provider.id),
@@ -981,7 +1054,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       // Whoever gave a key takes it back, whether Wica still offers its provider or not.
       const offered = offeredNow(providerId) ?? knownNow(providerId)
       if (!offered) {
-        const [kept, servers] = [await connected(owner), await store.servers(ownerKey(owner))]
+        const [kept, servers] = [await connected(owner), await store.servers(owner)]
         if (!kept.ok) return kept
         if (!servers.ok) return servers
         if (!kept.value.has(providerId) || servers.value.some((s) => s.id === providerId))
@@ -994,6 +1067,8 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         if (material.ok && wayOf(material.value) === signIn.way)
           await signIn.revoke(material.value).catch(nothing)
       }
+      const forgotten = await store.disconnect(owner, providerId)
+      if (!forgotten.ok) return forgotten
       const removed = await secrets.remove({ owner, name: modelSecretName(providerId) })
       listed.delete(`${ownerKey(owner)}|${providerId}`)
       return removed.ok
@@ -1018,7 +1093,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       const expiresAt = new Date(started.getTime() + signInMs)
       const opened = await store.openSignIn({
         id,
-        ownerKey: ownerKey(owner),
+        owner,
         provider: providerId,
         personId,
         createdAt: started,
@@ -1082,7 +1157,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
           if (!written.ok)
             throw new SignInStopped('storage-unavailable', 'Wica could not keep the sign-in.')
           const first = flow.subscription
-            ? await store.markWarned(ownerKey(owner), providerId, now())
+            ? await store.markWarned(owner, providerId, now())
             : ok(false)
           return {
             type: 'done',
@@ -1190,7 +1265,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       if (body.machine !== undefined) {
         if (!options.machineFetch || !options.machineOf)
           return fail({ _tag: 'InvalidServer', reason: 'This Wica reaches no machine.' })
-        const carried = keyed ? [serverKeyRef({ id, ownerKey: ownerKey(owner) })] : []
+        const carried = keyed ? [serverKeyRef({ id, owner })] : []
         const found = await options.machineOf(principal, body.machine, carried)
         if (!found.ok)
           return found.failure._tag === 'SecretWithheld'
@@ -1208,7 +1283,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       }
       const server: ModelServer = {
         id,
-        ownerKey: ownerKey(owner),
+        owner,
         name: body.name.trim(),
         baseUrl,
         api: body.api,
@@ -1249,8 +1324,10 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         )
         if (!written.ok) return fail({ _tag: 'SecretsUnavailable', cause: written.failure })
       }
-      const put = await store.putServer(server)
+      const kept = await store.putServer(server)
+      const put = kept.ok ? await store.connect(connectedAs(owner, server.id, server.id)) : kept
       if (!put.ok) {
+        if (kept.ok) await store.removeServer(owner, server.id)
         // The key goes with the server it was for.
         if (body.key !== undefined)
           await secrets?.remove({ owner, name: modelSecretName(server.id) })
@@ -1264,7 +1341,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     },
 
     async removeServer(owner, id) {
-      const removed = await store.removeServer(ownerKey(owner), id)
+      const removed = await store.removeServer(owner, id)
       if (!removed.ok) return removed
       if (!removed.value) return fail({ _tag: 'UnknownServer', server: id })
       listed.delete(`server|${id}`)

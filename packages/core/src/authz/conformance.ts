@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
 import { AGENTS_RIGHT } from '@workers-intelligence-commons/wica-client/api'
 import type { OrgStore, Owner, Placement, Visibility } from '../orgs/port.ts'
 import { ok } from '../result.ts'
@@ -8,6 +9,7 @@ import { postgresRuleStore } from './adapters/postgres/store.ts'
 import { sqliteRuleStore } from './adapters/sqlite/store.ts'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import {
+  type AccessStore,
   type Action,
   asPerson,
   type Authorization,
@@ -16,7 +18,6 @@ import {
   EVERY_GRANT,
   type Grants,
   grantsGive,
-  guestOwnerId,
   modelAccessId,
   narrower,
   overlaid,
@@ -56,7 +57,12 @@ const one = (hour: number, given = true): Grants => ({
   temporary: [{ kind: 'machine', id: 'm1', given, until: untilHour(hour) }],
 })
 
-type Opened = { authorization: Authorization; orgs: OrgStore; close: () => Promise<void> }
+type Opened = {
+  authorization: Authorization
+  orgs: OrgStore
+  access: AccessStore
+  close: () => Promise<void>
+}
 
 const person = (personId: string, rights: readonly string[] = ['wica']): Principal => ({
   kind: 'person',
@@ -75,8 +81,10 @@ const agentOf = (
   rights,
   grants,
 })
+const GUESTS = ['g1', 'g2']
+
 /** A guest: a person created without an account yet, signed in by its key (ADR 0040). */
-const guest = (guestId: string): Principal => asPerson(guestOwnerId(guestId))
+const guest = (guestId: string): Principal => asPerson(guestId)
 
 const byPerson = (personId: string): Owner => ({ kind: 'person', personId })
 const byOrg = (organizationId: string): Owner => ({ kind: 'organization', organizationId })
@@ -105,6 +113,7 @@ const only = (machine: readonly string[] | null): Grants => ({ ...EVERY_GRANT, m
 /** Opens an empty store of organizations, which an adapter decides on. */
 export type OpenOrgs = () => Promise<{
   readonly orgs: OrgStore
+  readonly access: AccessStore
   readonly close: () => Promise<void>
 }>
 
@@ -116,8 +125,8 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
   const adapters: Record<string, () => Promise<Opened>> = {}
   for (const [store, open] of Object.entries(stores)) {
     adapters[`fixed roles on ${store}`] = async () => {
-      const { orgs, close } = await open()
-      return { orgs, close, authorization: fixedRoles(orgs) }
+      const { orgs, access, close } = await open()
+      return { orgs, access, close, authorization: fixedRoles(orgs, access) }
     }
   }
 
@@ -265,7 +274,8 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
       test('one rule places every kind of resource: an owner one holds, shared as far as one administers', async () => {
         const { may, close } = await world(open)
         // bob is a member of acme, ada an admin of it, olga its owner, FIRST_ADMIN the instance's.
-        for (const kind of SHARED_KINDS) {
+        // A room follows the same rule as any other thing (ADR 0082).
+        for (const kind of [...SHARED_KINDS, 'conversation'] as const) {
           const place = (who: Principal, owner: Owner, visibility: Visibility) =>
             may(who, 'resource.place', placed(kind, owner, visibility))
           // A person keeps their own resource to themselves, and never places another's.
@@ -289,16 +299,8 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
           expect(await place(agentOf('ada'), byPerson('bob'), privately)).toBe(false)
           expect(await place(agentOf('bob'), byOrg('acme'), toOrg('acme'))).toBe(false)
           expect(await place(agentOf('ada'), byOrg('acme'), toAll)).toBe(false)
-          expect(await place(guest('g1'), byPerson(guestOwnerId('g1')), privately)).toBe(false)
+          expect(await place(guest('g1'), byPerson('g1'), privately)).toBe(false)
         }
-        // A conversation is never placed: it stays its person's.
-        expect(
-          await may(
-            person('bob'),
-            'resource.place',
-            placed('conversation', byPerson('bob'), privately),
-          ),
-        ).toBe(false)
         await close()
       })
 
@@ -370,9 +372,11 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
 
       test('a guest counts its messages a day, and a person does not', async () => {
         const { authorization, close } = await world(open)
-        expect(authorization.limits(guest('g1')).dailyMessages).toBe(20)
-        expect(authorization.limits(person('ada')).dailyMessages).toBeNull()
-        expect(authorization.limits(agentOf('ada')).dailyMessages).toBeNull()
+        expect(await authorization.limits(guest('g1'))).toMatchObject({
+          value: { dailyMessages: 20 },
+        })
+        for (const who of [person('ada'), agentOf('ada')])
+          expect(await authorization.limits(who)).toMatchObject({ value: { dailyMessages: null } })
         await close()
       })
 
@@ -428,15 +432,13 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
       test("a guest has its own conversations and the instance's model, and nothing else", async () => {
         const { may, close } = await world(open)
         const g = guest('g1')
-        const own = { kind: 'person', id: guestOwnerId('g1') } as const
+        const own = { kind: 'person', id: 'g1' } as const
         expect(await may(g, 'conversation.start', own)).toBe(true)
         expect(await may(g, 'conversation.see', own)).toBe(true)
         expect(await may(g, 'agent.create', own)).toBe(false)
         expect(await may(g, 'settings.manage', own)).toBe(false)
-        expect(await may(g, 'conversation.start', { kind: 'person', id: guestOwnerId('g2') })).toBe(
-          false,
-        )
-        const conversation = placed('conversation', byPerson(guestOwnerId('g1')), privately)
+        expect(await may(g, 'conversation.start', { kind: 'person', id: 'g2' })).toBe(false)
+        const conversation = placed('conversation', byPerson('g1'), privately)
         expect(await may(g, 'conversation.talk', conversation)).toBe(true)
         expect(await may(g, 'conversation.manage', conversation)).toBe(false)
         expect(await may(g, 'agent.manage', conversation)).toBe(false)
@@ -517,9 +519,11 @@ async function world(open: () => Promise<Opened>) {
   return { ...opened, may, answers }
 }
 
-function fixedRoles(orgs: OrgStore): Authorization {
+function fixedRoles(orgs: OrgStore, access: AccessStore): Authorization {
   return fixedRolesAuthorization({
     orgs,
+    access,
+    guest: async (personId) => ok(GUESTS.includes(personId)),
     deactivated: async (personId) => ok(personId === GONE),
   })
 }
@@ -621,7 +625,8 @@ export function ruleCascadeConformance(): void {
 }
 
 /** Runs the behavior `RuleStore` promises against every adapter of the port, D1 included. */
-export function ruleStoreConformance(databases: ConformanceDatabases): void {
+export function ruleStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare)
   const adapters: Record<string, () => Promise<{ store: RuleStore; close: () => Promise<void> }>> =
     {
       postgres: async () => {

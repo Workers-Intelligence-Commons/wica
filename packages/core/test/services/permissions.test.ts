@@ -1,3 +1,4 @@
+import { knowing } from '../../src/known-rows.ts'
 // An agent changes no permission: it proposes one, and the person accepts it in Wica's interface
 // (ADR 0056). On the whole of Wica, from the proposal to what the change lets through.
 
@@ -198,6 +199,7 @@ test('an agent made by an agent follows the rules of its maker', async () => {
 
 test('a rule for one program lets that program alone send messages', async () => {
   const t = await whole()
+  await knowing(t.db, { clients: ['notes', 'other'] })
   const rule = { tool: 'send_to_conversation', answer: 'allow', program: 'client:notes' }
   expect(
     await t.wica.services.byPerson(ada, 'add_rule', { level: 'person', rule }),

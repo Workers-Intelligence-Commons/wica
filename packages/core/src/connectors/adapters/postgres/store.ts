@@ -1,33 +1,39 @@
+import { accessRows } from '../../../access-rows.ts'
 import { and, asc, eq, inArray, ne, or, sql } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
-import type { PostgresDatabase } from '../../../storage.ts'
+import { holds, type PostgresDatabase } from '../../../storage.ts'
+import type { OwnerColumns } from '../../../orgs/port.ts'
 import type { ConnectorStore, StorageUnavailable } from '../../port.ts'
 import {
   type AccountRow,
   accountPatchColumns,
   accountRow,
-  audienceKeys,
   connectorRow,
   type ConnectorRow,
+  ownerColumns,
   patchColumns,
   toAccount,
   toConnector,
 } from '../rows.ts'
 import { connectorAccounts, connectorSignIns, connectors } from './schema.ts'
 
+/** The columns of the owner alone. */
+const ownerOf = ({ ownerPersonId, ownerOrganizationId }: OwnerColumns): OwnerColumns => ({
+  ownerPersonId,
+  ownerOrganizationId,
+})
+
 const unavailable = (cause: unknown) =>
   fail<StorageUnavailable>({ _tag: 'StorageUnavailable', cause })
 
 export function postgresConnectorStore(db: PostgresDatabase): ConnectorStore {
   /** Whether another Connector than `id` of the owner holds `name`. */
-  const nameHeld = async (owner: string, name: string, id: string) =>
+  const nameHeld = async (owner: OwnerColumns, name: string, id: string) =>
     (
       await db
         .select({ id: connectors.id })
         .from(connectors)
-        .where(
-          and(eq(connectors.ownerKey, owner), eq(connectors.name, name), ne(connectors.id, id)),
-        )
+        .where(and(holds(connectors, owner), eq(connectors.name, name), ne(connectors.id, id)))
     ).length > 0
   /** Whether another account than `id` of the Connector holds `label`. */
   const labelHeld = async (connectorId: string, label: string, id: string) =>
@@ -58,7 +64,9 @@ export function postgresConnectorStore(db: PostgresDatabase): ConnectorStore {
           .select()
           .from(connectorAccounts)
           .where(inArray(connectorAccounts.connectorId, [...connectorIds]))) as AccountRow[])
-  const withAccounts = async (row: ConnectorRow) => toConnector(row, await accountsOf([row.id]))
+  const accesses = accessRows(db, 'connector')
+  const withAccounts = async (row: ConnectorRow) =>
+    toConnector(row, await accountsOf([row.id]), (await accesses.of([row.id])).get(row.id))
   /** Removes the Connector's sign-ins, then its accounts, then itself. */
   const removeAll = async (id: string) => {
     await db.delete(connectorSignIns).where(eq(connectorSignIns.connectorId, id))
@@ -76,7 +84,7 @@ export function postgresConnectorStore(db: PostgresDatabase): ConnectorStore {
           .onConflictDoNothing()
           .returning({ id: connectors.id })
         if (rows.length === 0) {
-          if (await nameHeld(row.ownerKey, row.name, row.id))
+          if (await nameHeld(ownerColumns(connector.placement.owner), row.name, row.id))
             return fail({ _tag: 'NameTaken', name: row.name })
           return unavailable(new Error(`a Connector already has the id ${row.id}`))
         }
@@ -84,6 +92,8 @@ export function postgresConnectorStore(db: PostgresDatabase): ConnectorStore {
         return unavailable(cause)
       }
       try {
+        const { placement, createdBy, createdAt } = connector
+        await accesses.publish(row.id, placement.visibility, createdBy, createdAt)
         for (const account of connector.accounts) {
           const added = await db
             .insert(connectorAccounts)
@@ -116,13 +126,15 @@ export function postgresConnectorStore(db: PostgresDatabase): ConnectorStore {
         const row = await rowOf(id)
         if (row === null) return fail({ _tag: 'UnknownConnector', connectorId: id })
         const name = patch.name ?? row.name
-        if (await nameHeld(row.ownerKey, name, id)) return fail({ _tag: 'NameTaken', name })
+        if (await nameHeld(ownerOf(row), name, id)) return fail({ _tag: 'NameTaken', name })
         const [changed] = await db
           .update(connectors)
           .set(patchColumns(patch, at))
           .where(eq(connectors.id, id))
           .returning()
         if (!changed) return fail({ _tag: 'UnknownConnector', connectorId: id })
+        if (patch.visibility !== undefined)
+          await accesses.publish(id, patch.visibility, patch.by ?? null, at)
         return ok(await withAccounts(changed as ConnectorRow))
       } catch (cause) {
         return unavailable(cause)
@@ -138,20 +150,21 @@ export function postgresConnectorStore(db: PostgresDatabase): ConnectorStore {
       }
     },
     async visibleTo(audience) {
-      const { owners, visibilities } = audienceKeys(audience)
       try {
         const rows = (await db
           .select()
           .from(connectors)
           .where(
             or(
-              inArray(connectors.ownerKey, owners),
-              inArray(connectors.visibilityKey, visibilities),
+              eq(connectors.ownerPersonId, audience.personId),
+              inArray(connectors.ownerOrganizationId, [...audience.organizationIds]),
+              accesses.shared(sql`${connectors.id}`, audience),
             ),
           )
           .orderBy(asc(connectors.name), asc(connectors.id))) as ConnectorRow[]
-        const accounts = await accountsOf(rows.map((row) => row.id))
-        return ok(rows.map((row) => toConnector(row, accounts)))
+        const ids = rows.map((row) => row.id)
+        const [accounts, shared] = [await accountsOf(ids), await accesses.of(ids)]
+        return ok(rows.map((row) => toConnector(row, accounts, shared.get(row.id))))
       } catch (cause) {
         return unavailable(cause)
       }

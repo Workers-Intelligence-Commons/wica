@@ -4,12 +4,11 @@
 
 import { type Agents, TRASH_DAYS } from '../agents/port.ts'
 import type { GuestStore, PeopleStore } from '../auth/port.ts'
-import { guestOwnerId, isGuest } from '../authz/port.ts'
 import type { ConnectorStore } from '../connectors/port.ts'
 import type { ConsentStore } from '../consent/port.ts'
 import type { MachineStore } from '../machines/port.ts'
 import type { ModelAccessStore } from '../models/port.ts'
-import { type OrgStore, ownerKey } from '../orgs/port.ts'
+import type { OrgStore } from '../orgs/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { SecretStore } from '../secrets/port.ts'
@@ -139,7 +138,7 @@ export function createErasure(deps: ErasureDeps): Erasure {
       if (!everyone.ok) return everyone
       // The last administrator leaves only with the last account, such as the one person of a
       // local Wica: an empty Wica prints a new setup token when it starts (ADR 0040).
-      const others = everyone.value.some((p) => p.id !== personId && !isGuest(p.id))
+      const others = everyone.value.some((p) => p.id !== personId)
       const lastAdministrator = needed.value.instance
       if (lastAdministrator && others) return fail({ _tag: 'LastAdministrator' })
       // The lasting roles are what the account holds; a temporary one would hide them.
@@ -206,8 +205,8 @@ export function createErasure(deps: ErasureDeps): Erasure {
           },
           (call) => deps.machines.removeBackgroundCall(call.conversationId, call.callId),
         ),
-        async () => step('models', await deps.models.forget(personId, ownerKey(person))),
-        async () => step('quotas', await deps.quotas.forget(`person:${personId}`)),
+        async () => step('models', await deps.models.forget(personId, person)),
+        async () => step('quotas', await deps.quotas.forget({ kind: 'person', id: personId })),
         async () => step('consents', await deps.consents.forget(personId)),
         async () => step('calls', await deps.calls.forgetPerson(personId)),
         each(
@@ -238,7 +237,7 @@ export function createErasure(deps: ErasureDeps): Erasure {
 /**
  * Forgets the guests that sent no message for `GUEST_IDLE_DAYS` days: their conversations, their
  * keys and the counts of the days before today, a batch at a time. Returns how many it forgot.
- * `eraseConversations` erases the conversations of a guest's owner id wherever they live, such as
+ * `eraseConversations` erases the conversations of a guest wherever they live, such as
  * in the guest's own Durable Object on Cloudflare.
  */
 export async function forgetIdleGuests(deps: {
@@ -252,13 +251,13 @@ export async function forgetIdleGuests(deps: {
   const before = new Date(now.getTime() - GUEST_IDLE_DAYS * 86_400_000)
   const idle = step('guests', await deps.guests.idle(before, GUEST_BATCH))
   if (!idle.ok) return idle
-  for (const guestId of idle.value) {
+  for (const guest of idle.value) {
     // The conversations go before the key, so a failure leaves the key to find them again.
-    const erased = step('guests', await deps.eraseConversations(guestOwnerId(guestId)))
+    const erased = step('guests', await deps.eraseConversations(guest))
     if (!erased.ok) return erased
-    const removed = step('guests', await deps.guests.delete(guestId))
+    const removed = step('guests', await deps.guests.delete(guest))
     if (!removed.ok) return removed
-    const forgotten = step('guests', await deps.people.erase(guestOwnerId(guestId)))
+    const forgotten = step('guests', await deps.people.erase(guest))
     if (!forgotten.ok) return forgotten
   }
   const counts = step(

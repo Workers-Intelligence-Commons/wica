@@ -55,6 +55,12 @@ export async function startLocalServer(
     ...(options.web === undefined ? {} : { web: options.web }),
     masterKey,
   })
+  const server = serveLoopback(wica.app, 0)
+  const record = { url: server.url, launchToken }
+  const session = await launchSession(record)
+  if (!session.ok) throw new Error(`the launch failed: ${session.failure._tag}`)
+  const cookie = session.value
+  // The first launch makes the person the secret belongs to.
   if (options.secret !== undefined) {
     const secrets = createSecrets({
       store: sqlitePorts(database.db).secrets,
@@ -67,11 +73,6 @@ export async function startLocalServer(
     )
     if (!kept.ok) throw new Error('the secret was not kept')
   }
-  const server = serveLoopback(wica.app, 0)
-  const record = { url: server.url, launchToken }
-  const session = await launchSession(record)
-  if (!session.ok) throw new Error(`the launch failed: ${session.failure._tag}`)
-  const cookie = session.value
   return {
     home,
     env,

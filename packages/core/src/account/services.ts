@@ -13,7 +13,7 @@ import {
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import type { ChannelTarget, Conversation } from '../agents/port.ts'
 import { isInterface, type Principal, THEMES } from '../auth/port.ts'
-import { guestIdOf, isGuest, rightsOf } from '../authz/port.ts'
+import { rightsOf } from '../authz/port.ts'
 import {
   NOTHING,
   object,
@@ -73,6 +73,12 @@ const exportedTarget = (target: ChannelTarget) => {
 export function accountServices(options: AccountOptions): readonly Service[] {
   const { authenticator, authorization, people, orgs, agents, now } = options
   const { may, denyOwn } = rightsOf(authorization, orgs)
+  /** Why someone without an account yet may not do this; `null` for anyone else. */
+  const refusedToGuests = async (person: string) => {
+    const guest = await authorization.isGuest(person)
+    if (!guest.ok) return unavailable()
+    return guest.value ? new Refusal('Forbidden') : null
+  }
   const seesAll = async ({ principal }: ServiceCall) =>
     (await denyOwn(principal, 'settings.manage')) ?? denyOwn(principal, 'conversation.see')
 
@@ -206,7 +212,8 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       input: object({}, []),
       secrets: [{ name: 'key', label: 'Guest key' }],
       async run({ person, secrets }) {
-        if (isGuest(person)) return new Refusal('Forbidden')
+        const refused = await refusedToGuests(person)
+        if (refused !== null) return refused
         const key = secrets?.key
         if (!key) return new Refusal('InvalidRequest', 'Send the guest key.')
         // The key alone, as the authentication reads it, names the guest.
@@ -214,7 +221,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           new Request('http://wica.invalid/', { headers: { [GUEST_HEADER]: key } }),
         )
         if (!guest.ok) return unavailable()
-        if (guest.value === null || !isGuest(guest.value.personId))
+        if (guest.value?.kind !== 'person' || guest.value.credential !== 'guest')
           return new Refusal('Forbidden', 'This guest key is not valid.')
         // The guest is a person without an account (ADR 0040): what they made becomes the person's.
         const guestPerson = guest.value.personId
@@ -224,7 +231,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
         if (!taken.ok) return unavailable()
         // A key whose conversations did not move stays, so nothing of the guest is lost with it.
         if (taken.value === 0) return { conversations: 0 }
-        const removed = await options.guests.delete(guestIdOf(guestPerson))
+        const removed = await options.guests.delete(guestPerson)
         if (!removed.ok) return unavailable()
         const forgotten = await people.erase(guestPerson)
         return forgotten.ok ? { conversations: taken.value } : unavailable()
@@ -239,7 +246,8 @@ export function accountServices(options: AccountOptions): readonly Service[] {
         'Delete the account of the person and everything it holds, for good: their conversations, agents, skills, machines, services and settings.',
       input: NOTHING,
       async run({ principal, person }) {
-        if (isGuest(person)) return new Refusal('Forbidden')
+        const refused = await refusedToGuests(person)
+        if (refused !== null) return refused
         if (!options.erasure) return new Refusal('NotOffered')
         // An agent's call runs at the moment its person agrees, which needed the recent sign-in.
         const stale = isInterface(principal) ? signedInNow(principal) : null

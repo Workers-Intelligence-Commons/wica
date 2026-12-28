@@ -1,3 +1,4 @@
+import { knowing } from '../../src/known-rows.ts'
 // The model a conversation uses when nobody names one for its message (ADR 0065). The expected
 // results come from the record: a Wicamarade's own model first; then its person's for a Wicamarade
 // of the person, or its organization's for one of an organization, never its person's; then the
@@ -21,7 +22,7 @@ import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { ok } from '../../src/result.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import { fakeNet, json, recordingOpenAi, withKeys } from './fake-net.ts'
 
 const QWEN = 'openrouter/qwen/qwen4-35b-a3b'
@@ -56,7 +57,8 @@ async function levels(
       json({ data: listed }),
     ),
   })
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
+  await knowing(db, { organizations: ['acme'] })
   const ports = sqlitePorts(db)
   const secrets = createSecrets({
     store: ports.secrets,
@@ -65,7 +67,7 @@ async function levels(
   })
   const access = createModelAccess({
     store: ports.models,
-    authorization: { may: async () => ok(true) },
+    authorization: { may: async () => ok(true), isGuest: async () => ok(false) },
     providers: () =>
       offeredProviders({ setting: waysOn(), fetch: net.fetch, now: () => new Date() }),
     now: () => new Date(),

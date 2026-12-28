@@ -120,7 +120,7 @@ describe('guests', () => {
     )
     expect(seen).toEqual({
       kind: 'guest',
-      guestId: id,
+      personId: expect.any(String),
     })
     expect(await principal(fetch, get('/auth/session', { 'x-wica-guest': `${id}.wrong` }))).toBe(
       401,

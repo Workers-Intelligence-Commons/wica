@@ -19,7 +19,7 @@ const text = (value: string): Part[] => [{ type: 'text', text: value }]
 
 /** The trust of what `from` writes: only the person's own words are the owner's. */
 export const trustOf = (from: Sender): Trust =>
-  from.kind === 'agent' ? from.trust : from.kind === 'program' ? 'known' : 'owner'
+  from.kind === 'agent' ? from.trust : from.kind === 'editor' ? 'owner' : 'known'
 
 /** Where what `from` does comes from, the person in the interface when absent. */
 export function sourceOf(from: Sender | undefined): WakeSource {
@@ -30,6 +30,8 @@ export function sourceOf(from: Sender | undefined): WakeSource {
       return { kind: 'program', name: from.name }
     case 'editor':
       return { kind: 'person', editor: true }
+    case 'someone':
+      return { kind: 'person', someone: { personId: from.personId, name: from.name } }
     default:
       return { kind: 'person' }
   }
@@ -39,7 +41,7 @@ export function sourceOf(from: Sender | undefined): WakeSource {
 const programLabel = (name: string | null) =>
   name === null ? 'program without a name' : `program ${quoted(name)}`
 
-/** A message of the person, or of the agent or the program that sends it in their place. */
+/** A message of the person, or of the agent, the program or the other person that sends it. */
 export function messageWake(parts: Part[], options: SendOptions = {}): Wake {
   const { reasoning, actionId, model, from } = options
   const key = actionId === undefined ? {} : { key: `message:${actionId}` }
@@ -53,18 +55,17 @@ export function messageWake(parts: Part[], options: SendOptions = {}): Wake {
     ...(actionId === undefined ? {} : { actionId }),
     ...(model === undefined ? {} : { model }),
   }
-  if (from?.kind === 'program')
+  if (from?.kind === 'program' || from?.kind === 'someone')
     return {
       // The harness gives a level of reasoning to the person's messages only, so the source keeps it.
       source: {
-        kind: 'program',
-        name: from.name,
+        ...sourceOf(from),
         ...chosen,
         ...(reasoning ? { reasoning } : {}),
       },
       input: {
         type: 'agent_message',
-        agent: programLabel(from.name),
+        agent: from.kind === 'program' ? programLabel(from.name) : from.name,
         trust: trustOf(from),
         parts,
       },
@@ -114,6 +115,12 @@ export function sentAgain(item: Item, options: Omit<SendOptions, 'from'>): Wake 
       ...options,
       reasoning: options.reasoning ?? source.reasoning,
       from: { kind: 'program', name: source.name },
+    })
+  if (source?.kind === 'person' && source.someone !== undefined)
+    return messageWake(item.parts, {
+      ...options,
+      reasoning: options.reasoning ?? source.reasoning,
+      from: { kind: 'someone', ...source.someone },
     })
   return messageWake(item.parts, {
     ...options,

@@ -1,3 +1,4 @@
+import { journalOf } from '@workers-intelligence-commons/wica-client/protocol'
 import {
   and,
   asc,
@@ -29,7 +30,6 @@ import {
   encodeWake,
   entryChanged,
   indexChanges,
-  journalHeads,
   likePattern,
   newConversationRow,
   toCheck,
@@ -49,11 +49,11 @@ import {
   agentChecks,
   agentEmbeddings,
   agentHeldNotifications,
-  agentJournals,
   agentPersonSettings,
   agentQueue,
   conversations,
   agentTimers,
+  rooms,
 } from './schema.ts'
 
 const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable' as const, cause })
@@ -280,8 +280,20 @@ export function postgresAgentStore(
     )
 
   return {
+    async openRoom(id, personId) {
+      try {
+        await db.insert(rooms).values({ id, personId }).onConflictDoNothing()
+        return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
     async createConversation(conversation, first) {
       return withIndex(async (tx, index) => {
+        await tx
+          .insert(rooms)
+          .values({ id: conversation.id, personId: conversation.owner })
+          .onConflictDoNothing()
         await tx.insert(conversations).values(newConversationRow(conversation))
         if (first) await enqueueIn(tx, conversation.id, first, conversation.createdAt)
         for (const entry of indexChanges(conversation)) await index(entry.stream, entry.change)
@@ -332,13 +344,20 @@ export function postgresAgentStore(
     },
     async giveConversations(from, to) {
       return withIndex(async (tx, index) => {
-        const given = await tx
-          .update(conversations)
-          .set({ owner: to })
-          .where(and(eq(conversations.owner, from), isNull(conversations.agent)))
-          .returning(rowColumns)
+        const theirs = and(eq(conversations.owner, from), isNull(conversations.agent))
+        const given = await tx.select(rowColumns).from(conversations).where(theirs).for('update')
+        // The owner of a conversation follows that of its room.
+        await tx
+          .update(rooms)
+          .set({ personId: to })
+          .where(
+            inArray(
+              rooms.id,
+              tx.select({ id: conversations.id }).from(conversations).where(theirs),
+            ),
+          )
         for (const row of given) {
-          const after = toConversation(row)
+          const after = toConversation({ ...row, owner: to })
           for (const entry of indexChanges(after, { ...after, owner: from }))
             await index(entry.stream, entry.change)
         }
@@ -432,13 +451,6 @@ export function postgresAgentStore(
       if (ids.length === 0) return ok(undefined)
       const list = [...ids]
       return withIndex(async (tx, index) => {
-        const erased = (
-          await tx
-            .delete(conversations)
-            .where(inArray(conversations.id, list))
-            .returning(rowColumns)
-        ).map(toConversation)
-        await tx.delete(agentQueue).where(inArray(agentQueue.agentId, list))
         const timers = await tx
           .delete(agentTimers)
           .where(inArray(agentTimers.agentId, list))
@@ -447,11 +459,14 @@ export function postgresAgentStore(
           .delete(agentChecks)
           .where(inArray(agentChecks.agentId, list))
           .returning()
-        await tx.delete(agentHeldNotifications).where(inArray(agentHeldNotifications.agentId, list))
-        await tx.delete(agentEmbeddings).where(inArray(agentEmbeddings.conversationId, list))
-        await tx
-          .delete(agentJournals)
-          .where(inArray(agentJournals.conversationId, journalHeads(list, erased)))
+        const erased = (
+          await tx
+            .delete(conversations)
+            .where(inArray(conversations.id, list))
+            .returning(rowColumns)
+        ).map(toConversation)
+        // What else is of these rooms goes with them.
+        await tx.delete(rooms).where(inArray(rooms.id, list))
         for (const conversation of erased)
           for (const entry of indexChanges(conversation))
             await index(entry.stream, { key: entry.change.key, value: null })
@@ -1031,6 +1046,7 @@ export function postgresAgentStore(
           .values(
             [...vectors].map(([itemId, vector]) => ({
               conversationId,
+              roomId: journalOf(conversationId).conversationId,
               itemId,
               vector: JSON.stringify(vector),
               source,

@@ -9,6 +9,7 @@ import { sqliteAgentStore } from '../../src/agents/adapters/sqlite/store.ts'
 import { sqliteSeenStore } from '../../src/seen/adapters/sqlite/store.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { sqliteShelfStore } from '../../src/shelf/adapters/sqlite/store.ts'
+import { type Known, knowing } from '../../src/known-rows.ts'
 import type { SqliteSyncDatabase } from '../../src/storage.ts'
 import type { SyncLog } from '../../src/sync/port.ts'
 import { type Answer, type Call, decode, encode } from './codec.ts'
@@ -44,6 +45,9 @@ export class StorageObject {
       if (target === 'gone') {
         // The object's database is gone, tables and all, as a closed database is.
         await this.#state.storage.deleteAll()
+        answer = { value: null, changed }
+      } else if (target === 'known') {
+        await knowing(db, args[0] as Known)
         answer = { value: null, changed }
       } else if (target === 'rolled-back') {
         // The writes of a log over a transaction, which then rolls back.

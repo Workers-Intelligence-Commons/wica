@@ -16,11 +16,11 @@ import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { recordingOpenAi } from '../models/fake-net.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 
 async function assembled() {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const faux = recordingOpenAi()
   const ports = sqlitePorts(db)
   const secrets = createSecrets({

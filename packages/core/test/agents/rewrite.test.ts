@@ -280,10 +280,7 @@ describe('editing an earlier message', () => {
     value(await fx.agents.erase('ada', agent.id))
     for (const journal of [agent.id, `${agent.id}~1`]) {
       expect(value(await fx.log.snapshot(`conversation:${journal}`)).entries).toEqual([])
-      // Its head is gone too, so the journal starts empty again.
-      await fx.journal.append(journal, null, [
-        { id: 'i1', at: original[0]?.at ?? '', kind: 'resumed' },
-      ])
+      expect(await fx.journal.read(journal)).toEqual([])
     }
     await fx.close()
   })

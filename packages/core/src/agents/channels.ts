@@ -18,6 +18,7 @@ import {
   type HeldMessage,
   type Place,
   type Wake,
+  type Someone,
 } from './port.ts'
 import { GENERAL_NOTE_HEAD } from './rewrite.ts'
 import { choseSilence, turnStart } from './silence.ts'
@@ -175,7 +176,12 @@ export type ChannelsDeps = {
 
 /** Who writes a message in a channel: the person, or one of its agents. */
 export type ChannelAuthor =
-  | { readonly kind: 'person'; readonly actionId?: string | undefined }
+  | {
+      readonly kind: 'person'
+      readonly actionId?: string | undefined
+      /** Who, when it is not the owner but someone the channel is shared with (ADR 0082). */
+      readonly someone?: Someone
+    }
   | { readonly kind: 'agent'; readonly agentId: string; readonly trust: Trust }
 
 const storage = (cause: unknown): Result<never, AgentFailure> =>
@@ -314,7 +320,7 @@ export function createChannels(deps: ChannelsDeps) {
     const key = `channel:${message.id}${again ? ':again' : ''}`
     const authorName =
       author.kind === 'person'
-        ? 'The person'
+        ? (author.someone?.name ?? 'The person')
         : ((await names([author.agentId])).get(author.agentId) ?? author.agentId)
     for (const agentId of [...to.wake, ...to.told]) {
       const seat = await seatOf(channel, agentId)
@@ -324,7 +330,22 @@ export function createChannels(deps: ChannelsDeps) {
       const said = message.id
       const wake: Wake = woken
         ? author.kind === 'person'
-          ? { source: { kind: 'person', said }, input: { type: 'message', parts: [...parts] }, key }
+          ? author.someone === undefined
+            ? {
+                source: { kind: 'person', said },
+                input: { type: 'message', parts: [...parts] },
+                key,
+              }
+            : {
+                source: { kind: 'person', someone: author.someone, said },
+                input: {
+                  type: 'agent_message',
+                  agent: author.someone.name,
+                  trust: 'known',
+                  parts: [...parts],
+                },
+                key,
+              }
           : {
               source: { kind: 'agent', agentId: author.agentId, said },
               input: {
@@ -340,7 +361,12 @@ export function createChannels(deps: ChannelsDeps) {
             input: {
               type: 'context',
               role: 'user',
-              trust: author.kind === 'person' ? 'owner' : author.trust,
+              trust:
+                author.kind === 'agent'
+                  ? author.trust
+                  : author.someone === undefined
+                    ? 'owner'
+                    : 'known',
               defer: true,
               parts: [
                 { type: 'text', text: `${authorName} wrote in the channel: ${textOf(parts)}` },
@@ -413,18 +439,22 @@ export function createChannels(deps: ChannelsDeps) {
       [SAID_IN_CHANNEL_META]: true,
       [WAKE_META]:
         author.kind === 'person'
-          ? { kind: 'person', ...(author.actionId ? { actionId: author.actionId } : {}) }
+          ? {
+              kind: 'person',
+              ...(author.actionId ? { actionId: author.actionId } : {}),
+              ...(author.someone ? { someone: author.someone } : {}),
+            }
           : { kind: 'agent', agentId: author.agentId },
     }
     const item: Item =
-      author.kind === 'person'
+      author.kind === 'person' && author.someone === undefined
         ? { id: itemId, at, kind: 'message', parts: [...parts], meta }
         : {
             id: itemId,
             at,
             kind: 'agent_message',
-            agent: author.agentId,
-            trust: author.trust,
+            agent: author.kind === 'agent' ? author.agentId : (author.someone?.name ?? ''),
+            trust: author.kind === 'agent' ? author.trust : 'known',
             parts: [...parts],
             meta,
           }

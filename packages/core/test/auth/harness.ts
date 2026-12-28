@@ -1,3 +1,4 @@
+import { accessStore } from '../../src/authz/adapters/access.ts'
 import { count } from 'drizzle-orm'
 import { lostAccess } from '../../src/auth/access.ts'
 import { sqliteAuthStores } from '../../src/auth/adapters/sqlite/store.ts'
@@ -124,7 +125,12 @@ export async function testWica(
   })
   const signIn = resolved.kind === 'sign-in' ? resolved.signIn : null
   const rights = rightsOf(
-    fixedRolesAuthorization({ orgs, deactivated: async () => ok(false) }),
+    fixedRolesAuthorization({
+      orgs,
+      access: accessStore(db),
+      guest: (personId) => stores.people.isGuest(personId),
+      deactivated: async () => ok(false),
+    }),
     orgs,
   )
   const services = createServices({
@@ -138,6 +144,7 @@ export async function testWica(
     calls: sqliteCallStore(db),
     rights,
     callerOf: async () => null,
+    approves: async () => false,
     placementOf: async () => ok(null),
     rules: async () => ok(null),
     now,

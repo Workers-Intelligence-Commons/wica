@@ -53,6 +53,7 @@ export class FaultyDatabase {
     migrate(drizzle(client), {
       migrationsFolder: fileURLToPath(new URL('../../../migrations/sqlite', import.meta.url)),
     })
+    client.run('PRAGMA foreign_keys = ON')
   }
 
   #check() {

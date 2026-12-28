@@ -531,19 +531,16 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         const admitted = await context.admits(email)
         if (!admitted.ok) return failed(c, admitted.failure)
         if (!admitted.value) return failed(c, { _tag: 'SignUpClosed' })
-        const id = crypto.randomUUID()
-        const created = await people.createWithIdentity(
-          { id, name, email, at: now() },
-          { provider: OWN_PROVIDER, subject: id },
-        )
+        const joined = await context.join(c.req.raw, { name, email }, (subject) => ({
+          provider: OWN_PROVIDER,
+          subject,
+        }))
         // Someone made the account from another link at the same moment.
-        if (!created.ok)
-          return created.failure._tag === 'StorageUnavailable'
-            ? failed(c, created.failure)
-            : ended(c)
+        if (!joined.ok)
+          return joined.failure._tag === 'StorageUnavailable' ? failed(c, joined.failure) : ended(c)
         const arrived = await context.arrived(email)
         if (!arrived.ok) return failed(c, arrived.failure)
-        return enter(c, id)
+        return enter(c, joined.value.personId)
       })
 
       app.post('/email', async (c) => {
@@ -634,20 +631,20 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         if (!admitted.value) return failed(c, { _tag: 'SignUpClosed' })
         const hash = await hashed(c, sourceOf(c) ?? NOWHERE, password, [name], address)
         if (hash instanceof Response) return hash
-        const id = crypto.randomUUID()
-        const created = await people.createWithIdentity(
-          { id, name, at: now() },
-          { provider: OWN_PROVIDER, subject: id },
-        )
-        if (!created.ok) return failed(c, { _tag: 'StorageUnavailable' })
-        const kept = await stores.passwords.set({ personId: id, address, hash }, now())
+        const joined = await context.join(c.req.raw, { name }, (subject) => ({
+          provider: OWN_PROVIDER,
+          subject,
+        }))
+        if (!joined.ok) return failed(c, { _tag: 'StorageUnavailable' })
+        const { personId, undo } = joined.value
+        const kept = await stores.passwords.set({ personId, address, hash }, now())
         const arrived = kept.ok ? await context.arrived(address) : kept
         if (!arrived.ok) {
           // Nobody could come in to an account without its password.
-          await people.erase(id)
+          await undo()
           return failed(c, arrived.failure)
         }
-        return enter(c, id)
+        return enter(c, personId)
       })
 
       app.post('/password/set', async (c) => {

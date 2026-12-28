@@ -10,14 +10,19 @@ import {
   lte,
   ne,
   notInArray,
-  notLike,
   or,
   sql,
 } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { SqliteDatabase } from '../../../storage.ts'
-import { DEFAULT_SIGN_UP_MODE, SIGN_UP_MODES, type SignUpMode, THEMES } from '../../port.ts'
+import {
+  DEFAULT_SIGN_UP_MODE,
+  SIGN_UP_MODES,
+  type SignUpMode,
+  THEMES,
+  GUEST_PROVIDER,
+} from '../../port.ts'
 import type {
   ApiKeyStore,
   EarlierProgramStore,
@@ -87,6 +92,14 @@ const personOf = (row: typeof people.$inferSelect): Person => ({
 const identityIs = ({ provider, subject }: Identity) =>
   and(eq(identities.provider, provider), eq(identities.subject, subject))
 
+/** The people who are guests: known as one, and by no account. */
+const guestIds = (db: SqliteDatabase) =>
+  db
+    .select({ id: identities.personId })
+    .from(identities)
+    .groupBy(identities.personId)
+    .having(sql`count(*) = 1 and min(${identities.provider}) = ${GUEST_PROVIDER}`)
+
 function peopleStore(db: SqliteDatabase): PeopleStore {
   const owner = async (identity: Identity) => {
     const [row] = await db
@@ -103,6 +116,13 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
       .onConflictDoNothing({ target: people.email })
       .returning()
     return row && personOf(row)
+  }
+  const isGuest = async (personId: string) => {
+    const rows = await db
+      .select({ provider: identities.provider })
+      .from(identities)
+      .where(eq(identities.personId, personId))
+    return rows.length === 1 && rows[0]?.provider === GUEST_PROVIDER
   }
   return {
     create: (person) =>
@@ -136,9 +156,13 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
     list: () =>
       attempt(async () =>
         ok(
-          (await db.select().from(people).orderBy(asc(people.createdAt), asc(people.id))).map(
-            personOf,
-          ),
+          (
+            await db
+              .select()
+              .from(people)
+              .where(notInArray(people.id, guestIds(db)))
+              .orderBy(asc(people.createdAt), asc(people.id))
+          ).map(personOf),
         ),
       ),
     rename: (personId, name) =>
@@ -176,6 +200,45 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
           .where(eq(people.id, personId))
           .returning({ id: people.id })
         return ok(updated.length > 0)
+      }),
+    isGuest: (personId) => attempt(async () => ok(await isGuest(personId))),
+    adopt: ({ id, name, email, at }, identity) =>
+      attempt<void, IdentityTaken | EmailTaken>(async () => {
+        const taken = await owner(identity)
+        if (taken !== null) return fail({ _tag: 'IdentityTaken', personId: taken })
+        const address = email?.toLowerCase() ?? null
+        const holders =
+          address === null
+            ? []
+            : await db.select({ id: people.id }).from(people).where(eq(people.email, address))
+        if (holders.some((holder) => holder.id !== id)) return fail({ _tag: 'EmailTaken' })
+        const [before] = await db.select().from(people).where(eq(people.id, id))
+        if (before === undefined) throw new Error('the guest is gone')
+        await db.update(people).set({ name, email: address }).where(eq(people.id, id))
+        const back = () =>
+          db.update(people).set({ name: before.name, email: before.email }).where(eq(people.id, id))
+        try {
+          // The way in comes last: with it the person has an account.
+          const linked = await db
+            .insert(identities)
+            .values({ ...identity, personId: id, linkedAt: at })
+            .onConflictDoNothing()
+            .returning({ personId: identities.personId })
+          if (linked.length > 0) return ok(undefined)
+        } catch (cause) {
+          await back()
+          throw cause
+        }
+        await back()
+        return fail({ _tag: 'IdentityTaken', personId: (await owner(identity)) ?? '' })
+      }),
+    release: (personId) =>
+      attempt(async () => {
+        await db
+          .delete(identities)
+          .where(and(eq(identities.personId, personId), ne(identities.provider, GUEST_PROVIDER)))
+        await db.update(people).set({ email: null }).where(eq(people.id, personId))
+        return ok(undefined)
       }),
     owner: (identity) => attempt(async () => ok(await owner(identity))),
     link: (personId, identity, at) =>
@@ -238,7 +301,7 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
               lt(people.createdAt, before),
               isNull(people.deactivatedAt),
               notInArray(people.id, known),
-              notLike(people.id, 'guest:%'),
+              notInArray(people.id, guestIds(db)),
             ),
           )
           .orderBy(asc(people.createdAt), asc(people.id))
@@ -287,6 +350,7 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
         await db.delete(passkeys).where(eq(passkeys.personId, personId))
         await db.delete(passwords).where(eq(passwords.personId, personId))
         await db.delete(scimUsers).where(eq(scimUsers.personId, personId))
+        await db.delete(guests).where(eq(guests.personId, personId))
         await db.delete(identities).where(eq(identities.personId, personId))
         await db.delete(people).where(eq(people.id, personId))
         return ok(undefined)
@@ -422,14 +486,21 @@ function earlierProgramStore(db: SqliteDatabase): EarlierProgramStore {
       attempt(async () => {
         const rows = await db
           .select({
-            program: earlierPrograms.program,
+            apiKeyId: earlierPrograms.apiKeyId,
+            oauthClientId: earlierPrograms.oauthClientId,
             name: earlierPrograms.name,
             rights: earlierPrograms.rights,
           })
           .from(earlierPrograms)
           .where(eq(earlierPrograms.personId, personId))
-          .orderBy(asc(earlierPrograms.program))
-        return ok(rows.map((row) => ({ ...row, rights: rights(row.rights) })))
+          .orderBy(asc(earlierPrograms.apiKeyId), asc(earlierPrograms.oauthClientId))
+        return ok(
+          rows.map(({ apiKeyId, oauthClientId, name, rights: held }) => ({
+            program: apiKeyId === null ? `client:${oauthClientId}` : `key:${apiKeyId}`,
+            name,
+            rights: rights(held),
+          })),
+        )
       }),
     forget: (personId) =>
       attempt(async () => {
@@ -441,44 +512,53 @@ function earlierProgramStore(db: SqliteDatabase): EarlierProgramStore {
 
 function guestStore(db: SqliteDatabase): GuestStore {
   return {
-    create: ({ id, secretHash, at }) =>
+    create: ({ id, personId, secretHash, at }) =>
       attempt(async () => {
-        await db.insert(guests).values({ id, secretHash, createdAt: at })
+        await db.insert(guests).values({ id, personId, secretHash, createdAt: at })
         return ok(undefined)
       }),
     verify: (id, secretHash) =>
       attempt(async () => {
         const [row] = await db
-          .select({ id: guests.id })
+          .select({ personId: guests.personId })
           .from(guests)
-          .where(and(eq(guests.id, id), eq(guests.secretHash, secretHash)))
-        return ok(row !== undefined)
+          .where(
+            and(
+              eq(guests.id, id),
+              eq(guests.secretHash, secretHash),
+              inArray(guests.personId, guestIds(db)),
+            ),
+          )
+        return ok(row?.personId ?? null)
       }),
-    delete: (id) =>
+    delete: (personId) =>
       attempt(async () => {
-        await db.delete(guests).where(eq(guests.id, id))
+        await db.delete(guests).where(eq(guests.personId, personId))
         return ok(undefined)
       }),
-    markActive: (id, at) =>
+    markActive: (personId, at) =>
       attempt(async () => {
-        await db.update(guests).set({ activeAt: at }).where(eq(guests.id, id))
+        await db.update(guests).set({ activeAt: at }).where(eq(guests.personId, personId))
         return ok(undefined)
       }),
     idle: (before, limit) =>
       attempt(async () => {
         const last = sql`coalesce(${guests.activeAt}, ${guests.createdAt})`
         const rows = await db
-          .select({ id: guests.id })
+          .select({ personId: guests.personId })
           .from(guests)
           .where(
-            or(
-              lte(guests.activeAt, before),
-              and(isNull(guests.activeAt), lte(guests.createdAt, before)),
+            and(
+              inArray(guests.personId, guestIds(db)),
+              or(
+                lte(guests.activeAt, before),
+                and(isNull(guests.activeAt), lte(guests.createdAt, before)),
+              ),
             ),
           )
           .orderBy(asc(last), asc(guests.id))
           .limit(limit)
-        return ok(rows.map((row) => row.id))
+        return ok(rows.map((row) => row.personId))
       }),
     count: (keys, day, limit) =>
       attempt(async () => {

@@ -1,13 +1,14 @@
-import { and, asc, eq, gt, inArray, isNull, lt, ne, or } from 'drizzle-orm'
-import { visibilityKey, visibleKeys } from '../../../orgs/port.ts'
+import { accessRows } from '../../../access-rows.ts'
+import { and, asc, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
-import type { MachineStore } from '../../port.ts'
+import type { Machine, MachineStore, NotFound, PairingClosed } from '../../port.ts'
 import {
   backgroundCallRow,
   descriptionText,
   toBackgroundCall,
   toLocalServer,
+  type MachineRow,
   toMachine,
   toPairing,
   toTask,
@@ -24,6 +25,11 @@ import {
 const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable' as const, cause })
 
 export function postgresMachineStore(db: PostgresDatabase): MachineStore {
+  const accesses = accessRows(db, 'machine')
+  const shown = async (rows: readonly MachineRow[]) => {
+    const shared = await accesses.of(rows.map(({ id }) => id))
+    return rows.map((row) => toMachine(row, shared.get(row.id)))
+  }
   return {
     async createPairing(pairing) {
       try {
@@ -72,47 +78,52 @@ export function postgresMachineStore(db: PostgresDatabase): MachineStore {
     },
     async approvePairing({ code, owner, machineId, now }) {
       try {
-        // Claiming the pairing first makes a second approval find it closed.
-        const [claimed] = await db
-          .update(machinePairings)
-          .set({ machineId })
-          .where(
-            and(
-              eq(machinePairings.code, code),
-              isNull(machinePairings.machineId),
-              gt(machinePairings.expiresAt, now),
-            ),
-          )
-          .returning()
-        if (claimed === undefined) {
+        const open = and(
+          eq(machinePairings.code, code),
+          isNull(machinePairings.machineId),
+          gt(machinePairings.expiresAt, now),
+        )
+        const closed = async () => {
           const [row] = await db
             .select({ id: machinePairings.id })
             .from(machinePairings)
             .where(eq(machinePairings.code, code))
-          return fail(row ? { _tag: 'PairingClosed' } : { _tag: 'NotFound' })
+          return row
+            ? fail<PairingClosed>({ _tag: 'PairingClosed' })
+            : fail<NotFound>({ _tag: 'NotFound' })
         }
+        const [pairing] = await db.select().from(machinePairings).where(open)
+        if (pairing === undefined) return closed()
+        // The pairing names its machine, so the machine is there first.
+        const [machine] = await db
+          .insert(machines)
+          .values({
+            id: machineId,
+            owner,
+            name: pairing.name,
+            suite: pairing.suite,
+            publicKey: pairing.publicKey,
+            description: pairing.description,
+            createdAt: now,
+            lastSeenAt: null,
+            bootId: null,
+          })
+          .returning()
+        if (machine === undefined) throw new Error('the insert returned no row')
+        const undo = () => db.delete(machines).where(eq(machines.id, machineId))
         try {
-          const [machine] = await db
-            .insert(machines)
-            .values({
-              id: machineId,
-              owner,
-              name: claimed.name,
-              suite: claimed.suite,
-              publicKey: claimed.publicKey,
-              description: claimed.description,
-              createdAt: now,
-              lastSeenAt: null,
-              bootId: null,
-            })
-            .returning()
-          if (machine === undefined) throw new Error('the insert returned no row')
-          return ok({ machine: toMachine(machine), pairing: toPairing(claimed) })
-        } catch (cause) {
-          await db
+          // One statement claims the pairing, so a second approval finds it closed.
+          const [claimed] = await db
             .update(machinePairings)
-            .set({ machineId: null })
-            .where(eq(machinePairings.id, claimed.id))
+            .set({ machineId })
+            .where(open)
+            .returning()
+          if (claimed !== undefined)
+            return ok({ machine: toMachine(machine), pairing: toPairing(claimed) })
+          await undo()
+          return closed()
+        } catch (cause) {
+          await undo()
           return unavailable(cause)
         }
       } catch (cause) {
@@ -122,7 +133,7 @@ export function postgresMachineStore(db: PostgresDatabase): MachineStore {
     async machine(id) {
       try {
         const [row] = await db.select().from(machines).where(eq(machines.id, id))
-        return ok(row ? toMachine(row) : null)
+        return ok(row ? ((await shown([row]))[0] ?? null) : null)
       } catch (cause) {
         return unavailable(cause)
       }
@@ -134,7 +145,7 @@ export function postgresMachineStore(db: PostgresDatabase): MachineStore {
           .from(machines)
           .where(eq(machines.owner, owner))
           .orderBy(asc(machines.name), asc(machines.id))
-        return ok(rows.map(toMachine))
+        return ok(await shown(rows))
       } catch (cause) {
         return unavailable(cause)
       }
@@ -147,23 +158,25 @@ export function postgresMachineStore(db: PostgresDatabase): MachineStore {
           .where(
             or(
               eq(machines.owner, personId),
-              inArray(machines.visibility, visibleKeys(organizationIds)),
+              accesses.shared(sql`${machines.id}`, { personId, organizationIds }),
             ),
           )
           .orderBy(asc(machines.name), asc(machines.id))
-        return ok(rows.map(toMachine))
+        return ok(await shown(rows))
       } catch (cause) {
         return unavailable(cause)
       }
     },
-    async setMachineVisibility(owner, id, visibility) {
+    async setMachineVisibility(owner, id, visibility, at) {
       try {
         const [row] = await db
-          .update(machines)
-          .set({ visibility: visibilityKey(visibility) })
+          .select()
+          .from(machines)
           .where(and(eq(machines.owner, owner), eq(machines.id, id)))
-          .returning()
-        return row ? ok(toMachine(row)) : fail({ _tag: 'NotFound' })
+        if (row === undefined) return fail({ _tag: 'NotFound' })
+        await accesses.publish(id, visibility, owner, at)
+        const [machine] = await shown([row])
+        return ok(machine as Machine)
       } catch (cause) {
         return unavailable(cause)
       }
@@ -189,7 +202,7 @@ export function postgresMachineStore(db: PostgresDatabase): MachineStore {
           .set({ suite, publicKey })
           .where(and(eq(machines.id, id), eq(machines.publicKey, from)))
           .returning()
-        if (row) return ok(toMachine(row))
+        if (row) return ok((await shown([row]))[0] as Machine)
         const [exists] = await db
           .select({ id: machines.id })
           .from(machines)

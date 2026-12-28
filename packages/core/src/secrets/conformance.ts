@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { awsKmsMasterKey } from './adapters/aws-kms/master-key.ts'
 import { environmentMasterKey } from './adapters/environment/master-key.ts'
@@ -21,7 +22,8 @@ const at = (minute: number) => new Date(Date.UTC(2026, 11, 5, 10, minute, 0, 123
 const alice: SecretRef = { owner: { kind: 'person', personId: 'alice' }, name: 'model:anthropic' }
 
 /** Runs the behavior `SecretStore` promises against every adapter of the port. */
-export function secretStoreConformance(databases: ConformanceDatabases): void {
+export function secretStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare)
   const adapters: Record<string, Open<SecretStore>> = {
     postgres: async () => {
       const { db, close } = await databases.postgres()

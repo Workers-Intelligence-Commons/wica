@@ -15,94 +15,22 @@ import {
 import { createFiles } from '../src/files/files.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
 import { environmentMasterKey } from '../src/platform/secrets.ts'
-import { createInstanceSettings } from '../src/platform/settings.ts'
-import type { SqliteDatabase } from '../src/storage.ts'
 import { scriptsHere } from './scripts/engine.ts'
+import { knowing } from '../src/known-rows.ts'
 import { databases } from './storage.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
+import { ALONE as mode, cloudflareLikeWica as apart, settingsOn } from './fixtures/wica-apart.ts'
 import { accountIn } from './fixtures/unzip.ts'
 
-const mode = { kind: 'single-person', launchToken: 'launch', name: 'Ada' } as const
 const closing: (() => Promise<void>)[] = []
 afterEach(async () => {
   for (const close of closing.splice(0)) await close()
 })
 
-/** The settings of the instance as the Worker reads them. */
-const settingsOn = (db: SqliteDatabase) =>
-  createInstanceSettings({ store: sqlitePorts(db).settings, now: () => new Date() })
-
 async function cloudflareLikeWica() {
-  // The people's objects and the Worker share the bucket.
-  const store = memoryFiles()
-  const wicaDb = await databases.sqlite()
-  closing.push(wicaDb.close)
-  const pending: Promise<unknown>[] = []
-  let ahead = 0
-  const alarms: (Date | null)[] = []
-  /** The last alarm each object set. */
-  const lastAlarm = new Map<string, Date | null>()
-  const forwarded: string[] = []
-  const objects = new Map<string, ReturnType<typeof personAgents>>()
-  // Each person's and each guest's agents live in their own database, as in their own object.
-  const objectOf = async (personId: string) => {
-    const found = objects.get(personId)
-    if (found) return found
-    const objectDb = await databases.sqlite()
-    closing.push(objectDb.close)
-    const made = personAgents({
-      wicaDb: wicaDb.db,
-      agentsDb: objectDb.db,
-      files: store,
-      personId,
-      auth: mode,
-      model: { id: 'scripted', port: scriptedModel(() => [{ type: 'text', text: 'Noted.' }]) },
-      now: () => new Date(Date.now() + ahead),
-      background: (work) => void pending.push(work),
-      setAlarm: async (at) => {
-        alarms.push(at)
-        lastAlarm.set(personId, at)
-      },
-      forward: async (otherId, request) => (await objectOf(otherId)).fetch(request),
-    })
-    objects.set(personId, made)
-    return made
-  }
-  const front = cloudflareFront({
-    db: wicaDb.db,
-    auth: { mode },
-    settings: settingsOn(wicaDb.db),
-    now: () => new Date(),
-    forward: async (personId, request) => {
-      forwarded.push(personId)
-      return (await objectOf(personId)).fetch(request)
-    },
-  })
-  const launched = await front.request('/auth/launch?token=launch')
-  const cookie = launched.headers.getSetCookie()[0]?.split(';')[0] ?? ''
-  /** What the object of `ownerId` would hand over: its conversations without agent. */
-  const heldBy = async (ownerId: string) => {
-    const answer = await (
-      await objectOf(ownerId)
-    ).fetch(new Request(`https://wica.invalid${HAND_OVER_PATH}`, { method: 'POST' }))
-    return ((await answer.json()) as { conversations: { conversation: { title: string } }[] })
-      .conversations
-  }
-  return {
-    front,
-    db: wicaDb.db,
-    store,
-    /** Moves the clock of the people's objects. */
-    later: (ms: number) => void (ahead += ms),
-    cookie,
-    forwarded,
-    alarms,
-    lastAlarm,
-    heldBy,
-    forward: async (personId: string, request: Request) =>
-      (await objectOf(personId)).fetch(request),
-    settle: () => Promise.all(pending),
-  }
+  const wica = await apart()
+  closing.push(wica.close)
+  return wica
 }
 
 test('a webhook token names its person, and no other text does', () => {
@@ -161,7 +89,9 @@ async function guestWithConversation(wica: Awaited<ReturnType<typeof cloudflareL
   })
   expect(sent.status).toBeLessThan(300)
   await wica.settle()
-  return { key, headers, conversationId: id, ownerId: `guest:${guest.id}` }
+  const session = await wica.front.request('/auth/session', { headers })
+  const { principal } = (await session.json()) as { principal: { personId: string } }
+  return { key, headers, conversationId: id, ownerId: principal.personId }
 }
 
 test("a guest who signs in brings their conversations from the guest's object into the person's", async () => {
@@ -233,6 +163,7 @@ test("the cron settles the files in each person's object, which alone reads what
   const guest = await guestWithConversation(wica)
   const brought = await keepFile(wica, guest.ownerId, guest.conversationId, 'person')
   await keepFile(wica, guest.ownerId, guest.conversationId, 'call')
+  await knowing(wica.db, { rooms: { erased: guest.ownerId } })
   await keepFile(wica, guest.ownerId, 'erased', 'person')
   wica.later(2 * 86_400_000)
   const tidied = await tidyFilesOnCloudflare({

@@ -337,6 +337,20 @@
       "when": 1798389543185,
       "tag": "0047_accounts_of_wica",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1798409107559,
+      "tag": "0048_rooms_and_owners",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1798450134989,
+      "tag": "0049_access",
+      "breakpoints": true
     }
   ]
 }

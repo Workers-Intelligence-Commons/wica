@@ -16,7 +16,8 @@ import type { ConsentStore } from './consent/port.ts'
 import type { HealthStore } from './health/port.ts'
 import type { Consents } from './consent/port.ts'
 import type { OrgStore } from './orgs/port.ts'
-import type { Authorization, RuleStore } from './authz/port.ts'
+import type { AccessServicesOptions } from './authz/access-services.ts'
+import type { AccessStore, Authorization, RuleStore } from './authz/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
 import type { ConnectorClients } from './connectors/catalog.ts'
@@ -37,6 +38,8 @@ export type WicaPorts = {
   readonly orgs: OrgStore
   /** Decides every action of Wica, on the roles and administrators `orgs` stores. */
   readonly authorization: Authorization
+  /** Who each thing is shared with (ADR 0082). */
+  readonly access: AccessStore
   /** The rules on tool calls of the instance and of each organization (ADR 0040). */
   readonly rules: RuleStore
   /** The calls of agents and programs to the services, with the person's answers (ADR 0056). */
@@ -96,6 +99,8 @@ export type WicaOptions = {
   readonly agents?: {
     readonly agents: Agents
     readonly newId: () => string
+    /** Has a change of who a conversation is shared with hold at once (ADR 0082). */
+    readonly accessChanged: (conversationId: string) => Promise<void>
     /** The files kept with the conversations (ADR 0072). */
     readonly files: Files
     /** What is kept on the shelf of each conversation (ADR 0073). */
@@ -115,6 +120,8 @@ export type WicaOptions = {
    * the agent endpoints' requests and forwards them there. Used only without `agents`.
    */
   readonly people?: PeopleOptions
+  /** Finds a room or a folder that lives with another person's agents, apart from these (ADR 0082). */
+  readonly sharedElsewhere?: AccessServicesOptions['thingOf']
   /**
    * Erases the conversations of a person whose agents may live apart from this server's, as when an
    * administrator deletes their account; those of `agents` when absent.

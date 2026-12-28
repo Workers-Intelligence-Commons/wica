@@ -202,7 +202,7 @@ export type ItemRow = ConversationEntry & { readonly id: string }
 /** Who the client acts as, as Wica's authentication says. */
 export type Session =
   | { readonly kind: 'person'; readonly personId: string; readonly name: string }
-  | { readonly kind: 'guest'; readonly guestId: string }
+  | { readonly kind: 'guest'; readonly personId: string }
 
 const none = async () => undefined
 
@@ -431,13 +431,13 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Who the client acts as; `Unauthenticated` without a credential. */
     async session(): ClientResult<Session> {
       const answer = await call<{
-        principal: { kind: string; personId?: string; guestId?: string }
+        principal: { kind: string; personId?: string }
         person?: { name: string }
       }>('GET', apiPaths.session())
       if (!answer.ok) return answer
       const { principal, person } = answer.value
-      if (principal.kind === 'guest' && principal.guestId)
-        return ok({ kind: 'guest', guestId: principal.guestId })
+      if (principal.kind === 'guest' && principal.personId)
+        return ok({ kind: 'guest', personId: principal.personId })
       if (principal.personId)
         return ok({ kind: 'person', personId: principal.personId, name: person?.name ?? '' })
       return fail({ _tag: 'UnexpectedResponse', status: 200 })

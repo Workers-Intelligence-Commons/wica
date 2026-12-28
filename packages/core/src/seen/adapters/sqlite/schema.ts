@@ -1,15 +1,23 @@
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { people } from '../../../auth/adapters/sqlite/schema.ts'
+import { rooms } from '../../../agents/adapters/sqlite/schema.ts'
 
 /** What each person has seen of each journal (ADR 0075). */
 export const seenMarks = sqliteTable(
   'seen_marks',
   {
-    personId: text('person_id').notNull(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    /** The room the journal is of. */
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
     journal: text('journal').notNull(),
     /** Every item up to this place was seen, the first one at 1. */
     upTo: integer('up_to').notNull(),
     /** A JSON list of the places seen beyond it. */
     alone: text('alone').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.personId, t.journal] })],
+  (t) => [primaryKey({ columns: [t.personId, t.journal] }), index('seen_marks_room').on(t.roomId)],
 )

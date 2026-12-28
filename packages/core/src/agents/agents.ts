@@ -23,10 +23,12 @@ import type { SeenMark, SeenStore } from '../seen/port.ts'
 import { calledTool, rootOf, sameConversation } from '@workers-intelligence-commons/wica-client/api'
 import {
   alwaysAllows,
+  asAgent,
   asPerson,
   type Authorization,
   EVERY_GRANT,
   type Grants,
+  type Principal,
   type RuleStore,
   lists,
 } from '../authz/port.ts'
@@ -74,6 +76,7 @@ import {
   type PushTarget,
   type Rewrite,
   type Stopper,
+  type WakeSource,
   type Wake,
 } from './port.ts'
 import {
@@ -443,6 +446,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     notifier,
     ...(deps.scheduled ? { scheduled: deps.scheduled } : {}),
     mayWork: (agentId) => mayWake(agentId),
+    mayAsk: (agentId, source) => mayAsk(agentId, source),
     quotas: deps.quotas,
     streamOf: deps.streamOf,
     now: deps.now,
@@ -1169,6 +1173,46 @@ export function createAgents(deps: AgentsDeps): Agents & {
   }
 
   /**
+   * Whether who sent this may still talk to the conversation, or to the channel it is a seat of: the
+   * owner always may here, and someone it is shared with while it is (ADR 0082).
+   */
+  async function mayAsk(
+    agentId: string,
+    source: WakeSource,
+  ): Promise<Result<boolean, AgentFailure>> {
+    const sender =
+      source.kind === 'person' && source.someone !== undefined
+        ? asPerson(source.someone.personId)
+        : null
+    if (sender === null && source.kind !== 'agent') return ok(true)
+    const found = await store.conversation(agentId)
+    if (!found.ok) return found
+    let room = found.value
+    if (room?.place?.kind === 'seat') {
+      const channel = await store.conversation(room.place.channel)
+      if (!channel.ok) return channel
+      room = channel.value
+    }
+    if (room === null) return ok(true)
+    let asks: Principal | null = sender
+    if (source.kind === 'agent') {
+      const from = await store.conversation(source.agentId)
+      if (!from.ok) return from
+      // What an agent that is gone, or one of the same owner, sent is not someone else's.
+      asks = from.value === null || from.value.owner === room.owner ? null : asAgent(from.value)
+    }
+    if (asks === null) return ok(true)
+    const allowed = await deps.authorization.may(
+      asks,
+      'conversation.talk',
+      conversationResource(room),
+    )
+    return allowed.ok
+      ? ok(allowed.value)
+      : fail({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
+  }
+
+  /**
    * Fires what is due, once each (ADR 0007). The timers of an agent whose person may not talk to it
    * wait where they are, not fired and not moved, so they fire once when the person may again, as
    * after a time Wica was down. Returns the agents whose timers wait.
@@ -1560,6 +1604,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const items = await journalOf(conversationId)
       if (!items.ok) return items
       // The journal is written before the agent exists, so no one reads it half written.
+      const room = await store.openRoom(agent.id, personId)
+      if (!room.ok) return room
       const copied = await copyFiles(items.value, source.value, agent)
       if (!copied.ok) return copied
       const shelf = await deps.shelf?.copy(source.value.id, agent.id, agent.owner)
@@ -1783,7 +1829,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
           parts,
           from?.kind === 'agent'
             ? { kind: 'agent', agentId: from.agentId, trust: from.trust }
-            : { kind: 'person', actionId: options?.actionId },
+            : {
+                kind: 'person',
+                actionId: options?.actionId,
+                ...(from?.kind === 'someone'
+                  ? { someone: { personId: from.personId, name: from.name } }
+                  : {}),
+              },
         )
         return said.ok ? ok(undefined) : said
       }
@@ -1858,6 +1910,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
         source: sourceOf(from),
         input: { type: 'tool_answer', callId, answer },
       })
+    },
+    async accessChanged(conversationId) {
+      const found = await store.conversation(conversationId)
+      if (!found.ok || found.value === null) return
+      const seats = channelPlace(found.value)?.members.map((it) => seatId(conversationId, it)) ?? []
+      await Promise.all([conversationId, ...seats].map((id) => runner.accessChanged(id)))
     },
     async interrupt(personId, agentId, by = { kind: 'person' }) {
       const agent = await owned(personId, agentId)

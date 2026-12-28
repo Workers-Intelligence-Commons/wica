@@ -31,7 +31,7 @@ export type FileRoutesOptions = {
 
 const viewOf = (file: StoredFile): FileView => ({
   id: file.id,
-  conversationId: file.conversationId,
+  conversationId: file.conversationId ?? '',
   origin: file.origin,
   name: file.name,
   mediaType: file.mediaType,
@@ -70,7 +70,9 @@ export function fileRoutes(options: FileRoutesOptions): Hono<AuthorizedEnv> {
     const found = await files.find(c.req.param('file') ?? '')
     if (!found.ok) return new Refusal('StorageUnavailable')
     if (found.value === null) return new Refusal('UnknownFile')
-    const conversation = await reach(c.var.principal, found.value.conversationId, action)
+    const { conversationId } = found.value
+    if (conversationId === null) return new Refusal('UnknownFile')
+    const conversation = await reach(c.var.principal, conversationId, action)
     if (!(conversation instanceof Refusal)) return { file: found.value, conversation }
     return conversation.error === 'UnknownConversation' ? new Refusal('UnknownFile') : conversation
   }

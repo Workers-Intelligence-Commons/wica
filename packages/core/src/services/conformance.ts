@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresCallStore } from './adapters/postgres/store.ts'
 import { sqliteCallStore } from './adapters/sqlite/store.ts'
@@ -33,7 +34,8 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 }
 
 /** Runs the behavior `CallStore` promises against every adapter of the port. */
-export function callStoreConformance(databases: ConformanceDatabases): void {
+export function callStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare, { keys: { p1: 'ada', p2: 'ada' } })
   const adapters: Record<string, OpenStore> = {
     postgres: async () => {
       const { db, close } = await databases.postgres()
@@ -58,7 +60,7 @@ export function callStoreConformance(databases: ConformanceDatabases): void {
         expect(value(await store.open(again))).toEqual(first)
         expect(value(await store.get(first))).toEqual(first)
         // The same identifier from another caller is another call.
-        const other = call('c1', { caller: 'program:p1', rights: ['agents', 'skill.use'] })
+        const other = call('c1', { caller: 'program:ada:key:p1', rights: ['agents', 'skill.use'] })
         expect(value(await store.open(other))).toEqual(other)
         expect(value(await store.get({ caller: 'agent:a1', callId: 'c2' }))).toBeNull()
         await close()
@@ -127,7 +129,7 @@ export function callStoreConformance(databases: ConformanceDatabases): void {
         value(await store.open(call('waits')))
         value(await store.open(call('ended', { status: 'done', wait: null })))
         value(await store.open(call('refused', { status: 'denied', wait: null })))
-        value(await store.open(call('other', { caller: 'program:p1' })))
+        value(await store.open(call('other', { caller: 'program:ada:key:p1' })))
         expect(value(await store.pending('agent:a1')).map((it) => it.callId)).toEqual([
           'waits',
           'agreed',
@@ -138,7 +140,7 @@ export function callStoreConformance(databases: ConformanceDatabases): void {
       test('erases the calls of a caller, then those of a person, and no other', async () => {
         const { store, close } = await open()
         value(await store.open(call('c1')))
-        value(await store.open(call('c2', { caller: 'program:p1' })))
+        value(await store.open(call('c2', { caller: 'program:ada:key:p1' })))
         value(await store.open(call('c3', { person: 'bob', caller: 'agent:b1' })))
         value(await store.forgetCaller('agent:a1'))
         expect(value(await store.waiting('ada')).map((it) => it.callId)).toEqual(['c2'])

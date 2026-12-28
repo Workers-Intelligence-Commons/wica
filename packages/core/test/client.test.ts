@@ -517,6 +517,7 @@ describe('the client against a single-person instance', () => {
       spent: 0,
     })
     value(await client.setInstanceCap(null))
+    await wica.ports.auth.people.create({ id: 'olga', name: 'Olga', at: new Date() })
     value(await client.setInstanceAdmin('olga', true))
     expect(value(await client.instanceAdmins()).admins).toContain('olga')
     value(await client.setInstanceAdmin('olga', false))

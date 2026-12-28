@@ -6,10 +6,11 @@ import { fail, ok, type Result } from '../result.ts'
 import { type Member, type OrgFailure, type OrgStore, ROLES, type Role } from './port.ts'
 
 /** The organization of the rows about the instance's administrators. */
-const INSTANCE = ''
+const INSTANCE = null
 
 export type TemporaryRow = {
-  readonly organizationId: string
+  /** `null` for the administrators of the instance. */
+  readonly organizationId: string | null
   readonly personId: string
   readonly role: Role | 'administrator' | 'none'
   readonly until: Date
@@ -22,8 +23,8 @@ export type TemporaryRows = {
   /** Keeps the row, in place of one with the same organization, person and end. */
   readonly put: (row: TemporaryRow) => Promise<void>
   readonly of: (personId: string) => Promise<readonly TemporaryRow[]>
-  readonly within: (organizationId: string) => Promise<readonly TemporaryRow[]>
-  readonly end: (personId: string, organizationId?: string) => Promise<void>
+  readonly within: (organizationId: string | null) => Promise<readonly TemporaryRow[]>
+  readonly end: (personId: string, organizationId?: string | null) => Promise<void>
 }
 
 /** Whether a person lost their access, as whom an SSO or a directory cut; it throws without answer. */
@@ -51,8 +52,8 @@ function applying(
   rows: readonly TemporaryRow[],
   at: Date,
   by: 'personId' | 'organizationId' = 'personId',
-): ReadonlyMap<string, TemporaryRow> {
-  const top = new Map<string, TemporaryRow>()
+): ReadonlyMap<string | null, TemporaryRow> {
+  const top = new Map<string | null, TemporaryRow>()
   for (const row of rows) {
     const other = top.get(row[by])
     if (row.until > at && (other === undefined || other.setAt < row.setAt)) top.set(row[by], row)
@@ -85,7 +86,7 @@ const settled = ({ lasting, over }: Seats, personId: string, seated: boolean): S
   over: over.filter((row) => row.personId !== personId),
 })
 
-const last = (organizationId: string): Result<never, OrgFailure> =>
+const last = (organizationId: string | null): Result<never, OrgFailure> =>
   fail(
     organizationId === INSTANCE
       ? { _tag: 'LastAdministrator' }
@@ -101,7 +102,7 @@ export function withTemporaryRoles(
 ): OrgStore {
   /** The seats as a change about `about` sees them, who counts even when they lost their access. */
   const seatsOf = async (
-    organizationId: string,
+    organizationId: string | null,
     about: string,
   ): Promise<Result<Seats, OrgFailure>> => {
     const all = await allSeatsOf(organizationId)
@@ -116,7 +117,7 @@ export function withTemporaryRoles(
       over: over.filter((row) => !cut.has(row.personId)),
     })
   }
-  const allSeatsOf = async (organizationId: string): Promise<Result<Seats, OrgFailure>> => {
+  const allSeatsOf = async (organizationId: string | null): Promise<Result<Seats, OrgFailure>> => {
     const over = await rows.within(organizationId)
     if (organizationId === INSTANCE) {
       const admins = await store.instanceAdmins()
@@ -133,7 +134,7 @@ export function withTemporaryRoles(
    * and the one that finds the seat empty then takes itself back.
    */
   const keeping = async (
-    organizationId: string,
+    organizationId: string | null,
     personId: string,
     after: (before: Seats) => Seats,
     make: () => Promise<Result<void, OrgFailure>>,
@@ -152,7 +153,7 @@ export function withTemporaryRoles(
 
   /** Changes the lasting role of `personId` with `make`, and ends the temporary ones over it. */
   const lastingly = async (
-    organizationId: string,
+    organizationId: string | null,
     personId: string,
     holds: boolean,
     make: () => Promise<Result<void, OrgFailure>>,
@@ -177,9 +178,10 @@ export function withTemporaryRoles(
   }
 
   const lastingRole = async (
-    organizationId: string,
+    organizationId: string | null,
     personId: string,
   ): Promise<Result<Role | null, OrgFailure>> => {
+    if (organizationId === INSTANCE) return ok(null)
     const members = await store.members(organizationId)
     if (!members.ok) return members
     return ok(members.value.find((member) => member.personId === personId)?.role ?? null)
@@ -238,14 +240,14 @@ export function withTemporaryRoles(
         const viewer = await store.viewer(personId)
         if (!viewer.ok) return viewer
         const over = (await rows.of(personId)).map((row) => row.organizationId)
-        const needed: string[] = []
+        const needed: (string | null)[] = []
         for (const id of new Set([...viewer.value.organizations.keys(), ...over, INSTANCE])) {
           const seats = await seatsOf(id, personId)
           if (!seats.ok) return seats
           if (vacated(seats.value, settled(seats.value, personId, false), now())) needed.push(id)
         }
         return ok({
-          organizations: needed.filter((id) => id !== INSTANCE).toSorted(),
+          organizations: needed.filter((id): id is string => id !== INSTANCE).toSorted(),
           instance: needed.includes(INSTANCE),
         })
       }),

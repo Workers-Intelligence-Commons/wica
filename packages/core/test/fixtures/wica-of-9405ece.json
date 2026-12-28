@@ -1,0 +1,1888 @@
+{
+  "agent_checks": [
+    {
+      "agent_id": "acmes-agent",
+      "id": "ck1",
+      "note": "Watch",
+      "script": "return null",
+      "every_ms": 60000,
+      "next_at": 1807409942679,
+      "trust": "waiting",
+      "remembered": null,
+      "failures": 0,
+      "last": null,
+      "run": null,
+      "version": 1,
+      "created_at": 1798409942679,
+      "cancelled_at": null
+    }
+  ],
+  "agent_embeddings": [
+    {
+      "conversation_id": "acmes-agent",
+      "item_id": "i1",
+      "vector": "[1]",
+      "source": "m"
+    }
+  ],
+  "agent_held_notifications": [
+    {
+      "id": "n1",
+      "person_id": "ada",
+      "agent_id": "acmes-agent",
+      "title": "Hi",
+      "text": "Text",
+      "urgency": "normal",
+      "until": 1798409942679,
+      "about": "{}",
+      "who": "who",
+      "path": "/",
+      "sent_at": null
+    }
+  ],
+  "agent_journals": [
+    {
+      "conversation_id": "acmes-agent",
+      "last_id": "i1",
+      "count": 1
+    },
+    {
+      "conversation_id": "acmes-agent~1",
+      "last_id": "i1",
+      "count": 1
+    }
+  ],
+  "agent_person_settings": [
+    {
+      "person_id": "ada",
+      "notifications": null,
+      "rules": "[{\"tool\":\"connector_mine_search\",\"answer\":\"allow\",\"onlyAgents\":true},{\"tool\":\"connector_shown_*\",\"answer\":\"deny\",\"reason\":\"No.\"},{\"tool\":\"send_message\",\"answer\":\"allow\",\"program\":\"key:k1\"},{\"tool\":\"machine_mine_*\",\"answer\":\"pending\"},{\"tool\":\"rename_agent\",\"answer\":\"allow\",\"until\":\"2099-01-01T00:00:00.000Z\"}]"
+    }
+  ],
+  "agent_queue": [
+    {
+      "agent_id": "acmes-agent",
+      "seq": 1,
+      "key": "q",
+      "wake": "{\"kind\":\"message\"}",
+      "queued_at": 1798409942679
+    }
+  ],
+  "agent_timers": [
+    {
+      "agent_id": "acmes-agent",
+      "id": "t1",
+      "set_by": "agent",
+      "note": "Look",
+      "next_at": 1807409942679,
+      "every_ms": null,
+      "moved_from": null,
+      "cancelled_at": null
+    }
+  ],
+  "api_keys": [
+    {
+      "id": "k1",
+      "person_id": "ada",
+      "token_hash": "h1",
+      "name": "Script",
+      "rights": "agents",
+      "created_at": 1798409942679,
+      "revoked_at": null,
+      "expires_at": null
+    },
+    {
+      "id": "k2",
+      "person_id": "bob",
+      "token_hash": "h2",
+      "name": "Old",
+      "rights": "wica",
+      "created_at": 1798409942679,
+      "revoked_at": 1798409942679,
+      "expires_at": null
+    }
+  ],
+  "connector_accounts": [
+    {
+      "id": "account-mine-one",
+      "connector_id": "connector-mine",
+      "label": "one",
+      "auth": "key",
+      "status": "ready",
+      "client_token_url": null,
+      "client_id": null,
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "account-mine-two",
+      "connector_id": "connector-mine",
+      "label": "two",
+      "auth": "key",
+      "status": "ready",
+      "client_token_url": null,
+      "client_id": null,
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "account-shown-one",
+      "connector_id": "connector-shown",
+      "label": "one",
+      "auth": "key",
+      "status": "ready",
+      "client_token_url": null,
+      "client_id": null,
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "account-shown-two",
+      "connector_id": "connector-shown",
+      "label": "two",
+      "auth": "key",
+      "status": "ready",
+      "client_token_url": null,
+      "client_id": null,
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "account-everyones-one",
+      "connector_id": "connector-everyones",
+      "label": "one",
+      "auth": "key",
+      "status": "ready",
+      "client_token_url": null,
+      "client_id": null,
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "account-everyones-two",
+      "connector_id": "connector-everyones",
+      "label": "two",
+      "auth": "key",
+      "status": "ready",
+      "client_token_url": null,
+      "client_id": null,
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "account-acmes-one",
+      "connector_id": "connector-acmes",
+      "label": "one",
+      "auth": "key",
+      "status": "ready",
+      "client_token_url": null,
+      "client_id": null,
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "account-acmes-two",
+      "connector_id": "connector-acmes",
+      "label": "two",
+      "auth": "key",
+      "status": "ready",
+      "client_token_url": null,
+      "client_id": null,
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "account-wicas-one",
+      "connector_id": "connector-wicas",
+      "label": "one",
+      "auth": "key",
+      "status": "ready",
+      "client_token_url": null,
+      "client_id": null,
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "account-wicas-two",
+      "connector_id": "connector-wicas",
+      "label": "two",
+      "auth": "key",
+      "status": "ready",
+      "client_token_url": null,
+      "client_id": null,
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    }
+  ],
+  "connector_sign_ins": [
+    {
+      "state": "cs",
+      "connector_id": "connector-mine",
+      "account_id": "account-mine-one",
+      "person_id": "ada",
+      "verifier": "v",
+      "redirect_url": "r",
+      "server_url": "s",
+      "client_id": "c",
+      "discovery": "{}",
+      "created_at": 1798409942679,
+      "expires_at": 1798409942679
+    }
+  ],
+  "connectors": [
+    {
+      "id": "connector-mine",
+      "name": "mine",
+      "url": "https://example.com/mcp",
+      "owner_key": "person:ada",
+      "visibility_key": "private",
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803,
+      "catalog_id": null,
+      "machine_id": null
+    },
+    {
+      "id": "connector-shown",
+      "name": "shown",
+      "url": "https://example.com/mcp",
+      "owner_key": "person:ada",
+      "visibility_key": "organization:acme",
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803,
+      "catalog_id": null,
+      "machine_id": null
+    },
+    {
+      "id": "connector-everyones",
+      "name": "everyones",
+      "url": "https://example.com/mcp",
+      "owner_key": "person:ada",
+      "visibility_key": "instance",
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803,
+      "catalog_id": null,
+      "machine_id": null
+    },
+    {
+      "id": "connector-acmes",
+      "name": "acmes",
+      "url": "https://example.com/mcp",
+      "owner_key": "organization:acme",
+      "visibility_key": "organization:acme",
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803,
+      "catalog_id": null,
+      "machine_id": null
+    },
+    {
+      "id": "connector-wicas",
+      "name": "wicas",
+      "url": "https://example.com/mcp",
+      "owner_key": "instance",
+      "visibility_key": "instance",
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803,
+      "catalog_id": null,
+      "machine_id": null
+    }
+  ],
+  "consent_events": [
+    {
+      "id": 1,
+      "person_id": "ada",
+      "consent_id": "terms",
+      "version": "1",
+      "at": 1798409942679
+    }
+  ],
+  "conversations": [
+    {
+      "id": "adas-agent",
+      "owner": "ada",
+      "organization_id": null,
+      "agent": "agent",
+      "parent_id": null,
+      "title": "Vie perso",
+      "instructions": "",
+      "model": null,
+      "tool_mode": "fixed",
+      "stopped": 0,
+      "webhook_token": null,
+      "created_at": 1798449054798,
+      "memory": "",
+      "queue_seq": 0,
+      "claim_holder": null,
+      "claim_until": null,
+      "stop_requested": 0,
+      "deleted_at": null,
+      "rewrites": 0,
+      "connectors": "[\"connector-mine\",\"connector-shown\",\"connector-everyones\",\"connector-acmes\",\"connector-wicas\"]",
+      "tools_changed": 1,
+      "machines": null,
+      "skills": null,
+      "models": null,
+      "rules": null,
+      "temporary_grants": null,
+      "stop_by": null,
+      "branch": 0,
+      "branches": null,
+      "earlier": null,
+      "place": null,
+      "folder": null,
+      "favorite": 0,
+      "hidden": 0,
+      "reasoning": null
+    },
+    {
+      "id": "papers-agent",
+      "owner": "ada",
+      "organization_id": null,
+      "agent": "agent",
+      "parent_id": null,
+      "title": "Papers",
+      "instructions": "",
+      "model": null,
+      "tool_mode": "fixed",
+      "stopped": 0,
+      "webhook_token": null,
+      "created_at": 1798449054802,
+      "memory": "",
+      "queue_seq": 0,
+      "claim_holder": null,
+      "claim_until": null,
+      "stop_requested": 0,
+      "deleted_at": null,
+      "rewrites": 0,
+      "connectors": "[]",
+      "tools_changed": 0,
+      "machines": null,
+      "skills": null,
+      "models": null,
+      "rules": null,
+      "temporary_grants": null,
+      "stop_by": null,
+      "branch": 0,
+      "branches": null,
+      "earlier": null,
+      "place": null,
+      "folder": null,
+      "favorite": 0,
+      "hidden": 0,
+      "reasoning": null
+    },
+    {
+      "id": "quick-guest",
+      "owner": "guest:g1",
+      "organization_id": null,
+      "agent": null,
+      "parent_id": null,
+      "title": "quick-guest",
+      "instructions": "",
+      "model": null,
+      "tool_mode": "fixed",
+      "stopped": 0,
+      "webhook_token": null,
+      "created_at": 1798409942679,
+      "memory": "",
+      "queue_seq": 0,
+      "claim_holder": null,
+      "claim_until": null,
+      "stop_requested": 0,
+      "deleted_at": null,
+      "rewrites": 0,
+      "connectors": null,
+      "tools_changed": 0,
+      "machines": null,
+      "skills": null,
+      "models": null,
+      "rules": null,
+      "temporary_grants": null,
+      "stop_by": null,
+      "branch": 0,
+      "branches": null,
+      "earlier": null,
+      "place": null,
+      "folder": null,
+      "favorite": 0,
+      "hidden": 0,
+      "reasoning": null
+    },
+    {
+      "id": "acmes-agent",
+      "owner": "ada",
+      "organization_id": "acme",
+      "agent": "agent",
+      "parent_id": "adas-agent",
+      "title": "acmes-agent",
+      "instructions": "",
+      "model": null,
+      "tool_mode": "fixed",
+      "stopped": 0,
+      "webhook_token": null,
+      "created_at": 1798409942679,
+      "memory": "",
+      "queue_seq": 0,
+      "claim_holder": null,
+      "claim_until": null,
+      "stop_requested": 0,
+      "deleted_at": null,
+      "rewrites": 0,
+      "connectors": "[\"connector-acmes\"]",
+      "tools_changed": 0,
+      "machines": "[\"machine-shown\",\"endpoint-mine\"]",
+      "skills": "[\"skill-mine\"]",
+      "models": "[\"anthropic\",\"server-mine\"]",
+      "rules": "[{\"tool\":\"connector_mine_*\",\"answer\":\"allow\"},{\"tool\":\"machine_mine_run\",\"answer\":\"deny\",\"reason\":\"No.\"},{\"tool\":\"*\",\"answer\":\"pending\"}]",
+      "temporary_grants": "[{\"kind\":\"connector\",\"id\":\"connector-mine\",\"given\":true,\"until\":\"2099-01-01T00:00:00.000Z\"},{\"kind\":\"connector\",\"id\":\"connector-acmes\",\"given\":false,\"until\":\"2099-01-01T00:00:00.000Z\"}]",
+      "stop_by": null,
+      "branch": 0,
+      "branches": null,
+      "earlier": null,
+      "place": null,
+      "folder": null,
+      "favorite": 0,
+      "hidden": 0,
+      "reasoning": null
+    },
+    {
+      "id": "nothing-agent",
+      "owner": "ada",
+      "organization_id": null,
+      "agent": "agent",
+      "parent_id": null,
+      "title": "nothing-agent",
+      "instructions": "",
+      "model": null,
+      "tool_mode": "fixed",
+      "stopped": 0,
+      "webhook_token": null,
+      "created_at": 1798409942679,
+      "memory": "",
+      "queue_seq": 0,
+      "claim_holder": null,
+      "claim_until": null,
+      "stop_requested": 0,
+      "deleted_at": null,
+      "rewrites": 0,
+      "connectors": "[]",
+      "tools_changed": 0,
+      "machines": "[]",
+      "skills": "[]",
+      "models": "[]",
+      "rules": null,
+      "temporary_grants": null,
+      "stop_by": null,
+      "branch": 0,
+      "branches": null,
+      "earlier": null,
+      "place": null,
+      "folder": null,
+      "favorite": 0,
+      "hidden": 0,
+      "reasoning": null
+    },
+    {
+      "id": "bobs-agent",
+      "owner": "bob",
+      "organization_id": "acme",
+      "agent": "agent",
+      "parent_id": null,
+      "title": "bobs-agent",
+      "instructions": "",
+      "model": null,
+      "tool_mode": "fixed",
+      "stopped": 0,
+      "webhook_token": null,
+      "created_at": 1798409942679,
+      "memory": "",
+      "queue_seq": 0,
+      "claim_holder": null,
+      "claim_until": null,
+      "stop_requested": 0,
+      "deleted_at": null,
+      "rewrites": 0,
+      "connectors": null,
+      "tools_changed": 0,
+      "machines": null,
+      "skills": null,
+      "models": null,
+      "rules": "[{\"tool\":\"*\",\"answer\":\"allow\"}]",
+      "temporary_grants": null,
+      "stop_by": null,
+      "branch": 0,
+      "branches": null,
+      "earlier": null,
+      "place": null,
+      "folder": null,
+      "favorite": 0,
+      "hidden": 0,
+      "reasoning": null
+    },
+    {
+      "id": "channel",
+      "owner": "ada",
+      "organization_id": null,
+      "agent": "channel",
+      "parent_id": null,
+      "title": "channel",
+      "instructions": "",
+      "model": null,
+      "tool_mode": "fixed",
+      "stopped": 0,
+      "webhook_token": null,
+      "created_at": 1798409942679,
+      "memory": "",
+      "queue_seq": 0,
+      "claim_holder": null,
+      "claim_until": null,
+      "stop_requested": 0,
+      "deleted_at": null,
+      "rewrites": 0,
+      "connectors": null,
+      "tools_changed": 0,
+      "machines": null,
+      "skills": null,
+      "models": null,
+      "rules": null,
+      "temporary_grants": null,
+      "stop_by": null,
+      "branch": 0,
+      "branches": null,
+      "earlier": null,
+      "place": "{\"kind\":\"channel\",\"members\":[\"acmes-agent\"]}",
+      "folder": null,
+      "favorite": 0,
+      "hidden": 0,
+      "reasoning": null
+    },
+    {
+      "id": "channel:acmes-agent",
+      "owner": "ada",
+      "organization_id": null,
+      "agent": "seat",
+      "parent_id": null,
+      "title": "channel:acmes-agent",
+      "instructions": "",
+      "model": null,
+      "tool_mode": "fixed",
+      "stopped": 0,
+      "webhook_token": null,
+      "created_at": 1798409942679,
+      "memory": "",
+      "queue_seq": 0,
+      "claim_holder": null,
+      "claim_until": null,
+      "stop_requested": 0,
+      "deleted_at": null,
+      "rewrites": 0,
+      "connectors": null,
+      "tools_changed": 0,
+      "machines": null,
+      "skills": null,
+      "models": null,
+      "rules": null,
+      "temporary_grants": null,
+      "stop_by": null,
+      "branch": 0,
+      "branches": null,
+      "earlier": null,
+      "place": "{\"kind\":\"seat\",\"channel\":\"channel\",\"agent\":\"acmes-agent\"}",
+      "folder": null,
+      "favorite": 0,
+      "hidden": 0,
+      "reasoning": null
+    },
+    {
+      "id": "binned",
+      "owner": "ada",
+      "organization_id": null,
+      "agent": "agent",
+      "parent_id": null,
+      "title": "binned",
+      "instructions": "",
+      "model": null,
+      "tool_mode": "fixed",
+      "stopped": 0,
+      "webhook_token": null,
+      "created_at": 1798409942679,
+      "memory": "",
+      "queue_seq": 0,
+      "claim_holder": null,
+      "claim_until": null,
+      "stop_requested": 0,
+      "deleted_at": 1798409942679,
+      "rewrites": 0,
+      "connectors": null,
+      "tools_changed": 0,
+      "machines": null,
+      "skills": null,
+      "models": null,
+      "rules": null,
+      "temporary_grants": null,
+      "stop_by": null,
+      "branch": 0,
+      "branches": null,
+      "earlier": null,
+      "place": null,
+      "folder": null,
+      "favorite": 0,
+      "hidden": 0,
+      "reasoning": null
+    }
+  ],
+  "directory_group_members": [
+    {
+      "group_id": "dg",
+      "person_id": "dee"
+    }
+  ],
+  "directory_groups": [
+    {
+      "id": "dg",
+      "name": "Team"
+    }
+  ],
+  "earlier_programs": [
+    {
+      "person_id": "ada",
+      "program": "key:k1",
+      "name": "Earlier",
+      "rights": "agents"
+    }
+  ],
+  "files": [
+    {
+      "id": "f1",
+      "person": "ada",
+      "conversation_id": "acmes-agent",
+      "origin": "call",
+      "name": "a.txt",
+      "media_type": "text/plain",
+      "size": 3,
+      "state": "kept",
+      "created_at": 1798409942679,
+      "place": "here",
+      "copy": null
+    },
+    {
+      "id": "f2",
+      "person": "guest:g1",
+      "conversation_id": "quick-guest",
+      "origin": "person",
+      "name": "g.txt",
+      "media_type": "text/plain",
+      "size": 3,
+      "state": "kept",
+      "created_at": 1798409942679,
+      "place": "here",
+      "copy": null
+    }
+  ],
+  "guest_counts": [
+    {
+      "key": "guest:g1",
+      "day": "2026-12-27",
+      "count": 2
+    }
+  ],
+  "guests": [
+    {
+      "id": "g1",
+      "secret_hash": "gh",
+      "created_at": 1798409942679,
+      "active_at": 1798409942679
+    }
+  ],
+  "health_probes": [
+    {
+      "id": "hp",
+      "checked_at": 1798409942679,
+      "count": 1
+    }
+  ],
+  "identities": [
+    {
+      "provider": "google",
+      "subject": "s",
+      "person_id": "ada",
+      "linked_at": 1798449054803,
+      "ask_again_at": null
+    },
+    {
+      "provider": "github",
+      "subject": "s",
+      "person_id": "ada",
+      "linked_at": 1798449054803,
+      "ask_again_at": null
+    }
+  ],
+  "instance_admins": [
+    {
+      "person_id": "ada"
+    }
+  ],
+  "instance_settings": [
+    {
+      "name": "mode",
+      "value": "\"open\"",
+      "changed_at": 1798409942679
+    }
+  ],
+  "machine_background_calls": [
+    {
+      "conversation_id": "acmes-agent",
+      "call_id": "bc",
+      "owner": "ada",
+      "tool": "machine_mine_run",
+      "input": "{}",
+      "deadline": 1798409942679,
+      "created_at": 1798409942679,
+      "sent_at": null,
+      "holder": null,
+      "held_until": null
+    }
+  ],
+  "machine_endpoints": [
+    {
+      "id": "endpoint-mine",
+      "owner": "ada",
+      "name": "notes",
+      "url": "http://127.0.0.1:1/mcp",
+      "created_at": 1798449054803
+    }
+  ],
+  "machine_local_servers": [
+    {
+      "owner": "ada",
+      "name": "files",
+      "command": "true",
+      "args": "[]"
+    }
+  ],
+  "machine_pairings": [
+    {
+      "id": "mp",
+      "code": "AAAA",
+      "secret_hash": "x",
+      "name": "mine",
+      "suite": "ed25519",
+      "public_key": "key",
+      "description": null,
+      "callback": null,
+      "created_at": 1798409942679,
+      "expires_at": 1798409942679,
+      "machine_id": "machine-mine"
+    },
+    {
+      "id": "mp2",
+      "code": "BBBB",
+      "secret_hash": "x",
+      "name": "new",
+      "suite": "ed25519",
+      "public_key": "key",
+      "description": null,
+      "callback": null,
+      "created_at": 1798409942679,
+      "expires_at": 1798409942679,
+      "machine_id": null
+    }
+  ],
+  "machine_tasks": [
+    {
+      "machine_id": "machine-mine",
+      "task_id": "task",
+      "conversation_id": "acmes-agent",
+      "boot_id": "b",
+      "created_at": 1798409942679
+    }
+  ],
+  "machines": [
+    {
+      "id": "machine-mine",
+      "owner": "ada",
+      "name": "mine",
+      "suite": "ed25519",
+      "public_key": "key",
+      "description": null,
+      "created_at": 1,
+      "last_seen_at": null,
+      "boot_id": null,
+      "visibility": "private"
+    },
+    {
+      "id": "machine-shown",
+      "owner": "ada",
+      "name": "shown",
+      "suite": "ed25519",
+      "public_key": "key",
+      "description": null,
+      "created_at": 1,
+      "last_seen_at": null,
+      "boot_id": null,
+      "visibility": "organization:acme"
+    },
+    {
+      "id": "machine-everyones",
+      "owner": "ada",
+      "name": "everyones",
+      "suite": "ed25519",
+      "public_key": "key",
+      "description": null,
+      "created_at": 1,
+      "last_seen_at": null,
+      "boot_id": null,
+      "visibility": "instance"
+    }
+  ],
+  "memberships": [
+    {
+      "organization_id": "acme",
+      "person_id": "ada",
+      "role": "owner"
+    },
+    {
+      "organization_id": "acme",
+      "person_id": "bob",
+      "role": "member"
+    },
+    {
+      "organization_id": "acme",
+      "person_id": "cy",
+      "role": "admin"
+    },
+    {
+      "organization_id": "acme",
+      "person_id": "dee",
+      "role": "viewer"
+    },
+    {
+      "organization_id": "other",
+      "person_id": "cy",
+      "role": "owner"
+    }
+  ],
+  "model_defaults": [
+    {
+      "owner_key": "person:ada",
+      "model": "anthropic/x",
+      "reasoning": null
+    },
+    {
+      "owner_key": "organization:acme",
+      "model": "anthropic/x",
+      "reasoning": null
+    },
+    {
+      "owner_key": "instance",
+      "model": "anthropic/x",
+      "reasoning": null
+    }
+  ],
+  "model_installation": [
+    {
+      "key": "installation",
+      "id": "inst"
+    }
+  ],
+  "model_servers": [
+    {
+      "id": "server-mine",
+      "owner_key": "person:ada",
+      "name": "mine",
+      "base_url": "http://127.0.0.1:1/v1",
+      "api": "chat-completions",
+      "machine_id": null,
+      "created_at": 1798449054803
+    },
+    {
+      "id": "server-shown",
+      "owner_key": "person:ada",
+      "name": "shown",
+      "base_url": "http://127.0.0.1:1/v1",
+      "api": "chat-completions",
+      "machine_id": null,
+      "created_at": 1798449054803
+    },
+    {
+      "id": "server-everyones",
+      "owner_key": "person:ada",
+      "name": "everyones",
+      "base_url": "http://127.0.0.1:1/v1",
+      "api": "chat-completions",
+      "machine_id": null,
+      "created_at": 1798449054803
+    },
+    {
+      "id": "server-acmes",
+      "owner_key": "organization:acme",
+      "name": "acmes",
+      "base_url": "http://127.0.0.1:1/v1",
+      "api": "chat-completions",
+      "machine_id": null,
+      "created_at": 1798449054803
+    },
+    {
+      "id": "server-wicas",
+      "owner_key": "instance",
+      "name": "wicas",
+      "base_url": "http://127.0.0.1:1/v1",
+      "api": "chat-completions",
+      "machine_id": null,
+      "created_at": 1798449054803
+    }
+  ],
+  "model_sign_ins": [
+    {
+      "id": "ms",
+      "owner_key": "person:ada",
+      "provider": "openai",
+      "person_id": "ada",
+      "waiting": 1,
+      "answer": null,
+      "created_at": 1798409942679,
+      "expires_at": 1798409942679,
+      "ended": null
+    }
+  ],
+  "model_warnings": [
+    {
+      "owner_key": "person:ada",
+      "provider": "openai",
+      "warned_at": 1798409942679
+    },
+    {
+      "owner_key": "organization:acme",
+      "provider": "openai",
+      "warned_at": 1798409942679
+    },
+    {
+      "owner_key": "instance",
+      "provider": "openai",
+      "warned_at": 1798409942679
+    }
+  ],
+  "note_reads": [
+    {
+      "reader": "acmes-agent",
+      "root_key": "agent:acmes-agent",
+      "path": "a.md",
+      "version": 1
+    },
+    {
+      "reader": "acmes-agent",
+      "root_key": "person:ada",
+      "path": "a.md",
+      "version": 1
+    },
+    {
+      "reader": "acmes-agent",
+      "root_key": "organization:acme",
+      "path": "a.md",
+      "version": 1
+    },
+    {
+      "reader": "acmes-agent",
+      "root_key": "instance",
+      "path": "a.md",
+      "version": 1
+    }
+  ],
+  "notes": [
+    {
+      "root_key": "agent:acmes-agent",
+      "path": "a.md",
+      "text": "agent:acmes-agent",
+      "links": "[]",
+      "version": 1,
+      "updated_at": 1798409942679
+    },
+    {
+      "root_key": "person:ada",
+      "path": "a.md",
+      "text": "person:ada",
+      "links": "[]",
+      "version": 1,
+      "updated_at": 1798409942679
+    },
+    {
+      "root_key": "organization:acme",
+      "path": "a.md",
+      "text": "organization:acme",
+      "links": "[]",
+      "version": 1,
+      "updated_at": 1798409942679
+    },
+    {
+      "root_key": "instance",
+      "path": "a.md",
+      "text": "instance",
+      "links": "[]",
+      "version": 1,
+      "updated_at": 1798409942679
+    }
+  ],
+  "oauth_authorizations": [
+    {
+      "id": "oa1",
+      "client_id": "c1",
+      "redirect_uri": "http://127.0.0.1/cb",
+      "code_challenge": "cc",
+      "rights": "agents",
+      "state": null,
+      "person_id": "ada",
+      "code_hash": "ch",
+      "expires_at": 1798409942679
+    }
+  ],
+  "oauth_clients": [
+    {
+      "id": "c1",
+      "name": "Editor",
+      "redirect_uris": "[\"http://127.0.0.1/cb\"]",
+      "secret_hash": null,
+      "created_at": 1798409942679
+    }
+  ],
+  "oauth_tokens": [
+    {
+      "token_hash": "th",
+      "family": "f",
+      "kind": "refresh",
+      "client_id": "c1",
+      "person_id": "ada",
+      "rights": "agents",
+      "expires_at": 1798409942679,
+      "used_at": null
+    }
+  ],
+  "organizations": [
+    {
+      "id": "acme",
+      "name": "Acme",
+      "created_at": 1798449054794
+    },
+    {
+      "id": "other",
+      "name": "Other",
+      "created_at": 1798409942679
+    }
+  ],
+  "passkeys": [
+    {
+      "id": "pk1",
+      "person_id": "ada",
+      "name": "Phone",
+      "public_key": "pk",
+      "counter": 1,
+      "transports": "[]",
+      "verified": 1,
+      "created_at": 1798409942679,
+      "used_at": null
+    }
+  ],
+  "passwords": [
+    {
+      "person_id": "bob",
+      "address": "bob@example.org",
+      "hash": "h",
+      "changed_at": 1798409942679
+    }
+  ],
+  "people": [
+    {
+      "id": "ada",
+      "name": "ada",
+      "created_at": 1798449054790,
+      "deactivated_at": null,
+      "setup_ended_at": null,
+      "theme": null,
+      "email": null,
+      "deactivated_by": null
+    },
+    {
+      "id": "bob",
+      "name": "bob",
+      "created_at": 1798449054792,
+      "deactivated_at": null,
+      "setup_ended_at": null,
+      "theme": null,
+      "email": null,
+      "deactivated_by": null
+    },
+    {
+      "id": "cy",
+      "name": "Cy",
+      "created_at": 1798409942679,
+      "deactivated_at": null,
+      "setup_ended_at": null,
+      "theme": null,
+      "email": null,
+      "deactivated_by": null
+    },
+    {
+      "id": "dee",
+      "name": "Dee",
+      "created_at": 1798409942679,
+      "deactivated_at": null,
+      "setup_ended_at": null,
+      "theme": null,
+      "email": null,
+      "deactivated_by": null
+    }
+  ],
+  "permission_rules": [
+    {
+      "level": "instance",
+      "rules": "[{\"tool\":\"machine_*\",\"answer\":\"pending\"}]",
+      "updated_at": 1798409942679
+    },
+    {
+      "level": "organization:acme",
+      "rules": "[{\"tool\":\"connector_shown_*\",\"answer\":\"deny\",\"reason\":\"No.\"},{\"tool\":\"connector_*\",\"answer\":\"allow\"}]",
+      "updated_at": 1798409942679
+    }
+  ],
+  "quota_caps": [
+    {
+      "node": "/",
+      "kind": "amount",
+      "value": 5
+    },
+    {
+      "node": "/organization:acme",
+      "kind": "amount",
+      "value": 5
+    },
+    {
+      "node": "/organization:acme/person:bob",
+      "kind": "amount",
+      "value": 5
+    },
+    {
+      "node": "/organization:acme/person:ada/agent:acmes-agent",
+      "kind": "amount",
+      "value": 5
+    },
+    {
+      "node": "/person:ada",
+      "kind": "amount",
+      "value": 5
+    },
+    {
+      "node": "/person:ada/agent:adas-agent",
+      "kind": "amount",
+      "value": 5
+    },
+    {
+      "node": "/person:guest:g1",
+      "kind": "amount",
+      "value": 5
+    }
+  ],
+  "quota_usage": [
+    {
+      "node": "/",
+      "period_start": 1798409942679,
+      "amount": 1.5
+    },
+    {
+      "node": "/organization:acme",
+      "period_start": 1798409942679,
+      "amount": 1.5
+    },
+    {
+      "node": "/organization:acme/person:bob",
+      "period_start": 1798409942679,
+      "amount": 1.5
+    },
+    {
+      "node": "/organization:acme/person:ada/agent:acmes-agent",
+      "period_start": 1798409942679,
+      "amount": 1.5
+    },
+    {
+      "node": "/person:ada",
+      "period_start": 1798409942679,
+      "amount": 1.5
+    },
+    {
+      "node": "/person:ada/agent:adas-agent",
+      "period_start": 1798409942679,
+      "amount": 1.5
+    },
+    {
+      "node": "/person:guest:g1",
+      "period_start": 1798409942679,
+      "amount": 1.5
+    }
+  ],
+  "quota_wake_limits": [
+    {
+      "node": "/person:ada/agent:adas-agent",
+      "daily": 7
+    }
+  ],
+  "quota_wakes": [
+    {
+      "node": "/person:ada/agent:adas-agent",
+      "day": 1798409942679,
+      "count": 3
+    }
+  ],
+  "scim_users": [
+    {
+      "person_id": "dee",
+      "user_name": "dee",
+      "external_id": "e1"
+    }
+  ],
+  "secrets": [
+    {
+      "id": "[\"person\",\"ada\",\"connector:account-mine-one\"]",
+      "owner_kind": "person",
+      "owner_id": "ada",
+      "name": "connector:account-mine-one",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"person\",\"ada\",\"connector:account-mine-two\"]",
+      "owner_kind": "person",
+      "owner_id": "ada",
+      "name": "connector:account-mine-two",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"person\",\"ada\",\"model:server-mine\"]",
+      "owner_kind": "person",
+      "owner_id": "ada",
+      "name": "model:server-mine",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"person\",\"ada\",\"model:anthropic\"]",
+      "owner_kind": "person",
+      "owner_id": "ada",
+      "name": "model:anthropic",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 3,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"person\",\"ada\",\"connector:account-shown-one\"]",
+      "owner_kind": "person",
+      "owner_id": "ada",
+      "name": "connector:account-shown-one",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"person\",\"ada\",\"connector:account-shown-two\"]",
+      "owner_kind": "person",
+      "owner_id": "ada",
+      "name": "connector:account-shown-two",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"person\",\"ada\",\"model:server-shown\"]",
+      "owner_kind": "person",
+      "owner_id": "ada",
+      "name": "model:server-shown",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"person\",\"ada\",\"connector:account-everyones-one\"]",
+      "owner_kind": "person",
+      "owner_id": "ada",
+      "name": "connector:account-everyones-one",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"person\",\"ada\",\"connector:account-everyones-two\"]",
+      "owner_kind": "person",
+      "owner_id": "ada",
+      "name": "connector:account-everyones-two",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"person\",\"ada\",\"model:server-everyones\"]",
+      "owner_kind": "person",
+      "owner_id": "ada",
+      "name": "model:server-everyones",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"organization\",\"acme\",\"connector:account-acmes-one\"]",
+      "owner_kind": "organization",
+      "owner_id": "acme",
+      "name": "connector:account-acmes-one",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"organization\",\"acme\",\"connector:account-acmes-two\"]",
+      "owner_kind": "organization",
+      "owner_id": "acme",
+      "name": "connector:account-acmes-two",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"organization\",\"acme\",\"model:server-acmes\"]",
+      "owner_kind": "organization",
+      "owner_id": "acme",
+      "name": "model:server-acmes",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"organization\",\"acme\",\"model:anthropic\"]",
+      "owner_kind": "organization",
+      "owner_id": "acme",
+      "name": "model:anthropic",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"instance\",null,\"connector:account-wicas-one\"]",
+      "owner_kind": "instance",
+      "owner_id": null,
+      "name": "connector:account-wicas-one",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"instance\",null,\"connector:account-wicas-two\"]",
+      "owner_kind": "instance",
+      "owner_id": null,
+      "name": "connector:account-wicas-two",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"instance\",null,\"model:server-wicas\"]",
+      "owner_kind": "instance",
+      "owner_id": null,
+      "name": "model:server-wicas",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "[\"instance\",null,\"model:anthropic\"]",
+      "owner_kind": "instance",
+      "owner_id": null,
+      "name": "model:anthropic",
+      "kind": "key",
+      "nonce": "n",
+      "ciphertext": "c",
+      "wrapped_key": "w",
+      "master_key_id": "k",
+      "version": 1,
+      "refresh_claim": null,
+      "refresh_claimed_until": null,
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    }
+  ],
+  "seen_marks": [
+    {
+      "person_id": "ada",
+      "journal": "adas-agent",
+      "up_to": 0,
+      "alone": "[]"
+    },
+    {
+      "person_id": "ada",
+      "journal": "papers-agent",
+      "up_to": 0,
+      "alone": "[]"
+    },
+    {
+      "person_id": "ada",
+      "journal": "acmes-agent",
+      "up_to": 3,
+      "alone": "[5]"
+    }
+  ],
+  "service_calls": [
+    {
+      "caller": "agent:acmes-agent",
+      "call_id": "sc1",
+      "person": "ada",
+      "service": "rename_agent",
+      "input": "{}",
+      "status": "waiting",
+      "wait": "{\"for\":\"agreement\"}",
+      "state": null,
+      "reason": null,
+      "result": null,
+      "created_at": 1798409942679,
+      "updated_at": 1798409942679,
+      "rights": null,
+      "joint": 0
+    },
+    {
+      "caller": "program:ada:key:k1",
+      "call_id": "sc2",
+      "person": "ada",
+      "service": "rename_agent",
+      "input": "{}",
+      "status": "waiting",
+      "wait": "{\"for\":\"agreement\"}",
+      "state": null,
+      "reason": null,
+      "result": null,
+      "created_at": 1798409942679,
+      "updated_at": 1798409942679,
+      "rights": null,
+      "joint": 0
+    },
+    {
+      "caller": "program:ada:client:c1",
+      "call_id": "sc3",
+      "person": "ada",
+      "service": "rename_agent",
+      "input": "{}",
+      "status": "waiting",
+      "wait": "{\"for\":\"agreement\"}",
+      "state": null,
+      "reason": null,
+      "result": null,
+      "created_at": 1798409942679,
+      "updated_at": 1798409942679,
+      "rights": null,
+      "joint": 0
+    }
+  ],
+  "sessions": [
+    {
+      "token_hash": "s1",
+      "person_id": "ada",
+      "signed_in_at": 1798409942679,
+      "expires_at": 1798409942679,
+      "passkey_id": "pk1"
+    }
+  ],
+  "settings": [
+    {
+      "name": "theme",
+      "value": "\"dark\"",
+      "version": "1"
+    }
+  ],
+  "setup_tokens": [
+    {
+      "token_hash": "st",
+      "created_at": 1798409942679,
+      "used_at": 1798409942679,
+      "used_by": "ada"
+    }
+  ],
+  "shelf_saves": [
+    {
+      "thing": "paper",
+      "action": "save-1"
+    }
+  ],
+  "shelf_things": [
+    {
+      "id": "160b5c31-de5b-4bdd-bec9-6d15c0cc5068",
+      "room": "adas-agent",
+      "kind": "text",
+      "name": "Letter",
+      "folder": null,
+      "source": null,
+      "file_id": null,
+      "media_type": null,
+      "size": null,
+      "revision": 1,
+      "version": 1,
+      "by": "person:ada",
+      "excerpt": "Dear all",
+      "body": "Dear all",
+      "data": null,
+      "created_at": 1798449054820,
+      "updated_at": 1798449054820,
+      "taken_at": null,
+      "opened_at": null
+    },
+    {
+      "id": "folder",
+      "room": "acmes-agent",
+      "kind": "folder",
+      "name": "Folder",
+      "folder": null,
+      "source": null,
+      "file_id": null,
+      "media_type": null,
+      "size": null,
+      "revision": 1,
+      "version": 1,
+      "by": "person:ada",
+      "excerpt": "",
+      "body": null,
+      "data": null,
+      "created_at": 1798409942679,
+      "updated_at": 1798409942679,
+      "taken_at": null,
+      "opened_at": null
+    },
+    {
+      "id": "paper",
+      "room": "acmes-agent",
+      "kind": "file",
+      "name": "Paper",
+      "folder": "folder",
+      "source": null,
+      "file_id": "f1",
+      "media_type": "text/plain",
+      "size": 3,
+      "revision": 1,
+      "version": 1,
+      "by": "person:ada",
+      "excerpt": "",
+      "body": null,
+      "data": null,
+      "created_at": 1798409942679,
+      "updated_at": 1798409942679,
+      "taken_at": null,
+      "opened_at": null
+    }
+  ],
+  "shelf_versions": [
+    {
+      "thing": "160b5c31-de5b-4bdd-bec9-6d15c0cc5068",
+      "version": 1,
+      "text": "Dear all",
+      "by": "person:ada",
+      "at": 1798449054820
+    }
+  ],
+  "sign_in_proofs": [
+    {
+      "hash": "p1",
+      "kind": "link",
+      "person_id": "bob",
+      "email": "bob@example.org",
+      "expires_at": 1798409942679
+    }
+  ],
+  "sign_in_tries": [
+    {
+      "key": "x",
+      "at": 1798409942679
+    }
+  ],
+  "sign_up_invitations": [
+    {
+      "email": "eve@example.com",
+      "invited_by": "ada",
+      "invited_at": 1798449054803
+    }
+  ],
+  "skills": [
+    {
+      "id": "skill-mine",
+      "name": "mine",
+      "description": "Tidies.",
+      "body": "Tidy.",
+      "owner_key": "person:ada",
+      "visibility_key": "private",
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "skill-shown",
+      "name": "shown",
+      "description": "Tidies.",
+      "body": "Tidy.",
+      "owner_key": "person:ada",
+      "visibility_key": "organization:acme",
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "skill-everyones",
+      "name": "everyones",
+      "description": "Tidies.",
+      "body": "Tidy.",
+      "owner_key": "person:ada",
+      "visibility_key": "instance",
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "skill-acmes",
+      "name": "acmes",
+      "description": "Tidies.",
+      "body": "Tidy.",
+      "owner_key": "organization:acme",
+      "visibility_key": "organization:acme",
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    },
+    {
+      "id": "skill-wicas",
+      "name": "wicas",
+      "description": "Tidies.",
+      "body": "Tidy.",
+      "owner_key": "instance",
+      "visibility_key": "instance",
+      "created_by": "ada",
+      "created_at": 1798449054803,
+      "updated_at": 1798449054803
+    }
+  ],
+  "sync_changes": [
+    {
+      "stream": "index:ada",
+      "position": 1,
+      "key": "agent:adas-agent",
+      "value": "{\"id\":\"adas-agent\",\"organizationId\":null,\"model\":null,\"stopped\":false,\"journal\":\"adas-agent\",\"createdAt\":\"2026-12-28T09:10:54.798Z\",\"kind\":\"agent\",\"name\":\"Vie perso\",\"hasWebhook\":false,\"deletedAt\":null}"
+    },
+    {
+      "stream": "index:ada",
+      "position": 2,
+      "key": "seen:adas-agent",
+      "value": "{\"journal\":\"adas-agent\",\"upTo\":0,\"alone\":[]}"
+    },
+    {
+      "stream": "index:ada",
+      "position": 3,
+      "key": "agent:papers-agent",
+      "value": "{\"id\":\"papers-agent\",\"organizationId\":null,\"model\":null,\"stopped\":false,\"journal\":\"papers-agent\",\"createdAt\":\"2026-12-28T09:10:54.802Z\",\"kind\":\"agent\",\"name\":\"Papers\",\"hasWebhook\":false,\"deletedAt\":null}"
+    },
+    {
+      "stream": "index:ada",
+      "position": 4,
+      "key": "seen:papers-agent",
+      "value": "{\"journal\":\"papers-agent\",\"upTo\":0,\"alone\":[]}"
+    },
+    {
+      "stream": "index:ada",
+      "position": 5,
+      "key": "agent:adas-agent",
+      "value": "{\"id\":\"adas-agent\",\"organizationId\":null,\"model\":null,\"stopped\":false,\"journal\":\"adas-agent\",\"createdAt\":\"2026-12-28T09:10:54.798Z\",\"kind\":\"agent\",\"name\":\"Vie perso\",\"hasWebhook\":false,\"deletedAt\":null}"
+    },
+    {
+      "stream": "shelf:adas-agent",
+      "position": 1,
+      "key": "160b5c31-de5b-4bdd-bec9-6d15c0cc5068",
+      "value": "{\"id\":\"160b5c31-de5b-4bdd-bec9-6d15c0cc5068\",\"room\":\"adas-agent\",\"kind\":\"text\",\"name\":\"Letter\",\"folder\":null,\"source\":null,\"version\":1,\"by\":{\"kind\":\"person\",\"id\":\"ada\"},\"excerpt\":\"Dear all\",\"file\":null,\"createdAt\":\"2026-12-28T09:10:54.820Z\",\"updatedAt\":\"2026-12-28T09:10:54.820Z\",\"takenAt\":null}"
+    }
+  ],
+  "sync_entries": [
+    {
+      "stream": "index:ada",
+      "key": "agent:adas-agent",
+      "position": 5,
+      "value": "{\"id\":\"adas-agent\",\"organizationId\":null,\"model\":null,\"stopped\":false,\"journal\":\"adas-agent\",\"createdAt\":\"2026-12-28T09:10:54.798Z\",\"kind\":\"agent\",\"name\":\"Vie perso\",\"hasWebhook\":false,\"deletedAt\":null}"
+    },
+    {
+      "stream": "index:ada",
+      "key": "seen:adas-agent",
+      "position": 2,
+      "value": "{\"journal\":\"adas-agent\",\"upTo\":0,\"alone\":[]}"
+    },
+    {
+      "stream": "index:ada",
+      "key": "agent:papers-agent",
+      "position": 3,
+      "value": "{\"id\":\"papers-agent\",\"organizationId\":null,\"model\":null,\"stopped\":false,\"journal\":\"papers-agent\",\"createdAt\":\"2026-12-28T09:10:54.802Z\",\"kind\":\"agent\",\"name\":\"Papers\",\"hasWebhook\":false,\"deletedAt\":null}"
+    },
+    {
+      "stream": "index:ada",
+      "key": "seen:papers-agent",
+      "position": 4,
+      "value": "{\"journal\":\"papers-agent\",\"upTo\":0,\"alone\":[]}"
+    },
+    {
+      "stream": "shelf:adas-agent",
+      "key": "160b5c31-de5b-4bdd-bec9-6d15c0cc5068",
+      "position": 1,
+      "value": "{\"id\":\"160b5c31-de5b-4bdd-bec9-6d15c0cc5068\",\"room\":\"adas-agent\",\"kind\":\"text\",\"name\":\"Letter\",\"folder\":null,\"source\":null,\"version\":1,\"by\":{\"kind\":\"person\",\"id\":\"ada\"},\"excerpt\":\"Dear all\",\"file\":null,\"createdAt\":\"2026-12-28T09:10:54.820Z\",\"updatedAt\":\"2026-12-28T09:10:54.820Z\",\"takenAt\":null}"
+    }
+  ],
+  "sync_streams": [
+    {
+      "stream": "index:ada",
+      "head": 5,
+      "floor": 0
+    },
+    {
+      "stream": "shelf:adas-agent",
+      "head": 1,
+      "floor": 0
+    }
+  ],
+  "temporary_roles": [
+    {
+      "organization_id": "acme",
+      "person_id": "bob",
+      "role": "admin",
+      "until": 1807409942679,
+      "set_at": 1798409942679
+    }
+  ]
+}

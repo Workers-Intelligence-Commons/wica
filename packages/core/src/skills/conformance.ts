@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresSkillStore } from './adapters/postgres/store.ts'
 import { sqliteSkillStore } from './adapters/sqlite/store.ts'
@@ -43,7 +44,8 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 const ids = (skills: readonly Skill[]) => skills.map((s) => s.id)
 
 /** Runs the behavior `SkillStore` promises against every adapter of the port. */
-export function skillStoreConformance(databases: ConformanceDatabases): void {
+export function skillStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare)
   const adapters: Record<string, OpenStore> = {
     postgres: async () => {
       const { db, close } = await databases.postgres()

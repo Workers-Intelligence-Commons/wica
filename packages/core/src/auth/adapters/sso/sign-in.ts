@@ -104,6 +104,7 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
   async function personOf(
     proved: Proved,
     context: SignInContext,
+    request: Request,
   ): Promise<
     Result<string, StorageFailure | { _tag: 'IdentityTaken' | 'SignUpClosed' | 'NotInDirectory' }>
   > {
@@ -142,22 +143,20 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     if (!admitted.ok) return admitted
     // The same answer as above: it does not say whether the directory knows an address.
     if (!admitted.value) return fail({ _tag: setting === null ? 'SignUpClosed' : 'NotInDirectory' })
-    const id = crypto.randomUUID()
-    const created = await people.createWithIdentity(
+    const joined = await context.join(
+      request,
       {
-        id,
         name: (proved.name ?? 'Someone').slice(0, 100),
         email: sameEmail.value === null ? proved.email : null,
-        at: now(),
       },
-      identity,
+      () => identity,
     )
-    if (created.ok) {
+    if (joined.ok) {
       const arrived = proved.email === null ? ok(undefined) : await context.arrived(proved.email)
-      return arrived.ok ? ok(id) : arrived
+      return arrived.ok ? ok(joined.value.personId) : arrived
     }
-    return created.failure._tag === 'StorageUnavailable'
-      ? fail(created.failure)
+    return joined.failure._tag === 'StorageUnavailable'
+      ? fail(joined.failure)
       : fail({ _tag: 'IdentityTaken' })
   }
 
@@ -342,7 +341,7 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
           console.error('a sign-in through the SSO failed', reasonOf(cause))
           return refused(cause instanceof SsoUnreachable ? 'SsoUnreachable' : 'ProofRefused')
         }
-        const person = await personOf(proved, context)
+        const person = await personOf(proved, context, c.req.raw)
         if (!person.ok)
           return refused(
             person.failure._tag === 'IdentityTaken' ? 'ProofRefused' : person.failure._tag,

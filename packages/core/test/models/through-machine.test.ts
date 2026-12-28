@@ -17,7 +17,7 @@ import { inProcessWake } from '../../src/platform/process.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import { chatText, fakeNet, json } from './fake-net.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 import { closed } from '../auth/fake-sign-in.ts'
@@ -58,7 +58,7 @@ async function pairMachine(store: MachineStore, owner: string, id: string) {
  * forwards is written in `through` as `<machine> <method> <path> <authorization>`.
  */
 async function setUp() {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   closing.push(close)
   const net = fakeNet({
     [`GET ${SERVER}/v1/models`]: () => json({ data: [{ id: 'qwen3-coder' }] }),
@@ -100,10 +100,15 @@ async function setUp() {
     const machineId = `m-${owner}`
     await pairMachine(ports.machines, owner, machineId)
     if (owner !== 'ada')
-      await ports.machines.setMachineVisibility(owner, machineId, {
-        level: 'organization',
-        organizationId: 'acme',
-      })
+      await ports.machines.setMachineVisibility(
+        owner,
+        machineId,
+        {
+          level: 'organization',
+          organizationId: 'acme',
+        },
+        new Date(0),
+      )
     const connection: MachineConnection = {
       machineId,
       owner,

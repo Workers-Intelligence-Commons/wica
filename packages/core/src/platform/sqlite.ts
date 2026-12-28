@@ -7,6 +7,7 @@ import { sqliteConsentStore } from '../consent/adapters/sqlite/store.ts'
 import { sqliteHealthStore } from '../health/adapters/sqlite/store.ts'
 import { sqliteSecretStore } from '../secrets/adapters/sqlite/store.ts'
 import { sqliteMachineStore } from '../machines/adapters/sqlite/store.ts'
+import { accessStore } from '../authz/adapters/access.ts'
 import type { WicaPorts } from '../wica.ts'
 import { sqliteConnectorStore } from '../connectors/adapters/sqlite/store.ts'
 import { sqliteModelAccessStore } from '../models/adapters/sqlite/store.ts'
@@ -28,11 +29,13 @@ import type { AgentsStorage } from '../runtime.ts'
 export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings = {}): WicaPorts {
   const auth = sqliteAuthStores(db)
   const orgs = sqliteOrgStore(db, undefined, lostAccess(auth.people))
+  const access = accessStore(db)
   return {
     health: sqliteHealthStore(db),
     auth,
     orgs,
-    authorization: wicaAuthorization(orgs, auth.people, settings),
+    authorization: wicaAuthorization(orgs, auth.people, access, settings),
+    access,
     rules: sqliteRuleStore(db),
     calls: sqliteCallStore(db),
     quotas: sqliteQuotaStore(db),

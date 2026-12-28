@@ -239,6 +239,7 @@ export async function startDemoWica(
   const client = new Database(options.file ?? ':memory:')
   const db = drizzle(client)
   migrate(db, { migrationsFolder: migrations })
+  client.run('PRAGMA foreign_keys = ON')
   const ports = sqlitePorts(db)
   // The single person administers Wica, so the members and roles can be tried.
   if (mode !== 'accounts') await ports.orgs.setInstanceAdmin('local', true)

@@ -1,4 +1,7 @@
-import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { apiKeys, oauthClients, people } from '../../../auth/adapters/sqlite/schema.ts'
+import { rooms } from '../../../agents/adapters/sqlite/schema.ts'
+import { distinct } from '../../../storage.ts'
 
 const at = (name: string) => integer(name, { mode: 'timestamp_ms' })
 
@@ -6,10 +9,21 @@ const at = (name: string) => integer(name, { mode: 'timestamp_ms' })
 export const serviceCalls = sqliteTable(
   'service_calls',
   {
-    /** `agent:<conversation>` or `program:<id>`. */
-    caller: text('caller').notNull(),
+    /**
+     * Who calls for the person: a conversation, or one of its checks, whose name is kept beside
+     * the conversation, or a program they connected, by its API key or its OAuth client. A program
+     * that has neither any more has none of them.
+     */
+    agentId: text('agent_id').references(() => rooms.id, { onDelete: 'cascade' }),
+    checkId: text('check_id'),
+    apiKeyId: text('api_key_id').references(() => apiKeys.id, { onDelete: 'cascade' }),
+    oauthClientId: text('oauth_client_id').references(() => oauthClients.id, {
+      onDelete: 'cascade',
+    }),
     callId: text('call_id').notNull(),
-    person: text('person').notNull(),
+    person: text('person')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     /** What a program's credential gave it, as JSON text; `null` for an agent. */
     rights: text('rights'),
     service: text('service').notNull(),
@@ -29,7 +43,12 @@ export const serviceCalls = sqliteTable(
     updatedAt: at('updated_at').notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.caller, t.callId] }),
+    uniqueIndex('service_calls_one').on(
+      ...distinct(t.agentId, t.checkId, t.apiKeyId, t.oauthClientId),
+      t.person,
+      t.callId,
+    ),
+    index('service_calls_agent').on(t.agentId),
     index('service_calls_person_status').on(t.person, t.status),
   ],
 )

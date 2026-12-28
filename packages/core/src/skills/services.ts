@@ -43,7 +43,12 @@ export type SkillServicesOptions = {
 }
 
 /** The actions on skills, and how the API names one it does not find. */
-const SKILLS: KindRights = { use: 'skill.use', manage: 'skill.manage', unknown: 'UnknownSkill' }
+const SKILLS: KindRights = {
+  see: 'skill.see',
+  use: 'skill.use',
+  manage: 'skill.manage',
+  unknown: 'UnknownSkill',
+}
 
 const optionalText = (value: unknown): value is string | undefined =>
   value === undefined || typeof value === 'string'
@@ -110,12 +115,7 @@ const TEXTS = {
 
 export function skillServices(options: SkillServicesOptions): readonly Service[] {
   const { store, orgs, now } = options
-  const {
-    deny,
-    managed: managedBy,
-    usable,
-    placementRefusal,
-  } = rightsOf(options.authorization, orgs)
+  const { deny, managed: managedBy, seen, placementRefusal } = rightsOf(options.authorization, orgs)
 
   const managed = ({ principal }: ServiceCall, input: Input): Promise<Skill | Refusal> =>
     managedBy(
@@ -141,7 +141,7 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
           organizationIds: [...viewer.value.organizations.keys()],
         })
         if (!visible.ok) return new Refusal('StorageUnavailable')
-        const shown = await usable(principal, SKILLS, visible.value, skillResource)
+        const shown = await seen(principal, SKILLS, visible.value, skillResource)
         if (shown instanceof Refusal) return shown
         return { skills: shown.map(({ item, manage }) => skillView(item, manage)) }
       },
@@ -210,7 +210,11 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
           if (placed) return placed
         }
         return answer(
-          await store.update(skill.id, { ...next, ...(placement ? { placement } : {}) }, now()),
+          await store.update(
+            skill.id,
+            { ...next, ...(placement ? { placement, by: call.person } : {}) },
+            now(),
+          ),
         )
       },
     },

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
 import { createMcpHandler, Server } from '@modelcontextprotocol/server'
 import type { ForwardHead } from '../protocol/index.ts'
 import { fail, ok, type Result } from '../result.ts'
@@ -55,7 +56,8 @@ const tag = (result: { ok: boolean; failure?: { _tag: string } }) =>
   result.ok ? 'ok' : result.failure?._tag
 
 /** Runs the behavior `MachineStore` promises against every adapter of the port. */
-export function machineStoreConformance(databases: ConformanceDatabases): void {
+export function machineStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare)
   const adapters: Record<string, OpenStore> = {
     postgres: async () => {
       const { db, close } = await databases.postgres()
@@ -228,19 +230,24 @@ export function machineStoreConformance(databases: ConformanceDatabases): void {
         const names = (found: Awaited<ReturnType<typeof store.machinesFor>>) =>
           found.ok ? found.value.map((m) => m.name) : found
         expect(names(await store.machinesFor('bob', ['acme']))).toEqual(['desktop'])
-        const shared = await store.setMachineVisibility('ada', 'm1', {
-          level: 'organization',
-          organizationId: 'acme',
-        })
+        const shared = await store.setMachineVisibility(
+          'ada',
+          'm1',
+          {
+            level: 'organization',
+            organizationId: 'acme',
+          },
+          new Date(0),
+        )
         expect(shared).toMatchObject({
           ok: true,
           value: { id: 'm1', visibility: { level: 'organization', organizationId: 'acme' } },
         })
-        await store.setMachineVisibility('carl', 'm4', { level: 'instance' })
+        await store.setMachineVisibility('carl', 'm4', { level: 'instance' }, new Date(0))
         // Only its person shares a machine.
-        expect(tag(await store.setMachineVisibility('bob', 'm2', { level: 'instance' }))).toBe(
-          'NotFound',
-        )
+        expect(
+          tag(await store.setMachineVisibility('bob', 'm2', { level: 'instance' }, new Date(0))),
+        ).toBe('NotFound')
         expect(names(await store.machinesFor('bob', ['acme']))).toEqual([
           'desktop',
           'rig',
@@ -252,7 +259,7 @@ export function machineStoreConformance(databases: ConformanceDatabases): void {
           ok: true,
           value: { visibility: { level: 'organization', organizationId: 'acme' } },
         })
-        await store.setMachineVisibility('ada', 'm1', { level: 'private' })
+        await store.setMachineVisibility('ada', 'm1', { level: 'private' }, new Date(0))
         expect(names(await store.machinesFor('bob', ['acme']))).toEqual(['desktop', 'rig'])
         await close()
       })

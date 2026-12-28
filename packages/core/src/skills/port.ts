@@ -2,7 +2,7 @@
 // a person, an organization or the instance keeps in Wica, each with an owner and a visibility
 // (ADR 0004). An agent receives the skills its person may use, and loads one when its task matches.
 
-import { placed, type Resource } from '../authz/port.ts'
+import { placed } from '../authz/port.ts'
 import type { Audience, Placement } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
@@ -16,13 +16,14 @@ export type Skill = {
   readonly body: string
   readonly placement: Placement
   /** The person who created it. */
-  readonly createdBy: string
+  /** `null` once they are gone. */
+  readonly createdBy: string | null
   readonly createdAt: Date
   readonly updatedAt: Date
 }
 
 /** A skill as the authorization sees it: its owner and its visibility. */
-export function skillResource(skill: Pick<Skill, 'id' | 'placement'>): Resource {
+export function skillResource(skill: Pick<Skill, 'id' | 'placement'>): ReturnType<typeof placed> {
   return placed('skill', skill.id, skill.placement)
 }
 
@@ -32,6 +33,8 @@ export type SkillPatch = {
   readonly description?: string
   readonly body?: string
   readonly placement?: Placement
+  /** Who changes it, which an access it gives says. */
+  readonly by?: string
 }
 
 export type { Audience }

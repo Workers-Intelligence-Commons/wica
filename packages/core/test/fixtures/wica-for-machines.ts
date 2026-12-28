@@ -6,7 +6,7 @@ import { createWica, machinesAccess, type MachineTask } from '../../src/index.ts
 import { inProcessLinks } from '../../src/platform/process.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { defaultSuite, type Suite } from '../../src/protocol/suites/index.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import { arrive } from './signed-in.ts'
 import { closed } from '../auth/fake-sign-in.ts'
 
@@ -20,7 +20,7 @@ export async function startWica(options: {
   suite?: Suite
   heartbeatMs?: number
 }) {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const ports = sqlitePorts(db)
   const links = inProcessLinks()
   const gone: MachineTask[] = []

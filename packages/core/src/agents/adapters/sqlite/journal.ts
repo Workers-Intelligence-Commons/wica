@@ -4,7 +4,7 @@ import {
   JournalFailed,
   type PromiseJournal,
 } from '@workers-intelligence-commons/harness'
-import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
+import { conversationStream, journalOf } from '@workers-intelligence-commons/wica-client/protocol'
 import { and, eq } from 'drizzle-orm'
 import type { SqliteSyncDatabase } from '../../../storage.ts'
 import type { SyncLogOn } from '../../../sync/port.ts'
@@ -53,7 +53,12 @@ export function sqliteJournal(
           const before = head?.count ?? 0
           if (head === undefined) {
             tx.insert(agentJournals)
-              .values({ conversationId, lastId: last.id, count: items.length })
+              .values({
+                conversationId,
+                roomId: journalOf(conversationId).conversationId,
+                lastId: last.id,
+                count: items.length,
+              })
               .run()
           } else {
             tx.update(agentJournals)

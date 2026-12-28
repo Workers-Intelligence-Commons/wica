@@ -9,7 +9,7 @@ import { createWica, machinesAccess } from '../src/index.ts'
 import { inProcessLinks, withEndpointLinks } from '../src/platform/links.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
 import { arrive } from './fixtures/signed-in.ts'
-import { databases } from './storage.ts'
+import { peopled } from './storage.ts'
 import { closed } from './auth/fake-sign-in.ts'
 
 const now = () => new Date()
@@ -25,7 +25,7 @@ const server = createMcpHandler(() => {
 })
 
 async function setUp(allow: (url: URL) => boolean) {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const ports = sqlitePorts(db)
   const sockets = inProcessLinks()
   const links = withEndpointLinks(ports.machines, sockets, {

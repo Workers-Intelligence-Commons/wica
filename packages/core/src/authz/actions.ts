@@ -2,6 +2,7 @@
 // act on, and the port that decides. The module's port re-exports it; the route helpers build on it.
 
 import type { Principal } from '../auth/port.ts'
+import type { SharedKind } from '../access-rows.ts'
 import type { Owner, Placement } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
@@ -17,10 +18,14 @@ export const ACTIONS = [
    */
   'conversation.see',
   /**
-   * Send to a conversation, answer its questions and permissions, stop its work and resume it,
-   * and edit an earlier message.
+   * Send to a conversation, answer its questions, stop its work and resume it, and edit an earlier
+   * message.
    */
   'conversation.talk',
+  /** Erase it for good, which only its owner does. */
+  'conversation.erase',
+  /** Agree to what its agent asks permission for, or refuse it. */
+  'conversation.approve',
   /** On a person, start one of their conversations without agent. */
   'conversation.start',
   /** Rename and stop a conversation, and give it an agent. */
@@ -38,13 +43,16 @@ export const ACTIONS = [
   'note.write',
   /** Create an agent: on a person, one of theirs; on an organization, one that spends for it. */
   'agent.create',
-  // What agents use.
+  // What agents use. To see a thing is to find it in a list, with its name and what it is.
+  'machine.see',
   'machine.use',
   /** Pair a machine, remove it and choose its Local servers. */
   'machine.manage',
+  'connector.see',
   'connector.use',
   'connector.manage',
-  /** See a skill and have it loaded in a conversation. */
+  'skill.see',
+  /** Have a skill loaded in a conversation. */
   'skill.use',
   /** Create, edit and remove skills. */
   'skill.manage',
@@ -52,6 +60,7 @@ export const ACTIONS = [
   'secret.use',
   /** Write, list and remove secrets. */
   'secret.manage',
+  'model.see',
   'model.use',
   'model.manage',
   /**
@@ -59,6 +68,11 @@ export const ACTIONS = [
    * (ADR 0040). Asked on the resource as it would be placed.
    */
   'resource.place',
+  // The things in a folder of a shelf, for those the folder alone is shared with (ADR 0082).
+  'folder.see',
+  'folder.write',
+  /** Say who a thing is shared with, and how far (ADR 0082). */
+  'access.manage',
   // A person's own settings.
   /** Read and change one's notification, permission and consent settings. */
   'settings.manage',
@@ -81,7 +95,14 @@ export const ACTIONS = [
 export type Action = (typeof ACTIONS)[number]
 
 /** The kinds of resource that have an owner and a visibility (ADR 0004). */
-export type PlacedKind = 'conversation' | 'machine' | 'model' | 'secret' | 'connector' | 'skill'
+export type PlacedKind =
+  | 'conversation'
+  | 'machine'
+  | 'model'
+  | 'secret'
+  | 'connector'
+  | 'skill'
+  | 'folder'
 
 /**
  * What an action is done on. A person stands for what is theirs before it exists or as a whole:
@@ -100,6 +121,11 @@ export type Resource =
        * (ADR 0040): a conversation that spends for it.
        */
       readonly madeFor?: string
+      /**
+       * What it is shared through, when not by itself: a conversation is shared as a Wicamarade or
+       * a channel, and the key of an access to models with that access. `null` shares it with nobody.
+       */
+      readonly sharedAs?: { readonly kind: SharedKind; readonly id: string } | null
     }
 
 /**
@@ -111,7 +137,7 @@ export const placed = (
   id: string,
   placement: Placement,
   madeFor?: string | null,
-): Resource => ({
+): Extract<Resource, { readonly placement: Placement }> => ({
   kind,
   id,
   placement,
@@ -148,5 +174,7 @@ export interface Authorization {
     resource: Resource,
   ): Promise<Result<boolean, AuthorizationFailure>>
   /** The limits of `principal`, such as a guest's daily count of messages. */
-  limits(principal: Principal): Limits
+  limits(principal: Principal): Promise<Result<Limits, AuthorizationFailure>>
+  /** Whether the person is a guest, who has no account yet and what a guest has alone (ADR 0040). */
+  isGuest(personId: string): Promise<Result<boolean, AuthorizationFailure>>
 }

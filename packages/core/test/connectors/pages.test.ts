@@ -14,7 +14,7 @@ import { assembleWica } from '../../src/platform/assemble.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import { appsServers, CALENDAR_URL, MAIL_URL, PAGE_HTML, PRIVATE_TITLE } from './apps-server.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 import { closed } from '../auth/fake-sign-in.ts'
@@ -22,7 +22,7 @@ import { closed } from '../auth/fake-sign-in.ts'
 const now = () => new Date()
 
 async function setUp(script: Script) {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const servers = appsServers()
   const ports = sqlitePorts(db)
   const pending = new Set<Promise<unknown>>()

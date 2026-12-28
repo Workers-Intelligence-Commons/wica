@@ -1,5 +1,7 @@
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { ROLES } from '../../port.ts'
+import { people } from '../../../auth/adapters/sqlite/schema.ts'
+import { distinct } from '../../../storage.ts'
 
 export const organizations = sqliteTable('organizations', {
   id: text('id').primaryKey(),
@@ -13,14 +15,18 @@ export const memberships = sqliteTable(
     organizationId: text('organization_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    personId: text('person_id').notNull(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     role: text('role', { enum: ROLES }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.personId] })],
 )
 
 export const instanceAdmins = sqliteTable('instance_admins', {
-  personId: text('person_id').primaryKey(),
+  personId: text('person_id')
+    .primaryKey()
+    .references(() => people.id, { onDelete: 'cascade' }),
 })
 
 /**
@@ -30,16 +36,22 @@ export const instanceAdmins = sqliteTable('instance_admins', {
 export const temporaryRoles = sqliteTable(
   'temporary_roles',
   {
-    /** The organization, or the empty text for the administrators of the instance. */
-    organizationId: text('organization_id').notNull(),
-    personId: text('person_id').notNull(),
+    /** The organization; `null` for the administrators of the instance. */
+    organizationId: text('organization_id').references(() => organizations.id, {
+      onDelete: 'cascade',
+    }),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     /** `none` for a role taken away. */
     role: text('role', { enum: [...ROLES, 'administrator', 'none'] }).notNull(),
     until: integer('until', { mode: 'timestamp_ms' }).notNull(),
     /** When it was set: of those that have not ended, the last one set applies. */
     setAt: integer('set_at', { mode: 'timestamp_ms' }).notNull(),
   },
-  (t) => [primaryKey({ columns: [t.organizationId, t.personId, t.until] })],
+  (t) => [
+    uniqueIndex('temporary_roles_one').on(...distinct(t.organizationId), t.personId, t.until),
+  ],
 )
 
 /**
@@ -50,7 +62,7 @@ export const setupTokens = sqliteTable('setup_tokens', {
   tokenHash: text('token_hash').primaryKey(),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   usedAt: integer('used_at', { mode: 'timestamp_ms' }),
-  usedBy: text('used_by'),
+  usedBy: text('used_by').references(() => people.id, { onDelete: 'set null' }),
 })
 
 export const directoryGroups = sqliteTable('directory_groups', {
@@ -64,7 +76,9 @@ export const directoryGroupMembers = sqliteTable(
     groupId: text('group_id')
       .notNull()
       .references(() => directoryGroups.id, { onDelete: 'cascade' }),
-    personId: text('person_id').notNull(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
   },
   (t) => [primaryKey({ columns: [t.groupId, t.personId] })],
 )

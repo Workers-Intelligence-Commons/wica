@@ -6,7 +6,6 @@ import { afterEach, expect, test } from 'bun:test'
 import { reply } from '@workers-intelligence-commons/testing'
 import { createWicaClient, type WicaClient } from '@workers-intelligence-commons/wica-client'
 import { forgetIdleGuests } from '../src/account/erasure.ts'
-import { guestOwnerId } from '../src/authz/port.ts'
 import type { Email } from '../src/email/port.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
 import { recordingOpenAi } from './models/fake-net.ts'
@@ -128,6 +127,9 @@ test('the account is deleted only within 5 minutes of a sign-in, with all it own
   value(await client.createApiKey({ name: 'script', rights: ['agents'] }))
   const at = new Date()
   value(await wica.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: at }))
+  // Bob administers Wica too, so Ada may leave it.
+  await wica.ports.auth.people.create({ id: 'bob', name: 'Bob', at })
+  value(await wica.ports.orgs.setInstanceAdmin('bob', true))
   value(await wica.ports.orgs.setMember('acme', { personId: 'local', role: 'owner' }))
 
   advance(5 * MINUTE + 1)
@@ -205,6 +207,9 @@ test('a guest is forgotten with its conversations after 30 days without a messag
         'content-type': 'application/json',
       },
     })
+  const { principal } = (await (await asGuest('/auth/session')).json()) as {
+    principal: { personId: string }
+  }
   const started = await asGuest('/api/conversations', {
     method: 'POST',
     body: JSON.stringify({ title: 'Asked as a guest' }),
@@ -222,5 +227,5 @@ test('a guest is forgotten with its conversations after 30 days without a messag
   expect((await asGuest('/api/conversations')).status).toBe(200)
   expect(value(await forget(31))).toBe(1)
   expect((await asGuest('/api/conversations')).status).toBe(401)
-  expect(value(await wica.runtime.agents.everything(guestOwnerId(guest.id)))).toEqual([])
+  expect(value(await wica.runtime.agents.everything(principal.personId))).toEqual([])
 })

@@ -78,6 +78,8 @@ async function idFrom(...parts: readonly string[]): Promise<string> {
 }
 
 export function createShelf(deps: {
+  /** Forgets who the erased folders were shared with; nothing to forget when absent. */
+  readonly forgetFolders?: (ids: readonly string[]) => Promise<unknown>
   readonly store: ShelfStore
   readonly files: Pick<Files, 'find' | 'copy' | 'remove'>
   readonly now: () => Date
@@ -323,6 +325,9 @@ export function createShelf(deps: {
       )
       if (!erased.ok) return erased
     }
+    // A folder that is gone is shared with no one. Kept a while by a failure, it opens nothing.
+    const folders = things.filter(({ kind }) => kind === 'folder').map(({ id }) => id)
+    if (folders.length > 0) await deps.forgetFolders?.(folders)
     return ok(undefined)
   }
 

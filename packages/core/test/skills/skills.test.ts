@@ -1,3 +1,4 @@
+import { knowing } from '../../src/known-rows.ts'
 // Skills through the whole server (ADR 0004, 0020): people keep skills in the Agent Skills format
 // with an owner and a visibility, and each agent receives, for each name, the skill closest to its
 // person among those it may use; `create_skill` saves one once the person approves it.
@@ -20,6 +21,7 @@ const now = () => new Date()
 
 async function setUp(script: Script) {
   const { db, close } = await databases.sqlite()
+  await knowing(db, { people: ['ada', 'bob'] })
   const ports = sqlitePorts(db)
   const pending = new Set<Promise<unknown>>()
   const model = scriptedModel(script)

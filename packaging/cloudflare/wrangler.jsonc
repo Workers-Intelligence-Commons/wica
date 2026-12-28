@@ -11,7 +11,7 @@
   // of the setting in place of `email` twice, among model, providers, linkedBilling, clients, email,
   // search and limits. Never remove `files`, without which Wica finds no file any more.
   //
-  //   wrangler d1 execute wica --remote --command "DELETE FROM settings WHERE name = 'email'; DELETE FROM secrets WHERE owner_kind = 'instance' AND name LIKE 'setting:email:%'"
+  //   wrangler d1 execute wica --remote --command "DELETE FROM settings WHERE name = 'email'; DELETE FROM secrets WHERE owner_person_id IS NULL AND owner_organization_id IS NULL AND name LIKE 'setting:email:%'"
   //
   // When nobody can administer Wica or come in any more, whoever deploys it runs one of these from the
   // repository, signed in to Wrangler. The first makes an account an administrator (ADR 0040), the

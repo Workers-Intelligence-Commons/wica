@@ -1,3 +1,4 @@
+import { ok } from '../../src/result.ts'
 import { describe, expect, test } from 'bun:test'
 import { stretchesOf } from '@workers-intelligence-commons/wica-client/told'
 import {
@@ -790,7 +791,8 @@ describe("an agent's tools", () => {
           ok: true,
           value: action.endsWith('.see') || action === 'conversation.talk',
         }),
-        limits: () => ({ dailyMessages: null }),
+        limits: async () => ok({ dailyMessages: null }),
+        isGuest: async () => ok(false),
       },
     })
     const agent = value(await fx.agents.create('ada', { name: 'Bare' }))

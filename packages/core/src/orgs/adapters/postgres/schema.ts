@@ -1,5 +1,7 @@
-import { pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 import { ROLES } from '../../port.ts'
+import { people } from '../../../auth/adapters/postgres/schema.ts'
+import { distinct } from '../../../storage.ts'
 
 export const organizations = pgTable('organizations', {
   id: text('id').primaryKey(),
@@ -13,14 +15,18 @@ export const memberships = pgTable(
     organizationId: text('organization_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    personId: text('person_id').notNull(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     role: text('role', { enum: ROLES }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.personId] })],
 )
 
 export const instanceAdmins = pgTable('instance_admins', {
-  personId: text('person_id').primaryKey(),
+  personId: text('person_id')
+    .primaryKey()
+    .references(() => people.id, { onDelete: 'cascade' }),
 })
 
 /**
@@ -30,16 +36,22 @@ export const instanceAdmins = pgTable('instance_admins', {
 export const temporaryRoles = pgTable(
   'temporary_roles',
   {
-    /** The organization, or the empty text for the administrators of the instance. */
-    organizationId: text('organization_id').notNull(),
-    personId: text('person_id').notNull(),
+    /** The organization; `null` for the administrators of the instance. */
+    organizationId: text('organization_id').references(() => organizations.id, {
+      onDelete: 'cascade',
+    }),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     /** `none` for a role taken away. */
     role: text('role', { enum: [...ROLES, 'administrator', 'none'] }).notNull(),
     until: timestamp('until', { withTimezone: true, mode: 'date' }).notNull(),
     /** When it was set: of those that have not ended, the last one set applies. */
     setAt: timestamp('set_at', { withTimezone: true, mode: 'date' }).notNull(),
   },
-  (t) => [primaryKey({ columns: [t.organizationId, t.personId, t.until] })],
+  (t) => [
+    uniqueIndex('temporary_roles_one').on(...distinct(t.organizationId), t.personId, t.until),
+  ],
 )
 
 /**
@@ -50,7 +62,7 @@ export const setupTokens = pgTable('setup_tokens', {
   tokenHash: text('token_hash').primaryKey(),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull(),
   usedAt: timestamp('used_at', { withTimezone: true, mode: 'date' }),
-  usedBy: text('used_by'),
+  usedBy: text('used_by').references(() => people.id, { onDelete: 'set null' }),
 })
 
 export const directoryGroups = pgTable('directory_groups', {
@@ -64,7 +76,9 @@ export const directoryGroupMembers = pgTable(
     groupId: text('group_id')
       .notNull()
       .references(() => directoryGroups.id, { onDelete: 'cascade' }),
-    personId: text('person_id').notNull(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
   },
   (t) => [primaryKey({ columns: [t.groupId, t.personId] })],
 )

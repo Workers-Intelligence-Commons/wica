@@ -1,4 +1,7 @@
+import { accessColumns, accessKeys } from '../../../authz/adapters/sqlite/schema.ts'
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { people } from '../../../auth/adapters/sqlite/schema.ts'
+import { rooms } from '../../../agents/adapters/sqlite/schema.ts'
 
 const at = (name: string) => integer(name, { mode: 'timestamp_ms' })
 
@@ -15,7 +18,7 @@ export const machinePairings = sqliteTable(
     callback: text('callback'),
     createdAt: at('created_at').notNull(),
     expiresAt: at('expires_at').notNull(),
-    machineId: text('machine_id'),
+    machineId: text('machine_id').references(() => machines.id, { onDelete: 'cascade' }),
   },
   (t) => [uniqueIndex('machine_pairings_code').on(t.code)],
 )
@@ -24,7 +27,9 @@ export const machines = sqliteTable(
   'machines',
   {
     id: text('id').primaryKey(),
-    owner: text('owner').notNull(),
+    owner: text('owner')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     suite: text('suite').notNull(),
     publicKey: text('public_key').notNull(),
@@ -32,16 +37,16 @@ export const machines = sqliteTable(
     createdAt: at('created_at').notNull(),
     lastSeenAt: at('last_seen_at'),
     bootId: text('boot_id'),
-    /** A visibility key of the orgs' port: `private`, `instance` or `organization:<id>`. */
-    visibility: text('visibility').notNull().default('private'),
   },
-  (t) => [index('machines_owner').on(t.owner), index('machines_visibility').on(t.visibility)],
+  (t) => [index('machines_owner').on(t.owner)],
 )
 
 export const machineLocalServers = sqliteTable(
   'machine_local_servers',
   {
-    owner: text('owner').notNull(),
+    owner: text('owner')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     command: text('command').notNull(),
     args: text('args').notNull(),
@@ -52,9 +57,13 @@ export const machineLocalServers = sqliteTable(
 export const machineTasks = sqliteTable(
   'machine_tasks',
   {
-    machineId: text('machine_id').notNull(),
+    machineId: text('machine_id')
+      .notNull()
+      .references(() => machines.id, { onDelete: 'cascade' }),
     taskId: text('task_id').notNull(),
-    conversationId: text('conversation_id').notNull(),
+    conversationId: text('conversation_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
     bootId: text('boot_id').notNull(),
     createdAt: at('created_at').notNull(),
   },
@@ -66,7 +75,9 @@ export const machineEndpoints = sqliteTable(
   'machine_endpoints',
   {
     id: text('id').primaryKey(),
-    owner: text('owner').notNull(),
+    owner: text('owner')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     url: text('url').notNull(),
     createdAt: at('created_at').notNull(),
@@ -77,9 +88,13 @@ export const machineEndpoints = sqliteTable(
 export const machineBackgroundCalls = sqliteTable(
   'machine_background_calls',
   {
-    conversationId: text('conversation_id').notNull(),
+    conversationId: text('conversation_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
     callId: text('call_id').notNull(),
-    owner: text('owner').notNull(),
+    owner: text('owner')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     tool: text('tool').notNull(),
     input: text('input').notNull(),
     deadline: at('deadline').notNull(),
@@ -89,4 +104,16 @@ export const machineBackgroundCalls = sqliteTable(
     heldUntil: at('held_until'),
   },
   (t) => [primaryKey({ columns: [t.conversationId, t.callId] })],
+)
+
+/** Who each machine is shared with (ADR 0082). */
+export const machineAccess = sqliteTable(
+  'machine_access',
+  {
+    machineId: text('machine_id')
+      .notNull()
+      .references(() => machines.id, { onDelete: 'cascade' }),
+    ...accessColumns(),
+  },
+  (t) => accessKeys('machine_access', t.machineId, t),
 )

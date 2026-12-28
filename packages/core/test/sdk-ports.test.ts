@@ -82,7 +82,7 @@ runSuite(
   modelConformance('quotaModel', (scenario) =>
     quotaModel(scenarioModel(scenario), {
       quotas: roomyQuotas,
-      pathOf: async () => ({ ok: true, value: ['person:ada'] }),
+      pathOf: async () => ({ ok: true, value: [{ kind: 'person', id: 'ada' }] }),
       cost: tokenCost(prices),
       now: () => new Date(),
       unrecorded: () => undefined,

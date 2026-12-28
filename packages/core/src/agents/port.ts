@@ -26,7 +26,7 @@ export type Maker =
   | { readonly kind: 'program'; readonly program: string | undefined; readonly grants: Grants }
 
 export type { AnswerState } from './answer.ts'
-import { type Grants, placed, type Resource } from '../authz/port.ts'
+import { type Grants, placed } from '../authz/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Result } from '../result.ts'
 import type { SeenMark } from '../seen/port.ts'
@@ -256,9 +256,10 @@ export type HandedConversation = {
  * owner id.
  */
 export const conversationResource = (
-  conversation: Pick<Conversation, 'id' | 'owner' | 'organizationId'>,
-): Resource =>
-  placed(
+  conversation: Pick<Conversation, 'id' | 'owner' | 'organizationId'> &
+    Partial<Pick<Conversation, 'agent' | 'place'>>,
+): ReturnType<typeof placed> => ({
+  ...placed(
     'conversation',
     conversation.id,
     {
@@ -266,7 +267,15 @@ export const conversationResource = (
       visibility: { level: 'private' },
     },
     conversation.organizationId,
-  )
+  ),
+  // A seat is a part of its channel, and a question without an agent is its person's alone.
+  sharedAs:
+    conversation.place?.kind === 'channel'
+      ? { kind: 'channel', id: conversation.id }
+      : conversation.agent != null && conversation.place == null
+        ? { kind: 'agent', id: conversation.id }
+        : null,
+})
 
 /**
  * What can change on a conversation after it was created. `organizationId`, whom it spends for,
@@ -392,6 +401,9 @@ export type { Stopper }
 /** What the person saw of a call as they wrote about it, besides its input as it was made. */
 export type Saw = Agreement & { readonly changes?: Readonly<Record<string, unknown>> }
 
+/** Someone the conversation is shared with, whose words are never its owner's (ADR 0082). */
+export type Someone = { readonly personId: string; readonly name: string }
+
 export type WakeSource =
   /**
    * The person; `actionId` names the action the person's client sent, so the client confirms the
@@ -399,6 +411,8 @@ export type WakeSource =
    */
   | {
       readonly kind: 'person'
+      /** Who, when it is not the conversation's owner. */
+      readonly someone?: Someone
       /** They wrote it in their editor, which then shows the conversation. */
       readonly editor?: true
       /**
@@ -416,6 +430,8 @@ export type WakeSource =
       readonly actionId?: string
       /** The model the person chose for this message, which the agent calls from then on. */
       readonly model?: string
+      /** The level of reasoning they chose for it, when the harness has no place for it. */
+      readonly reasoning?: ReasoningLevel
     }
   | {
       readonly kind: 'timer'
@@ -688,6 +704,11 @@ export const titleWords = (query: string): string[] =>
  * put back or fires again, and goes when it is cancelled, fires for the last time or is erased.
  */
 export interface AgentStore {
+  /**
+   * Makes the room of a conversation that is about to be made, so that what is copied into it names
+   * a room that exists (ADR 0082). Asked again for the same room, it changes nothing.
+   */
+  openRoom(id: string, personId: string): Promise<Result<void, StorageUnavailable>>
   /**
    * With `first`, its first wake-up is queued in the same transaction, at its time of creation: a
    * conversation that must run once as it is made is never there without it.
@@ -1041,12 +1062,13 @@ export type AgentFailure =
 /**
  * Who writes when it is not the person in Wica's interface: the person in their editor, one of
  * their agents, with the trust of what it acts on, or a program they connected, under the name they
- * know it by.
+ * know it by, or someone the conversation is shared with (ADR 0082).
  */
 export type Sender =
   | { readonly kind: 'editor' }
   | { readonly kind: 'agent'; readonly agentId: string; readonly trust: 'known' | 'untrusted' }
   | { readonly kind: 'program'; readonly name: string | null }
+  | ({ readonly kind: 'someone' } & Someone)
 
 /** How a message is sent. */
 export type SendOptions = {
@@ -1488,6 +1510,11 @@ export interface Agents {
     answer: unknown,
     from?: Sender,
   ): Promise<Result<void, AgentFailure>>
+  /**
+   * Who may talk in the conversation changed: work under way for someone who may not any more stops
+   * at once here, and within seconds in another process (ADR 0082).
+   */
+  accessChanged(conversationId: string): Promise<void>
   /**
    * The stop button: interrupts the agent's work. `by` is who stopped it, which the stopped reply
    * says (ADR 0060): the person by default, or the agent that made this one (ADR 0057).

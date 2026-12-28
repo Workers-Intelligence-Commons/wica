@@ -9,9 +9,16 @@ import { createQuotas, periodStart } from '../src/quotas/quotas.ts'
 import { budgetPath } from '../src/agents/runner.ts'
 import type { AgentStore, Conversation } from '../src/agents/port.ts'
 import { fail, ok } from '../src/result.ts'
+import { knowing } from '../src/known-rows.ts'
 import { databases } from './storage.ts'
 
 quotaStoreConformance(databases)
+
+const KNOWN = {
+  people: ['ada', 'bob', 'solo'],
+  organizations: ['acme'],
+  rooms: { a1: 'ada', a2: 'ada' },
+}
 
 const week: QuotaPeriod = { kind: 'week', startsOn: 1 }
 // A Saturday, in the week that started on Monday 2026-11-30.
@@ -21,13 +28,13 @@ async function open(
   options = { period: week, dailyWakes: () => 3 },
 ): Promise<{ quotas: Quotas; close: () => Promise<void> }> {
   const { db, close } = await databases.sqlite()
-  return { quotas: createQuotas(sqliteQuotaStore(db), options), close }
+  return { quotas: createQuotas(sqliteQuotaStore(await knowing(db, KNOWN)), options), close }
 }
 
 const ada = quotaPath({ organizationId: 'acme', personId: 'ada' })
 const bob = quotaPath({ organizationId: 'acme', personId: 'bob' })
 const adaAgent = quotaPath({ organizationId: 'acme', personId: 'ada', agentId: 'a1' })
-const acme = ['organization:acme']
+const acme = [{ kind: 'organization', id: 'acme' }] as const
 
 const exceededAt = (result: Awaited<ReturnType<Quotas['check']>>) =>
   result.ok ? null : result.failure._tag === 'QuotaExceeded' ? result.failure.path : result.failure
@@ -70,7 +77,7 @@ describe('hierarchical caps', () => {
     // Another period starts with nothing spent.
     const later = await quotas.spending([ada], new Date('2026-12-08T10:00:00Z'))
     expect(later.ok && later.value[0]?.used).toBe(0)
-    expect(await tag(quotas.spending([['a/b']], now))).toBe('InvalidPath')
+    expect(await tag(quotas.spending([[{ kind: 'person', id: '' }]], now))).toBe('InvalidPath')
     await close()
   })
 
@@ -81,7 +88,7 @@ describe('hierarchical caps', () => {
     await quotas.record(bob, 6, now)
     // The instance is spent, so every call stops there, whatever room is left below it.
     expect(exceededAt(await quotas.check(adaAgent, now))).toEqual([])
-    expect(exceededAt(await quotas.check(['person:solo'], now))).toEqual([])
+    expect(exceededAt(await quotas.check([{ kind: 'person', id: 'solo' }], now))).toEqual([])
     await close()
   })
 
@@ -126,8 +133,10 @@ describe('hierarchical caps', () => {
     expect(await tag(quotas.setCap([], { kind: 'share', share: 0.5 }))).toBe('InvalidCap')
     expect(await tag(quotas.setCap(ada, { kind: 'share', share: 1.5 }))).toBe('InvalidCap')
     expect(await tag(quotas.setCap(ada, { kind: 'amount', amount: -1 }))).toBe('InvalidCap')
-    expect(await tag(quotas.setCap(['a/b'], { kind: 'amount', amount: 1 }))).toBe('InvalidPath')
-    expect(await tag(quotas.record(['', 'x'], 1, now))).toBe('InvalidPath')
+    expect(
+      await tag(quotas.setCap([{ kind: 'person', id: '' }], { kind: 'amount', amount: 1 })),
+    ).toBe('InvalidPath')
+    expect(await tag(quotas.record([...adaAgent].toReversed(), 1, now))).toBe('InvalidPath')
     await close()
   })
 })

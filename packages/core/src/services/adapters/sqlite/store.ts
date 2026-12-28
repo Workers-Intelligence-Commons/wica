@@ -1,15 +1,17 @@
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
-import type { SqliteDatabase } from '../../../storage.ts'
+import { distinct, holds, type SqliteDatabase } from '../../../storage.ts'
 import type { CallKey, CallStore, StorageUnavailable } from '../../port.ts'
-import { callRow, type CallRow, inParts, patchColumns, toCall } from '../rows.ts'
+import { callerColumns, callRow, type CallRow, inParts, patchColumns, toCall } from '../rows.ts'
 import { serviceCalls } from './schema.ts'
 
 const unavailable = (cause: unknown) =>
   fail<StorageUnavailable>({ _tag: 'StorageUnavailable', cause })
 
-const named = ({ caller, callId }: CallKey) =>
-  and(eq(serviceCalls.caller, caller), eq(serviceCalls.callId, callId))
+/** The calls of the caller. */
+const madeBy = (caller: string) => holds(serviceCalls, callerColumns(caller))
+
+const named = ({ caller, callId }: CallKey) => and(madeBy(caller), eq(serviceCalls.callId, callId))
 
 export function sqliteCallStore(db: SqliteDatabase): CallStore {
   const rowOf = async (key: CallKey) =>
@@ -55,7 +57,11 @@ export function sqliteCallStore(db: SqliteDatabase): CallStore {
           .select()
           .from(serviceCalls)
           .where(and(eq(serviceCalls.person, person), eq(serviceCalls.status, 'waiting')))
-          .orderBy(asc(serviceCalls.createdAt), asc(serviceCalls.caller), asc(serviceCalls.callId))
+          .orderBy(
+            asc(serviceCalls.createdAt),
+            ...distinct(serviceCalls.agentId, serviceCalls.apiKeyId, serviceCalls.oauthClientId),
+            asc(serviceCalls.callId),
+          )
         return ok(rows.map((row) => toCall(row as CallRow)))
       } catch (cause) {
         return unavailable(cause)
@@ -66,12 +72,7 @@ export function sqliteCallStore(db: SqliteDatabase): CallStore {
         const rows = await db
           .select()
           .from(serviceCalls)
-          .where(
-            and(
-              eq(serviceCalls.caller, caller),
-              inArray(serviceCalls.status, ['waiting', 'allowed']),
-            ),
-          )
+          .where(and(madeBy(caller), inArray(serviceCalls.status, ['waiting', 'allowed'])))
           .orderBy(asc(serviceCalls.createdAt), asc(serviceCalls.callId))
         return ok(rows.map((row) => toCall(row as CallRow)))
       } catch (cause) {
@@ -88,7 +89,7 @@ export function sqliteCallStore(db: SqliteDatabase): CallStore {
     },
     async forgetCaller(caller) {
       try {
-        await db.delete(serviceCalls).where(eq(serviceCalls.caller, caller))
+        await db.delete(serviceCalls).where(madeBy(caller))
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
@@ -96,9 +97,7 @@ export function sqliteCallStore(db: SqliteDatabase): CallStore {
     },
     async withdraw(caller) {
       try {
-        await db
-          .delete(serviceCalls)
-          .where(and(eq(serviceCalls.caller, caller), eq(serviceCalls.status, 'waiting')))
+        await db.delete(serviceCalls).where(and(madeBy(caller), eq(serviceCalls.status, 'waiting')))
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
@@ -109,7 +108,7 @@ export function sqliteCallStore(db: SqliteDatabase): CallStore {
         for (const some of inParts(callIds))
           await db
             .delete(serviceCalls)
-            .where(and(eq(serviceCalls.caller, caller), inArray(serviceCalls.callId, some)))
+            .where(and(madeBy(caller), inArray(serviceCalls.callId, some)))
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)

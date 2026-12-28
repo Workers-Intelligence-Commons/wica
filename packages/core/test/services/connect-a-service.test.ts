@@ -12,7 +12,7 @@ import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { type FakeServerOptions, fakeConnectorServer } from '../connectors/fake-server.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 import { closed } from '../auth/fake-sign-in.ts'
 
@@ -31,7 +31,7 @@ async function setUp(
   script: Script,
   options: FakeServerOptions = { auth: 'oauth', origin: NOTION },
 ) {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const server = fakeConnectorServer(options)
   const ports = sqlitePorts(db)
   const secrets = createSecrets({

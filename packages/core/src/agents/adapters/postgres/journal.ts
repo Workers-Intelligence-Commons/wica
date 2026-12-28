@@ -4,7 +4,7 @@ import {
   JournalFailed,
   type PromiseJournal,
 } from '@workers-intelligence-commons/harness'
-import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
+import { conversationStream, journalOf } from '@workers-intelligence-commons/wica-client/protocol'
 import { and, eq, sql } from 'drizzle-orm'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { SyncLogOn } from '../../../sync/port.ts'
@@ -44,7 +44,12 @@ export function postgresJournal(
             expectedLast === null
               ? await tx
                   .insert(agentJournals)
-                  .values({ conversationId, lastId: last.id, count: items.length })
+                  .values({
+                    conversationId,
+                    roomId: journalOf(conversationId).conversationId,
+                    lastId: last.id,
+                    count: items.length,
+                  })
                   .onConflictDoNothing()
                   .returning({ count: agentJournals.count })
               : await tx

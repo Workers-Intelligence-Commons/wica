@@ -14,7 +14,7 @@ import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.
 import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import { type FakeServerOptions, fakeConnectorServer, MCP_URL } from './fake-server.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 import { closed } from '../auth/fake-sign-in.ts'
@@ -23,7 +23,7 @@ const now = () => new Date()
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
 
 async function setUp(script: Script, serverOptions: FakeServerOptions = { auth: 'oauth' }) {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const server = fakeConnectorServer(serverOptions)
   const ports = sqlitePorts(db)
   const secrets = createSecrets({

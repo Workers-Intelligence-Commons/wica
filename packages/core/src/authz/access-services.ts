@@ -1,0 +1,383 @@
+// Sharing as services (ADR 0082): who a thing is shared with and how far, and what others share with
+// the person. A thing is a Wicamarade, a channel, a machine, a Connector, a skill, an access to
+// models or a folder of a shelf. Sharing is a permission, so an agent reads it and only proposes a
+// change.
+
+import type { OrgStore, Visibility } from '../orgs/port.ts'
+import type { PeopleStore } from '../auth/port.ts'
+import type { Result } from '../result.ts'
+import {
+  idOf,
+  type Input,
+  isRecord,
+  object,
+  quoted,
+  Refusal,
+  type Service,
+  type ServiceCall,
+} from '../services/port.ts'
+import {
+  type Access,
+  ACCESS_LEVELS,
+  type AccessLevel,
+  type AccessStore,
+  type AccessTo,
+  type Action,
+  type Resource,
+  SHARED_KINDS,
+  type SharedKind,
+} from './port.ts'
+import type { Rights } from './rights.ts'
+
+/** A thing that can be shared, as it is now. */
+export type SharedThing = {
+  readonly name: string
+  readonly resource: Extract<Resource, { readonly placement: unknown }>
+  /** The room of a folder. */
+  readonly room?: string
+}
+
+export type AccessServicesOptions = {
+  readonly rights: Rights
+  readonly access: AccessStore
+  readonly orgs: Pick<OrgStore, 'viewer' | 'organizations'>
+  readonly people: Pick<PeopleStore, 'get' | 'isGuest'>
+  /** The thing of this kind and identifier; `null` when there is none that can be shared. */
+  readonly thingOf: (
+    kind: SharedKind,
+    id: string,
+  ) => Promise<Result<SharedThing | null, { readonly _tag: string }>>
+  /** Called once who a thing is shared with changed, so that it holds at once. */
+  readonly changed: (kind: SharedKind, id: string) => Promise<void>
+  readonly now: () => Date
+}
+
+const SEE: Readonly<Record<SharedKind, Action>> = {
+  agent: 'conversation.see',
+  channel: 'conversation.see',
+  machine: 'machine.see',
+  connector: 'connector.see',
+  skill: 'skill.see',
+  model: 'model.see',
+  folder: 'folder.see',
+}
+
+/** What each kind is called where a person reads what a change would do. */
+const WORDS: Readonly<Record<SharedKind, string>> = {
+  agent: 'the Wicamarade',
+  channel: 'the channel',
+  machine: 'the machine',
+  connector: 'the service',
+  skill: 'the skill',
+  model: 'the access to models',
+  folder: 'the folder',
+}
+
+/** What each level lets someone do, for a room and for any other thing. */
+const LEVEL_WORDS: Readonly<Record<AccessLevel, readonly [room: string, thing: string]>> = {
+  see: ['read it', 'see it'],
+  use: ['read it and talk to it', 'see it and use it'],
+  manage: [
+    'read it, talk to it and settle everything about it, with who else has it',
+    'see it, use it and settle everything about it, with who else has it',
+  ],
+}
+
+const unavailable = () => new Refusal('StorageUnavailable')
+
+const THING = {
+  type: 'object',
+  description:
+    'What is shared: its kind and its id. An `agent` is a Wicamarade, shared whole; a `model` is an access to models, by the id list_what_to_give shows.',
+  properties: { kind: { type: 'string', enum: [...SHARED_KINDS] }, id: { type: 'string' } },
+  required: ['kind', 'id'],
+  additionalProperties: false,
+} as const
+const WITH = {
+  type: 'object',
+  description: 'With whom: a person or an organization by its id, or everyone on this Wica.',
+  properties: {
+    kind: { type: 'string', enum: ['person', 'organization', 'everyone'] },
+    id: { type: 'string' },
+  },
+  required: ['kind'],
+  additionalProperties: false,
+} as const
+
+function readTo(value: unknown): AccessTo | null {
+  if (!isRecord(value)) return null
+  if (value.kind === 'everyone') return { kind: 'everyone' }
+  if (typeof value.id !== 'string' || value.id === '') return null
+  return value.kind === 'person'
+    ? { kind: 'person', personId: value.id }
+    : value.kind === 'organization'
+      ? { kind: 'organization', organizationId: value.id }
+      : null
+}
+
+const toView = (to: AccessTo) =>
+  to.kind === 'person'
+    ? { kind: to.kind, id: to.personId }
+    : to.kind === 'organization'
+      ? { kind: to.kind, id: to.organizationId }
+      : { kind: to.kind }
+
+const isKind = (value: unknown): value is SharedKind =>
+  (SHARED_KINDS as readonly unknown[]).includes(value)
+const isLevel = (value: unknown): value is AccessLevel =>
+  (ACCESS_LEVELS as readonly unknown[]).includes(value)
+
+type Named = { readonly kind: SharedKind; readonly id: string; readonly thing: SharedThing }
+
+/** Whether the call only gives up what is shared with its own caller, who then needs no right. */
+const leaves = ({ principal }: ServiceCall, to: AccessTo) =>
+  to.kind === 'person' && to.personId === principal.personId
+
+const accessView = ({ to, level, givenBy, givenAt }: Access) => ({
+  with: toView(to),
+  level,
+  by: givenBy,
+  since: givenAt.toISOString(),
+})
+
+export function accessServices(options: AccessServicesOptions): readonly Service[] {
+  const { rights, access, orgs, people, now } = options
+
+  /** The thing a call names, once its caller sees it: any other one looks unknown. */
+  async function named(call: ServiceCall, input: Input): Promise<Named | Refusal> {
+    const { thing: asked } = input
+    if (!isRecord(asked) || !isKind(asked.kind)) return new Refusal('InvalidRequest')
+    const { kind } = asked
+    const id = idOf(asked.id)
+    const found = await options.thingOf(kind, id)
+    if (!found.ok) return unavailable()
+    if (found.value === null) return new Refusal('NotFound')
+    const sees = await rights.may(call.principal, SEE[kind], found.value.resource)
+    if (sees === null) return unavailable()
+    return sees ? { kind, id, thing: found.value } : new Refusal('NotFound')
+  }
+
+  /** The same, once its caller may say who it is shared with. */
+  async function shareable(call: ServiceCall, input: Input): Promise<Named | Refusal> {
+    const found = await named(call, input)
+    if (found instanceof Refusal) return found
+    return (await rights.deny(call.principal, 'access.manage', found.thing.resource)) ?? found
+  }
+
+  /** How those a thing is shared with are called. */
+  async function nameOf(to: AccessTo): Promise<string | Refusal> {
+    if (to.kind === 'everyone') return 'everyone on this Wica'
+    if (to.kind === 'person') {
+      const found = await people.get(to.personId)
+      if (!found.ok) return unavailable()
+      return found.value === null
+        ? new Refusal('UnknownPerson')
+        : quoted(found.value.name || 'Someone')
+    }
+    const all = await orgs.organizations()
+    if (!all.ok) return unavailable()
+    const found = all.value.find(({ id }) => id === to.organizationId)
+    return found === undefined
+      ? new Refusal('UnknownOrganization')
+      : `everyone in ${quoted(found.name)}`
+  }
+
+  /** Why the thing cannot be shared so; `null` when it can. */
+  async function unshareable(
+    call: ServiceCall,
+    { kind, thing }: Named,
+    to: AccessTo,
+    level: AccessLevel,
+  ): Promise<Refusal | null> {
+    const { owner } = thing.resource.placement
+    if (to.kind === 'person') {
+      if (owner.kind === 'person' && owner.personId === to.personId)
+        return new Refusal('InvalidRequest', 'It is theirs already.')
+      const found = await people.get(to.personId)
+      if (!found.ok) return unavailable()
+      if (found.value === null) return new Refusal('UnknownPerson')
+      if (found.value.deactivatedAt != null) return new Refusal('PersonDeactivated')
+      const guest = await people.isGuest(to.personId)
+      if (!guest.ok) return unavailable()
+      if (guest.value && (level === 'manage' || (kind !== 'agent' && kind !== 'channel')))
+        return new Refusal(
+          'InvalidRequest',
+          'Someone without an account only reads a Wicamarade or a channel, or talks there.',
+        )
+      return null
+    }
+    // Sharing with many is placing, whose one rule says who may at each level (ADR 0040).
+    const visibility: Visibility =
+      to.kind === 'everyone'
+        ? { level: 'instance' }
+        : { level: 'organization', organizationId: to.organizationId }
+    const { kind: placed, id } = thing.resource
+    // Whoever manages the thing for its owner places it as themself.
+    const own = { kind: 'person', personId: call.person } as const
+    const by = owner.kind === 'person' ? own : owner
+    return rights.placementRefusal(call.principal, placed, id, { owner: by, visibility })
+  }
+
+  /** A change of access a call asks for, once its caller may make it. */
+  async function giving(call: ServiceCall, input: Input) {
+    const to = readTo(input.with)
+    const { level } = input
+    const found = await shareable(call, input)
+    if (found instanceof Refusal) return found
+    if (to === null || !isLevel(level)) return new Refusal('InvalidRequest')
+    return (await unshareable(call, found, to, level)) ?? { ...found, to, level }
+  }
+  async function taking(call: ServiceCall, input: Input) {
+    const to = readTo(input.with)
+    const found = await (to !== null && leaves(call, to) ? named : shareable)(call, input)
+    if (found instanceof Refusal) return found
+    return to === null ? new Refusal('InvalidRequest') : { ...found, to }
+  }
+
+  return [
+    {
+      name: 'read_access',
+      kind: 'read',
+      right: async (call, input) => {
+        const found = await shareable(call, input)
+        return found instanceof Refusal ? found : null
+      },
+      description:
+        'Read who a thing is shared with, how far, and who shared it: `see` is to read or see it, `use` is to talk to it or use it too, `manage` is to settle everything about it too.',
+      input: object({ thing: THING }, ['thing']),
+      async run(call, input) {
+        const found = await shareable(call, input)
+        if (found instanceof Refusal) return found
+        const given = await access.of(found.kind, found.id)
+        return given.ok
+          ? { name: found.thing.name, access: given.value.map(accessView) }
+          : unavailable()
+      },
+    },
+    {
+      name: 'list_shared_with_me',
+      kind: 'read',
+      right: 'conversation.see',
+      description:
+        'List what others share with the person: Wicamarades, channels, machines, services, skills, accesses to models and folders, each with how far it is shared.',
+      input: object({}),
+      async run({ principal, person }) {
+        const viewer = await orgs.viewer(person)
+        if (!viewer.ok) return unavailable()
+        const reaching = await access.sharedWith({
+          personId: person,
+          organizationIds: [...viewer.value.organizations.keys()],
+        })
+        if (!reaching.ok) return unavailable()
+        const widest = new Map<string, { kind: SharedKind; id: string; level: AccessLevel }>()
+        for (const { kind, id, level } of reaching.value) {
+          const key = `${kind}/${id}`
+          const kept = widest.get(key)
+          if (kept && ACCESS_LEVELS.indexOf(kept.level) >= ACCESS_LEVELS.indexOf(level)) continue
+          widest.set(key, { kind, id, level })
+        }
+        const things = []
+        for (const { kind, id, level } of widest.values()) {
+          const found = await options.thingOf(kind, id)
+          if (!found.ok) return unavailable()
+          if (found.value === null) continue
+          const { name, resource } = found.value
+          const { owner } = resource.placement
+          if (owner.kind === 'person' && owner.personId === person) continue
+          const sees = await rights.may(principal, SEE[kind], resource)
+          if (sees === null) return unavailable()
+          if (sees)
+            things.push({
+              kind,
+              id,
+              name,
+              level,
+              owner:
+                owner.kind === 'instance'
+                  ? { kind: owner.kind }
+                  : {
+                      kind: owner.kind,
+                      id: owner.kind === 'person' ? owner.personId : owner.organizationId,
+                    },
+            })
+        }
+        return { things }
+      },
+    },
+    {
+      name: 'give_access',
+      kind: 'permission',
+      right: async (call, input) => {
+        const found = await giving(call, input)
+        return found instanceof Refusal ? found : null
+      },
+      description:
+        'Share a thing with a person, an organization or everyone on this Wica, or change how far it is shared with them.',
+      input: object(
+        {
+          thing: THING,
+          with: WITH,
+          level: { type: 'string', enum: [...ACCESS_LEVELS] },
+        },
+        ['thing', 'with', 'level'],
+      ),
+      async says(call, input) {
+        const change = await giving(call, input)
+        if (change instanceof Refusal) return change
+        const { kind, thing, to, level } = change
+        const who = await nameOf(to)
+        if (who instanceof Refusal) return who
+        const does = LEVEL_WORDS[level][kind === 'agent' || kind === 'channel' ? 0 : 1]
+        const whole =
+          kind === 'agent'
+            ? ' It is shared whole, with its old conversations and what it knows.'
+            : ''
+        return `Share ${WORDS[kind]} ${quoted(thing.name)} with ${who}, who can then ${does}.${whole}`
+      },
+      async run(call, input) {
+        const change = await giving(call, input)
+        if (change instanceof Refusal) return change
+        const { kind, id, thing, to, level } = change
+        const given = await access.give(
+          kind,
+          id,
+          { to, level, givenBy: call.person, givenAt: now() },
+          thing.room,
+        )
+        if (!given.ok)
+          return given.failure._tag === 'NotFound' ? new Refusal('NotFound') : unavailable()
+        await options.changed(kind, id)
+        return null
+      },
+    },
+    {
+      name: 'take_access',
+      kind: 'permission',
+      right: async (call, input) => {
+        const found = await taking(call, input)
+        return found instanceof Refusal ? found : null
+      },
+      description:
+        'Stop sharing a thing with a person, an organization or everyone, at once. The person also uses it to leave what someone shares with them.',
+      input: object({ thing: THING, with: WITH }, ['thing', 'with']),
+      async says(call, input) {
+        const change = await taking(call, input)
+        if (change instanceof Refusal) return change
+        const { kind, thing, to } = change
+        const who = leaves(call, to) ? 'you' : await nameOf(to)
+        return who instanceof Refusal
+          ? who
+          : `Stop sharing ${WORDS[kind]} ${quoted(thing.name)} with ${who}.`
+      },
+      async run(call, input) {
+        const change = await taking(call, input)
+        if (change instanceof Refusal) return change
+        const { kind, id, to } = change
+        const taken = await access.take(kind, id, to)
+        if (!taken.ok) return unavailable()
+        await options.changed(kind, id)
+        return taken.value ? null : new Refusal('NotFound')
+      },
+    },
+  ]
+}

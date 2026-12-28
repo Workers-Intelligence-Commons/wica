@@ -19,7 +19,8 @@ import {
   WithSecret,
 } from '../../src/services/port.ts'
 import { createServices } from '../../src/services/services.ts'
-import { databases } from '../storage.ts'
+import { knowing } from '../../src/known-rows.ts'
+import { peopled } from '../storage.ts'
 
 const ada = asPerson('ada')
 const schema = { type: 'object' } as const
@@ -60,12 +61,14 @@ beforeEach(async () => {
   acted = []
   rules = []
   signedIn = false
-  const { db } = await databases.sqlite()
+  const { db } = await peopled.sqlite()
+  await knowing(db, { rooms: { a1: 'ada' }, keys: { k1: 'ada' }, clients: ['wica-command-line'] })
   services = createServices({
     calls: sqliteCallStore(db),
     now: () => new Date('2026-12-19T10:00:00Z'),
     newId: () => crypto.randomUUID(),
     rights: { denyOwn: async () => null },
+    approves: async () => false,
     placementOf: async () => ({ ok: true, value: null }),
     callerOf: async ({ caller: from, callId }) => (from === 'agent:a1' ? caller(callId) : null),
     rules: async ({ asked }, request, also = []) => {
@@ -275,13 +278,13 @@ test('a key given to a service comes back in none of the ways a service answers'
 test('a program of the person is under the same rules as an agent', async () => {
   const program: Caller = {
     ...caller(),
-    caller: 'program:p1',
+    caller: 'program:ada:key:k1',
     principal: { ...ada, credential: 'oauth' } as Principal,
   }
   expect(await services.byPerson(program.principal, 'rename', {})).toBeInstanceOf(Refusal)
   expect((await services.call(program, 'rename', {})).type).toBe('waiting')
   const waiting = await services.waitingFor('ada')
-  expect(waiting).toMatchObject([{ caller: 'program:p1', service: 'rename' }])
+  expect(waiting).toMatchObject([{ caller: 'program:ada:key:k1', service: 'rename' }])
 })
 
 /** The person, through the program of this identifier. */

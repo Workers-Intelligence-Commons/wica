@@ -13,7 +13,7 @@ import { inProcessWake } from '../../src/platform/process.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import type { SecretRef } from '../../src/secrets/port.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import type { ProviderWay } from '../../src/settings/port.ts'
 import { savedSettings, waysOn } from '../fixtures/settings.ts'
 import { json, recordingOpenAi } from './fake-net.ts'
@@ -39,7 +39,7 @@ function tokenEndpoint(faux: ReturnType<typeof recordingOpenAi>) {
 
 async function assembled(options: { namedCalls?: boolean; ways?: readonly ProviderWay[] } = {}) {
   const namedCalls = options.namedCalls ?? true
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const faux = recordingOpenAi()
   const refreshes = tokenEndpoint(faux)
   const ports = sqlitePorts(db)

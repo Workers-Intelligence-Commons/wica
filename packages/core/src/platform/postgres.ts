@@ -7,6 +7,7 @@ import { postgresConsentStore } from '../consent/adapters/postgres/store.ts'
 import { postgresHealthStore } from '../health/adapters/postgres/store.ts'
 import { postgresSecretStore } from '../secrets/adapters/postgres/store.ts'
 import { postgresMachineStore } from '../machines/adapters/postgres/store.ts'
+import { accessStore } from '../authz/adapters/access.ts'
 import type { WicaPorts } from '../wica.ts'
 import { postgresConnectorStore } from '../connectors/adapters/postgres/store.ts'
 import { postgresModelAccessStore } from '../models/adapters/postgres/store.ts'
@@ -31,11 +32,13 @@ export function postgresPorts(
 ): WicaPorts {
   const auth = postgresAuthStores(db)
   const orgs = postgresOrgStore(db, undefined, lostAccess(auth.people))
+  const access = accessStore(db)
   return {
     health: postgresHealthStore(db),
     auth,
     orgs,
-    authorization: wicaAuthorization(orgs, auth.people, settings),
+    authorization: wicaAuthorization(orgs, auth.people, access, settings),
+    access,
     rules: postgresRuleStore(db),
     calls: postgresCallStore(db),
     quotas: postgresQuotaStore(db),

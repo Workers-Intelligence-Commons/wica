@@ -53,6 +53,8 @@ export type ServicesDeps = {
    * `null` when it is gone.
    */
   readonly callerOf: (record: CallRecord) => Promise<Caller | null>
+  /** Whether the person agrees to what this agent of someone else asks (ADR 0082). */
+  readonly approves: (principal: Principal, record: CallRecord) => Promise<boolean>
   /** Where the resource `id` is now: its owner and who it is shared with; `null` for none. */
   readonly placementOf: (
     kind: ManagedKind,
@@ -227,6 +229,7 @@ export function createServices({
   rights,
   rules,
   callerOf,
+  approves,
   placementOf,
   now,
   newId,
@@ -540,14 +543,34 @@ export function createServices({
     return others ? new Refusal('Forbidden', 'Answer this one in Wica.') : null
   }
 
+  /**
+   * Why someone who manages an agent cannot answer this for its owner (ADR 0082): they agree to one
+   * call, and what gives a permission, takes a secret or always asks is the owner's alone.
+   */
+  function onlyOwners({ wait, service: name, input }: CallRecord): Refusal | null {
+    const service = all.get(name)
+    const one =
+      wait?.for === 'agreement' &&
+      wait.joint === undefined &&
+      service !== undefined &&
+      service.administers !== true &&
+      service.agrees === undefined &&
+      lastingAllows(service, isRecord(input) ? input : {})
+    return one ? null : new Refusal('Forbidden', 'Only its owner answers this one.')
+  }
+
   /** The waiting call of the person of `principal`, whom no program answers for. */
   async function theirs(principal: Principal, key: CallKey): Promise<CallRecord | Refusal> {
     if (!isInterface(principal) && !isEditor(principal))
       return new Refusal('Forbidden', never('answer') ?? undefined)
     const found = await calls.get(key)
     if (!found.ok) return unavailable()
-    if (found.value === null || found.value.person !== principal.personId)
-      return new Refusal('UnknownRequest')
+    if (found.value === null) return new Refusal('UnknownRequest')
+    if (found.value.person !== principal.personId) {
+      if (!(await approves(principal, found.value))) return new Refusal('UnknownRequest')
+      const own = onlyOwners(found.value)
+      if (own) return own
+    }
     return (isEditor(principal) ? await beyondEditor(found.value) : null) ?? found.value
   }
 

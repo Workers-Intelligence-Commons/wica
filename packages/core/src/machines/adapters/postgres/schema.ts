@@ -1,4 +1,7 @@
+import { accessColumns, accessKeys } from '../../../authz/adapters/postgres/schema.ts'
 import { index, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+import { people } from '../../../auth/adapters/postgres/schema.ts'
+import { rooms } from '../../../agents/adapters/postgres/schema.ts'
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
 
@@ -16,7 +19,7 @@ export const machinePairings = pgTable(
     callback: text('callback'),
     createdAt: at('created_at').notNull(),
     expiresAt: at('expires_at').notNull(),
-    machineId: text('machine_id'),
+    machineId: text('machine_id').references(() => machines.id, { onDelete: 'cascade' }),
   },
   (t) => [uniqueIndex('machine_pairings_code').on(t.code)],
 )
@@ -25,7 +28,9 @@ export const machines = pgTable(
   'machines',
   {
     id: text('id').primaryKey(),
-    owner: text('owner').notNull(),
+    owner: text('owner')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     suite: text('suite').notNull(),
     publicKey: text('public_key').notNull(),
@@ -33,16 +38,16 @@ export const machines = pgTable(
     createdAt: at('created_at').notNull(),
     lastSeenAt: at('last_seen_at'),
     bootId: text('boot_id'),
-    /** A visibility key of the orgs' port: `private`, `instance` or `organization:<id>`. */
-    visibility: text('visibility').notNull().default('private'),
   },
-  (t) => [index('machines_owner').on(t.owner), index('machines_visibility').on(t.visibility)],
+  (t) => [index('machines_owner').on(t.owner)],
 )
 
 export const machineLocalServers = pgTable(
   'machine_local_servers',
   {
-    owner: text('owner').notNull(),
+    owner: text('owner')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     command: text('command').notNull(),
     args: text('args').notNull(),
@@ -53,9 +58,13 @@ export const machineLocalServers = pgTable(
 export const machineTasks = pgTable(
   'machine_tasks',
   {
-    machineId: text('machine_id').notNull(),
+    machineId: text('machine_id')
+      .notNull()
+      .references(() => machines.id, { onDelete: 'cascade' }),
     taskId: text('task_id').notNull(),
-    conversationId: text('conversation_id').notNull(),
+    conversationId: text('conversation_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
     bootId: text('boot_id').notNull(),
     createdAt: at('created_at').notNull(),
   },
@@ -67,7 +76,9 @@ export const machineEndpoints = pgTable(
   'machine_endpoints',
   {
     id: text('id').primaryKey(),
-    owner: text('owner').notNull(),
+    owner: text('owner')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     url: text('url').notNull(),
     createdAt: at('created_at').notNull(),
@@ -78,9 +89,13 @@ export const machineEndpoints = pgTable(
 export const machineBackgroundCalls = pgTable(
   'machine_background_calls',
   {
-    conversationId: text('conversation_id').notNull(),
+    conversationId: text('conversation_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
     callId: text('call_id').notNull(),
-    owner: text('owner').notNull(),
+    owner: text('owner')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
     tool: text('tool').notNull(),
     input: text('input').notNull(),
     deadline: at('deadline').notNull(),
@@ -90,4 +105,16 @@ export const machineBackgroundCalls = pgTable(
     heldUntil: at('held_until'),
   },
   (t) => [primaryKey({ columns: [t.conversationId, t.callId] })],
+)
+
+/** Who each machine is shared with (ADR 0082). */
+export const machineAccess = pgTable(
+  'machine_access',
+  {
+    machineId: text('machine_id')
+      .notNull()
+      .references(() => machines.id, { onDelete: 'cascade' }),
+    ...accessColumns(),
+  },
+  (t) => accessKeys('machine_access', t.machineId, t),
 )

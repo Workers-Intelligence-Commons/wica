@@ -1,3 +1,4 @@
+import { and, type Column, type SQL, sql } from 'drizzle-orm'
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core'
 
@@ -39,4 +40,50 @@ export function chunks<T>(items: readonly T[], size: number = SQLITE_BATCH): T[]
   const runs: T[][] = []
   for (let at = 0; at < items.length; at += size) runs.push(items.slice(at, at + size))
   return runs
+}
+
+const present = (column: Pick<Column, 'name'>) => sql`coalesce(${sql.identifier(column.name)}, '')`
+
+/**
+ * Columns as a unique index compares them, where a missing value counts as one: a database takes two
+ * rows without a value for different ones, though they name the same thing, such as the instance.
+ */
+export const distinct = (
+  first: Pick<Column, 'name'>,
+  ...others: readonly Pick<Column, 'name'>[]
+): [SQL, ...SQL[]] => {
+  return [present(first), ...others.map(present)]
+}
+
+/** That at most one of two columns names something, such as the person or the organization of an owner. */
+export const oneAtMost = (a: Pick<Column, 'name'>, b: Pick<Column, 'name'>): SQL =>
+  sql`${sql.identifier(a.name)} is null or ${sql.identifier(b.name)} is null`
+
+/**
+ * The rows of a table whose columns hold exactly `values`, where `null` is no value. It compares them
+ * as `distinct` lists them, so that index answers it.
+ */
+export const holds = <V extends Readonly<Record<string, string | null>>>(
+  table: { readonly [K in keyof V]: Column },
+  values: V,
+): SQL | undefined =>
+  and(
+    ...Object.entries(values).map(([key, value]) => {
+      return sql`coalesce(${table[key] as Column}, '') = ${value ?? ''}`
+    }),
+  )
+
+/** Whether a write failed because a foreign key names a row that is not there. */
+export function namesNothing(cause: unknown): boolean {
+  for (
+    let at = cause;
+    typeof at === 'object' && at !== null;
+    at = (at as { cause?: unknown }).cause
+  ) {
+    const { code, message } = at as { code?: unknown; message?: unknown }
+    if (code === '23503' || code === 'SQLITE_CONSTRAINT_FOREIGNKEY') return true
+    if (typeof message === 'string' && message.includes('FOREIGN KEY constraint failed'))
+      return true
+  }
+  return false
 }

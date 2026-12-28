@@ -48,6 +48,7 @@ export type MachineServicesOptions = {
 
 /** The actions on machines, and how the API names one it does not find. */
 const MACHINES: KindRights = {
+  see: 'machine.see',
   use: 'machine.use',
   manage: 'machine.manage',
   unknown: 'UnknownMachine',
@@ -63,7 +64,7 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
   const {
     denyOwn,
     managed: managedBy,
-    usable,
+    seen,
     placementRefusal,
   } = rightsOf(options.authorization, options.orgs)
   const pairing = pairings({ store, suites: options.suites, now })
@@ -86,7 +87,7 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
     principal: Principal,
     items: readonly T[],
   ) => {
-    const kept = await usable(principal, MACHINES, items, machineResource)
+    const kept = await seen(principal, MACHINES, items, machineResource)
     return kept instanceof Refusal ? kept : kept.map(({ item }) => item)
   }
 
@@ -198,7 +199,7 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
         if (placed) return placed
         const machine = await managed(call, (owner) => store.machines(owner), id)
         if (machine instanceof Refusal) return machine
-        const set = await store.setMachineVisibility(person, id, visibility)
+        const set = await store.setMachineVisibility(person, id, visibility, now())
         if (!set.ok) return missing(set.failure)
         return { id: set.value.id, visibility: set.value.visibility }
       },

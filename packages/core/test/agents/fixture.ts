@@ -18,7 +18,8 @@ import type { LiveText } from '../../src/agents/runner.ts'
 import type { Files } from '../../src/files/port.ts'
 import { fail, ok } from '../../src/result.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
-import { databases } from '../storage.ts'
+import { knowing } from '../../src/known-rows.ts'
+import { peopled } from '../storage.ts'
 
 /** A channel that keeps what it was given, on the person's email target. */
 export function recordingChannel(): NotificationChannel & { readonly sent: Notification[] } {
@@ -64,7 +65,8 @@ export async function agentsFixture(options: {
   /** Wraps the store the agents use, for instance to make one operation fail. */
   readonly store?: (store: AgentStore) => AgentStore
 }) {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
+  await knowing(db, { organizations: Object.values(options.memberships ?? {}).flat() })
   const store = sqliteAgentStore(db, sqliteSyncLog)
   const used = options.store ? options.store(store) : store
   const journal = sqliteJournal(db, sqliteSyncLog)
@@ -114,7 +116,9 @@ export async function agentsFixture(options: {
       authorization:
         options.authorization ??
         fixedRolesAuthorization({
+          guest: async (personId) => ok(personId.startsWith('guest:')),
           deactivated: async () => ok(false),
+          access: { reaching: async () => ok([]) },
           orgs: {
             viewer: async (personId) =>
               ok({

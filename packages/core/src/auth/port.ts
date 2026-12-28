@@ -163,6 +163,12 @@ export type Person = {
 export const OWN_PROVIDER = 'wica'
 
 /**
+ * The provider of the identity a guest has before an account, whose subject is their guest key (ADR
+ * 0083). Someone with no other identity is a guest; an account adds one to the same person.
+ */
+export const GUEST_PROVIDER = 'guest'
+
+/**
  * A way a person is known (ADR 0081): `wica` with their own id, or the address of an SSO with the
  * subject it gives them. The subject means nothing without the provider.
  */
@@ -194,7 +200,7 @@ export interface PeopleStore {
     identity: Identity,
   ): Promise<Result<Person, StorageFailure | IdentityTaken | EmailTaken>>
   get(personId: string): Promise<Result<Person | null, StorageFailure>>
-  /** Every person, oldest first. */
+  /** Everyone with an account, oldest first: guests are left out. */
   list(): Promise<Result<readonly Person[], StorageFailure>>
   rename(personId: string, name: string): Promise<Result<boolean, StorageFailure>>
   /**
@@ -209,6 +215,18 @@ export interface PeopleStore {
     personId: string,
     left: { readonly at: Date; readonly by: Leaver } | null,
   ): Promise<Result<boolean, StorageFailure>>
+  /** Whether the person is a guest: known as one, and by no account. */
+  isGuest(personId: string): Promise<Result<boolean, StorageFailure>>
+  /**
+   * Gives the guest an account: the name, the address and the way in become theirs, and everything
+   * they made stays theirs. On a failure they are a guest as before.
+   */
+  adopt(
+    account: NewPerson,
+    identity: Identity,
+  ): Promise<Result<void, StorageFailure | IdentityTaken | EmailTaken>>
+  /** Takes back an account just given by `adopt`: the person is a guest again. */
+  release(personId: string): Promise<Result<void, StorageFailure>>
   /** The person known by `identity`, or `null`. */
   owner(identity: Identity): Promise<Result<string | null, StorageFailure>>
   /** Adds `identity` to the person. Fails when it is taken, or when they have one there already. */
@@ -497,14 +515,21 @@ export interface EarlierProgramStore {
 
 /** Guest keys and the counts of guests' daily messages. */
 export interface GuestStore {
-  create(guest: { id: string; secretHash: string; at: Date }): Promise<Result<void, StorageFailure>>
-  /** The guest exists and its secret hashes to `secretHash`. */
-  verify(id: string, secretHash: string): Promise<Result<boolean, StorageFailure>>
-  delete(id: string): Promise<Result<void, StorageFailure>>
+  /** Keeps the key `id` of a person who has the identity of a guest. */
+  create(guest: {
+    id: string
+    personId: string
+    secretHash: string
+    at: Date
+  }): Promise<Result<void, StorageFailure>>
+  /** The guest whose key `id` has the secret of `secretHash`; `null` once they have an account. */
+  verify(id: string, secretHash: string): Promise<Result<string | null, StorageFailure>>
+  /** Forgets the key of the person. */
+  delete(personId: string): Promise<Result<void, StorageFailure>>
   /** Records that the guest sent a message at `at`. */
-  markActive(id: string, at: Date): Promise<Result<void, StorageFailure>>
+  markActive(personId: string, at: Date): Promise<Result<void, StorageFailure>>
   /**
-   * The guests whose last message, or whose creation when they sent none, is at `before` or
+   * The people still guests whose last message, or whose creation when they sent none, is at `before` or
    * earlier, oldest first, at most `limit` (ADR 0029).
    */
   idle(before: Date, limit: number): Promise<Result<readonly string[], StorageFailure>>
@@ -626,7 +651,8 @@ export type Invitation = {
   /** In lowercase. */
   readonly email: string
   /** The person who invited it. */
-  readonly invitedBy: string
+  /** `null` once they are gone. */
+  readonly invitedBy: string | null
   readonly invitedAt: Date
 }
 
@@ -692,6 +718,21 @@ export interface SignInContext {
     personId: string,
     options?: { readonly lastsMs?: number; readonly passkeyId?: string | null },
   ): Promise<Result<string, SignInFailure>>
+  /**
+   * Makes the account of someone who proved a new way in, which `identity` names for their person
+   * identifier. A guest of this browser gets it on the person they already are (ADR 0083). `undo`
+   * takes it back, for a sign-in that cannot finish.
+   */
+  join(
+    request: Request,
+    account: Omit<NewPerson, 'id' | 'at'>,
+    identity: (personId: string) => Identity,
+  ): Promise<
+    Result<
+      { readonly personId: string; readonly undo: () => Promise<Result<void, StorageFailure>> },
+      StorageFailure | IdentityTaken | EmailTaken
+    >
+  >
   /** Who the browser of `request` is signed in as, and since when. */
   session(request: Request): Promise<Result<Session | null, StorageFailure>>
   /** Whether the sign-up rule lets someone who gives `address` create an account (ADR 0036). */

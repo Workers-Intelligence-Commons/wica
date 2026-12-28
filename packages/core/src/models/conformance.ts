@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
+import type { Owner } from '../orgs/port.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresModelAccessStore } from './adapters/postgres/store.ts'
 import { sqliteModelAccessStore } from './adapters/sqlite/store.ts'
@@ -10,22 +12,27 @@ import type {
   SignInContext,
 } from './port.ts'
 
+/** The owners the suite names. */
+const ADA = { kind: 'person', personId: 'ada' } as const
+const BOB = { kind: 'person', personId: 'bob' } as const
+const ACME = { kind: 'organization', organizationId: 'acme' } as const
+
 type OpenStore = () => Promise<{ store: ModelAccessStore; close: () => Promise<void> }>
 
 const t = (minute: number) => new Date(Date.UTC(2026, 11, 8, 10, minute, 0, 123))
 
 const signIn = (id: string, expiresMinute = 10): PendingModelSignIn => ({
   id,
-  ownerKey: 'person:ada',
+  owner: ADA,
   provider: 'anthropic',
   personId: 'ada',
   createdAt: t(0),
   expiresAt: t(expiresMinute),
 })
 
-const server = (id: string, ownerKey = 'person:ada', minute = 0): ModelServer => ({
+const server = (id: string, owner: Owner = ADA, minute = 0): ModelServer => ({
   id,
-  ownerKey,
+  owner,
   name: 'Llama on the desk',
   baseUrl: 'http://100.80.210.91:8080/v1',
   api: 'chat-completions',
@@ -34,7 +41,8 @@ const server = (id: string, ownerKey = 'person:ada', minute = 0): ModelServer =>
 })
 
 /** Runs the behavior `ModelAccessStore` promises against every adapter of the port. */
-export function modelAccessStoreConformance(databases: ConformanceDatabases): void {
+export function modelAccessStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare, { machines: { laptop: 'ada' } })
   const adapters: Record<string, OpenStore> = {
     postgres: async () => {
       const { db, close } = await databases.postgres()
@@ -125,19 +133,19 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
 
       test('warns each owner about each provider once', async () => {
         const { store, close } = await open()
-        expect(await store.markWarned('person:ada', 'anthropic', t(1))).toEqual({
+        expect(await store.markWarned(ADA, 'anthropic', t(1))).toEqual({
           ok: true,
           value: true,
         })
-        expect(await store.markWarned('person:ada', 'anthropic', t(2))).toEqual({
+        expect(await store.markWarned(ADA, 'anthropic', t(2))).toEqual({
           ok: true,
           value: false,
         })
-        expect(await store.markWarned('organization:acme', 'anthropic', t(2))).toEqual({
+        expect(await store.markWarned(ACME, 'anthropic', t(2))).toEqual({
           ok: true,
           value: true,
         })
-        expect(await store.markWarned('person:ada', 'openai-codex', t(2))).toEqual({
+        expect(await store.markWarned(ADA, 'openai-codex', t(2))).toEqual({
           ok: true,
           value: true,
         })
@@ -153,20 +161,20 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
 
       test("forgets the sign-ins a person started and the warnings of the person's access", async () => {
         const { store, close } = await open()
-        const bobs = { ...signIn('s2'), personId: 'bob', ownerKey: 'person:bob' }
+        const bobs = { ...signIn('s2'), personId: 'bob', owner: BOB }
         await store.openSignIn(signIn('s1'))
         await store.openSignIn(bobs)
-        await store.markWarned('person:ada', 'openai', t(0))
-        await store.markWarned('person:bob', 'openai', t(0))
-        expect(await store.forget('ada', 'person:ada')).toEqual({ ok: true, value: undefined })
+        await store.markWarned(ADA, 'openai', t(0))
+        await store.markWarned(BOB, 'openai', t(0))
+        expect(await store.forget('ada', ADA)).toEqual({ ok: true, value: undefined })
         expect(await store.signIn('s1', t(1))).toEqual({ ok: true, value: null })
         expect(await store.signIn('s2', t(1))).toEqual({ ok: true, value: bobs })
         // Forgotten, the warning is given again; the other person's is kept.
-        expect(await store.markWarned('person:ada', 'openai', t(2))).toEqual({
+        expect(await store.markWarned(ADA, 'openai', t(2))).toEqual({
           ok: true,
           value: true,
         })
-        expect(await store.markWarned('person:bob', 'openai', t(2))).toEqual({
+        expect(await store.markWarned(BOB, 'openai', t(2))).toEqual({
           ok: true,
           value: false,
         })
@@ -176,14 +184,14 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
       test("keeps an owner's model servers, oldest first, and removes only the owner's", async () => {
         const { store, close } = await open()
         const direct: ModelServer = {
-          ...server('server-b', 'person:ada', 1),
+          ...server('server-b', ADA, 1),
           api: 'responses',
           machineId: null,
         }
         await store.putServer(direct)
         await store.putServer(server('server-a'))
-        await store.putServer(server('server-c', 'organization:acme'))
-        expect(await store.servers('person:ada')).toEqual({
+        await store.putServer(server('server-c', ACME))
+        expect(await store.servers(ADA)).toEqual({
           ok: true,
           value: [server('server-a'), direct],
         })
@@ -195,19 +203,19 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
           ok: true,
           value: { ...direct, name: 'Renamed' },
         })
-        expect(await store.removeServer('person:bob', 'server-a')).toEqual({
+        expect(await store.removeServer(BOB, 'server-a')).toEqual({
           ok: true,
           value: false,
         })
-        expect(await store.removeServer('person:ada', 'server-a')).toEqual({
+        expect(await store.removeServer(ADA, 'server-a')).toEqual({
           ok: true,
           value: true,
         })
-        expect(await store.removeServer('person:ada', 'server-a')).toEqual({
+        expect(await store.removeServer(ADA, 'server-a')).toEqual({
           ok: true,
           value: false,
         })
-        expect(await store.servers('person:ada')).toEqual({
+        expect(await store.servers(ADA)).toEqual({
           ok: true,
           value: [{ ...direct, name: 'Renamed' }],
         })
@@ -217,39 +225,39 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
       test("forgets the servers of the person's access and keeps the others'", async () => {
         const { store, close } = await open()
         await store.putServer(server('server-a'))
-        await store.putServer(server('server-c', 'organization:acme'))
-        await store.forget('ada', 'person:ada')
-        expect(await store.servers('person:ada')).toEqual({ ok: true, value: [] })
-        expect(await store.servers('organization:acme')).toEqual({
+        await store.putServer(server('server-c', ACME))
+        await store.forget('ada', ADA)
+        expect(await store.servers(ADA)).toEqual({ ok: true, value: [] })
+        expect(await store.servers(ACME)).toEqual({
           ok: true,
-          value: [server('server-c', 'organization:acme')],
+          value: [server('server-c', ACME)],
         })
         await close()
       })
 
       test("keeps each owner's default model and thinking level, replaced or removed (ADR 0065)", async () => {
         const { store, close } = await open()
-        expect(await store.defaultModel('person:ada')).toEqual({ ok: true, value: null })
+        expect(await store.defaultModel(ADA)).toEqual({ ok: true, value: null })
         const qwen = { model: 'openrouter/qwen/qwen4-35b-a3b', reasoning: 'medium' } as const
-        await store.setDefaultModel('person:ada', qwen)
-        await store.setDefaultModel('organization:acme', { model: 'test/replies', reasoning: null })
-        expect(await store.defaultModel('person:ada')).toEqual({ ok: true, value: qwen })
-        await store.setDefaultModel('person:ada', { model: 'test/tools', reasoning: 'high' })
-        expect(await store.defaultModel('person:ada')).toEqual({
+        await store.setDefaultModel(ADA, qwen)
+        await store.setDefaultModel(ACME, { model: 'test/replies', reasoning: null })
+        expect(await store.defaultModel(ADA)).toEqual({ ok: true, value: qwen })
+        await store.setDefaultModel(ADA, { model: 'test/tools', reasoning: 'high' })
+        expect(await store.defaultModel(ADA)).toEqual({
           ok: true,
           value: { model: 'test/tools', reasoning: 'high' },
         })
-        expect(await store.defaultModel('organization:acme')).toEqual({
+        expect(await store.defaultModel(ACME)).toEqual({
           ok: true,
           value: { model: 'test/replies', reasoning: null },
         })
-        await store.setDefaultModel('organization:acme', null)
-        expect(await store.defaultModel('organization:acme')).toEqual({ ok: true, value: null })
+        await store.setDefaultModel(ACME, null)
+        expect(await store.defaultModel(ACME)).toEqual({ ok: true, value: null })
         // Deleting the person's account forgets their default, and no one else's.
-        await store.setDefaultModel('person:bob', qwen)
-        await store.forget('ada', 'person:ada')
-        expect(await store.defaultModel('person:ada')).toEqual({ ok: true, value: null })
-        expect(await store.defaultModel('person:bob')).toEqual({ ok: true, value: qwen })
+        await store.setDefaultModel(BOB, qwen)
+        await store.forget('ada', ADA)
+        expect(await store.defaultModel(ADA)).toEqual({ ok: true, value: null })
+        expect(await store.defaultModel(BOB)).toEqual({ ok: true, value: qwen })
         await close()
       })
 

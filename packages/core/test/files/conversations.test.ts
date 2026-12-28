@@ -1,3 +1,4 @@
+import { GUEST_PROVIDER } from '../../src/auth/port.ts'
 // What a call returns as a file, from the call to the browser, the model, the export and the
 // erasure (ADR 0072), against a real server whose model is scripted.
 
@@ -10,7 +11,6 @@ import {
 import { callTool, reply } from '@workers-intelligence-commons/testing'
 import { createWicaClient, type Item } from '@workers-intelligence-commons/wica-client'
 import { fileOfUri } from '@workers-intelligence-commons/wica-client/api'
-import { guestOwnerId } from '../../src/authz/port.ts'
 import { UNSETTLED_MS } from '../../src/files/files.ts'
 import { unzip } from '../fixtures/unzip.ts'
 import { startSinglePersonWica } from '../fixtures/wica.ts'
@@ -308,7 +308,9 @@ describe('a file that a person brings', () => {
       secret: string
     }
     const key = `${guest.id}.${guest.secret}`
-    const owner = guestOwnerId(guest.id)
+    const owner = value(
+      await t.wica.ports.auth.people.owner({ provider: GUEST_PROVIDER, subject: guest.id }),
+    )!
     const thread = value(await t.wica.runtime.agents.startConversation(owner, 'As a guest'))
     const about = { person: owner, conversationId: thread.id, name: 'a.txt', size: 5 }
     const file = value(
@@ -384,7 +386,10 @@ test('a guest keeps nothing on a shelf', async () => {
     secret: string
   }
   const thread = value(
-    await t.wica.runtime.agents.startConversation(guestOwnerId(guest.id), 'As a guest'),
+    await t.wica.runtime.agents.startConversation(
+      value(await t.wica.ports.auth.people.owner({ provider: GUEST_PROVIDER, subject: guest.id }))!,
+      'As a guest',
+    ),
   )
   const answer = await fetch(`${t.wica.url}/api/conversations/${thread.id}/shelf`, {
     method: 'POST',

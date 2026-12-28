@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresFileStore } from './adapters/postgres/store.ts'
 import { sqliteFileStore } from './adapters/sqlite/store.ts'
@@ -123,7 +124,8 @@ const file = (id: string, change: Partial<StoredFile> = {}): StoredFile => ({
 })
 
 /** Runs the behavior `FileStore` promises against every adapter of the port. */
-export function fileStoreConformance(databases: ConformanceDatabases): void {
+export function fileStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare)
   const adapters: Record<string, () => Promise<{ store: FileStore; close: () => Promise<void> }>> =
     {
       postgres: async () => {

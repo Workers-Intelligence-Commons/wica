@@ -269,15 +269,11 @@ export function useSend(
   return useAction(send)
 }
 
-/**
- * Whose index the conversations hook reads: a person's, or a guest's, whose conversations live
- * under an owner id of its own.
- */
+/** Whose index the conversations hook reads: a person's, or a guest's. */
 function useOwner(): string | null {
   const session = useSession()
   if (session.state !== 'ready') return null
-  const { session: who } = session
-  return who.kind === 'person' ? who.personId : `guest:${who.guestId}`
+  return session.session.personId
 }
 
 export type ConversationsState = {

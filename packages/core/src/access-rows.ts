@@ -1,0 +1,215 @@
+// Who may see, use or manage each thing that can be shared (ADR 0082): one table for each kind of
+// thing, whose rows name the thing, who it is shared with, how far, and who gave it. The tables have
+// one shape, so what reads and writes them is written once, for the store of each kind and for the
+// one that answers the authorization.
+
+import { type SQL, sql } from 'drizzle-orm'
+import type { Audience, Visibility } from './orgs/port.ts'
+import type { PostgresDatabase, SqliteDatabase } from './storage.ts'
+import { chunks } from './storage.ts'
+
+/** What someone may do with a thing shared with them, each level with what the one before it gives. */
+export const ACCESS_LEVELS = ['see', 'use', 'manage'] as const
+export type AccessLevel = (typeof ACCESS_LEVELS)[number]
+
+/** The wider of two levels. */
+export const wider = (a: AccessLevel | null, b: AccessLevel | null): AccessLevel | null =>
+  a === null ? b : b === null || ACCESS_LEVELS.indexOf(a) >= ACCESS_LEVELS.indexOf(b) ? a : b
+
+/** Who a thing is shared with: someone, every member of an organization, or everyone on this Wica. */
+export type AccessTo =
+  | { readonly kind: 'person'; readonly personId: string }
+  | { readonly kind: 'organization'; readonly organizationId: string }
+  | { readonly kind: 'everyone' }
+
+export type Access = {
+  readonly to: AccessTo
+  readonly level: AccessLevel
+  /** Who gave it; `null` once they are gone, or when nothing said so. */
+  readonly givenBy: string | null
+  readonly givenAt: Date
+}
+
+/** The table of each kind of thing, with its column that names the thing. */
+export const ACCESS_TABLES = {
+  agent: { table: 'agent_access', thing: 'agent_id' },
+  channel: { table: 'channel_access', thing: 'channel_id' },
+  machine: { table: 'machine_access', thing: 'machine_id' },
+  connector: { table: 'connector_access', thing: 'connector_id' },
+  skill: { table: 'skill_access', thing: 'skill_id' },
+  model: { table: 'model_access', thing: 'connection_id' },
+  folder: { table: 'shelf_folder_access', thing: 'folder_id' },
+} as const
+export type SharedKind = keyof typeof ACCESS_TABLES
+export const SHARED_KINDS = Object.keys(ACCESS_TABLES) as readonly SharedKind[]
+
+type Row = {
+  readonly thing: string
+  readonly person_id: string | null
+  readonly organization_id: string | null
+  readonly level: AccessLevel
+  readonly given_by: string | null
+  readonly given_at: number | string | Date
+}
+
+const toOf = (row: Row): AccessTo =>
+  row.person_id !== null
+    ? { kind: 'person', personId: row.person_id }
+    : row.organization_id !== null
+      ? { kind: 'organization', organizationId: row.organization_id }
+      : { kind: 'everyone' }
+
+const columnsOf = (to: AccessTo) => ({
+  person: to.kind === 'person' ? to.personId : null,
+  organization: to.kind === 'organization' ? to.organizationId : null,
+})
+
+const orderOf = ({ to }: Access) =>
+  to.kind === 'everyone'
+    ? '0'
+    : to.kind === 'organization'
+      ? `1${to.organizationId}`
+      : `2${to.personId}`
+
+/**
+ * The widest circle whose every member may use the thing, as a placement says it: everyone, an
+ * organization, or nobody but its owner. What is shared with one person, or only to be seen, is not
+ * said there.
+ */
+export function visibilityOf(accesses: readonly Access[]): Visibility {
+  const used = accesses.filter(({ level }) => level !== 'see').map(({ to }) => to)
+  if (used.some(({ kind }) => kind === 'everyone')) return { level: 'instance' }
+  const organization = used.find((to) => to.kind === 'organization')
+  return organization === undefined
+    ? { level: 'private' }
+    : { level: 'organization', organizationId: organization.organizationId }
+}
+
+/** The row of a thing that shares it with exactly these. */
+const same = (to: AccessTo): SQL => {
+  const { person, organization } = columnsOf(to)
+  return sql`coalesce(person_id, '') = ${person ?? ''} and coalesce(organization_id, '') = ${organization ?? ''}`
+}
+
+/** The rows of one kind of thing in `db`, of either dialect. */
+export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKind) {
+  const { table: name, thing: column } = ACCESS_TABLES[kind]
+  const table = sql.identifier(name)
+  const thing = sql.identifier(column)
+  const lite = 'run' in db
+  const read = async <R>(query: SQL): Promise<readonly R[]> =>
+    'run' in db
+      ? await db.all<R & Record<string, unknown>>(query)
+      : rowsOf<R>(await db.execute(query))
+  /** The rows that reach the audience: theirs, their organizations' and everyone's. */
+  const reaches = ({ personId, organizationIds }: Audience): SQL => {
+    const theirs =
+      organizationIds.length === 0
+        ? sql``
+        : sql` or ${table}.organization_id in (${sql.join(
+            organizationIds.map((id) => sql`${id}`),
+            sql`, `,
+          )})`
+    return sql`(${table}.person_id = ${personId}${theirs} or (${table}.person_id is null and ${table}.organization_id is null))`
+  }
+  const write = async (id: string, access: Access, keep: SQL): Promise<void> => {
+    const { person, organization } = columnsOf(access.to)
+    const at = lite ? access.givenAt.getTime() : access.givenAt.toISOString()
+    await read(
+      sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at)
+        values (${id}, ${person}, ${organization}, ${access.level}, ${access.givenBy}, ${at})
+        on conflict (${thing}, coalesce(person_id, ''), coalesce(organization_id, ''))
+        do update set level = excluded.level, given_by = excluded.given_by, given_at = excluded.given_at ${keep}
+        returning level`,
+    )
+  }
+
+  return {
+    /** Whether a thing whose identifier is `id` is shared with the audience, as a condition. */
+    shared: (id: SQL, audience: Audience): SQL =>
+      sql`exists (select 1 from ${table} where ${table}.${thing} = ${id} and ${reaches(audience)})`,
+
+    /** The accesses to each of the things, by its identifier. */
+    async of(ids: readonly string[]): Promise<ReadonlyMap<string, readonly Access[]>> {
+      const found = new Map<string, Access[]>()
+      for (const some of chunks(ids)) {
+        const rows = await read<Row>(
+          sql`select ${thing} as thing, person_id, organization_id, level, given_by, given_at from ${table}
+            where ${thing} in (${sql.join(
+              some.map((id) => sql`${id}`),
+              sql`, `,
+            )})`,
+        )
+        for (const row of rows) {
+          const access: Access = {
+            to: toOf(row),
+            level: row.level,
+            givenBy: row.given_by,
+            givenAt: new Date(row.given_at),
+          }
+          found.set(row.thing, [...(found.get(row.thing) ?? []), access])
+        }
+      }
+      for (const [id, all] of found)
+        found.set(
+          id,
+          all.toSorted((a, b) => (orderOf(a) < orderOf(b) ? -1 : 1)),
+        )
+      return found
+    },
+
+    /** Everything of this kind that is shared with the audience, by identifier. */
+    async reaching(
+      audience: Audience,
+      id?: string,
+    ): Promise<
+      readonly { readonly id: string; readonly to: AccessTo; readonly level: AccessLevel }[]
+    > {
+      const one = id === undefined ? sql`` : sql` and ${thing} = ${id}`
+      const rows = await read<Row>(
+        sql`select ${thing} as thing, person_id, organization_id, level, given_by, given_at from ${table}
+          where ${reaches(audience)}${one} order by ${thing}`,
+      )
+      return rows.map((row) => ({ id: row.thing, to: toOf(row), level: row.level }))
+    },
+
+    /** Gives the thing, or changes how far it is given. */
+    give: (id: string, access: Access) => write(id, access, sql``),
+
+    /** Takes it back; whether it was given. */
+    async take(id: string, to: AccessTo): Promise<boolean> {
+      const taken = await read(
+        sql`delete from ${table} where ${thing} = ${id} and ${same(to)} returning level`,
+      )
+      return taken.length > 0
+    },
+
+    /**
+     * Leaves `visibility` as the one circle that uses the thing. What is taken back goes first, so a
+     * failure on the way leaves it shared with fewer than asked. What is given to one person stays.
+     */
+    async publish(id: string, visibility: Visibility, by: string | null, at: Date): Promise<void> {
+      const to: AccessTo | null =
+        visibility.level === 'instance'
+          ? { kind: 'everyone' }
+          : visibility.level === 'organization'
+            ? { kind: 'organization', organizationId: visibility.organizationId }
+            : null
+      const kept = to === null ? sql`` : sql` and not (${same(to)})`
+      await read(
+        sql`delete from ${table} where ${thing} = ${id} and person_id is null${kept} returning level`,
+      )
+      // A circle that already manages it goes on managing it.
+      if (to !== null)
+        await write(
+          id,
+          { to, level: 'use', givenBy: by, givenAt: at },
+          sql`where ${table}.level = 'see'`,
+        )
+    },
+  }
+}
+
+/** The rows of a Postgres driver, whose drivers answer them in an object or as a list. */
+const rowsOf = <R>(result: unknown): readonly R[] =>
+  Array.isArray(result) ? (result as R[]) : (result as { rows: R[] }).rows

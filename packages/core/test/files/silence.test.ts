@@ -1,3 +1,4 @@
+import { knowing } from '../../src/known-rows.ts'
 // A store that goes silent holds nobody for long: a file waits for it only as long as it advances.
 
 import { expect, test } from 'bun:test'
@@ -6,7 +7,7 @@ import { checkObjects, createFiles } from '../../src/files/files.ts'
 import type { ObjectStore } from '../../src/files/port.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { onePlace } from '../fixtures/memory-files.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import { onNode } from './on-node.ts'
 import { s3Server } from './s3-server.ts'
 
@@ -115,7 +116,8 @@ for (const [name, open] of Object.entries(runtimes)) {
 
 test('keeping a file, checking the store and erasing many files wait for one silence', async () => {
   const service = mute()
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
+  await knowing(db, { rooms: { garden: 'ada' } })
   const records = sqlitePorts(db).files
   const objects = s3Objects(service.settings)
   const files = createFiles({

@@ -14,7 +14,7 @@ import { assembleWica } from '../src/platform/assemble.ts'
 import { inProcessWake } from '../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
 import { sqliteSyncLog } from '../src/sync/adapters/sqlite/log.ts'
-import { databases } from './storage.ts'
+import { peopled } from './storage.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
 import { closed } from './auth/fake-sign-in.ts'
 
@@ -45,17 +45,22 @@ async function pairMachine(store: MachineStore, owner: string, id: string, name:
 
 /** A server where Ada shares her machine `laptop` with Acme, of which Bob is a member. */
 async function sharedLaptop() {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   closing.push(close)
   const ports = sqlitePorts(db)
   await pairMachine(ports.machines, 'ada', 'm1', 'laptop')
   await ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: at })
   await ports.orgs.setMember('acme', { personId: 'ada', role: 'owner' })
   await ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
-  await ports.machines.setMachineVisibility('ada', 'm1', {
-    level: 'organization',
-    organizationId: 'acme',
-  })
+  await ports.machines.setMachineVisibility(
+    'ada',
+    'm1',
+    {
+      level: 'organization',
+      organizationId: 'acme',
+    },
+    new Date(0),
+  )
   return { db, ports }
 }
 
@@ -137,7 +142,7 @@ test('a background call whose person became a viewer while it waited never reach
 
 test('a background call on a machine made private while it waited never reaches the machine', async () => {
   const bob = await queuedByBob()
-  await bob.ports.machines.setMachineVisibility('ada', 'm1', { level: 'private' })
+  await bob.ports.machines.setMachineVisibility('ada', 'm1', { level: 'private' }, new Date(0))
   await bob.attach()
   expect(bob.received).toEqual([])
 })
@@ -168,10 +173,15 @@ test('a name two shared machines carry reaches neither', async () => {
   const { ports } = await sharedLaptop()
   await pairMachine(ports.machines, 'carol', 'm2', 'laptop')
   await ports.orgs.setMember('acme', { personId: 'carol', role: 'member' })
-  await ports.machines.setMachineVisibility('carol', 'm2', {
-    level: 'organization',
-    organizationId: 'acme',
-  })
+  await ports.machines.setMachineVisibility(
+    'carol',
+    'm2',
+    {
+      level: 'organization',
+      organizationId: 'acme',
+    },
+    new Date(0),
+  )
   const calls = machineCalls({
     store: ports.machines,
     links: inProcessLinks(),

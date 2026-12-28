@@ -4,6 +4,7 @@
 
 import { Server } from '@modelcontextprotocol/server'
 import { MACHINE_TOOLS } from '../protocol/index.ts'
+import type { WhileAllowed } from '../authz/port.ts'
 import type { Visibility } from '../orgs/port.ts'
 import { fail, type Result } from '../result.ts'
 import type {
@@ -119,6 +120,8 @@ export type MachinesMcpContext = {
   readonly mayUse?: (
     machine: Pick<Machine, 'id' | 'owner' | 'visibility'>,
   ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
+  /** Stops a call that runs once `mayUse` says no; absent, a call that began runs to its end. */
+  readonly whileAllowed?: WhileAllowed
 }
 
 export type MachinesToolDeps = {
@@ -156,6 +159,10 @@ export async function useRefused(
   const target = await usableTarget(deps, context, machine)
   return target.ok ? null : failed(target.failure)
 }
+
+/** What the agent reads of a call that its person's access ended. */
+const NO_LONGER =
+  'This machine was taken away while the call ran, so Wica stopped it; the machine may have acted.'
 
 /** Whether the Machines MCP's tool `name` acts on a machine, so a call may wait for it. */
 export const forwardsToMachine = (name: string): boolean => FORWARDED.some((t) => t.name === name)
@@ -233,17 +240,27 @@ export async function callMachinesTool(
   if (typeof machine !== 'string') return text('"machine" must be text.', true)
   const refused = await useRefused(deps, context, machine)
   if (refused) return refused
-  const result = await deps.calls.call({
-    owner: context.owner,
-    machine,
-    tool: tool.machineTool,
-    input: rest,
-    mode: call.mode,
-    conversationId: context.conversationId,
-    ...(signal ? { signal } : {}),
-    ...(beforeSend ? { beforeSend } : {}),
-  })
-  return result.ok ? result.value : failed(result.failure)
+  const run = (running: AbortSignal | undefined) =>
+    deps.calls.call({
+      owner: context.owner,
+      machine,
+      tool: tool.machineTool,
+      input: rest,
+      mode: call.mode,
+      conversationId: context.conversationId,
+      ...(running ? { signal: running } : {}),
+      ...(beforeSend ? { beforeSend } : {}),
+    })
+  const allowed = async () => {
+    const target = await usableTarget(deps, context, machine)
+    if (target.ok) return true
+    return target.failure._tag === 'UnknownMachine' ? false : null
+  }
+  const ran = context.whileAllowed
+    ? await context.whileAllowed(context.owner, allowed, signal, run)
+    : ({ kind: 'done', value: await run(signal) } as const)
+  if (ran.kind === 'lost') return text(NO_LONGER, true)
+  return ran.value.ok ? ran.value.value : failed(ran.value.failure)
 }
 
 /**

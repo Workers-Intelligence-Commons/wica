@@ -1,5 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm'
-import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
+import { indexStream, journalOf } from '@workers-intelligence-commons/wica-client/protocol'
 import { fail, ok } from '../../../result.ts'
 import type { SqliteSyncDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn, SyncStorageFailure } from '../../../sync/port.ts'
@@ -73,7 +73,12 @@ export function sqliteSeenStore(
           )
           const kept = { upTo: after.upTo, alone: encodeAlone(after) }
           tx.insert(seenMarks)
-            .values({ personId, journal: after.journal, ...kept })
+            .values({
+              personId,
+              roomId: journalOf(after.journal).conversationId,
+              journal: after.journal,
+              ...kept,
+            })
             .onConflictDoUpdate({ target: [seenMarks.personId, seenMarks.journal], set: kept })
             .run()
           return [entryOf(after)]

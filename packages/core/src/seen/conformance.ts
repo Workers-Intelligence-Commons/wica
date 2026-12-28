@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import type { ConformanceDatabases, PostgresDatabase, SqliteSyncDatabase } from '../storage.ts'
 import type { SyncLog, SyncLogOn } from '../sync/port.ts'
@@ -28,13 +29,14 @@ const mark = (journal: string, upTo: number, alone: readonly number[] = []): See
  * the adapters that run apart from the suite, such as inside a Durable Object, by name.
  */
 export function seenStoreConformance(
-  databases: ConformanceDatabases,
+  bare: ConformanceDatabases,
   logs: {
     readonly postgres: SyncLogOn<PostgresDatabase>
     readonly sqlite: SyncLogOn<SqliteSyncDatabase>
   },
   remote: Readonly<Record<string, (changed?: Changed) => Promise<Opened>>> = {},
 ): void {
+  const databases = withCast(bare)
   const adapters: Record<string, (changed?: Changed) => Promise<Opened>> = {
     postgres: async (changed) => {
       const { db, close } = await databases.postgres()

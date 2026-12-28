@@ -203,8 +203,8 @@ const PLATFORMS: Readonly<Record<string, () => Promise<Upgraded>>> = {
     await migrate('sqlite', sql, toBefore)
     await credentials('sqlite', sql)
     await agents('sqlite', sql)
-    await sqliteAgentsStorage(db)(async () => undefined).journal.append('a1', null, WAITING)
     await migrate('sqlite', sql, since)
+    await sqliteAgentsStorage(db)(async () => undefined).journal.append('a1', null, WAITING)
     return assembled(sqlitePorts(db), sqliteAgentsStorage(db))
   },
   async Postgres() {
@@ -215,8 +215,8 @@ const PLATFORMS: Readonly<Record<string, () => Promise<Upgraded>>> = {
     await migrate('postgres', sql, toBefore)
     await credentials('postgres', sql)
     await agents('postgres', sql)
-    await postgresAgentsStorage(db)(async () => undefined).journal.append('a1', null, WAITING)
     await migrate('postgres', sql, since)
+    await postgresAgentsStorage(db)(async () => undefined).journal.append('a1', null, WAITING)
     return assembled(postgresPorts(db), postgresAgentsStorage(db))
   },
   async Cloudflare() {
@@ -251,9 +251,9 @@ const PLATFORMS: Readonly<Record<string, () => Promise<Upgraded>>> = {
     await migrate('sqlite', own, toBefore)
     await credentials('sqlite', shared)
     await agents('sqlite', own)
-    await sqliteAgentsStorage(agentsDb)(async () => undefined).journal.append('a1', null, WAITING)
     await migrate('sqlite', shared, since)
     await migrate('sqlite', own, since)
+    await sqliteAgentsStorage(agentsDb)(async () => undefined).journal.append('a1', null, WAITING)
     const db = drizzleD1(d1)
     const { background, settle } = work()
     const objects = { get: () => ({ fetch: async () => new Response(null, { status: 404 }) }) }

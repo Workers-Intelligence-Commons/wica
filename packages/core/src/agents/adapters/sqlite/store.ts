@@ -1,3 +1,4 @@
+import { journalOf } from '@workers-intelligence-commons/wica-client/protocol'
 import {
   and,
   asc,
@@ -36,7 +37,6 @@ import {
   encodeWake,
   entryChanged,
   indexChanges,
-  journalHeads,
   likePattern,
   newConversationRow,
   toCheck,
@@ -56,11 +56,11 @@ import {
   agentChecks,
   agentEmbeddings,
   agentHeldNotifications,
-  agentJournals,
   agentPersonSettings,
   agentQueue,
   conversations,
   agentTimers,
+  rooms,
 } from './schema.ts'
 
 const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable' as const, cause })
@@ -340,19 +340,27 @@ export function sqliteAgentStore(
   }
 
   return {
+    async openRoom(id, personId) {
+      try {
+        db.insert(rooms).values({ id, personId }).onConflictDoNothing().run()
+        return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
     async createConversation(conversation, first) {
       return withIndex(
         (tx, index) => {
+          tx.insert(rooms)
+            .values({ id: conversation.id, personId: conversation.owner })
+            .onConflictDoNothing()
+            .run()
           tx.insert(conversations).values(newConversationRow(conversation)).run()
           if (first) enqueueIn(tx, conversation.id, first, conversation.createdAt)
           for (const entry of indexChanges(conversation)) index(entry.stream, entry.change)
           return conversation
         },
-        () =>
-          db.transaction((tx) => {
-            tx.delete(agentQueue).where(eq(agentQueue.agentId, conversation.id)).run()
-            tx.delete(conversations).where(eq(conversations.id, conversation.id)).run()
-          }),
+        () => db.delete(rooms).where(eq(rooms.id, conversation.id)).run(),
       )
     },
     async conversation(id) {
@@ -413,15 +421,21 @@ export function sqliteAgentStore(
       let ids: string[] = []
       return withIndex(
         (tx, index) => {
-          const given = tx
-            .update(conversations)
-            .set({ owner: to })
-            .where(and(eq(conversations.owner, from), isNull(conversations.agent)))
-            .returning(rowColumns)
-            .all()
+          const theirs = and(eq(conversations.owner, from), isNull(conversations.agent))
+          const given = tx.select(rowColumns).from(conversations).where(theirs).all()
+          // The owner of a conversation follows that of its room.
+          tx.update(rooms)
+            .set({ personId: to })
+            .where(
+              inArray(
+                rooms.id,
+                tx.select({ id: conversations.id }).from(conversations).where(theirs),
+              ),
+            )
+            .run()
           ids = given.map((row) => row.id)
           for (const row of given) {
-            const after = toConversation(row)
+            const after = toConversation({ ...row, owner: to })
             for (const entry of indexChanges(after, { ...after, owner: from }))
               index(entry.stream, entry.change)
           }
@@ -429,10 +443,7 @@ export function sqliteAgentStore(
         },
         () => {
           if (ids.length > 0)
-            db.update(conversations)
-              .set({ owner: from })
-              .where(inArray(conversations.id, ids))
-              .run()
+            db.update(rooms).set({ personId: from }).where(inArray(rooms.id, ids)).run()
         },
       )
     },
@@ -536,13 +547,6 @@ export function sqliteAgentStore(
       // naming a conversation that no longer exists, and the failure says so.
       return withIndex(
         (tx, index) => {
-          const erased = tx
-            .delete(conversations)
-            .where(inArray(conversations.id, list))
-            .returning(rowColumns)
-            .all()
-            .map(toConversation)
-          tx.delete(agentQueue).where(inArray(agentQueue.agentId, list)).run()
           const timers = tx
             .delete(agentTimers)
             .where(inArray(agentTimers.agentId, list))
@@ -553,13 +557,14 @@ export function sqliteAgentStore(
             .where(inArray(agentChecks.agentId, list))
             .returning()
             .all()
-          tx.delete(agentHeldNotifications)
-            .where(inArray(agentHeldNotifications.agentId, list))
-            .run()
-          tx.delete(agentEmbeddings).where(inArray(agentEmbeddings.conversationId, list)).run()
-          tx.delete(agentJournals)
-            .where(inArray(agentJournals.conversationId, journalHeads(list, erased)))
-            .run()
+          const erased = tx
+            .delete(conversations)
+            .where(inArray(conversations.id, list))
+            .returning(rowColumns)
+            .all()
+            .map(toConversation)
+          // What else is of these rooms goes with them.
+          tx.delete(rooms).where(inArray(rooms.id, list)).run()
           for (const conversation of erased)
             for (const entry of indexChanges(conversation))
               index(entry.stream, { key: entry.change.key, value: null })
@@ -1153,6 +1158,7 @@ export function sqliteAgentStore(
           .values(
             [...vectors].map(([itemId, vector]) => ({
               conversationId,
+              roomId: journalOf(conversationId).conversationId,
               itemId,
               vector: JSON.stringify(vector),
               source,

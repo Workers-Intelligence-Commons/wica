@@ -1,3 +1,4 @@
+import { knowing } from '../../src/known-rows.ts'
 // What the person answers from their editor (ADR 0017, 0056): the calls of the conversation they
 // write in there, never what always needs the person, what runs an organization or this Wica, nor
 // a program's call. So a program that takes the command line's name gets no more than that.
@@ -37,6 +38,7 @@ async function open() {
         : reply('Done.')
     },
   })
+  await knowing(t.db, { clients: [COMMAND_LINE_CLIENT, 'notes', 'other'] })
 }
 const by = async (principal: Principal, name: string, input: object) => {
   const result = await t.wica.services.byPerson(principal, name, input)

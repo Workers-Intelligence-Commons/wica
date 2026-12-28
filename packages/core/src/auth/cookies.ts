@@ -1,6 +1,8 @@
-// The cookies of the module: the session, and the short-lived ones of a sign-in in progress.
+// The cookies of the module: the session, the guest's key, and the short-lived ones of a sign-in in progress.
 
 export const SESSION_COOKIE = 'wica_session'
+/** The key of the guest of this browser (ADR 0083). */
+export const GUEST_COOKIE = 'wica_guest'
 
 export function readCookie(request: Request, name: string): string | undefined {
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {

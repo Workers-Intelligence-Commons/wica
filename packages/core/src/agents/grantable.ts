@@ -30,10 +30,22 @@ export type GrantableDeps = {
   readonly machines: Pick<MachineStore, 'machinesFor'>
   readonly skills: Pick<SkillStore, 'visibleTo'>
   readonly connectors: Pick<ConnectorStore, 'visibleTo'>
-  readonly models: Pick<ModelAccess, 'models'>
+  readonly models: Pick<ModelAccess, 'reached'>
 }
 
 type Failed = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
+
+/** Whose access it is, as the person reads it. */
+function whose(owner: Owner, personId: string): string {
+  switch (owner.kind) {
+    case 'person':
+      return owner.personId === personId ? 'yours' : 'shared with you'
+    case 'organization':
+      return `of ${owner.organizationId}`
+    case 'instance':
+      return 'of this Wica'
+  }
+}
 
 export function grantable(
   deps: GrantableDeps,
@@ -74,30 +86,18 @@ export function grantable(
     if (usableMachines === null || usableSkills === null || usableConnectors === null)
       return fail({ _tag: 'StorageUnavailable', cause: 'rights' })
 
-    // The accesses to models: the person's own, each of their organizations', and the instance's.
+    // The accesses to models: the person's own, each of their organizations', those shared with
+    // them, and the instance's.
     const accesses = new Map<string, GrantableView>()
     for (const organizationId of [undefined, ...organizationIds]) {
-      const listed = await deps.models.models({
+      const reached = await deps.models.reached({
         principal,
         ...(organizationId === undefined ? {} : { organizationId }),
       })
-      if (!listed.ok) return fail({ _tag: 'StorageUnavailable', cause: listed.failure })
-      for (const model of listed.value.models) {
-        const owner: Owner =
-          model.access === 'person'
-            ? { kind: 'person', personId }
-            : model.access === 'organization' && organizationId !== undefined
-              ? { kind: 'organization', organizationId }
-              : { kind: 'instance' }
-        const id = modelAccessId(owner, model.provider.id)
-        if (accesses.has(id)) continue
-        const whose =
-          owner.kind === 'person'
-            ? 'yours'
-            : owner.kind === 'organization'
-              ? `of ${owner.organizationId}`
-              : 'of this Wica'
-        accesses.set(id, { id, name: `${model.provider.name}, ${whose}` })
+      if (!reached.ok) return fail({ _tag: 'StorageUnavailable', cause: reached.failure })
+      for (const { owner, provider } of reached.value) {
+        const id = modelAccessId(owner, provider.id)
+        accesses.set(id, { id, name: `${provider.name}, ${whose(owner, personId)}` })
       }
     }
 

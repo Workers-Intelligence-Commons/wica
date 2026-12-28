@@ -38,9 +38,10 @@ export type FileOrigin = 'call' | 'person'
 export type StoredFile = {
   /** Names the file, and its object. */
   readonly id: string
-  /** The person whose conversation it is. */
-  readonly person: string
-  readonly conversationId: string
+  /** The person whose conversation it is; `null` once they are gone. */
+  readonly person: string | null
+  /** `null` once the conversation is gone, while the bytes still have to go. */
+  readonly conversationId: string | null
   readonly origin: FileOrigin
   readonly name: string
   readonly mediaType: string

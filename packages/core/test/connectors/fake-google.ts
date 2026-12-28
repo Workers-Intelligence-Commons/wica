@@ -12,7 +12,7 @@ import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
 import { savedSettings } from '../fixtures/settings.ts'
 import type { ClientsSetting } from '../../src/settings/port.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 import { closed } from '../auth/fake-sign-in.ts'
 
@@ -65,7 +65,7 @@ export const GOOGLE_CLIENT: ClientsSetting = {
 }
 
 export async function setUp(clients: ClientsSetting = GOOGLE_CLIENT) {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const google = fakeGoogle()
   const ports = sqlitePorts(db)
   const secrets = createSecrets({

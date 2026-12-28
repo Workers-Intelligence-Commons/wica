@@ -20,12 +20,17 @@ import { createAuthenticator } from './auth/authenticator.ts'
 import { clientName } from './auth/port.ts'
 import { authServices } from './auth/services.ts'
 import { hashToken } from './auth/tokens.ts'
+import { accessServices, type AccessServicesOptions } from './authz/access-services.ts'
 import { ruleServices } from './authz/rule-services.ts'
 import { consentServices } from './consent/services.ts'
 import { modelServices } from './models/services.ts'
 import { createQuotas } from './quotas/quotas.ts'
-import { type Conversation, currentJournal } from './agents/port.ts'
-import { asAgent, cascade, guestIdOf, isGuest, type Principal, rightsOf } from './authz/port.ts'
+import { type Conversation, conversationResource, currentJournal } from './agents/port.ts'
+import { asAgent, cascade, type Principal, rightsOf } from './authz/port.ts'
+import { connectorResource } from './connectors/port.ts'
+import { machineResource } from './machines/port.ts'
+import { modelResource } from './models/access.ts'
+import { skillResource } from './skills/port.ts'
 import { connectorServices } from './connectors/services.ts'
 import { PAGE_MESSAGE_MAX, pageServices } from './connectors/pages.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
@@ -33,9 +38,10 @@ import { closedTerminal } from './machines/this-computer.ts'
 import { machineServices } from './machines/services.ts'
 import { MACHINES_SERVER } from './machines/tools.ts'
 import { ownerKey } from './orgs/port.ts'
-import { ok } from './result.ts'
+import { ok, type Result } from './result.ts'
 import { skillServices } from './skills/services.ts'
 import { noteServices } from './notes/services.ts'
+import { folderResource } from './shelf/port.ts'
 import { shelfServices } from './shelf/services.ts'
 import {
   type CallKey,
@@ -46,6 +52,11 @@ import {
   Refusal,
   type Service,
   type Services,
+  callerNamed,
+  callerText,
+  programNamed,
+  programText,
+  type ProgramName,
 } from './services/port.ts'
 import { requestServices } from './services/requests.ts'
 import { createServices } from './services/services.ts'
@@ -53,27 +64,6 @@ import { servicePermission, waitingCall } from './services/tools.ts'
 import type { WicaOptions } from './options.ts'
 import { GUEST_FINGERPRINT_HEADER } from '@workers-intelligence-commons/wica-client/api'
 import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
-
-const AGENT = 'agent:'
-
-/** Who calls, for the calls of a conversation's agent. */
-export const agentCaller = (conversationId: string): string => `${AGENT}${conversationId}`
-/** The conversation of `caller`, or `null` for a program. */
-export const conversationOfCaller = (caller: string): string | null =>
-  caller.startsWith(AGENT) ? caller.slice(AGENT.length) : null
-
-const CHECK = 'check:'
-
-/** Who calls, for the calls of the script of an agent's check (ADR 0076). */
-export const checkCaller = (agentId: string, checkId: string): string =>
-  `${CHECK}${agentId}:${checkId}`
-/** The agent and the check of `caller`, or `null` when no check calls. */
-export function checkOfCaller(caller: string): { agentId: string; checkId: string } | null {
-  if (!caller.startsWith(CHECK)) return null
-  // The identifier of a conversation may hold a colon, and that of a check holds none.
-  const end = caller.lastIndexOf(':')
-  return { agentId: caller.slice(CHECK.length, end), checkId: caller.slice(end + 1) }
-}
 
 /** The script of a check as it calls a service: its agent, whose rights and rules are its own. */
 export const callerOfCheck = (
@@ -83,7 +73,7 @@ export const callerOfCheck = (
   trust: 'known' | 'untrusted',
 ): Caller => ({
   ...callerOfAgent(agent, callId, async () => trust),
-  caller: checkCaller(agent.id, checkId),
+  caller: callerText({ kind: 'check', agentId: agent.id, checkId }),
 })
 
 /** A conversation's agent as it calls a service, with the trust of what woke it. */
@@ -92,7 +82,7 @@ export const callerOfAgent = (
   callId: string,
   trust: Caller['asked']['trust'],
 ): Caller => ({
-  caller: agentCaller(agent.id),
+  caller: callerText({ kind: 'agent', agentId: agent.id }),
   callId,
   principal: asAgent(agent),
   asked: {
@@ -112,15 +102,17 @@ export const trustIn =
   async () =>
     replay(await journal.read(currentJournal(agent))).trust
 
-const programCaller = (person: string, program: string) => `program:${person}:${program}`
-
 /**
  * A program the person connected, as it calls a service: the rules of the person and above apply
  * to it. Nothing says who wrote what it sends, so no rule takes it for the person's own words.
  */
 export const callerOfProgram = (principal: Principal, callId: string): Caller => {
   const program = principal.kind === 'person' ? principal.program : undefined
-  const caller = programCaller(principal.personId, program ?? 'unknown')
+  const caller = callerText({
+    kind: 'program',
+    person: principal.personId,
+    program: programNamed(program ?? ''),
+  })
   return {
     caller,
     callId,
@@ -159,8 +151,8 @@ export function erasureOf({
 }
 
 /**
- * The keys a limited person's message counts under: the person, such as a guest by its key, and
- * its browser, named by the hash of the fingerprint the page sends and the request's network
+ * The keys a limited person's message counts under: the person, and
+ * their browser, named by the hash of the fingerprint the page sends and the request's network
  * address, when either is known.
  */
 async function messageKeys(
@@ -168,7 +160,7 @@ async function messageKeys(
   request: Request | undefined,
   clientAddress: ((request: Request) => string | undefined) | undefined,
 ): Promise<string[]> {
-  const own = isGuest(personId) ? `guest:${guestIdOf(personId)}` : `person:${personId}`
+  const own = `person:${personId}`
   if (!request) return [own]
   const fingerprint = request.headers.get(GUEST_FINGERPRINT_HEADER)?.trim().slice(0, 512) ?? ''
   const address = clientAddress?.(request)?.trim() ?? ''
@@ -218,6 +210,69 @@ function pagesOf(options: WicaOptions, agents: NonNullable<WicaOptions['agents']
   })
 }
 
+/** Finds a thing that can be shared, where its module keeps it. */
+export function sharedThings({
+  ports,
+  agents,
+  sharedElsewhere,
+}: WicaOptions): AccessServicesOptions['thingOf'] {
+  const elsewhere: AccessServicesOptions['thingOf'] = async (kind, id) =>
+    (await sharedElsewhere?.(kind, id)) ?? ok(null)
+  const room = async (id: string) => (agents ? agents.agents.find(id) : ok(null))
+  return async (kind, id) => {
+    switch (kind) {
+      case 'agent':
+      case 'channel': {
+        const found = await room(id)
+        if (!found.ok) return found
+        if (found.value === null) return elsewhere(kind, id)
+        const resource = conversationResource(found.value)
+        return ok(resource.sharedAs?.kind === kind ? { name: found.value.title, resource } : null)
+      }
+      case 'machine': {
+        const found = await ports.machines.machine(id)
+        if (!found.ok) return found
+        return ok(found.value && { name: found.value.name, resource: machineResource(found.value) })
+      }
+      case 'connector': {
+        const found = await ports.connectors.get(id)
+        if (!found.ok) return found
+        return ok(
+          found.value && { name: found.value.name, resource: connectorResource(found.value) },
+        )
+      }
+      case 'skill': {
+        const found = await ports.skills.get(id)
+        if (!found.ok) return found
+        return ok(found.value && { name: found.value.name, resource: skillResource(found.value) })
+      }
+      case 'model': {
+        const found = await ports.models.connections([id])
+        if (!found.ok) return found
+        const [connection] = found.value
+        if (connection === undefined) return ok(null)
+        const { owner, provider, serverId } = connection
+        const server = serverId === null ? ok(null) : await ports.models.server(serverId)
+        if (!server.ok) return server
+        return ok({
+          name: server.value?.name ?? provider,
+          resource: modelResource(owner, provider),
+        })
+      }
+      case 'folder': {
+        const found = await agents?.shelf.thing(id)
+        if (!found) return ok(null)
+        if (!found.ok) return found.failure._tag === 'UnknownThing' ? elsewhere(kind, id) : found
+        const { kind: is, name, room: roomId, takenAt } = found.value
+        if (is !== 'folder' || takenAt !== null) return ok(null)
+        const of = await room(roomId)
+        if (!of.ok || of.value === null) return of as Result<null, { _tag: string }>
+        return ok({ name, room: roomId, resource: folderResource(id, of.value.owner) })
+      }
+    }
+  }
+}
+
 export function wicaServices(options: WicaOptions): Services {
   const { ports, auth, agents, machines, now, secrets, connectors } = options
   const { authorization, orgs } = ports
@@ -231,26 +286,24 @@ export function wicaServices(options: WicaOptions): Services {
 
   /** Wakes the agent whose call the person answered; a program asks again by itself. */
   const wake = async (person: string, { caller, callId }: CallKey) => {
-    const check = checkOfCaller(caller)
-    if (check !== null) {
-      await agents?.agents.checkAnswered(person, check.agentId, check.checkId)
-      return
-    }
-    const conversation = conversationOfCaller(caller)
-    if (conversation !== null) await agents?.agents.answerTool(person, conversation, callId, {})
+    const named = callerNamed(caller)
+    if (named?.kind === 'check')
+      await agents?.agents.checkAnswered(person, named.agentId, named.checkId)
+    if (named?.kind === 'agent') await agents?.agents.answerTool(person, named.agentId, callId, {})
   }
 
   /** A program of the person, its name alone and in words; `null` when Wica no longer knows it. */
-  const programOf = async (person: string, program: string) => {
-    if (program.startsWith('key:')) {
+  const programOf = async (person: string, program: ProgramName) => {
+    if (program.kind === 'unknown') return null
+    if (program.kind === 'key') {
       const keys = await ports.auth.apiKeys.list(person)
       if (!keys.ok) return new Refusal('StorageUnavailable')
-      const key = keys.value.find(({ id }) => `key:${id}` === program)
+      const key = keys.value.find(({ id }) => id === program.id)
       return key === undefined
         ? null
         : { name: key.name, said: `the key ${quotedAmong(key, keys.value)}` }
     }
-    const client = await ports.auth.oauth.client(program.replace(/^client:/u, ''))
+    const client = await ports.auth.oauth.client(program.id)
     if (!client.ok) return new Refusal('StorageUnavailable')
     if (client.value === null) return null
     // A program names itself, so where its sign-in goes back to tells two of one name apart.
@@ -259,7 +312,7 @@ export function wicaServices(options: WicaOptions): Services {
     const host = back !== undefined && URL.canParse(back) ? new URL(back).host : ''
     return { name, said: `the program ${quoted(name)}${host === '' ? '' : ` at ${host}`}` }
   }
-  const programName = async (person: string, program: string) => {
+  const programName = async (person: string, program: ProgramName) => {
     const found = await programOf(person, program)
     return found === null || found instanceof Refusal ? found : found.name
   }
@@ -267,31 +320,37 @@ export function wicaServices(options: WicaOptions): Services {
   /** The caller of a kept call with its rights of now; `null` when it is gone. */
   const callerOf = async (record: CallRecord): Promise<Caller | null> => {
     const { caller, callId, person } = record
-    const conversation = conversationOfCaller(caller)
-    if (conversation !== null) {
-      const found = await agents?.agents.find(conversation)
+    const named = callerNamed(caller)
+    if (named === null) return null
+    if (named.kind === 'agent') {
+      const found = await agents?.agents.find(named.agentId)
       return found?.ok && found.value?.owner === person
         ? callerOfAgent(found.value, callId, async () => 'known')
         : null
     }
-    const check = checkOfCaller(caller)
-    if (check !== null) {
-      const found = await agents?.agents.find(check.agentId)
-      const kept = await agents?.agents.checks(person, check.agentId)
-      const own = kept?.ok ? kept.value.find(({ id }) => id === check.checkId) : undefined
+    if (named.kind === 'check') {
+      const found = await agents?.agents.find(named.agentId)
+      const kept = await agents?.agents.checks(person, named.agentId)
+      const own = kept?.ok ? kept.value.find(({ id }) => id === named.checkId) : undefined
       return found?.ok && found.value?.owner === person && own
         ? callerOfCheck(found.value, own.id, callId, own.trust)
         : null
     }
-    const program = caller.slice(programCaller(person, '').length)
-    const credential = program.startsWith('key:') ? 'api-key' : 'oauth'
-    if (credential === 'api-key') {
+    const { program } = named
+    const credential = program.kind === 'key' ? 'api-key' : 'oauth'
+    if (program.kind === 'key') {
       const keys = await ports.auth.apiKeys.list(person)
-      const key = keys.ok ? keys.value.find(({ id }) => `key:${id}` === program) : undefined
+      const key = keys.ok ? keys.value.find(({ id }) => id === program.id) : undefined
       if (!key || (key.expiresAt !== null && key.expiresAt <= now())) return null
     }
     return callerOfProgram(
-      { kind: 'person', personId: person, credential, program, rights: record.rights ?? [] },
+      {
+        kind: 'person',
+        personId: person,
+        credential,
+        program: programText(program),
+        rights: record.rights ?? [],
+      },
       callId,
     )
   }
@@ -324,12 +383,23 @@ export function wicaServices(options: WicaOptions): Services {
       now,
       ...(agents ? { rules: agents.agents, notified: agents.agents } : {}),
     }),
+    ...accessServices({
+      rights,
+      access: ports.access,
+      orgs,
+      people: ports.auth.people,
+      thingOf: sharedThings(options),
+      changed: async (kind, id) => {
+        if (kind === 'agent' || kind === 'channel') await agents?.accessChanged(id)
+      },
+      now,
+    }),
     ...ruleServices({
       rights,
       rules: ports.rules,
       orgs,
       async programSaid(person, program) {
-        const found = await programOf(person, program)
+        const found = await programOf(person, programNamed(program))
         return found === null || found instanceof Refusal ? found : found.said
       },
       readRules,
@@ -436,10 +506,21 @@ export function wicaServices(options: WicaOptions): Services {
       }),
       ...pagesOf(options, agents),
       ...shelfServices({
+        authorization,
         shelf: agents.shelf,
         files: agents.files,
         conversationOf: (call, id, action) =>
           reachOf(agents.agents, rights)(call.principal, id, action),
+        async sharedFolder(call, folder, action) {
+          const found = await agents.agents.find(folder.room)
+          if (!found.ok) return new Refusal('StorageUnavailable')
+          if (found.value === null) return new Refusal('UnknownConversation')
+          const resource = folderResource(folder.id, found.value.owner)
+          const seen = await rights.may(call.principal, 'folder.see', resource)
+          if (seen === null) return new Refusal('StorageUnavailable')
+          if (!seen) return new Refusal('UnknownConversation')
+          return (await rights.deny(call.principal, action, resource)) ?? found.value
+        },
         itemsOf: itemsIn(agents),
         async message(conversationId, { callId, name }, text, key) {
           const sent = await agents.agents.pageMessage(conversationId, callId, text, key, name)
@@ -489,9 +570,14 @@ export function wicaServices(options: WicaOptions): Services {
           connectors: ports.connectors,
           models: agents.models,
         }),
-        programName,
+        async nameOf(personId) {
+          const found = await ports.auth.people.get(personId)
+          if (!found.ok) return new Refusal('StorageUnavailable')
+          return found.value?.name || 'Someone'
+        },
+        programName: (person, program) => programName(person, programNamed(program)),
         async decided(principal, conversationId, callId, decision, origin) {
-          const key = { caller: agentCaller(conversationId), callId }
+          const key = { caller: callerText({ kind: 'agent', agentId: conversationId }), callId }
           let kept = await ports.calls.get(key)
           if (kept.ok && kept.value === null) {
             // Wica kept no call before its tools were services, so one that waited since then is
@@ -520,7 +606,10 @@ export function wicaServices(options: WicaOptions): Services {
           return kept.value === null ? null : services.decide(principal, key, decision, origin)
         },
         answerableInWords: (conversationId, callId, changes) =>
-          services.answerableInWords({ caller: agentCaller(conversationId), callId }, changes),
+          services.answerableInWords(
+            { caller: callerText({ kind: 'agent', agentId: conversationId }), callId },
+            changes,
+          ),
         async countMessage(personId, limit, request) {
           const day = now().toISOString().slice(0, 10)
           // The counts of earlier days are of no use any more. Forgetting them can fail and be done
@@ -531,22 +620,25 @@ export function wicaServices(options: WicaOptions): Services {
             day,
             limit,
           )
-          if (!counted.ok || !counted.value || !isGuest(personId)) return counted
+          if (!counted.ok || !counted.value) return counted
+          const guest = await authorization.isGuest(personId)
+          if (!guest.ok) return guest
+          if (!guest.value) return counted
           // The guest is active today, so Wica keeps it for 30 more days (ADR 0029, 0040).
-          const marked = await ports.auth.guests.markActive(guestIdOf(personId), now())
+          const marked = await ports.auth.guests.markActive(personId, now())
           return marked.ok ? counted : marked
         },
       }),
       ...requestServices({
         services: () => services,
         wake,
-        programOf: async ({ caller, person }) =>
-          conversationOfCaller(caller) === null && checkOfCaller(caller) === null
-            ? programName(person, caller.slice(programCaller(person, '').length))
-            : null,
+        async programOf({ caller, person }) {
+          const named = callerNamed(caller)
+          return named?.kind === 'program' ? programName(person, named.program) : null
+        },
         async checkOf({ caller, person }) {
-          const named = checkOfCaller(caller)
-          if (named === null) return null
+          const named = callerNamed(caller)
+          if (named?.kind !== 'check') return null
           const [agent, kept] = await Promise.all([
             agents.agents.find(named.agentId),
             agents.agents.checks(person, named.agentId),
@@ -565,6 +657,18 @@ export function wicaServices(options: WicaOptions): Services {
     calls: ports.calls,
     rights,
     callerOf,
+    async approves(principal, { caller }) {
+      const named = callerNamed(caller)
+      if (named?.kind !== 'agent') return false
+      const found = await agents?.agents.find(named.agentId)
+      if (!found?.ok || found.value === null) return false
+      const may = await authorization.may(
+        principal,
+        'conversation.approve',
+        conversationResource(found.value),
+      )
+      return may.ok && may.value
+    },
     async placementOf(kind, id) {
       if (kind !== 'machine') {
         const found = await (kind === 'skill' ? ports.skills : ports.connectors).get(id)

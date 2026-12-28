@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
-import { chunks, SQLITE_BATCH, type SqliteDatabase } from '../../../storage.ts'
+import { holds, chunks, SQLITE_BATCH, type SqliteDatabase, namesNothing } from '../../../storage.ts'
 import type { DirectoryGroup, OrgFailure, OrgStore, Role } from '../../port.ts'
 import {
   directoryGroupMembers,
@@ -36,29 +36,39 @@ export const sqliteOrgStore = (
   lostAccess?: LostAccess,
 ): OrgStore => withTemporaryRoles(lastingRoles(db), temporaryRows(db), now, lostAccess)
 
+/** The temporary roles of the organization, or of the instance for `null`. */
+const inOrganization = (organizationId: string | null) => holds(temporaryRoles, { organizationId })
+
 const temporaryRows = (db: SqliteDatabase): TemporaryRows => ({
   async put(row) {
-    await db
+    const added = await db
       .insert(temporaryRoles)
       .values(row)
-      .onConflictDoUpdate({
-        target: [temporaryRoles.organizationId, temporaryRoles.personId, temporaryRoles.until],
-        set: { role: row.role, setAt: row.setAt },
-      })
+      .onConflictDoNothing()
+      .returning({ role: temporaryRoles.role })
+    if (added.length === 0)
+      await db
+        .update(temporaryRoles)
+        .set({ role: row.role, setAt: row.setAt })
+        .where(
+          and(
+            inOrganization(row.organizationId),
+            eq(temporaryRoles.personId, row.personId),
+            eq(temporaryRoles.until, row.until),
+          ),
+        )
   },
-  of: (personId) => db.select().from(temporaryRoles).where(eq(temporaryRoles.personId, personId)),
-  within: (organizationId) =>
-    db.select().from(temporaryRoles).where(eq(temporaryRoles.organizationId, organizationId)),
+  of: async (personId) =>
+    db.select().from(temporaryRoles).where(eq(temporaryRoles.personId, personId)),
+  within: async (organizationId) =>
+    db.select().from(temporaryRoles).where(inOrganization(organizationId)),
   async end(personId, organizationId) {
     await db
       .delete(temporaryRoles)
       .where(
         organizationId === undefined
           ? eq(temporaryRoles.personId, personId)
-          : and(
-              eq(temporaryRoles.personId, personId),
-              eq(temporaryRoles.organizationId, organizationId),
-            ),
+          : and(eq(temporaryRoles.personId, personId), inOrganization(organizationId)),
       )
   },
 })
@@ -192,6 +202,7 @@ function lastingRoles(db: SqliteDatabase): LastingRoles {
           .returning({ personId: memberships.personId })
         return again.length > 0 ? ok(undefined) : fail({ _tag: 'LastOwner', organizationId })
       } catch (cause) {
+        if (namesNothing(cause)) return fail<OrgFailure>({ _tag: 'UnknownPerson', personId })
         return unavailable(cause)
       }
     },
@@ -242,6 +253,7 @@ function lastingRoles(db: SqliteDatabase): LastingRoles {
           .where(eq(instanceAdmins.personId, personId))
         return left.length > 0 ? fail({ _tag: 'LastAdministrator' }) : ok(undefined)
       } catch (cause) {
+        if (namesNothing(cause)) return fail<OrgFailure>({ _tag: 'UnknownPerson', personId })
         return unavailable(cause)
       }
     },

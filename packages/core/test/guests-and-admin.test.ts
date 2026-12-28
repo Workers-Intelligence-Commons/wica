@@ -29,6 +29,8 @@ beforeAll(async () => {
     secrets: true,
   })
   cookie = await wica.launch()
+  for (const id of ['bob', 'olga', 'zoe'])
+    await wica.ports.auth.people.create({ id, name: id, at: new Date() })
 })
 
 afterAll(async () => {
@@ -62,10 +64,10 @@ describe('a guest', () => {
     ).toBe(200)
     // Its own index lists its conversations.
     const session = (await (await asGuest('/auth/session')).json()) as {
-      principal: { guestId: string }
+      principal: { personId: string }
     }
     const index = await asGuest(
-      `/api/streams/${encodeURIComponent(indexStream(`guest:${session.principal.guestId}`))}`,
+      `/api/streams/${encodeURIComponent(indexStream(session.principal.personId))}`,
     )
     expect(index.status).toBe(200)
     expect(JSON.stringify(await index.json())).toContain(`conversation:${thread.id}`)

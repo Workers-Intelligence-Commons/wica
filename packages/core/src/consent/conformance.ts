@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresConsentStore } from './adapters/postgres/store.ts'
 import { sqliteConsentStore } from './adapters/sqlite/store.ts'
@@ -9,7 +10,8 @@ type OpenStore = () => Promise<{ store: ConsentStore; close: () => Promise<void>
 const t = (minute: number) => new Date(Date.UTC(2026, 11, 5, 10, minute, 0, 123))
 
 /** Runs the behavior `ConsentStore` promises against every adapter of the port. */
-export function consentStoreConformance(databases: ConformanceDatabases): void {
+export function consentStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare)
   const adapters: Record<string, OpenStore> = {
     postgres: async () => {
       const { db, close } = await databases.postgres()

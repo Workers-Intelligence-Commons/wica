@@ -21,11 +21,12 @@ import { databases } from './storage.ts'
 
 test('a server prints a setup token while nobody administers it, and none after', async () => {
   const { db } = await databases.sqlite()
-  const { orgs } = sqlitePorts(db)
+  const { auth, orgs } = sqlitePorts(db)
   const lines: string[] = []
   await announceSetupToken(orgs, new Date(), (line) => lines.push(line))
   expect(lines).toHaveLength(1)
   expect(lines[0]).toMatch(/give this code when Wica asks for it: wica-setup-\S+$/)
+  await auth.people.create({ id: 'ada', name: 'Ada', at: new Date() })
   await orgs.setInstanceAdmin('ada', true)
   await announceSetupToken(orgs, new Date(), (line) => lines.push(line))
   expect(lines).toHaveLength(1)

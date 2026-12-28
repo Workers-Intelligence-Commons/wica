@@ -37,7 +37,7 @@ export type Rights = {
   readonly denyOwn: (principal: Principal, action: Action) => Promise<Refusal | null>
   /**
    * The resource `find` gives once the principal may manage it, or the refusal: one it may not
-   * even use looks unknown.
+   * even see looks unknown.
    */
   readonly managed: <T>(
     principal: Principal,
@@ -45,13 +45,15 @@ export type Rights = {
     find: () => Promise<Result<T | null, { readonly _tag: string }>>,
     resourceOf: (item: T) => Resource,
   ) => Promise<T | Refusal>
-  /** The items the principal may use or manage, each with whether it manages it. */
-  readonly usable: <T>(
+  /** The items the principal may see, each with whether it uses it and whether it manages it. */
+  readonly seen: <T>(
     principal: Principal,
     rights: KindRights,
     items: readonly T[],
     resourceOf: (item: T) => Resource,
-  ) => Promise<readonly { readonly item: T; readonly manage: boolean }[] | Refusal>
+  ) => Promise<
+    readonly { readonly item: T; readonly use: boolean; readonly manage: boolean }[] | Refusal
+  >
   /**
    * `null` when the principal may give resource `id` of `kind` the placement, or the refusal: the
    * placement must hold together, and the one placement rule decides who may share at each level.
@@ -78,8 +80,16 @@ export function rightsOf(authorization: Authorization, orgs: Pick<OrgStore, 'vie
   }
   const denyOwn: Rights['denyOwn'] = (principal, action) =>
     deny(principal, action, { kind: 'person', id: principal.personId })
-  const both = (principal: Principal, rights: KindRights, resource: Resource) =>
-    Promise.all([may(principal, rights.use, resource), may(principal, rights.manage, resource)])
+  /** What the principal may do with the thing, from seeing it; `null` when it is unreadable. */
+  const levels = async (principal: Principal, rights: KindRights, resource: Resource) => {
+    const [see, use, manage] = await Promise.all([
+      may(principal, rights.see, resource),
+      may(principal, rights.use, resource),
+      may(principal, rights.manage, resource),
+    ])
+    if (see === null || use === null || manage === null) return null
+    return { see: see || use || manage, use, manage }
+  }
 
   return {
     may,
@@ -91,17 +101,18 @@ export function rightsOf(authorization: Authorization, orgs: Pick<OrgStore, 'vie
       const found = await find()
       if (!found.ok) return unavailable()
       if (found.value === null) return new Refusal(rights.unknown)
-      const [use, manage] = await both(principal, rights, resourceOf(found.value))
-      if (use === null || manage === null) return unavailable()
-      if (!use && !manage) return new Refusal(rights.unknown)
-      return manage ? found.value : new Refusal('Forbidden')
+      const does = await levels(principal, rights, resourceOf(found.value))
+      if (does === null) return unavailable()
+      if (!does.see) return new Refusal(rights.unknown)
+      return does.manage ? found.value : new Refusal('Forbidden')
     },
-    async usable(principal, rights, items, resourceOf) {
-      const shown: { item: (typeof items)[number]; manage: boolean }[] = []
+    async seen(principal, rights, items, resourceOf) {
+      const shown: { item: (typeof items)[number]; use: boolean; manage: boolean }[] = []
       for (const item of items) {
-        const [use, manage] = await both(principal, rights, resourceOf(item))
-        if (use === null || manage === null) return unavailable()
-        if (use || manage) shown.push({ item, manage })
+        const does = await levels(principal, rights, resourceOf(item))
+        if (does === null) return unavailable()
+        const { see, use, manage } = does
+        if (see) shown.push({ item, use, manage })
       }
       return shown
     },

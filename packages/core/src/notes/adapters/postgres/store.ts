@@ -1,24 +1,32 @@
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, notExists, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { fail, ok } from '../../../result.ts'
-import type { PostgresDatabase } from '../../../storage.ts'
-import { type NoteStore, rootKey, type StorageUnavailable } from '../../port.ts'
-import { type NoteRow, toHead, toNote } from '../rows.ts'
+import { holds, type PostgresDatabase } from '../../../storage.ts'
+import type { NoteRoot, NoteStore, StorageUnavailable } from '../../port.ts'
+import { type NoteRow, type RootColumns, rootColumns, toHead, toNote } from '../rows.ts'
 import { noteReads, notes } from './schema.ts'
 
 const unavailable = (cause: unknown) =>
   fail<StorageUnavailable>({ _tag: 'StorageUnavailable', cause })
 
-/** The note at `path` of the root `key`. */
-const at = (key: string, path: string) => and(eq(notes.rootKey, key), eq(notes.path, path))
+/** The note at `path` of the root its columns name. */
+const at = (root: RootColumns, path: string) => and(holds(notes, root), eq(notes.path, path))
+
+/** What `reader` read of the note at `path` of `root`. */
+const read = (reader: string, root: NoteRoot, path: string) =>
+  and(eq(noteReads.reader, reader), holds(noteReads, rootColumns(root)), eq(noteReads.path, path))
+
+/** The notes, as another note of the same statement. */
+const taken = alias(notes, 'taken')
 
 export function postgresNoteStore(db: PostgresDatabase): NoteStore {
-  const rowOf = async (key: string, path: string): Promise<NoteRow | null> =>
+  const rowOf = async (key: RootColumns, path: string): Promise<NoteRow | null> =>
     ((await db.select().from(notes).where(at(key, path)))[0] as NoteRow | undefined) ?? null
 
   return {
     async read(root, path) {
       try {
-        const row = await rowOf(rootKey(root), path)
+        const row = await rowOf(rootColumns(root), path)
         return ok(row === null ? null : toNote(row))
       } catch (cause) {
         return unavailable(cause)
@@ -28,7 +36,9 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
       try {
         const rows = await db
           .select({
-            rootKey: notes.rootKey,
+            roomId: notes.roomId,
+            personId: notes.personId,
+            organizationId: notes.organizationId,
             path: notes.path,
             links: notes.links,
             version: notes.version,
@@ -38,7 +48,7 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
           .from(notes)
           .where(
             and(
-              eq(notes.rootKey, rootKey(root)),
+              holds(notes, rootColumns(root)),
               // A prefix compared as it is, so that no character of it is a pattern.
               sql`substr(${notes.path}, 1, ${prefix.length}) = ${prefix}`,
             ),
@@ -50,7 +60,7 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
       }
     },
     async write(note, expected, when) {
-      const key = rootKey(note.root)
+      const key = rootColumns(note.root)
       const links = JSON.stringify(note.links)
       try {
         const rows =
@@ -58,7 +68,7 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
             ? await db
                 .insert(notes)
                 .values({
-                  rootKey: key,
+                  ...key,
                   path: note.path,
                   text: note.text,
                   links,
@@ -81,7 +91,7 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
       }
     },
     async move(root, from, to, expected, when) {
-      const key = rootKey(root)
+      const key = rootColumns(root)
       try {
         const moved = await db
           .update(notes)
@@ -90,7 +100,12 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
             and(
               at(key, from),
               eq(notes.version, expected),
-              sql`not exists (select 1 from ${notes} as taken where taken.root_key = ${key} and taken.path = ${to})`,
+              notExists(
+                db
+                  .select({ path: taken.path })
+                  .from(taken)
+                  .where(and(holds(taken, key), eq(taken.path, to))),
+              ),
             ),
           )
           .returning()
@@ -106,7 +121,7 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
       try {
         const rows = await db
           .delete(notes)
-          .where(at(rootKey(root), path))
+          .where(at(rootColumns(root), path))
           .returning({ path: notes.path })
         return ok(rows.length > 0)
       } catch (cause) {
@@ -115,13 +130,17 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
     },
     async markRead(reader, root, path, version) {
       try {
-        await db
+        const columns = rootColumns(root)
+        const added = await db
           .insert(noteReads)
-          .values({ reader, rootKey: rootKey(root), path, version })
-          .onConflictDoUpdate({
-            target: [noteReads.reader, noteReads.rootKey, noteReads.path],
-            set: { version },
-          })
+          .values({ reader, ...columns, path, version })
+          .onConflictDoNothing()
+          .returning({ path: noteReads.path })
+        if (added.length === 0)
+          await db
+            .update(noteReads)
+            .set({ version })
+            .where(read(reader, root, path))
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
@@ -132,13 +151,7 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
         const [row] = await db
           .select({ version: noteReads.version })
           .from(noteReads)
-          .where(
-            and(
-              eq(noteReads.reader, reader),
-              eq(noteReads.rootKey, rootKey(root)),
-              eq(noteReads.path, path),
-            ),
-          )
+          .where(read(reader, root, path))
         return ok(row?.version ?? null)
       } catch (cause) {
         return unavailable(cause)

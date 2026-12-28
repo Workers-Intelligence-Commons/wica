@@ -26,6 +26,7 @@ import {
 } from '../../src/settings/port.ts'
 import { sentence } from '../../src/told.ts'
 import { createInstanceSettings } from '../../src/settings/settings.ts'
+import { withCast } from '../../src/known-rows.ts'
 import { databases } from '../storage.ts'
 import { s3Server } from './s3-server.ts'
 
@@ -43,7 +44,10 @@ const COUNT = 7
 
 /** A Wica with `COUNT` files in its folder, and a bucket they may go to. */
 async function start() {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await withCast(databases, {
+    people: ['ada', 'bob', 'guest:g'],
+    rooms: { garden: 'ada', kitchen: 'bob', c: 'guest:g' },
+  }).sqlite()
   const folder = await fs.mkdtemp(join(tmpdir(), 'wica-moving-'))
   const bucket = s3Server()
   closing.push(close, bucket.close, () => fs.rm(folder, { recursive: true, force: true }))

@@ -1,3 +1,4 @@
+import { knowing } from '../../src/known-rows.ts'
 // The question a person answers when they give a key to a program (ADR 0056) is asked whenever the
 // key could send messages or set timers, however narrow its rights are.
 
@@ -9,6 +10,7 @@ import { whole } from '../fixtures/whole-wica.ts'
 
 test('a key that may send or wake asks whether it does so alone, and no other key asks', async () => {
   const t = await whole()
+  await knowing(t.db, { keys: { k: 'ada' } })
   const asked: string[] = []
   for (const right of ['wica', 'agents', ...ACTIONS]) {
     const input = { name: 'Script', rights: [right] }

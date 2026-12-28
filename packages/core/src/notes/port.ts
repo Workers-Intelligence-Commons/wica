@@ -11,9 +11,9 @@ export type NoteRoot =
   | { readonly kind: 'organization'; readonly id: string }
   | { readonly kind: 'instance' }
 
-/** The key a root is stored under: `agent:<id>`, `person:<id>`, `organization:<id>` or `instance`. */
-export const rootKey = (root: NoteRoot): string =>
-  root.kind === 'instance' ? 'instance' : `${root.kind}:${root.id}`
+/** Whether both are the same root. */
+export const sameRoot = (a: NoteRoot, b: NoteRoot): boolean =>
+  a.kind === b.kind && (a.kind === 'instance' || a.id === (b as { readonly id: string }).id)
 
 export type Note = {
   readonly root: NoteRoot

@@ -48,6 +48,8 @@ const versionsOf = ({ since, version, ...rest }: Input): Input => ({
   ...(since === undefined ? {} : { since: Number(since) }),
   ...(version === undefined ? {} : { version: Number(version) }),
 })
+/** The thing an address names, whatever the body says of it. */
+const thingShared = ({ kind, id, ...input }: Input): Input => ({ ...input, thing: { kind, id } })
 /** The rules of one level, whatever the body says of it. */
 const personRules = (input: Input): Input => ({ ...input, level: 'person' })
 const agentRules = ({ agent, ...input }: Input): Input => ({ ...input, level: 'agent', id: agent })
@@ -78,6 +80,11 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.put('/agents/:agent/budget', serve('set_agent_budget'))
   app.put('/agents/:agent/wake-limit', serve('set_agent_wake_limit'))
   app.post('/agents/:agent/put-away', serve('put_away_agent'))
+
+  app.get('/shared', serve('list_shared_with_me'))
+  app.get('/access/:kind/:id', serve('read_access', 200, thingShared))
+  app.put('/access/:kind/:id', serve('give_access', 200, thingShared))
+  app.delete('/access/:kind/:id', serve('take_access', 200, thingShared))
 
   app.post('/setup/conversation', serve('open_setup_conversation'))
   app.post('/agents/new/conversation', serve('open_new_agent_conversation'))

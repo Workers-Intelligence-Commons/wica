@@ -17,15 +17,8 @@ import { reachOf } from './agents/reach.ts'
 import { fileRoutes } from './files/routes.ts'
 
 import { connectorRoutes } from './connectors/routes.ts'
-import {
-  callerOfProgram,
-  checkOfCaller,
-  conversationOfCaller,
-  knownOf,
-  shownOf,
-  wicaServices,
-} from './services.ts'
-import { serviceEntry } from './services/port.ts'
+import { callerOfProgram, knownOf, shownOf, wicaServices } from './services.ts'
+import { serviceEntry, callerNamed } from './services/port.ts'
 import { modelRoutes } from './models/routes.ts'
 import { LOOPBACK_CALLBACK_PATH } from './models/sign-in.ts'
 import { machineCalls } from './machines/calls.ts'
@@ -133,13 +126,13 @@ export function createWica(options: WicaOptions): Hono {
           let page: string | null = null
           for (const call of waiting.value) {
             if (call.wait?.for !== 'sign-in' || call.wait.account !== account) continue
-            const check = checkOfCaller(call.caller)
-            if (check !== null)
-              await agents.agents.checkAnswered(person, check.agentId, check.checkId)
-            const conversation = conversationOfCaller(call.caller)
-            if (!conversation) continue
-            const woken = await agents.agents.answerTool(person, conversation, call.callId, {})
-            if (woken.ok) page ??= await roomOf(conversation)
+            const caller = callerNamed(call.caller)
+            if (caller?.kind === 'check')
+              await agents.agents.checkAnswered(person, caller.agentId, caller.checkId)
+            if (caller?.kind !== 'agent') continue
+            const { agentId } = caller
+            const woken = await agents.agents.answerTool(person, agentId, call.callId, {})
+            if (woken.ok) page ??= await roomOf(agentId)
           }
           return page
         },

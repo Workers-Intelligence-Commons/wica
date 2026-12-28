@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { CAST, withCast } from '../known-rows.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresOrgStore } from './adapters/postgres/store.ts'
 import { sqliteOrgStore } from './adapters/sqlite/store.ts'
@@ -6,6 +7,9 @@ import { issueSetupToken, type OrgStore, type Role, setupTokenHash } from './por
 import type { LostAccess } from './temporary.ts'
 
 /** `now` ends the temporary roles; the time of the process when absent. */
+/** More people than a statement of D1 takes parameters. */
+const MANY = Array.from({ length: 150 }, (_, i) => `p${String(i).padStart(3, '0')}`)
+
 type OpenStore = (
   now?: () => Date,
   lostAccess?: LostAccess,
@@ -18,7 +22,11 @@ const acme = { id: 'acme', name: 'Acme', createdAt }
 const minutes = (n: number) => new Date(Date.parse('2026-12-19T10:00:00.000Z') + n * 60_000)
 
 /** Runs the behavior `OrgStore` promises against every adapter of the port. */
-export function orgStoreConformance(databases: ConformanceDatabases): void {
+export function orgStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare, {
+    people: [...CAST.people, 'zed', ...MANY],
+    organizations: [],
+  })
   const adapters: Record<string, OpenStore> = {
     postgres: async (now, lost) => {
       const { db, close } = await databases.postgres()
@@ -100,7 +108,7 @@ export function orgStoreConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
-      test('refuses members of an organization that does not exist', async () => {
+      test('refuses a member of an organization that does not exist, and one Wica does not know', async () => {
         const { store, close } = await open()
         const unknown = {
           ok: false,
@@ -108,6 +116,14 @@ export function orgStoreConformance(databases: ConformanceDatabases): void {
         } as const
         expect(await store.setMember('x', { personId: 'ada', role: 'admin' })).toEqual(unknown)
         expect(await store.members('x')).toEqual(unknown)
+        // Nor someone Wica does not know, who would then hold a role nobody sees.
+        await store.createOrganization(acme)
+        const nobody = {
+          ok: false,
+          failure: { _tag: 'UnknownPerson', personId: 'nobody' },
+        } as const
+        expect(await store.setMember('acme', { personId: 'nobody', role: 'admin' })).toEqual(nobody)
+        expect(await store.setInstanceAdmin('nobody', true)).toEqual(nobody)
         await close()
       })
 
@@ -480,7 +496,7 @@ export function orgStoreConformance(databases: ConformanceDatabases): void {
 
       test('keeps groups of more members, and more groups, than a statement of D1 takes parameters', async () => {
         const { store, close } = await open()
-        const people = Array.from({ length: 150 }, (_, i) => `p${String(i).padStart(3, '0')}`)
+        const people = MANY
         const big = { id: 'g-big', name: 'Everyone', members: people }
         expect(await store.putGroup(big)).toEqual({ ok: true, value: big })
         const changed = await store.changeGroupMembers('g-big', [], people.slice(0, 120))

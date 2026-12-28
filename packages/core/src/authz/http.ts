@@ -81,6 +81,7 @@ export function readVisibility(value: unknown): VisibilityView | null {
 
 /** The actions on one kind of resource and how the API names one that is not found. */
 export type KindRights = {
+  readonly see: Action
   readonly use: Action
   readonly manage: Action
   readonly unknown: ApiErrorTag

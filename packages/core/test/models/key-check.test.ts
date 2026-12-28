@@ -8,7 +8,7 @@ import { offeredProviders } from '../../src/platform/providers.ts'
 import { waysOn } from '../fixtures/settings.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import { fakeNet, json, type Route } from './fake-net.ts'
 
 const ada = { kind: 'person', personId: 'ada' } as const
@@ -17,7 +17,7 @@ const MODELS = 'https://api.openai.com/v1/models'
 /** OpenAI, whose list of models answers with `answer`. */
 async function setUp(answer: Route) {
   const net = fakeNet({ [`GET ${MODELS}`]: answer })
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const ports = sqlitePorts(db)
   const secrets = createSecrets({
     store: ports.secrets,

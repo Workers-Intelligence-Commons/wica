@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresNoteStore } from './adapters/postgres/store.ts'
 import { sqliteNoteStore } from './adapters/sqlite/store.ts'
@@ -19,7 +20,8 @@ const failure = (result: { ok: true } | { ok: false; failure: unknown }) =>
   result.ok ? null : result.failure
 
 /** Runs the behavior `NoteStore` promises against every adapter of the port. */
-export function noteStoreConformance(databases: ConformanceDatabases): void {
+export function noteStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare)
   const adapters: Record<string, OpenStore> = {
     postgres: async () => {
       const { db, close } = await databases.postgres()

@@ -1,0 +1,101 @@
+// Wica as Cloudflare composes it: a front on Wica's database forwards the agent endpoints to
+// each person's agents, here on a second SQLite database in place of their Durable Object.
+
+import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
+import type { AuthMode } from '../../src/auth/routes.ts'
+import { cloudflareFront, HAND_OVER_PATH, personAgents } from '../../src/platform/cloudflare.ts'
+import { createInstanceSettings } from '../../src/platform/settings.ts'
+import { sqlitePorts } from '../../src/platform/sqlite.ts'
+import type { SqliteDatabase } from '../../src/storage.ts'
+import { databases } from '../storage.ts'
+import { memoryFiles } from './memory-files.ts'
+
+export const ALONE = { kind: 'single-person', launchToken: 'launch', name: 'Ada' } as const
+type Script = Parameters<typeof scriptedModel>[0]
+
+/** The settings of the instance as the Worker reads them. */
+export const settingsOn = (db: SqliteDatabase) =>
+  createInstanceSettings({ store: sqlitePorts(db).settings, now: () => new Date() })
+
+/** `mode` is how people come in: one person alone when absent. */
+export async function cloudflareLikeWica(
+  mode: AuthMode = ALONE,
+  script: Script = () => reply('Noted.'),
+) {
+  const closing: (() => Promise<void>)[] = []
+  // The people's objects and the Worker share the bucket.
+  const store = memoryFiles()
+  const wicaDb = await databases.sqlite()
+  closing.push(wicaDb.close)
+  const pending: Promise<unknown>[] = []
+  let ahead = 0
+  const alarms: (Date | null)[] = []
+  /** The last alarm each object set. */
+  const lastAlarm = new Map<string, Date | null>()
+  const forwarded: string[] = []
+  const objects = new Map<string, ReturnType<typeof personAgents>>()
+  // Each person's and each guest's agents live in their own database, as in their own object.
+  const objectOf = async (personId: string) => {
+    const found = objects.get(personId)
+    if (found) return found
+    const objectDb = await databases.sqlite()
+    closing.push(objectDb.close)
+    const made = personAgents({
+      wicaDb: wicaDb.db,
+      agentsDb: objectDb.db,
+      files: store,
+      personId,
+      auth: mode,
+      model: { id: 'scripted', port: scriptedModel(script) },
+      now: () => new Date(Date.now() + ahead),
+      background: (work) => void pending.push(work),
+      setAlarm: async (at) => {
+        alarms.push(at)
+        lastAlarm.set(personId, at)
+      },
+      forward: async (otherId, request) => (await objectOf(otherId)).fetch(request),
+    })
+    objects.set(personId, made)
+    return made
+  }
+  const front = cloudflareFront({
+    db: wicaDb.db,
+    auth: { mode },
+    settings: settingsOn(wicaDb.db),
+    now: () => new Date(),
+    forward: async (personId, request) => {
+      forwarded.push(personId)
+      return (await objectOf(personId)).fetch(request)
+    },
+  })
+  const launched = await front.request('/auth/launch?token=launch')
+  const cookie = launched.headers.getSetCookie()[0]?.split(';')[0] ?? ''
+  /** What the object of `ownerId` would hand over: its conversations without agent. */
+  const heldBy = async (ownerId: string) => {
+    const answer = await (
+      await objectOf(ownerId)
+    ).fetch(new Request(`https://wica.invalid${HAND_OVER_PATH}`, { method: 'POST' }))
+    return ((await answer.json()) as { conversations: { conversation: { title: string } }[] })
+      .conversations
+  }
+  return {
+    front,
+    db: wicaDb.db,
+    store,
+    /** Moves the clock of the people's objects. */
+    later: (ms: number) => void (ahead += ms),
+    cookie,
+    forwarded,
+    alarms,
+    lastAlarm,
+    heldBy,
+    forward: async (personId: string, request: Request) =>
+      (await objectOf(personId)).fetch(request),
+    async settle() {
+      for (let done = 0; done < pending.length; done = pending.length) await Promise.all(pending)
+    },
+    async close() {
+      for (const close of closing.splice(0)) await close()
+    },
+  }
+}

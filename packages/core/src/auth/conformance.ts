@@ -3,7 +3,13 @@ import { ok } from '../result.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresAuthStores } from './adapters/postgres/store.ts'
 import { sqliteAuthStores } from './adapters/sqlite/store.ts'
-import type { AuthStores, Passkey, SignInProof, WayIn } from './port.ts'
+import {
+  type AuthStores,
+  GUEST_PROVIDER,
+  type Passkey,
+  type SignInProof,
+  type WayIn,
+} from './port.ts'
 
 type OpenStores = () => Promise<{ stores: AuthStores; close: () => Promise<void> }>
 
@@ -27,6 +33,20 @@ const proof: SignInProof = {
   personId: null,
   email: 'ada@example.org',
   expiresAt: at(15),
+}
+
+/** A guest of the key `id`, whose secret hashes to `s`. */
+async function guest(
+  { people, guests }: Pick<AuthStores, 'people' | 'guests'>,
+  id: string,
+  since: Date,
+) {
+  const personId = `person-${id}`
+  await people.createWithIdentity(
+    { id: personId, name: 'Guest', at: since },
+    { provider: GUEST_PROVIDER, subject: id },
+  )
+  await guests.create({ id, personId, secretHash: 's', at: since })
 }
 
 /** Runs the behavior the stores of `AuthStores` promise against every adapter of the port. */
@@ -340,9 +360,10 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
     describe(`SessionStore on ${name}`, () => {
       test(
         'finds a session until it expires or closes',
-        withStores(async ({ people, sessions }) => {
+        withStores(async ({ passkeys, people, sessions }) => {
           await people.create({ id: 'p1', name: 'Ada', at: at(0) })
           await people.create({ id: 'p2', name: 'Bob', at: at(0) })
+          await passkeys.add({ ...passkey, id: 'pk' })
           await sessions.open({
             tokenHash: 'h1',
             personId: 'p1',
@@ -459,26 +480,66 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
     describe(`GuestStore on ${name}`, () => {
       test(
         'verifies a guest by the hash of its secret',
-        withStores(async ({ guests }) => {
-          await guests.create({ id: 'g1', secretHash: 's', at: at(0) })
-          expect(await guests.verify('g1', 's')).toEqual({ ok: true, value: true })
-          expect(await guests.verify('g1', 'x')).toEqual({ ok: true, value: false })
-          await guests.delete('g1')
-          expect(await guests.verify('g1', 's')).toEqual({ ok: true, value: false })
+        withStores(async ({ people, guests }) => {
+          await guest({ people, guests }, 'g1', at(0))
+          expect(await guests.verify('g1', 's')).toEqual({ ok: true, value: 'person-g1' })
+          expect(await guests.verify('g1', 'x')).toEqual({ ok: true, value: null })
+          await guests.delete('person-g1')
+          expect(await guests.verify('g1', 's')).toEqual({ ok: true, value: null })
+        }),
+      )
+
+      test(
+        'gives a guest an account on the person they are, whose key then opens nothing',
+        withStores(async ({ people, guests }) => {
+          await guest({ people, guests }, 'g1', at(0))
+          await guest({ people, guests }, 'g2', at(0))
+          expect(await people.isGuest('person-g1')).toEqual({ ok: true, value: true })
+          expect(await people.list()).toEqual({ ok: true, value: [] })
+          const account = { id: 'person-g1', name: 'Ada', email: 'Ada@example.com', at: at(1) }
+          const own = { provider: 'wica', subject: 'person-g1' }
+          expect(await people.adopt(account, own)).toEqual({ ok: true, value: undefined })
+          expect(await people.isGuest('person-g1')).toEqual({ ok: true, value: false })
+          expect(await people.owner(own)).toEqual({ ok: true, value: 'person-g1' })
+          expect(await people.byEmail('ada@example.com')).toEqual({ ok: true, value: 'person-g1' })
+          expect(await guests.verify('g1', 's')).toEqual({ ok: true, value: null })
+          // Nobody idle for long loses the account they made since.
+          expect(await guests.idle(at(30), 10)).toEqual({ ok: true, value: ['person-g2'] })
+          // An address or a way in of someone else leaves the guest as they were.
+          const other = { ...account, id: 'person-g2', name: 'Bob' }
+          expect(await people.adopt(other, { provider: 'wica', subject: 'x' })).toMatchObject({
+            failure: { _tag: 'EmailTaken' },
+          })
+          expect(await people.adopt({ ...other, email: null }, own)).toMatchObject({
+            failure: { _tag: 'IdentityTaken', personId: 'person-g1' },
+          })
+          expect(await people.isGuest('person-g2')).toEqual({ ok: true, value: true })
+          expect(await people.get('person-g2')).toMatchObject({
+            value: { name: 'Guest', email: null },
+          })
+          await people.release('person-g1')
+          expect(await people.isGuest('person-g1')).toEqual({ ok: true, value: true })
+          expect(await guests.verify('g1', 's')).toEqual({ ok: true, value: 'person-g1' })
         }),
       )
 
       test(
         'finds the guests idle since a date, by their last message or their creation',
-        withStores(async ({ guests }) => {
-          await guests.create({ id: 'g1', secretHash: 's', at: at(0) })
-          await guests.create({ id: 'g2', secretHash: 's', at: at(1) })
-          await guests.create({ id: 'g3', secretHash: 's', at: at(2) })
-          await guests.markActive('g1', at(20))
-          expect(await guests.idle(at(10), 10)).toEqual({ ok: true, value: ['g2', 'g3'] })
-          expect(await guests.idle(at(10), 1)).toEqual({ ok: true, value: ['g2'] })
-          expect(await guests.idle(at(1), 10)).toEqual({ ok: true, value: ['g2'] })
-          expect(await guests.idle(at(30), 10)).toEqual({ ok: true, value: ['g2', 'g3', 'g1'] })
+        withStores(async ({ people, guests }) => {
+          await guest({ people, guests }, 'g1', at(0))
+          await guest({ people, guests }, 'g2', at(1))
+          await guest({ people, guests }, 'g3', at(2))
+          await guests.markActive('person-g1', at(20))
+          expect(await guests.idle(at(10), 10)).toEqual({
+            ok: true,
+            value: ['person-g2', 'person-g3'],
+          })
+          expect(await guests.idle(at(10), 1)).toEqual({ ok: true, value: ['person-g2'] })
+          expect(await guests.idle(at(1), 10)).toEqual({ ok: true, value: ['person-g2'] })
+          expect(await guests.idle(at(30), 10)).toEqual({
+            ok: true,
+            value: ['person-g2', 'person-g3', 'person-g1'],
+          })
         }),
       )
 
@@ -723,7 +784,8 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       )
       test(
         'keeps invitations by address in any case, ordered, until they are withdrawn',
-        withStores(async ({ signUp }) => {
+        withStores(async ({ people, signUp }) => {
+          for (const id of ['p1', 'p2']) await people.create({ id, name: id, at: at(0) })
           await signUp.invite({ email: 'Zoe@Example.com', invitedBy: 'p1', invitedAt: at(0) })
           await signUp.invite({ email: 'ada@example.com', invitedBy: 'p1', invitedAt: at(1) })
           // Inviting again keeps the first invitation.
@@ -932,9 +994,12 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
             ['gone', 0],
             ['known', 0],
             ['late', 5],
-            ['guest:g', 0],
           ] as const)
             await people.create({ id, name: id, at: at(minute) })
+          await people.createWithIdentity(
+            { id: 'g', name: 'Guest', at: at(0) },
+            { provider: GUEST_PROVIDER, subject: 'key' },
+          )
           await people.setDeactivated('gone', { at: at(1), by: 'scim' })
           await people.link('known', sso, at(1))
           await people.link('p1', { provider: 'wica', subject: 'p1' }, at(1))

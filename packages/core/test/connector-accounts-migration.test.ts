@@ -34,6 +34,8 @@ function statements(dialect: string, from: number, last: number): string[] {
 
 /** The rows of a database before the migration, with `at` written as its dialect writes a time. */
 const before = (at: string) => [
+  `INSERT INTO people (id, name, created_at) VALUES ('ada', 'Ada', ${at}), ('bob', 'Bob', ${at})`,
+  `INSERT INTO organizations (id, name, created_at) VALUES ('acme', 'Acme', ${at})`,
   `INSERT INTO connectors (id, name, url, owner_key, visibility_key, auth, status, client_token_url, client_id, created_by, created_at, updated_at) VALUES
      ('c1', 'notion', 'https://mcp.notion.com/mcp', 'person:ada', 'private', 'oauth', 'ready', 'https://auth.example/token', 'client-1', 'ada', ${at}, ${at}),
      ('c2', 'notes', 'https://notes.example/mcp', 'organization:acme', 'organization:acme', 'key', 'sign-in', NULL, NULL, 'bob', ${at}, ${at})`,

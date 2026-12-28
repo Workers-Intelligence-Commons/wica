@@ -1,3 +1,4 @@
+import { GUEST_PROVIDER } from '../src/auth/port.ts'
 // Wica as every platform assembles it: the quotas go around each agent's model, so a capped
 // agent stops calling its model once its budget is spent (ADR 0005).
 
@@ -10,7 +11,8 @@ import { assembleWica, tasksGoneNotices } from '../src/platform/assemble.ts'
 import { createSecrets, environmentMasterKey } from '../src/platform/secrets.ts'
 import { inProcessWake } from '../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
-import { databases } from './storage.ts'
+import { knowing } from '../src/known-rows.ts'
+import { peopled } from './storage.ts'
 import { toolsFromPromise } from '@workers-intelligence-commons/harness'
 import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
@@ -21,7 +23,7 @@ async function assembled(
   quotas: 'none' | 'caps',
   extra: Partial<Parameters<typeof assembleWica>[0]> = {},
 ) {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const wake = inProcessWake()
   let calls = 0
   const pending = new Set<Promise<unknown>>()
@@ -98,7 +100,7 @@ test('a single-person instance counts nothing', async () => {
 
 test("an agent that names a model calls it with its person's key, read at the call", async () => {
   const provider = recordingOpenAi()
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const secrets = createSecrets({
     store: sqlitePorts(db).secrets,
     masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
@@ -122,7 +124,7 @@ test("an agent that names a model calls it with its person's key, read at the ca
 test("an agent's limit counts each call at the price of the model that answered it", async () => {
   // A million tokens of input to GPT-6.1 Terra cost a dollar: one call spends the limit of a dollar.
   const dear = recordingOpenAi({ inputTokens: MILLION })
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const secrets = createSecrets({
     store: sqlitePorts(db).secrets,
     masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
@@ -149,7 +151,8 @@ test("an agent's limit counts each call at the price of the model that answered 
 
 test('an agent that spends for an organization stops calling its key once its person leaves', async () => {
   const provider = recordingOpenAi()
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
+  await knowing(db, { organizations: ['acme'] })
   const secrets = createSecrets({
     store: sqlitePorts(db).secrets,
     masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
@@ -244,10 +247,15 @@ test("a person's agent reaches their machines and Connectors, a guest's thread n
     toolSources: () => [connector],
   })
   const agent = await wica.agents.create('ada', { name: 'Hands' })
-  const thread = await wica.agents.startConversation('guest:g1', 'Hi')
+  await wica.ports.auth.people.link(
+    'guest:g',
+    { provider: GUEST_PROVIDER, subject: 'g' },
+    new Date(),
+  )
+  const thread = await wica.agents.startConversation('guest:g', 'Hi')
   if (!agent.ok || !thread.ok) throw new Error('nothing created')
   await wica.agents.send('ada', agent.value.id, say('Hello.'))
-  await wica.agents.send('guest:g1', thread.value.id, say('Hello.'))
+  await wica.agents.send('guest:g', thread.value.id, say('Hello.'))
   await wica.settle()
   const names = (id: string) =>
     wica.model.requests.find((r) => r.conversationId === id)?.tools.map((t) => t.name) ?? []
@@ -281,7 +289,7 @@ test('every source of tools asks the one authorization, and gives nothing it ref
     'model.use',
     'secret.use',
   ])
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const ports = sqlitePorts(db)
   const recording = {
     ...ports,
@@ -337,7 +345,7 @@ test('every source of tools asks the one authorization, and gives nothing it ref
 })
 
 test('a background call on an offline machine reaches it after Wica restarted, and its outcome wakes the agent', async () => {
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
   const ports = sqlitePorts(db)
   const t0 = new Date()
   await ports.machines.createPairing({
@@ -497,17 +505,22 @@ test("a machine shared with an organization reaches its members' agents, not its
   expect(received).toEqual([])
   expect(outcomes.get(bobBefore)).toContain('laptop')
 
-  await machines.setMachineVisibility('ada', 'm1', {
-    level: 'organization',
-    organizationId: 'acme',
-  })
+  await machines.setMachineVisibility(
+    'ada',
+    'm1',
+    {
+      level: 'organization',
+      organizationId: 'acme',
+    },
+    new Date(0),
+  )
   const bob = await run('bob')
   const carl = await run('carl')
   expect(received).toEqual([`echo ${bob}`])
   expect(outcomes.get(bob)).toContain('ran')
   expect(outcomes.get(carl)).not.toContain('ran')
 
-  await machines.setMachineVisibility('ada', 'm1', { level: 'private' })
+  await machines.setMachineVisibility('ada', 'm1', { level: 'private' }, new Date(0))
   await run('bob')
   expect(received).toEqual([`echo ${bob}`])
   await wica.close()

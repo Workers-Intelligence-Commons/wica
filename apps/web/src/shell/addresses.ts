@@ -63,11 +63,11 @@ export function useAddressBook(route: Route, self: string | null, organizationId
   }, [own, shown])
 }
 
-/** The address book of a guest, whose conversations their guest's id owns. */
+/** The address book of a guest. */
 export function GuestAddresses(props: { readonly route: Route }) {
   const session = useSession()
   const self =
-    session.state === 'ready' && session.session.kind === 'guest' ? session.session.guestId : null
+    session.state === 'ready' && session.session.kind === 'guest' ? session.session.personId : null
   useAddressBook(props.route, self, null)
   return null
 }

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { withCast } from '../known-rows.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresConnectorStore } from './adapters/postgres/store.ts'
 import { sqliteConnectorStore } from './adapters/sqlite/store.ts'
@@ -76,7 +77,8 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 }
 
 /** Runs the behavior `ConnectorStore` promises against every adapter of the port. */
-export function connectorStoreConformance(databases: ConformanceDatabases): void {
+export function connectorStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare, { machines: { 'm-laptop': 'ada', 'm-desk': 'ada' } })
   const adapters: Record<string, OpenStore> = {
     postgres: async () => {
       const { db, close } = await databases.postgres()

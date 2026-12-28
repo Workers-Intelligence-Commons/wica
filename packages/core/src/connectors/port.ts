@@ -3,7 +3,7 @@
 // its server (ADR 0024), whose credentials the secrets module holds (ADR 0013), and whose tools
 // reach the agents the authorization allows (ADR 0020).
 
-import { placed, type Principal, type Resource } from '../authz/port.ts'
+import { placed, type Principal } from '../authz/port.ts'
 import { MachineFetchError, type SecretWithheld } from '../machines/port.ts'
 import type { SecretRef } from '../secrets/port.ts'
 import type { Audience, Placement, Visibility } from '../orgs/port.ts'
@@ -48,7 +48,8 @@ export type ConnectorAccount = {
   /** Set once an OAuth sign-in succeeded. */
   readonly client: ConnectorClient | null
   /** The person who added it. */
-  readonly createdBy: string
+  /** `null` once they are gone. */
+  readonly createdBy: string | null
   readonly createdAt: Date
   /** Changes at every write, so a process that holds a connection sees that it is outdated. */
   readonly updatedAt: Date
@@ -71,7 +72,8 @@ export type Connector = {
   /** One account or more, oldest first. */
   readonly accounts: readonly ConnectorAccount[]
   /** The person who added it. */
-  readonly createdBy: string
+  /** `null` once they are gone. */
+  readonly createdBy: string | null
   readonly createdAt: Date
   /** Changes at every write of the Connector itself, such as a new address. */
   readonly updatedAt: Date
@@ -116,8 +118,9 @@ export function machineFailureOf(error: unknown): MachineFetchError | null {
 }
 
 /** A Connector as the authorization sees it: its owner and its visibility. */
-export const connectorResource = (connector: Pick<Connector, 'id' | 'placement'>): Resource =>
-  placed('connector', connector.id, connector.placement)
+export const connectorResource = (
+  connector: Pick<Connector, 'id' | 'placement'>,
+): ReturnType<typeof placed> => placed('connector', connector.id, connector.placement)
 
 /**
  * Where an account's credential is kept: under the Connector's owner, in the secrets' terms. The
@@ -138,6 +141,8 @@ export type ConnectorPatch = {
   /** The machine to go through, by its identifier, or `null` to reach the server directly. */
   readonly machineId?: string | null
   readonly visibility?: Visibility
+  /** Who changes it, which an access it gives says. */
+  readonly by?: string
 }
 
 /** What can change on an account; absent fields stay as they are. */

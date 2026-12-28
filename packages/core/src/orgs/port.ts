@@ -56,6 +56,27 @@ export const ownerId = (owner: Owner): string | null =>
       ? owner.organizationId
       : null
 
+/** Whether both are the same owner. */
+export const sameOwner = (a: Owner, b: Owner): boolean => ownerKey(a) === ownerKey(b)
+
+/** An owner as the columns of a table name it, each referencing who it is (ADR 0082). */
+export type OwnerColumns = {
+  readonly ownerPersonId: string | null
+  readonly ownerOrganizationId: string | null
+}
+
+export const ownerColumns = (owner: Owner): OwnerColumns => ({
+  ownerPersonId: owner.kind === 'person' ? owner.personId : null,
+  ownerOrganizationId: owner.kind === 'organization' ? owner.organizationId : null,
+})
+
+export const ownerOfColumns = ({ ownerPersonId, ownerOrganizationId }: OwnerColumns): Owner =>
+  ownerPersonId !== null
+    ? { kind: 'person', personId: ownerPersonId }
+    : ownerOrganizationId !== null
+      ? { kind: 'organization', organizationId: ownerOrganizationId }
+      : { kind: 'instance' }
+
 /** The owner of `kind` and `id`, as storage and the API name it. */
 export function ownerOf(kind: Owner['kind'], id: string | null): Owner {
   if (kind === 'person' && id !== null) return { kind, personId: id }
@@ -154,6 +175,8 @@ export type OrgFailure =
   | { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
   | { readonly _tag: 'OrganizationExists'; readonly organizationId: string }
   | { readonly _tag: 'UnknownOrganization'; readonly organizationId: string }
+  /** Nobody of this Wica has this id; nothing changed. */
+  | { readonly _tag: 'UnknownPerson'; readonly personId: string }
   /** The change would leave the organization without an owner; nothing changed. */
   | { readonly _tag: 'LastOwner'; readonly organizationId: string }
   /** The change would leave the instance without an administrator; nothing changed. */

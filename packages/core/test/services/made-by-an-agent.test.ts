@@ -1,3 +1,4 @@
+import { knowing } from '../../src/known-rows.ts'
 // An agent that makes another one, or starts a conversation, never gives more than it can use at
 // that moment (ADR 0056). Every way of making one is tried on every limit a person can set, so a
 // new kind of resource, or a new service that limits an agent, fails here until it is handed on.
@@ -28,6 +29,7 @@ afterEach(async () => {
 /** Wica, where nothing asks the person, so that each call acts at once. */
 async function world() {
   const t = await whole()
+  await knowing(t.db, { keys: { k1: 'ada' } })
   worlds.push(t)
   await t.ports.rules.setRules('instance', [{ tool: '*', answer: 'allow' }] as never, t.now())
   return t
@@ -43,7 +45,7 @@ const spendsAt = async (t: Whole, id: string) => {
   const store = { conversation: (other: string) => t.wica.agents.find(other) }
   const path = await budgetPath(store as unknown as AgentStore, await conversation(t, id))
   if (!path.ok) throw new Error('no budget path')
-  return `/${path.value.join('/')}`
+  return path.value
 }
 const FIELDS: Record<GrantedKind, string> = {
   connector: 'connectors',

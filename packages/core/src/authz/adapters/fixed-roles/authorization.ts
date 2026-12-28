@@ -7,17 +7,18 @@
 
 import { AGENTS_RIGHT } from '@workers-intelligence-commons/wica-client/api'
 import { ALL_RIGHTS, type Right } from '../../../auth/port.ts'
+import { ACCESS_LEVELS, type AccessLevel, type SharedKind } from '../../../access-rows.ts'
 import type { OrgStore, Placement, Role, Viewer } from '../../../orgs/port.ts'
 import { fail, ok, type Result } from '../../../result.ts'
 import {
   ACTIONS,
+  type AccessStore,
   type Action,
   type Authorization,
   type AuthorizationFailure,
   type GrantedKind,
   givesAny,
   grantsGive,
-  isGuest,
   type Principal,
   type Resource,
 } from '../../port.ts'
@@ -30,14 +31,21 @@ const MEMBER: readonly Action[] = [
   'conversation.start',
   'agent.tools',
   'agent.create',
+  'machine.see',
   'machine.use',
+  'connector.see',
   'connector.use',
+  'skill.see',
   'skill.use',
   'secret.use',
+  'model.see',
   'model.use',
 ]
 const ADMIN: readonly Action[] = [
   ...MEMBER,
+  'access.manage',
+  'conversation.approve',
+  'conversation.erase',
   'conversation.manage',
   'agent.manage',
   'machine.manage',
@@ -56,6 +64,46 @@ export const ROLE_ACTIONS: Readonly<Record<Role, ReadonlySet<Action>>> = {
   admin: new Set(ADMIN),
   owner: new Set([...ADMIN, 'organization.own']),
 }
+
+/**
+ * What each level of access gives on a thing shared with someone (ADR 0082), beside what the level
+ * before it gives. An action on another kind of thing than the one shared is never asked of it.
+ */
+const LEVEL_ACTIONS: Readonly<Record<AccessLevel, readonly Action[]>> = {
+  see: [
+    'conversation.see',
+    'note.read',
+    'machine.see',
+    'connector.see',
+    'skill.see',
+    'model.see',
+    'folder.see',
+  ],
+  use: [
+    'folder.write',
+    'conversation.talk',
+    'machine.use',
+    'connector.use',
+    'skill.use',
+    'model.use',
+    'secret.use',
+  ],
+  manage: [
+    'access.manage',
+    'conversation.approve',
+    'conversation.manage',
+    'agent.manage',
+    'note.write',
+    'machine.manage',
+    'connector.manage',
+    'skill.manage',
+    'model.manage',
+  ],
+}
+
+/** The actions of `level` and of those before it. */
+const upTo = (level: AccessLevel): readonly Action[] =>
+  ACCESS_LEVELS.slice(0, ACCESS_LEVELS.indexOf(level) + 1).flatMap((it) => LEVEL_ACTIONS[it])
 
 /** The actions that administer an organization or the instance, never a person's own. */
 const ADMINISTRATION: ReadonlySet<Action> = new Set([
@@ -83,7 +131,18 @@ export const GUEST_DAILY_MESSAGES = 20
 function rightsAllow(rights: readonly Right[], action: Action): boolean {
   if (rights.includes(ALL_RIGHTS)) return true
   if (rights.includes(AGENTS_RIGHT) && OWN.has(action) && action !== 'machine.manage') return true
-  return rights.includes(action)
+  // Who may use a thing sees it, and who may talk answers what an agent asks.
+  return rights.includes(action) || (IMPLIED_BY[action] ?? []).some((it) => rights.includes(it))
+}
+
+/** The rights that give an action no credential names by itself, so that those made before it keep it. */
+const IMPLIED_BY: Partial<Record<Action, readonly Action[]>> = {
+  'conversation.approve': ['conversation.talk'],
+  'conversation.erase': ['conversation.manage'],
+  'machine.see': ['machine.use', 'machine.manage'],
+  'connector.see': ['connector.use', 'connector.manage'],
+  'skill.see': ['skill.use', 'skill.manage'],
+  'model.see': ['model.use', 'model.manage'],
 }
 
 /** The narrower of a role and member: sharing with an organization never makes anyone admin. */
@@ -211,7 +270,31 @@ const grantOf = (action: Action, resource: Resource): GrantedKind | null => {
   }
 }
 
+const SHARED_ACTIONS: ReadonlySet<Action> = new Set(upTo('manage'))
+
+/** What a thing is shared as, or `null`: a quick question is shared with nobody. */
+const sharedAs = (resource: Resource): { kind: SharedKind; id: string } | null => {
+  switch (resource.kind) {
+    case 'conversation':
+    case 'secret':
+      return resource.sharedAs ?? null
+    case 'machine':
+    case 'connector':
+    case 'skill':
+    case 'model':
+    case 'folder':
+      return { kind: resource.kind, id: resource.id }
+    default:
+      return null
+  }
+}
+
+/** What a guest may do with a room shared with them: read it and talk, never settle anything. */
+const GUEST_SHARED: ReadonlySet<Action> = new Set(['conversation.see', 'conversation.talk'])
+
 export type FixedRolesOptions = {
+  /** Who each thing is shared with. */
+  readonly access: Pick<AccessStore, 'reaching'>
   /** The roles of each person, and whether they administer the instance. */
   readonly orgs: Pick<OrgStore, 'viewer'>
   /**
@@ -219,6 +302,10 @@ export type FixedRolesOptions = {
    * neither may their agents, even those a timer, a webhook or a Connector wakes.
    */
   readonly deactivated: (
+    personId: string,
+  ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
+  /** Whether the person is a guest, without an account yet. */
+  readonly guest: (
     personId: string,
   ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
   /** The clock that ends what an agent was given until a moment; the system's when absent. */
@@ -232,6 +319,10 @@ const unavailable = (cause: unknown) =>
 
 export function fixedRolesAuthorization(options: FixedRolesOptions): Authorization {
   const now = options.now ?? (() => new Date())
+  const isGuest = async (personId: string): Promise<Result<boolean, AuthorizationFailure>> => {
+    const found = await options.guest(personId)
+    return found.ok ? found : unavailable(found.failure.cause)
+  }
   async function personMay(
     personId: string,
     action: Action,
@@ -253,12 +344,39 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
       case 'person':
         return ok(resource.id === personId && OWN.has(action))
       default:
-        if (action === 'resource.place')
-          return ok(resource.kind !== 'conversation' && mayPlace(viewer, resource.placement))
-        return ok(
-          whereViewing(viewer, resource.madeFor, actionsOn(viewer, resource.placement)).has(action),
+        if (action === 'resource.place') return ok(mayPlace(viewer, resource.placement))
+        if (
+          whereViewing(viewer, resource.madeFor, actionsOn(viewer, resource.placement)).has(action)
         )
+          return ok(true)
+        return sharedMay(viewer, action, resource)
     }
+  }
+
+  /**
+   * Whether what is shared with the person gives `action` on the resource. It is read when it is
+   * asked, so taking it back holds from the next question on. Through an organization, a viewer of
+   * it only sees, as everywhere there.
+   */
+  async function sharedMay(
+    viewer: Pick<Viewer, 'personId' | 'organizations'>,
+    action: Action,
+    resource: Resource,
+  ): Promise<Result<boolean, AuthorizationFailure>> {
+    const thing = sharedAs(resource)
+    if (thing === null || !SHARED_ACTIONS.has(action)) return ok(false)
+    const found = await options.access.reaching(thing.kind, thing.id, {
+      personId: viewer.personId,
+      organizationIds: [...viewer.organizations.keys()],
+    })
+    if (!found.ok) return unavailable(found.failure.cause)
+    return ok(
+      found.value.some(({ to, level }) => {
+        const views =
+          to.kind === 'organization' && viewer.organizations.get(to.organizationId) === 'viewer'
+        return upTo(views ? 'see' : level).includes(action)
+      }),
+    )
   }
 
   return {
@@ -286,15 +404,23 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
       const gone = await options.deactivated(personId)
       if (!gone.ok) return unavailable(gone.failure.cause)
       if (gone.value) return ok(false)
-      if (isGuest(personId)) return ok(guestMay(personId, action, resource))
-      return personMay(personId, action, resource)
+      const guest = await isGuest(personId)
+      if (!guest.ok) return guest
+      if (!guest.value) return personMay(personId, action, resource)
+      if (guestMay(personId, action, resource)) return ok(true)
+      return GUEST_SHARED.has(action)
+        ? sharedMay({ personId, organizations: new Map() }, action, resource)
+        : ok(false)
     },
-    limits(principal) {
-      return {
-        dailyMessages: isGuest(principal.personId)
+    async limits(principal) {
+      const guest = await isGuest(principal.personId)
+      if (!guest.ok) return guest
+      return ok({
+        dailyMessages: guest.value
           ? (options.guestDailyMessages?.() ?? GUEST_DAILY_MESSAGES)
           : null,
-      }
+      })
     },
+    isGuest,
   }
 }

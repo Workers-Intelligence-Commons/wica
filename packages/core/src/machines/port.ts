@@ -6,7 +6,7 @@ import type {
   LocalServerConfig,
   MachineDescription,
 } from '../protocol/index.ts'
-import { placed, type Resource } from '../authz/port.ts'
+import { placed } from '../authz/port.ts'
 import type { Visibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
@@ -47,7 +47,7 @@ export type Machine = {
  */
 export function machineResource(
   machine: Pick<Machine, 'id' | 'owner'> & { readonly visibility?: Visibility },
-): Resource {
+): ReturnType<typeof placed> {
   return placed('machine', machine.id, {
     owner: { kind: 'person', personId: machine.owner },
     visibility: machine.visibility ?? { level: 'private' },
@@ -161,6 +161,7 @@ export interface MachineStore {
     owner: string,
     id: string,
     visibility: Visibility,
+    at: Date,
   ): Promise<Result<Machine, StorageUnavailable | NotFound>>
   /** Removes the machine of `owner`, with its tasks and the pairing that created it. */
   removeMachine(owner: string, id: string): Promise<Result<void, StorageUnavailable | NotFound>>
@@ -458,3 +459,23 @@ function describe(failure: MachineFetchFailure, machine: string): string {
 /** Why Wica sends no key or sign-in through `machine` (ADR 0054), in words for the person. */
 export const secretWithheldReason = (machine: string): string =>
   `Wica does not send this key or sign-in through the machine ${machine}, because the person whose machine it is does not manage it.`
+
+// ---------------------------------------------------------------------------------------------
+// What is reached through a machine
+
+/**
+ * The machine of what was reached through one that was removed. No machine has this name, so what
+ * was reached through it is not reached at all, and never directly instead.
+ */
+export const REMOVED_MACHINE = 'removed'
+
+/** The machine something is reached through, as the columns of a table keep it. */
+export type MachineColumns = { readonly throughMachine: boolean; readonly machineId: string | null }
+
+export const machineColumns = (machineId: string | null): MachineColumns => ({
+  throughMachine: machineId !== null,
+  machineId: machineId === REMOVED_MACHINE ? null : machineId,
+})
+
+export const machineOfColumns = ({ throughMachine, machineId }: MachineColumns): string | null =>
+  throughMachine ? (machineId ?? REMOVED_MACHINE) : null

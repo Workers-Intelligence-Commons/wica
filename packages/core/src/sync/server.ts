@@ -42,6 +42,8 @@ export type SyncServerDependencies<Viewer = string> = {
   readonly log: Pick<SyncLog, 'read' | 'snapshot'>
   readonly wake: Wake
   readonly rights: StreamRights<Viewer>
+  /** The stream whose `rights` events have a viewer's readings checked again, whatever they read. */
+  readonly rightsStreamOf?: (viewer: Viewer) => string
   readonly timers: Timers
   readonly options?: Partial<SyncServerOptions>
 }
@@ -161,6 +163,13 @@ export function createSyncServer<Viewer = string>(
       },
     }
     join(stream, connection)
+    /** The same connection, as those who follow the rights of its viewer wake it. */
+    const watching: Connection = {
+      onWake: (event) => (event.kind === 'rights' ? void checkRights() : undefined),
+      liveChannels: () => [],
+    }
+    const ownRights = dependencies.rightsStreamOf?.(viewer)
+    if (ownRights !== undefined) join(ownRights, watching)
 
     function stop() {
       if (stopped) return
@@ -168,6 +177,7 @@ export function createSyncServer<Viewer = string>(
       cancelIdle()
       cancelDrainRetry?.()
       leave(stream, connection)
+      if (ownRights !== undefined) leave(ownRights, watching)
     }
 
     function heard() {

@@ -29,7 +29,6 @@ import {
   GRANTED_KINDS,
   type Grants,
   grantsGive,
-  isGuest,
   overlaid,
   type TemporaryGrant,
   rightsOf,
@@ -93,6 +92,7 @@ import {
   type NewAgent,
   type Saw,
   type Sender,
+  conversationResource,
 } from './port.ts'
 import { unshown, wroteToSheet } from './newcomer.ts'
 import { agentRefusal, readableBy, reachAgentOf, reachOf } from './reach.ts'
@@ -158,12 +158,17 @@ export type AgentServicesOptions = {
     callId: string,
     changes?: Readonly<Record<string, unknown>>,
   ) => Promise<boolean>
+  /** The name of a person, as those they share with read it. */
+  readonly nameOf: (personId: string) => Promise<string | Refusal>
   /** The name a program of the person was connected under; `null` when Wica no longer knows it. */
   readonly programName: (person: string, program: string) => Promise<string | null | Refusal>
   /** The path of the agents' webhook addresses, joined to Wica's address with the token. */
   readonly webhookPath?: (token: string) => string
   readonly now: () => Date
 }
+
+/** Why a thing cannot be given to an agent. */
+const NOT_THEIRS = 'The person may not use this, so they cannot give it: see list_what_to_give.'
 
 /** What the agent reads in place of a button when the person answers its request in words. */
 const ANSWERED_IN_WORDS =
@@ -286,12 +291,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
 
   /**
    * Who writes through a call: an agent, with the trust of what it acts on, or a program, under the
-   * name the person knows it by; nobody but the person in Wica's interface.
+   * name the person knows it by, or someone the conversation is shared with; nobody when it is its
+   * owner in Wica's interface.
    */
-  const senderOf = async ({
-    principal,
-    trust,
-  }: ServiceCall): Promise<{ readonly from?: Sender } | Refusal> => {
+  const senderOf = async (
+    { principal, trust }: ServiceCall,
+    conversation: Conversation,
+  ): Promise<{ readonly from?: Sender } | Refusal> => {
     if (principal.kind === 'agent')
       return {
         from: {
@@ -300,6 +306,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           trust: (await trust?.()) === 'untrusted' ? 'untrusted' : 'known',
         },
       }
+    // What someone else says is never taken for the words of the conversation's owner.
+    if (principal.personId !== conversation.owner) {
+      const name = await options.nameOf(principal.personId)
+      return name instanceof Refusal
+        ? name
+        : { from: { kind: 'someone', personId: principal.personId, name } }
+    }
     if (isInterface(principal)) return {}
     if (isEditor(principal)) return { from: { kind: 'editor' } }
     const name =
@@ -386,12 +399,21 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       : new Refusal('NotOffered', 'No access you have reaches this model: pick another one.')
   }
 
+  /** Why someone without an account yet may not do this; `null` for anyone else. */
+  const refusedToGuests = async (person: string) => {
+    const guest = await authorization.isGuest(person)
+    if (!guest.ok) return unavailable()
+    return guest.value ? new Refusal('Forbidden') : null
+  }
+
   /**
    * A message counts toward the daily count the rules give its sender, such as a guest's (ADR
    * 0040); `null` when they may send it.
    */
   const counted = async ({ principal, person, request }: ServiceCall) => {
-    const { dailyMessages } = authorization.limits(principal)
+    const limits = await authorization.limits(principal)
+    if (!limits.ok) return unavailable()
+    const { dailyMessages } = limits.value
     if (dailyMessages === null) return null
     if (!options.countMessage) return new Refusal('DailyLimitReached')
     const room = await options.countMessage(person, dailyMessages, request)
@@ -437,6 +459,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       : null
   }
 
+  /** Whether the caller is one of those who agree to what the agent asks. */
+  const approves = async ({ principal }: ServiceCall, conversation: Conversation) =>
+    (await may(principal, 'conversation.approve', conversationResource(conversation))) === true
+
   const send = async (call: ServiceCall, conversation: Conversation, message: SendBody) => {
     const refused = (await unreachable(conversation, message.model)) ?? (await counted(call))
     if (refused) return refused
@@ -444,7 +470,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     // The interface reads the conversation's stream, so only the others need the place to read from.
     const before = isInterface(call.principal) ? [] : await entriesOf(conversation)
     if (before === null) return unavailable()
-    const sender = await senderOf(call)
+    const sender = await senderOf(call, conversation)
     if (sender instanceof Refusal) return sender
     const sent = await agents.send(conversation.owner, conversation.id, parts, {
       reasoning,
@@ -454,7 +480,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     })
     if (!sent.ok) return agentRefusal(sent.failure)
     // A person who writes while a request waits for them answers it with their sentence.
-    if (isInterface(call.principal)) await answerWithWords(call, conversation, parts, answers)
+    if (isInterface(call.principal) && (await approves(call, conversation)))
+      await answerWithWords(call, conversation, parts, answers)
     return { sent: true, after: before.at(-1)?.seq ?? 0 }
   }
 
@@ -580,6 +607,48 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   }
 
   /**
+   * What this person may give this agent: what its owner may use and, when they only manage it for
+   * its owner, what they may use themself (ADR 0082). Nobody reaches through a shared agent a
+   * thing that is not shared with them.
+   */
+  const givable = async (agent: Conversation, person: string) => {
+    const theirs = await offered(agent.owner)
+    if (theirs instanceof Refusal || person === agent.owner) return theirs
+    const own = await offered(person)
+    if (own instanceof Refusal) return own
+    const both = (field: keyof AgentResourcesView) =>
+      theirs[field].filter(({ id }) => own[field].some((it) => it.id === id))
+    return {
+      connectors: both('connectors'),
+      machines: both('machines'),
+      skills: both('skills'),
+      models: both('models'),
+    }
+  }
+
+  /**
+   * Why the caller may not give an agent someone shares with them all of these; `null` when they
+   * may, as its owner always does.
+   */
+  const beyondManager = async (agent: Conversation, person: string, wanted: Partial<Grants>) => {
+    if (person === agent.owner) return null
+    const items = await givable(agent, person)
+    if (items instanceof Refusal) return items
+    const at = now()
+    const wider = GRANTED_KINDS.some((kind) => {
+      const ids = wanted[kind]
+      if (ids === undefined) return false
+      if (ids === null) return agent.grants[kind] !== null
+      return ids.some(
+        (id) =>
+          !grantsGive(agent.grants, kind, id, at) &&
+          !items[KINDS[kind].field].some((item) => item.id === id),
+      )
+    })
+    return wider ? invalid(NOT_THEIRS) : null
+  }
+
+  /**
    * Who makes a conversation with this call, whose limits it starts with; `undefined` for the
    * person, in Wica's interface or in their editor.
    */
@@ -627,7 +696,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   }
 
   /** The agent, the resource and the end a change of one grant names, or the refusal. */
-  const oneGrant = async ({ principal }: ServiceCall, input: Input) => {
+  const oneGrant = async ({ principal, person }: ServiceCall, input: Input) => {
     const agent = await reachAgent(principal, input.agent, 'agent.manage')
     if (agent instanceof Refusal) return agent
     const { kind } = input
@@ -635,12 +704,15 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     if (!isKind(kind) || id === '') return invalid()
     const until = untilOf(input, now())
     if (until instanceof Refusal) return until
-    const resources = await offered(agent.owner)
-    if (resources instanceof Refusal) return resources
-    const items = resources[KINDS[kind].field]
+    const givables = await givable(agent, person)
+    if (givables instanceof Refusal) return givables
     const held = grantsGive(agent.grants, kind, id, now())
-    if (!held && !items.some((item) => item.id === id))
-      return invalid('The person may not use this, so they cannot give it: see list_what_to_give.')
+    if (!held && !givables[KINDS[kind].field].some((item) => item.id === id))
+      return invalid(NOT_THEIRS)
+    // A list that names everything is made from all its owner may use, whoever changes it.
+    const all = await offered(agent.owner)
+    if (all instanceof Refusal) return all
+    const items = all[KINDS[kind].field]
     const said = `${KINDS[kind].one} ${nameOf(items, id)}`
     return { agent, kind, id, until, items, held, said }
   }
@@ -839,7 +911,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (each.length === 0) return invalid('Say what the agent may use.')
         return `Change what ${quoted(agent.title)} may use, and nothing else. ${each.join('; ')}.`
       },
-      run: withAgent('agent.manage', async (agent, _call, input) => {
+      run: withAgent('agent.manage', async (agent, { person }, input) => {
         const lists = readGrants(input)
         if (lists === null) return invalid()
         const grants = Object.fromEntries(
@@ -848,6 +920,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             return ids === undefined ? [] : [[kind, ids]]
           }),
         ) as Partial<Grants>
+        const beyond = await beyondManager(agent, person, grants)
+        if (beyond) return beyond
         return given(agents.setGrants(agent.owner, agent.id, grants), agentView)
       }),
     },
@@ -909,7 +983,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         ),
       }),
       async run({ person }, input) {
-        if (isGuest(person)) return new Refusal('Forbidden')
+        const guest = await refusedToGuests(person)
+        if (guest !== null) return guest
         const viewer = await options.orgs.viewer(person)
         if (!viewer.ok) return new Refusal('StorageUnavailable')
         const theirs = [...viewer.value.organizations.keys()]
@@ -938,7 +1013,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         ),
       }),
       async run({ person }, input) {
-        if (isGuest(person)) return new Refusal('Forbidden')
+        const guest = await refusedToGuests(person)
+        if (guest !== null) return guest
         const { organizationId, chosen, language, of } = input
         const opened = agents.openNewcomer(person, {
           organizationId: typeof organizationId === 'string' ? organizationId : null,
@@ -1120,7 +1196,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const refused = (await unreachable(conversation, edit.model)) ?? (await counted(call))
         if (refused) return refused
         const { itemId, parts, reasoning, id, model } = edit
-        const sender = await senderOf(call)
+        const sender = await senderOf(call, conversation)
         if (sender instanceof Refusal) return sender
         return given(
           agents.rewrite(conversation.owner, conversation.id, {
@@ -1398,7 +1474,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       run: withConversation('conversation.talk', async (it, call, input) => {
         const answer = readAnswer(input)
         if (answer === null) return invalid()
-        const sender = (await elsewhere(call, it)) ?? (await senderOf(call))
+        const sender = (await elsewhere(call, it)) ?? (await senderOf(call, it))
         return sender instanceof Refusal
           ? sender
           : given(agents.answer(it.owner, it.id, answer.callId, answer.answer, sender.from))
@@ -1426,7 +1502,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       run: withConversation('conversation.talk', async (it, call, input) => {
         const answer = readToolAnswer(input)
         if (answer === null) return invalid()
-        const sender = (await elsewhere(call, it)) ?? (await senderOf(call))
+        const sender = (await elsewhere(call, it)) ?? (await senderOf(call, it))
         return sender instanceof Refusal
           ? sender
           : given(agents.answerTool(it.owner, it.id, answer.callId, answer.answer, sender.from))
@@ -1436,14 +1512,14 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       name: 'decide_call',
       kind: 'answer',
       inEditor: true,
-      right: on('conversation.talk'),
+      right: on('conversation.approve'),
       description:
         'Agree to a call of an agent that waits for the permission of the person, or not.',
       input: object(
         { conversation: CONVERSATION, callId: text('The call.'), decision: { type: 'object' } },
         ['conversation', 'callId', 'decision'],
       ),
-      run: withConversation('conversation.talk', async (it, call, input) => {
+      run: withConversation('conversation.approve', async (it, call, input) => {
         const read = readDecision(input)
         if (read === null) return invalid()
         const closed = (await elsewhere(call, it)) ?? (await blind(call, it, read))
@@ -1496,14 +1572,14 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'read_waiting_call',
       kind: 'read',
-      right: on('conversation.talk'),
+      right: on('conversation.approve'),
       description:
         'Read what a call that waits for the permission of the person would send, so that they judge it; nothing when it no longer waits.',
       input: object({ conversation: CONVERSATION, callId: text('The call that waits.') }, [
         'conversation',
         'callId',
       ]),
-      run: withConversation('conversation.talk', async (it, call, input) => {
+      run: withConversation('conversation.approve', async (it, call, input) => {
         if (typeof input.callId !== 'string') return invalid()
         const found = await agents.waitingInput(it.owner, it.id, input.callId)
         if (!found.ok) return agentRefusal(found.failure)
@@ -1525,14 +1601,14 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'read_always_rule',
       kind: 'read',
-      right: on('conversation.talk'),
+      right: on('conversation.approve'),
       description:
         'Read the rule that would let calls like one waiting for the permission of the person go on without asking, which they may add as they allow it; nothing when no rule of theirs would, such as when a rule of this Wica or of an organization asks.',
       input: object({ conversation: CONVERSATION, callId: text('The call that waits.') }, [
         'conversation',
         'callId',
       ]),
-      run: withConversation('conversation.talk', async (it, _call, input) => {
+      run: withConversation('conversation.approve', async (it, _call, input) => {
         if (typeof input.callId !== 'string') return invalid()
         const found = await agents.alwaysRule(it.owner, it.id, input.callId)
         return found.ok ? { rule: found.value } : agentRefusal(found.failure)
@@ -1585,10 +1661,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'erase_conversation',
       kind: 'always',
-      right: on('conversation.manage'),
+      right: on('conversation.erase'),
       description: 'Erase for good an agent or a conversation of the trash.',
       input: object({ conversation: CONVERSATION }, ['conversation']),
-      run: withConversation('conversation.manage', (it) => given(agents.erase(it.owner, it.id))),
+      run: withConversation('conversation.erase', (it) => given(agents.erase(it.owner, it.id))),
     },
 
     // -----------------------------------------------------------------------------------------

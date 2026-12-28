@@ -31,7 +31,7 @@ import {
   WithSecret,
 } from '../services/port.ts'
 import type { Agents } from '../agents/port.ts'
-import { type Clock, guestPersonId } from './authenticator.ts'
+import type { Clock } from './authenticator.ts'
 import { ALL_RIGHTS, type AuthStores, clientName, type SignIn, within } from './port.ts'
 import { maySendOrWake, ruleOfProgram } from './programs.ts'
 import { hashToken, PREFIX, randomToken } from './tokens.ts'
@@ -108,10 +108,13 @@ const removal = (removed: Result<Removal, StorageFailure>): Refusal | null =>
 export function authServices(options: AuthServicesOptions): readonly Service[] {
   const { stores, signIn, now } = options
   /** A guest has no account yet, so nothing signs them in and no program acts for them. */
-  const right = async ({ principal, person }: ServiceCall) =>
-    person.startsWith(guestPersonId(''))
+  const right = async ({ principal, person }: ServiceCall) => {
+    const guest = await stores.people.isGuest(person)
+    if (!guest.ok) return unavailable()
+    return guest.value
       ? new Refusal('Forbidden', 'Create your account first.')
       : options.rights.denyOwn(principal, 'settings.manage')
+  }
   const keyNamed = async (person: string, id: unknown) => {
     const keys = await stores.apiKeys.list(person)
     if (!keys.ok) return unavailable()

@@ -7,7 +7,6 @@ import { asPerson } from '../../src/authz/port.ts'
 import { credentialRef } from '../../src/connectors/port.ts'
 import { modelSecretName } from '../../src/models/port.ts'
 import type { Placement } from '../../src/orgs/port.ts'
-import { ownerKey, visibilityKey } from '../../src/orgs/port.ts'
 import type { SecretRef } from '../../src/secrets/port.ts'
 import { Refusal } from '../../src/services/port.ts'
 import { type Whole, whole } from './whole-wica.ts'
@@ -84,17 +83,19 @@ export async function filled(): Promise<Whole> {
     }
     did(await ports.connectors.create(connector as never))
     for (const account of accounts) await secret(credentialRef(connector, account))
-    if (placement.owner.kind === 'person')
+    if (placement.owner.kind === 'person') {
+      const id = `machine-${name}`
       client.run(
-        `INSERT INTO machines (id, owner, name, suite, public_key, created_at, visibility)
-           VALUES (?, 'ada', ?, 'ed25519', 'key', 1, ?)`,
-        [`machine-${name}`, name, visibilityKey(placement.visibility)],
+        `INSERT INTO machines (id, owner, name, suite, public_key, created_at)
+           VALUES (?, 'ada', ?, 'ed25519', 'key', 1)`,
+        [id, name],
       )
-    const key = ownerKey(placement.owner)
+      did(await ports.machines.setMachineVisibility('ada', id, placement.visibility, at))
+    }
     did(
       await ports.models.putServer({
         id: `server-${name}`,
-        ownerKey: key,
+        owner: placement.owner,
         name,
         baseUrl: 'http://127.0.0.1:1/v1',
         api: 'chat-completions',

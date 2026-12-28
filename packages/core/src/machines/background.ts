@@ -23,6 +23,8 @@ export type BackgroundMachineCallsDeps = MachinesToolDeps & {
    * stops it. Absent, a conversation uses every machine its person reaches.
    */
   readonly mayUse?: (conversationId: string) => MachinesMcpContext['mayUse']
+  /** Stops a call that runs once `mayUse` says no. */
+  readonly whileAllowed?: MachinesMcpContext['whileAllowed']
   /**
    * Delivers the end of a background call to the conversation that made it; a result that is not
    * `ok`, or a throw, means it was not delivered.
@@ -101,6 +103,7 @@ export function backgroundMachineCalls(deps: BackgroundMachineCallsDeps): Backgr
       owner: call.owner,
       conversationId: call.conversationId,
       ...(mayUse ? { mayUse } : {}),
+      ...(deps.whileAllowed ? { whileAllowed: deps.whileAllowed } : {}),
     }
     try {
       const result = await callMachinesTool(deps, context, {

@@ -4,7 +4,7 @@ import {
   type Clock,
   clearSession,
   createAuthenticator,
-  guestPersonId,
+  guestCookie,
   openSession,
   sessionOf,
 } from './authenticator.ts'
@@ -12,7 +12,13 @@ import { authenticated, type AuthorizedEnv } from '../authz/port.ts'
 import type { ServiceEntry } from '../services/port.ts'
 import { commandLineToken, oauthServerRoutes } from './oauth-server.ts'
 import { type AuthPages, defaultPages } from './pages.ts'
-import { type Authenticator, type AuthStores, type Principal, type SignIn } from './port.ts'
+import {
+  type Authenticator,
+  GUEST_PROVIDER,
+  type AuthStores,
+  type Principal,
+  type SignIn,
+} from './port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import { scimRoutes } from './scim.ts'
 import type { ScimSetting } from './port.ts'
@@ -101,7 +107,7 @@ export function authentication(options: AuthOptions): {
     if (principal instanceof Response) return principal
     if (principal.kind === 'person' && principal.credential === 'guest')
       return c.json({
-        principal: { kind: 'guest', guestId: principal.personId.slice('guest:'.length) },
+        principal: { kind: 'guest', personId: principal.personId },
       })
     const person = await stores.people.get(principal.personId)
     if (!person.ok) return failed(c)
@@ -139,10 +145,20 @@ export function authentication(options: AuthOptions): {
     const secret = randomToken(PREFIX.guest)
     const id = crypto.randomUUID()
     const at = now()
-    const person = await stores.people.create({ id: guestPersonId(id), name: 'Guest', at })
+    const personId = crypto.randomUUID()
+    const person = await stores.people.createWithIdentity(
+      { id: personId, name: 'Guest', at },
+      { provider: GUEST_PROVIDER, subject: id },
+    )
     if (!person.ok) return failed(c)
-    const created = await stores.guests.create({ id, secretHash: await hashToken(secret), at })
-    return created.ok ? c.json({ id, secret }, 201) : failed(c)
+    const secretHash = await hashToken(secret)
+    const created = await stores.guests.create({ id, personId, secretHash, at })
+    if (!created.ok) {
+      await stores.people.erase(personId)
+      return failed(c)
+    }
+    c.header('set-cookie', guestCookie(c.req.raw, { id, secret }))
+    return c.json({ id, secret }, 201)
   })
 
   if (mode.kind === 'single-person') {

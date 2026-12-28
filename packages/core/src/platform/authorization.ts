@@ -4,7 +4,7 @@
 
 import type { PeopleStore } from '../auth/port.ts'
 import { fixedRolesAuthorization } from '../authz/adapters/fixed-roles/authorization.ts'
-import type { Authorization } from '../authz/port.ts'
+import type { AccessStore, Authorization } from '../authz/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import { ok } from '../result.ts'
 
@@ -15,11 +15,14 @@ export type AuthorizationSettings = {
 
 export function wicaAuthorization(
   orgs: OrgStore,
-  people: Pick<PeopleStore, 'get'>,
+  people: Pick<PeopleStore, 'get' | 'isGuest'>,
+  access: AccessStore,
   settings: AuthorizationSettings = {},
 ): Authorization {
   return fixedRolesAuthorization({
     orgs,
+    access,
+    guest: (personId) => people.isGuest(personId),
     deactivated: async (personId) => {
       const found = await people.get(personId)
       if (!found.ok) return found

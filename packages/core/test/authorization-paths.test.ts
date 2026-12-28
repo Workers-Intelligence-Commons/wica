@@ -20,6 +20,7 @@ const recording = (real: Authorization): Authorization => ({
     return gate.refuseAll ? ok(false) : real.may(principal, action, resource)
   },
   limits: (principal) => real.limits(principal),
+  isGuest: (personId) => real.isGuest(personId),
 })
 
 let wica: RunningWica
@@ -84,6 +85,7 @@ function filled(path: string): string {
   return path
     .replace(':conversation', threadId)
     .replace(':agent', agentId)
+    .replace(':kind/:id', `agent/${agentId}`)
     .replace(':file', fileId)
     .replace(':thing', thingId)
     .replace(':version', '1')

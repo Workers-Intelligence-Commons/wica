@@ -1,3 +1,4 @@
+import { knowing } from '../../src/known-rows.ts'
 // The calls the models module makes for an agent, against fake providers (ADR 0050, 0049, 0047):
 // Anthropic's linked billing from the link to the call it bills, OpenCode Go named as a coding
 // agent where it is offered, and a model server reached directly or through a machine, for the
@@ -21,7 +22,7 @@ import { waysOn } from '../fixtures/settings.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { ok } from '../../src/result.ts'
-import { databases } from '../storage.ts'
+import { peopled } from '../storage.ts'
 import { chatText, fakeNet, json, messagesText, type Route } from './fake-net.ts'
 
 const ada = { kind: 'person', personId: 'ada' } as const
@@ -64,7 +65,8 @@ async function setUp(
   } = {},
 ) {
   const net = fakeNet(routes)
-  const { db, close } = await databases.sqlite()
+  const { db, close } = await peopled.sqlite()
+  await knowing(db, { organizations: ['team'], machines: { 'm-ada': 'ada', 'm-bob': 'bob' } })
   const ports = sqlitePorts(db)
   const secrets = createSecrets({
     store: ports.secrets,
@@ -72,7 +74,8 @@ async function setUp(
     now: () => new Date(),
   })
   const asked: string[] = []
-  const authorization: Pick<Authorization, 'may'> = {
+  const authorization: Pick<Authorization, 'may' | 'isGuest'> = {
+    isGuest: async () => ok(false),
     may: async (principal, action) => {
       asked.push(`${principal.kind} ${action}`)
       return ok(true)

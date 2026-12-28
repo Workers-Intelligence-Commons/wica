@@ -1,11 +1,15 @@
 import { integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { people } from '../../../auth/adapters/postgres/schema.ts'
+import { organizations } from '../../../orgs/adapters/postgres/schema.ts'
 
 export const secrets = pgTable('secrets', {
   /** Owner and name together, from `secretId`. */
   id: text('id').primaryKey(),
-  ownerKind: text('owner_kind').notNull(),
-  /** `null` for the instance. */
-  ownerId: text('owner_id'),
+  /** Who it belongs to: a person, an organization, or the instance when neither is named. */
+  ownerPersonId: text('owner_person_id').references(() => people.id, { onDelete: 'cascade' }),
+  ownerOrganizationId: text('owner_organization_id').references(() => organizations.id, {
+    onDelete: 'cascade',
+  }),
   name: text('name').notNull(),
   kind: text('kind').notNull(),
   nonce: text('nonce').notNull(),
