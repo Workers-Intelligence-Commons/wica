@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test'
 import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
 import { asPerson, type Principal } from '../../src/authz/port.ts'
 import { MACHINE_TOOL_META } from '../../src/permissions/port.ts'
+import { permissionsFrom } from '../../src/platform/earlier-rules.ts'
 import { callerOfProgram, decidingOf } from '../../src/services.ts'
 import { Refusal } from '../../src/services/port.ts'
 import { knowing } from '../../src/known-rows.ts'
@@ -128,6 +129,53 @@ test('a YOLO an agent proposes lets calls through once the person accepts it, un
   expect(await rename('accepted')).toBe('done')
   await t.wica.services.byPerson(ada, 'set_permission', { ...input, answer: 'above' })
   expect(await rename('after')).toBe('waiting')
+  await t.close()
+})
+
+test('a YOLO for everything counts what is stricter at its level, and removes it only when asked', async () => {
+  const t = await whole()
+  // What the person had before the answers: everything allowed.
+  const level = { kind: 'person', personId: 'ada' } as const
+  const everything = [{ tool: '*', answer: 'allow' }] as const
+  const earlier = permissionsFrom({
+    level,
+    asker: { personId: 'ada', organizationId: null },
+    rules: everything,
+    connectors: [],
+    now: t.now(),
+  })
+  expect(earlier.filter(({ answer: given }) => given !== 'yolo').length).toBeGreaterThan(20)
+  for (const { on, answer: given } of earlier) await t.ports.permissions.set(level, on, given)
+  // Another level's answers are not this one's to remove.
+  await t.ports.permissions.set({ kind: 'agent', agentId: t.agent }, { action: 'set_theme' }, 'no')
+  const set = (input: object) => t.wica.services.byPerson(ada, 'set_permission', input)
+  const kept = async () => {
+    const all = await t.ports.permissions.ofPerson('ada')
+    return all.ok ? all.value.map(({ level: { kind }, on, answer: is }) => ({ kind, on, is })) : []
+  }
+  const before = (await kept()).length
+  const left = (await set({ answer: 'yolo' })) as { stricter: number }
+  expect(await kept()).toHaveLength(before)
+  const says = 'For all your Wicamarades: everything goes ahead without asking you.'
+  const input = { answer: 'yolo', alone: true }
+  expect(await propose(t, 'p', 'set_permission', input)).toMatchObject({
+    wait: {
+      says: `${says} The ${left.stricter} answers that are stricter go. Only what erases for ever still asks.`,
+    },
+  })
+  await answer(t, 'p', true)
+  // What erases for ever asks with or without an answer.
+  const erases = ['delete_my_account', 'erase_account', 'erase_conversation', 'erase_from_shelf']
+  const rest = (await kept()).filter(({ is }) => is !== 'yolo')
+  expect(rest.filter(({ kind }) => kind === 'agent')).toEqual([
+    { kind: 'agent', on: { action: 'set_theme' }, is: 'no' },
+  ])
+  for (const { kind, on, is } of rest)
+    if (kind !== 'agent')
+      expect([[...erases, 'delete_skill'].includes(on.action ?? ''), is]).toEqual([true, 'ask'])
+  expect(await set({ answer: 'yolo' })).toMatchObject({ stricter: 0 })
+  for (const wrong of [{ answer: 'ask' }, { answer: 'yolo', action: 'set_theme' }])
+    expect(await set({ ...wrong, alone: true })).toMatchObject({ error: 'InvalidRequest' })
   await t.close()
 })
 

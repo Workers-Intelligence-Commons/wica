@@ -278,7 +278,17 @@ describe('the permissions', () => {
     await warning.getByRole('button', { name: 'Turn YOLO on' }).click()
     await warning.waitFor({ state: 'detached' })
     expect(await chosen(page, 'Everything')).toBe('YOLO')
-    // The precise answer keeps holding, and what it would follow is said.
+    // The precise answer keeps holding until the person removes it, in one press.
+    await page.getByText('One answer below is stricter than YOLO', { exact: false }).waitFor()
+    expect(await chosen(page, 'Notion')).toBe('No')
+    await page.getByRole('button', { name: 'Remove that answer' }).click()
+    await page
+      .getByText('One answer below is stricter than YOLO', { exact: false })
+      .waitFor({ state: 'detached' })
+    expect(await chosen(page, 'Notion')).toBe('As above: YOLO, from “Everything”')
+    await answers(page, 'Notion').getByRole('radio', { name: 'No', exact: true }).click()
+    await page.waitForFunction(() => document.querySelector('[aria-busy="true"]') === null)
+    // What it would follow is said.
     await answers(page, 'Notion')
       .getByRole('radio', { name: 'As above: YOLO, from “Everything”' })
       .click()

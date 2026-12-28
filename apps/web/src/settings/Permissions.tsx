@@ -18,6 +18,7 @@ import { useYoloReload } from '../rooms/yolo.tsx'
 import { useToolsUsed } from '../rooms/watch.tsx'
 import { Choice, Empty, Failure, Heading, Help, P, Row, RowItem, Rows, Stack } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
+import { WebView } from '../ui/web.ts'
 import { Description, Fold, Loaded, useChanges } from './frame.tsx'
 import {
   aboveWords,
@@ -27,6 +28,7 @@ import {
   heldBackWords,
   isMachineTool,
   linesOf,
+  stricterWords,
   wicaLines,
 } from './permission-words.ts'
 
@@ -104,7 +106,15 @@ export function ProgramPermissions(props: { readonly program: string; readonly n
 }
 
 type Answered = PermissionChoice | 'above'
-type Asked = { readonly view: PermissionView; readonly answer: Answered }
+type Asked = {
+  readonly view: PermissionView
+  readonly answer: Answered
+  /** Whether the stricter answers of the level go too, for a YOLO on everything. */
+  readonly alone?: true
+}
+
+/** Names the removal of the stricter answers while it runs. */
+const ALONE = 'alone'
 
 const keyOf = ({ on }: PermissionView) => JSON.stringify([on.service, on.machine, on.action])
 
@@ -157,11 +167,11 @@ function PermissionsEditor(props: {
   const changes = useChanges()
   const reloadYolo = useYoloReload()
   const [warning, setWarning] = useState<Asked | null>(null)
-  const set = async ({ view, answer }: Asked) => {
+  const set = async ({ view, answer, alone }: Asked) => {
     const done = await changes.run(
-      () => client.setPermission(at, { ...view.on, answer }),
+      () => client.setPermission(at, { ...view.on, answer, ...(alone ? { alone } : {}) }),
       undefined,
-      `${keyOf(view)}:${answer}`,
+      alone ? ALONE : `${keyOf(view)}:${answer}`,
     )
     if (done === null) return
     setSaved(done)
@@ -187,6 +197,7 @@ function PermissionsEditor(props: {
                   )
                 }
                 busy={changes.busy}
+                removing={changes.on(ALONE)}
                 onAnswer={(asked) =>
                   asked.answer === 'yolo' && !now.warned ? setWarning(asked) : void set(asked)
                 }
@@ -214,9 +225,13 @@ type Setting = {
 }
 
 function Lines(
-  props: Setting & { readonly now: PermissionsView; readonly first: readonly string[] },
+  props: Setting & {
+    readonly now: PermissionsView
+    readonly first: readonly string[]
+    readonly removing: boolean
+  },
 ) {
-  const { now, first, ...setting } = props
+  const { now, first, removing, ...setting } = props
   const { permissions } = now
   const connectors = useResource((client) => client.connectors())
   const used = useToolsUsed()
@@ -243,6 +258,14 @@ function Lines(
         {everything === undefined ? null : (
           <Line {...setting} view={everything} title="Everything" />
         )}
+        {everything?.answer === 'yolo' && now.stricter > 0 ? (
+          <Stricter
+            count={now.stricter}
+            busy={removing}
+            disabled={setting.busy}
+            onRemove={() => setting.onAnswer({ view: everything, answer: 'yolo', alone: true })}
+          />
+        ) : null}
         {ahead.map((view) => (
           <Line {...setting} key={keyOf(view)} view={view} title={actionWords(view.on.action!)} />
         ))}
@@ -271,6 +294,31 @@ function Lines(
         />
       </Fold>
     </>
+  )
+}
+
+/** What a YOLO for everything leaves as it is, with the one press that removes it. */
+function Stricter(props: {
+  readonly count: number
+  readonly busy: boolean
+  readonly disabled: boolean
+  readonly onRemove: () => void
+}) {
+  const { says, remove } = stricterWords(props.count)
+  return (
+    <RowItem>
+      <WebView role="status" style={styles.place}>
+        <P>{says}</P>
+        <Row>
+          <Button
+            busy={props.busy}
+            disabled={props.disabled}
+            onClick={props.onRemove}
+            label={remove}
+          />
+        </Row>
+      </WebView>
+    </RowItem>
   )
 }
 

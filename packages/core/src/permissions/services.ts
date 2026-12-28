@@ -16,6 +16,7 @@ import type { Result } from '../result.ts'
 import {
   programNamed,
   type ProgramName,
+  flag,
   idOf,
   type Input,
   object,
@@ -380,7 +381,20 @@ export function permissionServices(options: PermissionServicesOptions): readonly
         .filter(({ kind }) => kind === 'erases')
         .map(({ name }) => name),
       warned: warned.value,
+      stricter: stricterAt(place, all).length,
     }
+  }
+
+  /** The answers set at the level for less than everything that still ask or refuse. */
+  const stricterAt = (place: Place, all: readonly Permission[]) => {
+    const always = new Set(options.actions().flatMap((it) => (it.kind === 'erases' ? it.name : [])))
+    return all.filter(
+      ({ level, on, answer }) =>
+        sameLevel(level, place.level) &&
+        !sameTarget(on, {}) &&
+        // What erases for ever asks whatever is answered.
+        (answer === 'no' || (answer === 'ask' && !always.has(on.action ?? ''))),
+    )
   }
 
   /** The change the input asks for, checked: where, on what and the answer, `null` for as above. */
@@ -416,7 +430,10 @@ export function permissionServices(options: PermissionServicesOptions): readonly
     )
     if (place.forOwner && !(answer === 'no' || (answer === 'ask' && !refuses)))
       return new Refusal('Forbidden', 'Only its owner lets this Wicamarade do more.')
-    return { place, on, answer, where: where?.name ?? null, all }
+    if (input.alone === true && !(answer === 'yolo' && sameTarget(on, {})))
+      return new Refusal('InvalidRequest', 'alone goes with yolo for everything.')
+    const gone = input.alone === true ? stricterAt(place, all) : []
+    return { place, on, answer, where: where?.name ?? null, all, gone }
   }
   type Change = Exclude<Awaited<ReturnType<typeof changeOf>>, Refusal>
 
@@ -465,17 +482,27 @@ export function permissionServices(options: PermissionServicesOptions): readonly
           machine: text('The id of a machine, from read_permissions.'),
           action: text('The name of one tool, alone or on that service or machine.'),
           answer: oneOf([...ANSWERS, 'above'], 'The answer.'),
+          alone: flag(
+            'With yolo for everything: true also removes the stricter answers set at this level for one service, machine or action. Left out, they stay.',
+          ),
         },
         ['answer'],
       ),
       async says(call, input) {
         const change = await changeOf(call, input)
         if (change instanceof Refusal) return change
-        const { place, on, answer, all } = change
+        const { place, on, answer, all, gone } = change
         const what = onWords(change)
         if (answer !== null) {
           const said = `For ${place.whose}: ${what} ${DOES[answer]}.`
-          return answer === 'yolo' ? `${said} Only what erases for ever still asks.` : said
+          if (answer !== 'yolo') return said
+          const removed =
+            gone.length === 0
+              ? ''
+              : gone.length === 1
+                ? ' The one answer that is stricter goes.'
+                : ` The ${gone.length} answers that are stricter go.`
+          return `${said}${removed} Only what erases for ever still asks.`
         }
         const without = all.filter(
           (it) => !(sameLevel(it.level, place.level) && sameTarget(it.on, on)),
@@ -494,10 +521,14 @@ export function permissionServices(options: PermissionServicesOptions): readonly
       async run(call, input) {
         const change = await changeOf(call, input)
         if (change instanceof Refusal) return change
-        const { place, on, answer } = change
+        const { place, on, answer, gone } = change
         const set = await store.set(place.level, on, answer)
         if (!set.ok)
           return set.failure._tag === 'NotFound' ? new Refusal('NotFound') : unavailable()
+        for (const stricter of gone) {
+          const removed = await store.set(place.level, stricter.on, null)
+          if (!removed.ok) return unavailable()
+        }
         if (answer === 'yolo') {
           const told = await store.warn(call.person, options.now())
           if (!told.ok) return unavailable()

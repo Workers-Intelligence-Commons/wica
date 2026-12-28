@@ -1616,10 +1616,18 @@ export type PermissionsView = {
   readonly alwaysAsked: readonly string[]
   /** Whether the person was told what YOLO means, which Wica says once. */
   readonly warned: boolean
+  /** How many answers of this level, each for less than everything, are stricter than YOLO. */
+  readonly stricter: number
 }
 
-/** Sets one answer; `above` leaves it to the level above. */
-export type PermissionBody = PermissionPlace & { readonly answer: PermissionChoice | 'above' }
+/**
+ * Sets one answer; `above` leaves it to the level above. With `alone`, a YOLO for everything also
+ * removes the stricter answers the level has for one service, one machine or one action.
+ */
+export type PermissionBody = PermissionPlace & {
+  readonly answer: PermissionChoice | 'above'
+  readonly alone?: boolean
+}
 
 /** A program connected to Wica that acts for the person. */
 export type ProgramView = {

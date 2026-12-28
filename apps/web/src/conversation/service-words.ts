@@ -382,8 +382,8 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     icon: 'question',
   },
   answer_tool_question: {
-    done: 'Answered a question for you',
-    doing: 'Answering a question for you',
+    done: 'Answered what a service asked you',
+    doing: 'Answering what a service asks you',
     icon: 'question',
   },
   trash_conversation: {

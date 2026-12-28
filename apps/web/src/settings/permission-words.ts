@@ -58,7 +58,7 @@ export function heldWords(
   if (answer === null)
     return on.action === undefined
       ? 'read freely, Ask before a change'
-      : 'Ask, except for what is its own'
+      : 'YOLO on its own things, Ask on yours'
   return `${ANSWER_WORDS[answer]}, ${from === null ? 'by default' : whose(from, here)}`
 }
 
@@ -141,6 +141,18 @@ export function wicaLines(permissions: readonly PermissionView[]): readonly Perm
       actionWords(a.on.action ?? '').localeCompare(actionWords(b.on.action ?? '')),
   )
 }
+
+/** What still asks or refuses under a YOLO for everything, and the button that ends it. */
+export const stricterWords = (count: number) =>
+  count === 1
+    ? {
+        says: 'One answer below is stricter than YOLO, and still holds.',
+        remove: 'Remove that answer',
+      }
+    : {
+        says: `${count} answers below are stricter than YOLO, and still hold.`,
+        remove: `Remove these ${count} answers`,
+      }
 
 /** What “Always allow” names on a request: the tool as the request shows it. */
 export const lastingWords = (tool: string) => toolName(tool)
