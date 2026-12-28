@@ -1,6 +1,6 @@
 # 0082. What is shared is a row between a thing and the one it is shared with, at one of three levels
 
-Status: enforced, 2026-12-28, by the conformance suites of the authorization and of each storage, by the tests in which two people share a Wicamarade at each level through the API, with their agents together and apart, by a test that goes through everything an agent can do in a turn someone other than its owner asked for and fails when a new one is not classified, by the tests in which the agents of two people work together, by the tests that end what someone shared further each way their own access ends, by the tests that take an access away while a stream is open, a command runs, a message waits or the thing is being shared further, and by the migration test, which opens a Wica of the version before on every database. The rule on tables is held by the dependency rules. It replaces the visibility in the section "Every resource has an owner, a visibility, and one placement rule" of [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), whose placement rule stays for sharing with many, and its rule that nobody but its person reaches a conversation. It also replaces, in [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md), the rules that a channel has one person and that an agent writes only to agents of the same owner and takes only those into a channel.
+Status: enforced, 2026-12-28, by the conformance suites of the authorization and of each storage, by the tests in which two people share a Wicamarade at each level through the API, with their agents together and apart, by a test that goes through everything an agent can do in a turn someone other than its owner asked for and fails when a new one is not classified, by the tests in which the agents of two people work together, on every storage, and on Cloudflare also between two real objects and across a stop in the middle of a turn, by the tests that end what someone shared further each way their own access ends, by the tests that take an access away while a stream is open, a command runs, a message waits or the thing is being shared further, and by the migration test, which opens a Wica of the version before on every database. The rule on tables is held by the dependency rules. It replaces the visibility in the section "Every resource has an owner, a visibility, and one placement rule" of [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), whose placement rule stays for sharing with many, and its rule that nobody but its person reaches a conversation. It also replaces, in [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md), the rules that a channel has one person and that an agent writes only to agents of the same owner and takes only those into a channel.
 
 ## Context
 
@@ -36,17 +36,23 @@ Whoever manages it for its owner gives it only what they may use themself, so th
 
 An agent acts with the rights of its owner. In a turn that someone else asked for, it keeps those rights on itself and on what is given to it, and has no others that this person does not have too. The rest of what the owner has stays out: their questions, their other agents with their notes and conversations, their account, their settings, and what they may do as an administrator.
 
-Who asked goes with everything the turn starts, for example a timer, a script, a message to another agent, or a page that asks for something later. A turn that several people wrote in is asked by all of them, and reaches only what each one may. What someone else asked for later ends when they may no longer talk to the agent. A limit an organization or the instance sets on its own services holds for whoever asks.
+Such a turn never does on the agent itself what this person could not do directly. When someone who does not manage the agent asks for a change of its own instructions, or of a timer or a script that others asked for, the change waits for whoever manages it. The other notes the agent keeps for itself stay free.
+
+Who asked goes with everything the turn starts or leaves, for example a timer, a script, a message to another agent, a program that runs on a machine, or a page of the shelf that asks for something later. The list of what an agent has planned says who asked for each thing. A turn that several people wrote in is asked by all of them, and reaches only what each one may. A call keeps those who asked for it, whatever others write while it waits. A request left without an answer stays with who made it, and is never carried out with the rights of the next person who writes.
+
+Who asked is never guessed. When nothing says it, for example for something kept by an older version, the agent does only what it would do for someone it does not know. What someone else asked for later ends when they may no longer talk to the agent. A limit an organization or the instance sets on its own services holds for whoever asks.
 
 ### What someone else asks is theirs, and a person agrees to it
 
-What a person writes to a Wicamarade someone shares with them stands under their own name. They change only their own messages, unless they manage the Wicamarade. Only a person agrees to a call that waits, never a Wicamarade. Someone who manages it agrees to what touches the Wicamarade itself. What reaches anything else of its owner, a permission, a secret or what is erased for good waits for the owner.
+What a person writes to a Wicamarade someone shares with them stands under their own name. They change only their own messages, unless they manage the Wicamarade. Only a person agrees to a call that waits, never a Wicamarade. The request says who asked for it. Someone who manages it agrees to what touches the Wicamarade itself. What reaches anything else of its owner, a permission, a secret or what is erased for good waits for the owner.
 
 ### Agents of several people work together by the same accesses
 
 An agent can write to an agent of someone else that its person may talk to, and a person can take such an agent into a channel of theirs. The members of a channel are rows that reference the agents. The people who read and talk there are those it is shared with.
 
-The agent of someone else then works for whoever asks there, as in any turn someone else asked for. In a channel it takes part with its own journal, which stays its owner's, and only what it says is read there. What an agent says to the agent of someone else is asked by its own person. When the access that let it in is taken back, it leaves the channel.
+The agent of someone else then works for whoever asks there, as in any turn someone else asked for. In a channel it takes part with its own journal, which stays its owner's, and only what it says is read there. What an agent says to the agent of someone else is asked by its own person. When the access that let it in is taken back, it leaves the channel. A request it makes there waits for its own person, so what the owner of the channel writes does not answer it.
+
+Someone who may talk in a channel may write to an agent there that its owner did not let them talk to. The channel then says so in one sentence, and the agent does not answer.
 
 ### Sharing with many follows the rule of placement
 
@@ -54,7 +60,7 @@ Sharing with an organization takes one of its admins or owners, and sharing with
 
 ### An access taken away stops at once
 
-The next question finds the access gone. What was already under way asks again when the access changes: a stream that is open closes, a call that runs on a machine or in a Connector is stopped, and a message that waits its turn is never answered. Each of them also asks again by itself after a moment, because the notice of a change may be lost.
+The next question finds the access gone. What was already under way asks again when the access changes: a stream that is open closes, a call that runs on a machine or in a Connector is stopped, a program that this person had an agent leave running on a machine ends, and a message that waits its turn is never answered. Each of them also asks again by itself after a moment, because the notice of a change may be lost.
 
 Nothing made from an access works once that access is taken away. What someone had shared from it ends with it, and so does what the next ones had shared in turn. The same holds when their level no longer lets them share, when they leave the organization the thing is shared with, are removed from it or only see what is there, for good or for a while, and when the thing is private again. Coming back gives them their access, and gives nobody what they had shared from it. Someone whose place in the organization ends by itself shares nothing further, because nothing happens at that end which could take it back. Someone who shares a thing at the very moment they lose it shares nothing: the change is written, then the right to make it is asked again. What an administrator shared for an organization or for the instance stays when they leave, because they shared it for the owner. Only the owner of a Wicamarade makes the address that wakes it, because whoever read that address keeps it.
 
@@ -70,6 +76,10 @@ A few columns cannot have such a key, for example the name of a stream or a text
 
 A request that names a room someone else owns goes to where that person's agents live, which asks the authorization like any other request. The way in reads only the address.
 
+Agents of several people work together there by the same rules as anywhere else. A channel is kept with its owner, and the journal of each agent in it is kept with the owner of that agent. Each place decides for the agents it keeps, and never takes the word of another place for what its own accesses say. What the places ask each other cannot be asked from outside.
+
+A place can stop between two steps. It therefore writes down what it is about to hand to another place before it does so, and hands it again when it starts again, or when the other did not answer, until it is received. Each message carries an identifier, so receiving it twice is the same as receiving it once.
+
 ## Consequences
 
 Taking a thing back from someone who managed it also takes it back from those they had shared it with. The owner shares it again with those who should keep it.
@@ -80,6 +90,6 @@ A Wicamarade shared for use does for someone else, without asking, what its owne
 
 When the agent of someone else answers in a turn, its words reach the agent that asked, whose turn is from then on asked by the owner of the other one too.
 
-On Cloudflare, someone's own Wicamarade cannot read a room that someone else shares with that person, because each one works where its person's conversations are. The person reads it themself. For the same reason, an agent there can neither write to an agent of someone else nor take it into a channel. Wica refuses it and starts nothing. A change that concerns everyone on the instance reaches what is under way there only when it asks again by itself.
+On Cloudflare, someone's own Wicamarade cannot read a room that someone else shares with that person, because each one works where its person's conversations are. The person reads it themself. A change that concerns everyone on the instance reaches what is under way there only when it asks again by itself.
 
 A change of version drops the few rows that named someone or something already gone.
