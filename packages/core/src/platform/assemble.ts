@@ -252,6 +252,7 @@ export function tasksGoneNotices(
 ): (tasks: readonly MachineTask[]) => void {
   return (tasks) => {
     for (const task of tasks) {
+      if (task.conversationId === null) continue
       const body = `The process ${task.taskId} on the machine ${task.machineId} ended: the machine restarted.`
       background(
         notify(task.conversationId, MACHINES_SERVER, body, `gone:${task.machineId}:${task.taskId}`),
@@ -413,6 +414,21 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     if (!found.ok) throw new Error('the agent could not be read')
     return found.value && { ...found.value, ...(askedBy ? { askedBy } : {}) }
   }
+  /**
+   * Whether the conversation is out of the trash, and for a seat its agent and its channel too,
+   * wherever they are kept: one put away has nothing run on a machine (ADR 0082).
+   */
+  const isKept = async (conversation: Conversation): Promise<boolean | null> => {
+    if (conversation.deletedAt !== null) return false
+    if (conversation.place?.kind !== 'seat') return true
+    const { agent, channel } = conversation.place
+    for (const id of [agent, channel]) {
+      const found = await late.agents?.look(id)
+      if (!found?.ok) return null
+      if (found.value === null || found.value.deletedAt !== null) return false
+    }
+    return true
+  }
   const allowedWhile = whileAllowed(options.wake)
   /** Names this process when it holds an agent or a background call. */
   const holder = newId()
@@ -440,7 +456,8 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
               if (!asks.value) return asks
               const agent = await late.store.conversation(conversationId)
               if (!agent.ok) return agent
-              if (agent.value === null) return { ok: true, value: false }
+              if (agent.value === null || (await isKept(agent.value)) === false)
+                return { ok: true, value: false }
               return authorization.may(
                 asAgent(agent.value),
                 'machine.use',
@@ -472,6 +489,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           // A conversation this Wica does not hold is looked at where it is kept.
           if (!agent?.ok || agent.value === null || !machine.ok || machine.value === null)
             return null
+          if ((await isKept(agent.value)) === false) return false
           const used = machineResource(machine.value)
           const may = await authorization.may(asAgent(agent.value), 'machine.use', used)
           return may.ok ? may.value : null
@@ -575,6 +593,16 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       return { unavailable: 'Wica could not tell which model to use. It tries again next time.' }
     },
     toolSources,
+    ...(programs
+      ? {
+          async leavePrograms(conversationIds: readonly string[]) {
+            const left = await programs.leave(conversationIds)
+            // The commands that still run for them end too.
+            if (left.ok) await tell([])
+            return left
+          },
+        }
+      : {}),
     permissions: decides,
     answers: ports.permissions,
     // An agent made before notes keeps its pinned memory as its general note (ADR 0058).

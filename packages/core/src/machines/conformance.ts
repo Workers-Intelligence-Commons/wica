@@ -320,6 +320,22 @@ export function machineStoreConformance(bare: ConformanceDatabases): void {
         expect(await store.removeTask('m1', 'other')).toEqual({ ok: true, value: undefined })
         expect(await store.removeTask('m1', 'other')).toEqual({ ok: true, value: undefined })
         expect(await store.startedTasks()).toEqual({ ok: true, value: [task] })
+        // One whose conversation was put away is kept under none, and no other is.
+        const apart = { ...task, taskId: 'apart', createdAt: at(8) }
+        await store.recordTask({ ...apart, conversationId: 'c2' })
+        expect(await store.leaveTasks(['c2', 'nobody'])).toEqual({ ok: true, value: undefined })
+        const left = { ...apart, conversationId: null }
+        expect(await store.tasks('m1')).toEqual({ ok: true, value: [task, left] })
+        await store.recordTask({ ...left, taskId: 'late' })
+        expect(await store.tasks('m1')).toEqual({
+          ok: true,
+          value: [task, left, { ...left, taskId: 'late' }].toSorted(
+            (a, b) =>
+              a.createdAt.getTime() - b.createdAt.getTime() || a.taskId.localeCompare(b.taskId),
+          ),
+        })
+        await store.removeTask('m1', 'apart')
+        await store.removeTask('m1', 'late')
         // The same start connecting again keeps its tasks.
         expect(
           await store.recordConnection({ id: 'm1', bootId: 'boot-1', description, now: at(8) }),

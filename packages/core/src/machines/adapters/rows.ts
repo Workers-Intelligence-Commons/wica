@@ -47,10 +47,24 @@ const askedByRow = (askedBy: readonly string[] | null) =>
 const toAskedBy = (askedBy: string | null) =>
   askedBy === null ? null : (JSON.parse(askedBy) as readonly string[])
 
-type TaskRow = Omit<MachineTask, 'askedBy'> & { askedBy: string | null }
-export const toTask = (row: TaskRow): MachineTask => ({ ...row, askedBy: toAskedBy(row.askedBy) })
+/**
+ * The room of the tasks whose conversation was put away. A task names a room, and goes with it, so
+ * these name one that is nobody's and holds nothing.
+ */
+export const LEFT_ROOM = 'left-on-machines'
+
+type TaskRow = Omit<MachineTask, 'askedBy' | 'conversationId'> & {
+  conversationId: string
+  askedBy: string | null
+}
+export const toTask = (row: TaskRow): MachineTask => ({
+  ...row,
+  conversationId: row.conversationId === LEFT_ROOM ? null : row.conversationId,
+  askedBy: toAskedBy(row.askedBy),
+})
 export const taskRow = (task: MachineTask): TaskRow => ({
   ...task,
+  conversationId: task.conversationId ?? LEFT_ROOM,
   askedBy: askedByRow(task.askedBy),
 })
 

@@ -77,7 +77,8 @@ export type Pairing = {
 export type MachineTask = {
   readonly machineId: string
   readonly taskId: string
-  readonly conversationId: string
+  /** `null` once the conversation was put away: nothing waits for it, and it is to stop. */
+  readonly conversationId: string | null
   /**
    * The people other than the agent's owner who asked for it (ADR 0082); `null` for one that does
    * not say it, from before Wica kept it.
@@ -199,6 +200,11 @@ export interface MachineStore {
   tasks(machineId: string): Promise<Result<MachineTask[], StorageUnavailable>>
   /** The tasks of the current start of every machine. */
   startedTasks(): Promise<Result<MachineTask[], StorageUnavailable>>
+  /**
+   * Parts the tasks of these conversations from them, as they are put away: each task is then kept
+   * until its machine stopped it, whatever becomes of the conversation (ADR 0082).
+   */
+  leaveTasks(conversationIds: readonly string[]): Promise<Result<void, StorageUnavailable>>
   /** Forgets a task its machine stopped; forgetting one not kept succeeds. */
   removeTask(machineId: string, taskId: string): Promise<Result<void, StorageUnavailable>>
 

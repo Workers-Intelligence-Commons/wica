@@ -44,7 +44,7 @@ Who asked is never guessed. When nothing says it, for example for something kept
 
 ### What someone else asks is theirs, and a person agrees to it
 
-What a person writes to a Wicamarade someone shares with them stands under their own name. They change only their own messages, unless they manage the Wicamarade. Only a person agrees to a call that waits, never a Wicamarade. The request says who asked for it. Someone who manages it agrees to what touches the Wicamarade itself. What reaches anything else of its owner, a permission, a secret or what is erased for good waits for the owner.
+What a person writes to a Wicamarade someone shares with them stands under their own name. They change only their own messages, unless they manage the Wicamarade. The owner pays for the model, so only those who manage the Wicamarade choose it and how much it thinks, for one message or for good. The others read which model answers. Only a person agrees to a call that waits, never a Wicamarade. The request says who asked for it. Someone who manages it agrees to what touches the Wicamarade itself. What reaches anything else of its owner, a permission, a secret or what is erased for good waits for the owner.
 
 ### Agents of several people work together by the same accesses
 
@@ -60,7 +60,9 @@ Sharing with an organization takes one of its admins or owners, and sharing with
 
 ### An access taken away stops at once
 
-The next question finds the access gone. What was already under way asks again when the access changes: a stream that is open closes, a call that runs on a machine or in a Connector is stopped, a program that this person had an agent leave running on a machine ends, and a message that waits its turn is never answered. Each of them also asks again by itself after a moment, because the notice of a change may be lost.
+The next question finds the access gone. What was already under way asks again when the access changes: a stream that is open closes, a call that runs on a machine or in a Connector is stopped, a program that this person had an agent leave running on a machine ends, and a message that waits its turn is never answered, which its channel says. Each of them also asks again by itself after a moment, because the notice of a change may be lost.
+
+A conversation put in the trash keeps nothing running on a machine: its programs stop, and restoring it does not start them again. A program whose machine is away stops when the machine is back, even if the conversation, its agent or its owner was erased meanwhile.
 
 Nothing made from an access works once that access is taken away. What someone had shared from it ends with it, and so does what the next ones had shared in turn. The same holds when their level no longer lets them share, when they leave the organization the thing is shared with, are removed from it or only see what is there, for good or for a while, and when the thing is private again. Coming back gives them their access, and gives nobody what they had shared from it. Someone whose place in the organization ends by itself shares nothing further, because nothing happens at that end which could take it back. Someone who shares a thing at the very moment they lose it shares nothing: the change is written, then the right to make it is asked again. What an administrator shared for an organization or for the instance stays when they leave, because they shared it for the owner. Only the owner of a Wicamarade makes the address that wakes it, because whoever read that address keeps it.
 
@@ -78,7 +80,7 @@ A request that names a room someone else owns goes to where that person's agents
 
 Agents of several people work together there by the same rules as anywhere else. A channel is kept with its owner, and the journal of each agent in it is kept with the owner of that agent. Each place decides for the agents it keeps, and never takes the word of another place for what its own accesses say. What the places ask each other cannot be asked from outside.
 
-A place can stop between two steps. It therefore writes down what it is about to hand to another place before it does so, and hands it again when it starts again, or when the other did not answer, until it is received. Each message carries an identifier, so receiving it twice is the same as receiving it once.
+A place can stop between two steps. It therefore writes down what it is about to hand to another place before it does so, and hands it again when it starts again, or when the other did not answer. After a failure it waits a few seconds, then longer each time. After about an hour it gives up, and the channel says in one sentence who could not be reached. When it is the place of the channel that cannot be reached, the agent that spoke reads that its answer was lost. Each message carries an identifier, so receiving it twice is the same as receiving it once.
 
 ## Consequences
 

@@ -12,7 +12,16 @@ import { ownerOfRoom } from './rooms-apart.ts'
 /** Where another person's object asks something of the agents of this one, by its name. */
 export const NEIGHBOUR_PATH = '/.wica/neighbour/'
 
-const QUESTIONS = ['look', 'welcome', 'hand', 'seat', 'order', 'say', 'leave'] as const
+const QUESTIONS = [
+  'look',
+  'welcome',
+  'hand',
+  'seat',
+  'order',
+  'say',
+  'unanswered',
+  'leave',
+] as const
 type Question = (typeof QUESTIONS)[number]
 
 const unreached = (cause: unknown): Result<never, AgentFailure> =>
@@ -54,6 +63,7 @@ function neighbourAt(send: (request: Request) => Promise<Response>): Neighbour {
     seat: (id, said) => ask('seat', id, said),
     order: (id, order) => ask('order', id, order),
     say: (channelId, said) => ask('say', channelId, said),
+    unanswered: (channelId, said, agentId) => ask('unanswered', channelId, said, agentId),
     leave: (channelId, agentId) => ask('leave', channelId, agentId),
   }
 }

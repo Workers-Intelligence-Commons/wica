@@ -51,6 +51,9 @@ export type UnknownConversation = {
  */
 export type AgentKind = 'agent' | 'channel' | 'seat'
 
+/** What another place did not answer: how many times in a row, and when to ask it again. */
+export type Tries = { readonly times: number; readonly at: string }
+
 /**
  * What a channel has still to hand to its agents: a message of its journal, or its welcome to one
  * that joins. It is kept before it goes and until every place took it, so a stop loses none.
@@ -65,6 +68,7 @@ export type Handing =
       readonly again?: boolean
       /** Where each agent's journal is rewritten first. */
       readonly rewrites?: Readonly<Record<string, SeatRewrite>>
+      readonly tries?: Tries
     }
   | {
       readonly kind: 'welcome'
@@ -72,6 +76,7 @@ export type Handing =
       readonly id: string
       /** How much the channel held then. */
       readonly at: number
+      readonly tries?: Tries
     }
 
 /** Where a seat's journal is rewritten: before which of its items, and from how many rewrites. */
@@ -112,6 +117,10 @@ export type Place =
       readonly agent: string
       /** Since when it may owe the channel a reply, where some are kept in another place. */
       readonly owes?: string
+      /** The place of the channel did not take that reply. */
+      readonly tries?: Tries
+      /** The agent leaves the channel, whose place was not told yet. */
+      readonly leaving?: Tries
     }
   | { readonly kind: 'house' }
   | {

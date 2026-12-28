@@ -23,6 +23,7 @@ import { inProcessLinks } from '../../core/src/machines/adapters/in-process/link
 import { acceptMachine } from '../../core/src/machines/session.ts'
 import { sqlitePorts } from '../../core/src/platform/sqlite.ts'
 import { ok } from '../../core/src/result.ts'
+import { rooms } from '../../core/src/agents/adapters/sqlite/schema.ts'
 import { description } from './fixtures/machines.ts'
 import { peopled } from '../../core/test/storage.ts'
 
@@ -36,6 +37,7 @@ async function setUp() {
   const { db, close } = await peopled.sqlite()
   cleanups.push(close)
   const store = sqlitePorts(db).machines
+  await db.insert(rooms).values(['c1', 'c2'].map((id) => ({ id, personId: 'ada' })))
   const keys = await defaultSuite.generate()
   if (!keys.ok) throw new Error('no keys')
   const publicKey = Buffer.from(keys.value.publicKey).toString('base64url')
@@ -57,12 +59,19 @@ async function setUp() {
   const links = inProcessLinks()
   const wire: { from: 'server' | 'machine'; bytes: Uint8Array<ArrayBuffer> }[] = []
 
+  /** Cuts the connection under way, as a network that fails does. */
+  let cut: (() => void) | undefined
   const openSocket = (
     _url: string,
     _protocols: readonly string[],
     events: SocketEvents,
   ): FrameSocket => {
     let open = true
+    cut = () => {
+      open = false
+      events.close(1006, '')
+      wicaSide.closed(1006, '')
+    }
     const wicaSide = acceptMachine(
       {
         send: (bytes) => {
@@ -150,7 +159,7 @@ async function setUp() {
   })
   cleanups.push(() => connection.stop())
   while (!events.some((e) => e.type === 'connected')) await Bun.sleep(5)
-  return { links, wire }
+  return { links, wire, store, cut: () => cut?.() }
 }
 
 /** Whether `bytes` hold `marker` as UTF-8 anywhere. */
@@ -185,4 +194,37 @@ test('after the proof, every frame is sealed: no tool call, result or forwarded 
     for (const marker of ['secret-marker', 'header-marker', 'body-marker'])
       expect(holds(bytes, marker)).toBe(false)
   }
+})
+
+test('a machine that connects stops the programs whose conversation was put away while it was gone', async () => {
+  const { links, store, cut } = await setUp()
+  const starts = async (command: string) => {
+    const started = await links.connection('m1')?.call('start_process', { command })
+    const [part] = (started?.content ?? []) as { text?: string }[]
+    const { taskId } = JSON.parse(part?.text ?? '{}') as { taskId: string }
+    return taskId
+  }
+  const ids = [await starts('sleep 31'), await starts('sleep 32')]
+  const machine = await store.machine('m1')
+  const bootId = (machine.ok && machine.value?.bootId) || ''
+  for (const [i, taskId] of ids.entries())
+    await store.recordTask({
+      machineId: 'm1',
+      taskId,
+      conversationId: `c${i + 1}`,
+      askedBy: [],
+      bootId,
+      createdAt: new Date(),
+    })
+  cut()
+  await store.leaveTasks(['c1'])
+  const kept = async () => {
+    const tasks = await store.tasks('m1')
+    return tasks.ok ? tasks.value.map(({ conversationId }) => conversationId) : null
+  }
+  expect(await kept()).toEqual([null, 'c2'])
+  for (let tries = 0; tries < 500 && (await kept())?.length !== 1; tries++) await Bun.sleep(20)
+  expect(await kept()).toEqual(['c2'])
+  const listed = JSON.stringify(await links.connection('m1')?.call('list_processes', {}))
+  expect(listed).toContain('sleep 32')
 })
