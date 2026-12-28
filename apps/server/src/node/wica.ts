@@ -16,6 +16,7 @@ import {
   postgresPorts,
   postgresLinks,
   postgresWake,
+  accessEndedOn,
 } from '@workers-intelligence-commons/wica-core/platform/postgres'
 import {
   createSecrets,
@@ -90,13 +91,15 @@ export async function nodeWica(
   objects: ObjectStore,
 ): Promise<ComposedWica> {
   const { url: publicUrl, masterKey, interfaceAddress } = config
-  const ports = postgresPorts(db, {
-    guestDailyMessages: () => settings.current().limits.guestDailyMessages,
-  })
   const woken = await postgresWake(notifications)
   if (!woken.ok)
     throw new Error('could not listen to Postgres notifications', { cause: woken.failure })
   const { wake, close: closeWake } = woken.value
+  const ports = postgresPorts(
+    db,
+    { guestDailyMessages: () => settings.current().limits.guestDailyMessages },
+    accessEndedOn(wake),
+  )
   // A machine's socket lands in one process; the other processes reach it through Postgres.
   const linked = await postgresLinks(notifications)
   if (!linked.ok)

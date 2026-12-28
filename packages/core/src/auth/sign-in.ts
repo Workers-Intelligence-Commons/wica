@@ -28,19 +28,20 @@ export function signInContext(
       if (person.value === null || person.value.deactivatedAt !== null)
         return fail({ _tag: 'PersonDeactivated' })
       const at = now()
+      const opened = await openSession(stores, request, personId, at, how)
+      if (!opened.ok) return opened
       // The browser's earlier session, if any, ends: it now signs in someone else, or anew.
       const previous = await sessionOf(stores, request, at)
       if (previous.ok && previous.value !== null)
         await stores.sessions.close(previous.value.tokenHash)
-      return openSession(stores, request, personId, at, how)
+      return opened
     },
     async session(request) {
       const found = await sessionOf(stores, request, now())
       if (!found.ok || found.value === null) return found as Result<null, StorageFailure>
-      const { tokenHash: _, ...session } = found.value
-      const person = await stores.people.get(session.personId)
+      const person = await stores.people.get(found.value.personId)
       if (!person.ok) return person
-      return ok(person.value?.deactivatedAt === null ? session : null)
+      return ok(person.value?.deactivatedAt === null ? found.value : null)
     },
     async admits(address) {
       if (orgs) {

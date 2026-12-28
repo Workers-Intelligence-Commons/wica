@@ -72,6 +72,7 @@ import {
   type NotificationSettings,
   MAX_TARGETS,
   type PushTarget,
+  type StillHolds,
   type Rewrite,
   type Stopper,
   type Wake,
@@ -123,6 +124,14 @@ const unique = (list: readonly string[] | null) => (list === null ? null : [...n
 /** The browsers of the person that receive notifications, or that they turned off. */
 const devicesIn = ({ targets }: NotificationSettings): readonly PushTarget[] =>
   targets.filter((target) => target.channel === 'web-push')
+const samePlace = (a: ChannelTarget, b: ChannelTarget): boolean =>
+  a.channel === 'web-push'
+    ? b.channel === 'web-push' && a.endpoint === b.endpoint
+    : a.channel === 'email'
+      ? b.channel === 'email' && a.address === b.address
+      : b.channel === 'ntfy' && a.server === b.server && a.topic === b.topic
+const isAmong = (place: ChannelTarget, places: readonly ChannelTarget[]) =>
+  places.some((it) => samePlace(it, place))
 const NO_DEVICES = fail({
   _tag: 'NotOffered',
   reason: 'This server sends no notification to browsers.',
@@ -1238,6 +1247,39 @@ export function createAgents(deps: AgentsDeps): Agents & {
     newId: deps.newId,
   })
 
+  const withoutPlaces = (
+    personId: string,
+    gone: (place: ChannelTarget) => boolean,
+  ): Promise<Result<void, AgentFailure>> =>
+    store.setNotificationSettings(personId, (settings) => ({
+      ...settings,
+      targets: settings.targets.filter((it) => !gone(it)),
+    }))
+
+  /**
+   * Changes where the person is notified. The accesses of the person are in another storage, which no
+   * step covers with this one: what ends one removes the places after it, and here the places come
+   * before the check, so whichever is last removes them.
+   */
+  async function addingPlaces(
+    personId: string,
+    still: StillHolds | undefined,
+    change: (current: NotificationSettings) => NotificationSettings,
+  ): Promise<Result<void, AgentFailure>> {
+    let added: readonly ChannelTarget[] = []
+    const kept = await store.setNotificationSettings(personId, (current) => {
+      const next = change(current)
+      added = next.targets.filter((it) => !isAmong(it, current.targets))
+      return next
+    })
+    if (!kept.ok || still === undefined || added.length === 0) return kept
+    const holds = await still()
+    if (holds.ok && holds.value) return kept
+    const removed = await withoutPlaces(personId, (it) => isAmong(it, added))
+    if (!removed.ok) return removed
+    return holds.ok ? fail({ _tag: 'Unauthenticated' }) : holds
+  }
+
   return {
     drain: runner.drain,
 
@@ -2042,7 +2084,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
     notificationSettings: (personId) => store.notificationSettings(personId),
     notificationChannels: () => deps.channels().map((c) => c.channel),
-    async setNotificationSettings(personId, settings, confirmLink) {
+    async setNotificationSettings(personId, settings, confirmLink, still) {
       const offered = new Set(deps.channels().map((c) => c.channel))
       const missing = settings.targets.find((target) => !offered.has(target.channel))
       if (missing) {
@@ -2113,12 +2155,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
       // One left out stays: `removeNotificationDevice` alone removes it, which nobody else undoes.
       const named = new Set(settings.targets.flatMap((t) => ('endpoint' in t ? [t.endpoint] : [])))
       targets.push(...[...devices.values()].filter(({ endpoint }) => !named.has(endpoint)))
-      return store.setNotificationSettings(personId, {
-        targets,
+      return addingPlaces(personId, still, (current) => ({
+        ...current,
+        // A browser that left meanwhile stays gone.
+        targets: targets.filter((it) => it.channel !== 'web-push' || isAmong(it, current.targets)),
         quietHours: settings.quietHours,
         confirmationsSent: sent,
-        ...(before.value.testedAt === undefined ? {} : { testedAt: before.value.testedAt }),
-      })
+      }))
     },
     async notificationKey() {
       const channel = deps.channels().find((c) => c.publicKey !== undefined)
@@ -2128,81 +2171,77 @@ export function createAgents(deps: AgentsDeps): Agents & {
       console.error('no key for the notifications of browsers', key.failure)
       return fail({ _tag: 'NotOffered', reason: 'Wica could not make its key for notifications.' })
     },
-    async addNotificationDevice(personId, { replaces, ...device }) {
+    async addNotificationDevice(personId, { replaces, ...device }, still) {
       if (!deps.channels().some((c) => c.channel === 'web-push')) return NO_DEVICES
-      const settings = await store.notificationSettings(personId)
-      if (!settings.ok) return settings
-      const { targets } = settings.value
-      const before = devicesIn(settings.value).find(
-        ({ endpoint }) => endpoint === device.endpoint || endpoint === replaces,
-      )
-      const added: PushTarget = {
-        channel: 'web-push',
-        minimum: before?.minimum ?? 'low',
-        addedAt: before?.addedAt ?? deps.now().toISOString(),
-        ...device,
-        off: false,
-      }
-      const others = targets.filter(
-        (it) =>
-          it.channel !== 'web-push' ||
-          (it.endpoint !== device.endpoint && it.endpoint !== before?.endpoint),
-      )
-      if (others.length >= MAX_TARGETS)
-        return fail({
-          _tag: 'NotOffered',
-          reason: `Notifications arrive in at most ${MAX_TARGETS} places: remove one first.`,
-        })
-      // The browser keeps its place in the list when its address changes.
-      const at = before === undefined ? others.length : targets.indexOf(before)
-      return store.setNotificationSettings(personId, {
-        ...settings.value,
-        targets: others.toSpliced(at, 0, added),
+      let full = false
+      const added = await addingPlaces(personId, still, (settings) => {
+        const { targets } = settings
+        const before = devicesIn(settings).find(
+          ({ endpoint }) => endpoint === device.endpoint || endpoint === replaces,
+        )
+        const target: PushTarget = {
+          channel: 'web-push',
+          minimum: before?.minimum ?? 'low',
+          addedAt: before?.addedAt ?? deps.now().toISOString(),
+          ...device,
+          off: false,
+        }
+        const others = targets.filter(
+          (it) =>
+            it.channel !== 'web-push' ||
+            (it.endpoint !== device.endpoint && it.endpoint !== before?.endpoint),
+        )
+        full = others.length >= MAX_TARGETS
+        if (full) return settings
+        // The browser keeps its place in the list when its address changes.
+        const at = before === undefined ? others.length : targets.indexOf(before)
+        return { ...settings, targets: others.toSpliced(at, 0, target) }
       })
+      return full && added.ok
+        ? fail({
+            _tag: 'NotOffered',
+            reason: `Notifications arrive in at most ${MAX_TARGETS} places: remove one first.`,
+          })
+        : added
     },
     async turnNotificationDevice(personId, endpoint, on) {
-      const settings = await store.notificationSettings(personId)
-      if (!settings.ok) return settings
-      if (!devicesIn(settings.value).some((it) => it.endpoint === endpoint))
-        return fail({ _tag: 'UnknownDevice' })
-      return store.setNotificationSettings(personId, {
-        ...settings.value,
-        targets: settings.value.targets.map((it) =>
-          it.channel === 'web-push' && it.endpoint === endpoint ? { ...it, off: !on } : it,
-        ),
-      })
+      let known = false
+      const turned = await store.setNotificationSettings(personId, (settings) => ({
+        ...settings,
+        targets: settings.targets.map((it) => {
+          if (it.channel !== 'web-push' || it.endpoint !== endpoint) return it
+          known = true
+          return { ...it, off: !on }
+        }),
+      }))
+      return turned.ok && !known ? fail({ _tag: 'UnknownDevice' }) : turned
     },
-    async removeNotificationDevice(personId, endpoint) {
-      const settings = await store.notificationSettings(personId)
-      if (!settings.ok) return settings
-      return store.setNotificationSettings(personId, {
-        ...settings.value,
-        targets: settings.value.targets.filter(
-          (it) => it.channel !== 'web-push' || it.endpoint !== endpoint,
-        ),
-      })
-    },
+    removeNotificationPlaces: withoutPlaces,
+    removeNotificationDevice: (personId, endpoint) =>
+      withoutPlaces(personId, (it) => it.channel === 'web-push' && it.endpoint === endpoint),
     testNotifications: (personId) => notifier.test(personId),
     waitingNotifications: (personId) => notifier.waiting(personId),
     async confirmTarget(personId, token) {
       const [owner, secret] = splitToken(token)
       if (owner !== personId || secret === '') return fail({ _tag: 'UnknownConfirmation' })
-      const found = await store.notificationSettings(personId)
-      if (!found.ok) return found
       const tokenHash = await sha256(secret)
-      const waiting = found.value.targets.find(
-        (t) =>
-          t.channel === 'email' &&
-          t.confirmation?.state === 'pending' &&
-          t.confirmation.tokenHash === tokenHash,
-      )
-      if (waiting?.channel !== 'email') return fail({ _tag: 'UnknownConfirmation' })
       const at = deps.now().toISOString()
-      const targets = found.value.targets.map((t) =>
-        t === waiting ? { ...waiting, confirmation: { state: 'confirmed' as const, at } } : t,
-      )
-      const kept = await store.setNotificationSettings(personId, { ...found.value, targets })
-      return kept.ok ? ok(waiting.address) : kept
+      let confirmed: string | null = null
+      const kept = await store.setNotificationSettings(personId, (settings) => ({
+        ...settings,
+        targets: settings.targets.map((it) => {
+          if (
+            it.channel !== 'email' ||
+            it.confirmation?.state !== 'pending' ||
+            it.confirmation.tokenHash !== tokenHash
+          )
+            return it
+          confirmed = it.address
+          return { ...it, confirmation: { state: 'confirmed' as const, at } }
+        }),
+      }))
+      if (!kept.ok) return kept
+      return confirmed === null ? fail({ _tag: 'UnknownConfirmation' }) : ok(confirmed)
     },
     permissionRules: (personId) => store.permissionRules(personId),
     setPermissionRules: (personId, rules) => store.setPermissionRules(personId, rules),

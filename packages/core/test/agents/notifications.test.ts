@@ -3,12 +3,15 @@
 
 import { describe, expect, test } from 'bun:test'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
+import { ok } from '../../src/result.ts'
 import { sqliteSecretStore } from '../../src/secrets/adapters/sqlite/store.ts'
 import { postgresSecretStore } from '../../src/secrets/adapters/postgres/store.ts'
 import { createSecrets, rawMasterKey } from '../../src/platform/secrets.ts'
 import { notificationChannels } from '../../src/platform/notifications.ts'
 import { webPushKeys } from '../../src/agents/adapters/web-push/keys.ts'
 import type { NotificationChannel } from '../../src/agents/port.ts'
+import { postgresAgentsStorage } from '../../src/platform/postgres.ts'
+import { sqliteAgentsStorage } from '../../src/platform/sqlite.ts'
 import { databases } from '../storage.ts'
 import { agentsFixture } from './fixture.ts'
 import { decrypted, subscription } from './keys.ts'
@@ -281,6 +284,15 @@ describe('an address that never answers', () => {
   })
 })
 
+const device = (name: string) => ({
+  endpoint: `https://push.example.org/${name}`,
+  keys: { p256dh: 'k', auth: 'a' },
+  name,
+})
+const wait = async (n: number) => {
+  for (let i = 0; i < n; i++) await Promise.resolve()
+}
+
 describe('the browsers of a person', () => {
   test('read who needs them and where, never what was said, and what they saw leaves all of them', async () => {
     const fx = await withBrowsers(() => ask)
@@ -393,6 +405,41 @@ describe('the browsers of a person', () => {
     await fx.close()
   })
 
+  test('are not turned on by an access that ended meanwhile, nor put back over their removal', async () => {
+    const fx = await withBrowsers(() => ask)
+    const names = async () =>
+      value(await fx.agents.notificationSettings('ada')).targets.map((it) =>
+        it.channel === 'web-push' ? it.name : it.channel === 'ntfy' ? it.topic : it.address,
+      )
+    const [holds, ended] = [async () => ok(true), async () => ok(false)]
+    const refused = { ok: false, failure: { _tag: 'Unauthenticated' } }
+    const before = await names()
+    value(await fx.agents.addNotificationDevice('ada', device('tablet'), holds))
+    expect(await names()).toEqual([...before, 'tablet'])
+    expect(await fx.agents.addNotificationDevice('ada', device('thief'), ended)).toMatchObject(
+      refused,
+    )
+    expect(await names()).toEqual([...before, 'tablet'])
+    // Everything goes while a browser turns itself on, before or after it.
+    for (let step = 0; step < 12; step++) {
+      let over = false
+      await Promise.all([
+        wait(6).then(async () => {
+          over = true
+          value(await fx.agents.removeNotificationPlaces('ada', () => true))
+        }),
+        wait(step).then(() =>
+          fx.agents.addNotificationDevice('ada', device('thief'), async () => ok(!over)),
+        ),
+        wait(step).then(() =>
+          fx.agents.turnNotificationDevice('ada', device('tablet').endpoint, true),
+        ),
+      ])
+      expect(await names()).toEqual([])
+    }
+    await fx.close()
+  })
+
   test('are not asked for a message that shows nothing where that ends the subscription', async () => {
     const posted: string[] = []
     const outward = (async (url: string) => {
@@ -453,3 +500,28 @@ describe('the key of the notifications', () => {
     expect(names(await secretsOf())).toEqual(['ntfy', 'web-push'])
   })
 })
+
+// The Durable Object of the conformance suite takes no function, and runs the same adapter.
+for (const [name, open] of [
+  ['SQLite', async () => ({ storage: sqliteAgentsStorage, ...(await databases.sqlite()) })],
+  ['Postgres', async () => ({ storage: postgresAgentsStorage, ...(await databases.postgres()) })],
+] as const)
+  test(`changes of the places that come at once are each kept, on ${name}`, async () => {
+    const { storage, db, close } = await open()
+    const { store } = (storage as (db: unknown) => ReturnType<typeof sqliteAgentsStorage>)(db)(
+      async () => undefined,
+    )
+    await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        store.setNotificationSettings('bob', (now) => ({
+          ...now,
+          targets: [
+            ...now.targets,
+            { channel: 'email', address: `b${i}@example.org`, minimum: 'low' },
+          ],
+        })),
+      ),
+    )
+    expect(value(await store.notificationSettings('bob')).targets).toHaveLength(8)
+    await close()
+  })

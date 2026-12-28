@@ -116,8 +116,8 @@ export async function giveSignInLink(
     }
   const person = await accountOf(stores, who.trim())
   if ('line' in person) return person
-  const link = await signIn.linkFor(person.id, EMAILED_LINK_MS)
-  if (!link.ok) return { ok: false, line: 'Wica could not keep the link.' }
+  const link = await signIn.linkFor(person.id, { lastsMs: EMAILED_LINK_MS })
+  if (!link.ok || link.value === null) return { ok: false, line: 'Wica could not keep the link.' }
   let back = ''
   if (person.deactivatedAt !== null) {
     const again = await stores.people.setDeactivated(person.id, null)

@@ -4,7 +4,7 @@
 
 import { interfacePages, type StreamRead } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
-import type { Principal } from '../auth/port.ts'
+import { accessTopic, type Principal } from '../auth/port.ts'
 import { authenticated, type AuthorizedEnv, ownerIdOf, refuse } from '../authz/port.ts'
 import { type Input, Refusal } from '../services/port.ts'
 import type { ApiOptions, StreamConnection } from './port.ts'
@@ -208,7 +208,7 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
       // The socket stays open long after its request: each check of the rights authenticates the
       // request again, so a revoked key, a closed session or a deactivated person stops reading.
       const upgrade = c.req.raw
-      const credential = async () => {
+      const holds = async () => {
         const found = await authenticator.authenticate(upgrade)
         if (!found.ok) return null
         return found.value !== null && ownerIdOf(found.value) === ownerIdOf(principal)
@@ -225,7 +225,7 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
                 bufferedAmount: () => buffered(ws.raw),
                 close: () => ws.close(),
               },
-              credential,
+              { holds, topic: accessTopic(ownerIdOf(principal)) },
             )
           },
           onMessage: (event) => {

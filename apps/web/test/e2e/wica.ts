@@ -26,6 +26,7 @@ import {
 import {
   inProcessLinks,
   inProcessWake,
+  accessEndedOn,
 } from '@workers-intelligence-commons/wica-core/platform/process'
 import { notificationChannels } from '@workers-intelligence-commons/wica-core/platform/notifications'
 import {
@@ -239,7 +240,8 @@ export async function startDemoWica(
   const client = new Database(options.file ?? ':memory:')
   const db = drizzle(client)
   migrate(db, { migrationsFolder: migrations })
-  const ports = sqlitePorts(db)
+  const wake = inProcessWake()
+  const ports = sqlitePorts(db, {}, accessEndedOn(wake))
   // The single person administers Wica, so the members and roles can be tried.
   if (mode !== 'accounts') await ports.orgs.setInstanceAdmin('local', true)
   // The server listens first, so the accounts know Wica's address when they are made.
@@ -343,7 +345,7 @@ export async function startDemoWica(
     ports,
     agentsStorage: sqliteAgentsStorage(db),
     files: memoryFiles(),
-    wake: inProcessWake(),
+    wake,
     upgradeWebSocket,
     auth: {
       mode:

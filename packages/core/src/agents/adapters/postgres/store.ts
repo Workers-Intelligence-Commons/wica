@@ -888,14 +888,27 @@ export function postgresAgentStore(
         return unavailable(cause)
       }
     },
-    async setNotificationSettings(personId, settings) {
+    async setNotificationSettings(personId, change) {
       try {
-        const notifications = JSON.stringify(settings)
-        await db
-          .insert(agentPersonSettings)
-          .values({ personId, notifications, rules: null })
-          .onConflictDoUpdate({ target: agentPersonSettings.personId, set: { notifications } })
-
+        await db.transaction(async (tx) => {
+          // The row exists before it is held, so that two first changes wait for each other too.
+          await tx
+            .insert(agentPersonSettings)
+            .values({ personId, notifications: null, rules: null })
+            .onConflictDoNothing()
+          const [row] = await tx
+            .select({ notifications: agentPersonSettings.notifications })
+            .from(agentPersonSettings)
+            .where(eq(agentPersonSettings.personId, personId))
+            .for('update')
+          const notifications = JSON.stringify(
+            typeof change === 'function' ? change(toSettings(row?.notifications)) : change,
+          )
+          await tx
+            .update(agentPersonSettings)
+            .set({ notifications })
+            .where(eq(agentPersonSettings.personId, personId))
+        })
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)

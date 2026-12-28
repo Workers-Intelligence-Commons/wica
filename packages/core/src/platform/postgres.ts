@@ -2,6 +2,7 @@ import { postgresFileStore } from '../files/adapters/postgres/store.ts'
 import { postgresSettingStore } from '../settings/adapters/postgres/store.ts'
 import { postgresNoteStore } from '../notes/adapters/postgres/store.ts'
 import { lostAccess } from '../auth/access.ts'
+import { type AccessEnded, tellingEnds } from '../auth/ended.ts'
 import { postgresAuthStores } from '../auth/adapters/postgres/store.ts'
 import { postgresConsentStore } from '../consent/adapters/postgres/store.ts'
 import { postgresHealthStore } from '../health/adapters/postgres/store.ts'
@@ -24,12 +25,17 @@ import { postgresSeenStore } from '../seen/adapters/postgres/store.ts'
 import { postgresShelfStore as shelfOf } from '../shelf/adapters/postgres/store.ts'
 import type { AgentsStorage } from '../runtime.ts'
 
-/** The adapters of every storage port on Postgres, for Compose and any Postgres host. */
+/**
+ * The adapters of every storage port on Postgres, for Compose and any Postgres host.
+ * `ended` hears whose access just ended, to close what it had opened.
+ */
 export function postgresPorts(
   db: PostgresDatabase,
   settings: AuthorizationSettings = {},
+  ended?: AccessEnded,
 ): WicaPorts {
-  const auth = postgresAuthStores(db)
+  const kept = postgresAuthStores(db)
+  const auth = ended ? tellingEnds(kept, ended) : kept
   const orgs = postgresOrgStore(db, undefined, lostAccess(auth.people))
   return {
     health: postgresHealthStore(db),
@@ -72,3 +78,5 @@ export function postgresAgentsStorage(
     shelf: shelfOf(db, logOf, changed),
   })
 }
+
+export { accessEndedOn } from './access.ts'

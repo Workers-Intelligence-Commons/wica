@@ -17,6 +17,7 @@ import type { MachineLinks } from '../machines/port.ts'
 import { machineSocketRoutes } from '../machines/routes.ts'
 import { withEndpointLinks } from './links.ts'
 import type { AuthMode } from '../auth/routes.ts'
+import type { AccessEnded } from '../auth/ended.ts'
 import type { Item } from '@workers-intelligence-commons/harness'
 import type { Agents, Conversation, HandedConversation } from '../agents/port.ts'
 import type { GuestsApart } from '../account/port.ts'
@@ -31,6 +32,7 @@ import type { MasterKey } from '../secrets/port.ts'
 import type { InstanceModel } from '../models/port.ts'
 import type { InstanceSettings } from '../settings/port.ts'
 import { createInstanceSettings } from '../settings/settings.ts'
+import { accessEndedOn } from './access.ts'
 import { assembleWica, type FilesOptions } from './assemble.ts'
 import { type InstancePlatform, liveInstance } from './instance.ts'
 import { createFiles, UNSETTLED_MS } from '../files/files.ts'
@@ -112,6 +114,12 @@ export const HAND_OVER_PATH = '/.wica/hand-over'
 export const TIDY_FILES_PATH = '/.wica/tidy-files'
 
 /**
+ * The path at which a person's object hears that one of their accesses ended, to close the streams
+ * it had opened there.
+ */
+export const ACCESS_ENDED_PATH = '/.wica/access-ended'
+
+/**
  * How many files one alarm moves to another place, since one run reaches at most 50 addresses on
  * Cloudflare's free plan and a file takes 4 between two S3 services, and how long until the next one.
  */
@@ -172,6 +180,12 @@ async function ask(
     (cause: unknown) => ({ cause }),
   )
 }
+
+/** Closes what the ended accesses of a person had opened, in the object that serves their streams. */
+export const accessEndedThrough =
+  (forward: Forward): AccessEnded =>
+  (personId) =>
+    ask(forward, personId, ACCESS_ENDED_PATH)
 
 /** Erases everything the object of `ownerId` holds. */
 async function eraseOwnerApart(
@@ -244,9 +258,14 @@ export function personAgents(options: PersonAgentsOptions): {
 } {
   const { now } = options
   const wake = inProcessWake()
-  const ports = sqlitePorts(options.wicaDb, {
-    guestDailyMessages: () => settings.current().limits.guestDailyMessages,
-  })
+  const endedHere = () => accessEndedOn(wake)(options.personId)
+  const endedOf = options.forward ? accessEndedThrough(options.forward) : null
+  const ports = sqlitePorts(
+    options.wicaDb,
+    { guestDailyMessages: () => settings.current().limits.guestDailyMessages },
+    // An administrator's object may end the access of someone else, whose streams are elsewhere.
+    async (personId) => (personId === options.personId ? endedHere() : endedOf?.(personId)),
+  )
   const secrets = options.masterKey
     ? createSecrets({ store: ports.secrets, masterKey: options.masterKey, now })
     : null
@@ -339,6 +358,10 @@ export function personAgents(options: PersonAgentsOptions): {
         const erased = await wica.agents.eraseOwner(options.personId)
         await options.setAlarm(null)
         return new Response(null, { status: erased.ok ? 204 : 503 })
+      }
+      if (request.method === 'POST' && path === ACCESS_ENDED_PATH) {
+        await endedHere()
+        return new Response(null, { status: 204 })
       }
       if (request.method === 'POST' && path === HAND_OVER_PATH) {
         const handed = await wica.agents.handOverGuestConversations(options.personId)
@@ -478,9 +501,11 @@ export function cloudflareFront(
 ): Hono {
   const machines = options.machines
   return createWica({
-    ports: sqlitePorts(options.db, {
-      guestDailyMessages: () => options.settings.current().limits.guestDailyMessages,
-    }),
+    ports: sqlitePorts(
+      options.db,
+      { guestDailyMessages: () => options.settings.current().limits.guestDailyMessages },
+      accessEndedThrough(options.forward),
+    ),
     refreshed: () => options.settings.refresh(),
     scim: () => options.settings.current().scim,
     auth: options.auth,

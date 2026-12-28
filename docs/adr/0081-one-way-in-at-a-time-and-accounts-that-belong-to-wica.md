@@ -1,6 +1,6 @@
 # 0081. People come in by one way at a time, and accounts belong to Wica
 
-Status: enforced, 2026-12-27, by the conformance suite of the stores of the accounts on each database, by one conformance suite that both ways in pass, by tests of what a link, a password, a passkey and an SSO must refuse, by tests of what a stranger learns and of how much they may try, by tests of what else has access to an account and of how a person ends it, by tests that move a server from one way to the other and try to reach someone else's account, by tests of the people an SSO or a directory cuts, by a test that brings the accounts of an earlier version over on each database, by tests of the commands that let someone in from the server, by a dependency rule that keeps the libraries of signing in inside the adapters, and by browser tests of the pages of signing in. No check of the repository holds a real SSO.
+Status: enforced, 2026-12-27, by the conformance suite of the stores of the accounts on each database, by one conformance suite that both ways in pass, by tests of what a link, a password, a passkey and an SSO must refuse, by tests of what a stranger learns and of how much they may try, by tests of what else has access to an account and of how a person ends it, by tests that make an access at every moment around the end of the one it comes from, by tests that move a server from one way to the other and try to reach someone else's account, by tests of the people an SSO or a directory cuts, by a test that brings the accounts of an earlier version over on each database, by tests of the commands that let someone in from the server, by a dependency rule that keeps the libraries of signing in inside the adapters, and by browser tests of the pages of signing in. No check of the repository holds a real SSO.
 
 It replaces, in these records:
 
@@ -50,6 +50,8 @@ Someone who changes how they come in proves first that it is them, by having com
 ### A person sees what else has access to their account, and ends it at once
 
 A new password does not stop what a thief made while they were in: a key, a passkey, a connected program, a place where notifications go. When a person changes or removes their password, and whenever they ask, Wica shows everything that has access besides the browser they are in, and ends all of it in one press. That browser stays, with the passkey it was opened with. When nothing but passkeys lets the person in, those stay, and Wica says so.
+
+What gives an access from another one, such as a browser that makes a key or a program that renews its token, may be at work at the very moment of the end. So every access is made in one step with the check that what it is made from still holds, and every end is one step too, whoever decides it: the person, a new password, an SSO, a directory, or the removal of the account. One of the two is always wholly before the other. Once the end is done, nothing made from what ended works. What an ended access had open, such as a stream, closes at once. Where notifications go is kept apart from the accounts, so no step covers both: a place is added first and checked after, and an end removes the places last.
 
 ### Nobody learns whether an address has an account
 

@@ -5,8 +5,10 @@ import { ok, type Result } from '../result.ts'
 import {
   ALL_RIGHTS,
   type AuthStores,
+  basisOf,
   clientName,
   type OAuthGrant,
+  type OAuthTokens,
   type Principal,
   type StorageFailure,
   UNNAMED_PROGRAM,
@@ -147,6 +149,29 @@ const failed = (c: Context) => c.json({ error: 'temporarily_unavailable' }, 503)
 const tokenError = (c: Context, error: string, status: 400 | 401 = 400) => {
   c.header('cache-control', 'no-store')
   return c.json({ error }, status)
+}
+
+/** Two new tokens: what the storage keeps of them, and the answer that gives them. */
+async function newTokens(at: Date) {
+  const access = randomToken(PREFIX.accessToken)
+  const refresh = randomToken(PREFIX.refreshToken)
+  const kept: OAuthTokens = {
+    accessHash: await hashToken(access),
+    accessExpiresAt: new Date(at.getTime() + ACCESS_TTL_MS),
+    refreshHash: await hashToken(refresh),
+    refreshExpiresAt: new Date(at.getTime() + REFRESH_TTL_MS),
+  }
+  const given = (c: Context, grant: OAuthGrant) => {
+    c.header('cache-control', 'no-store')
+    return c.json({
+      access_token: access,
+      token_type: 'Bearer',
+      expires_in: ACCESS_TTL_MS / 1000,
+      refresh_token: refresh,
+      scope: grant.rights.join(' '),
+    })
+  }
+  return { kept, given }
 }
 
 export function oauthServerRoutes({
@@ -334,7 +359,13 @@ export function oauthServerRoutes({
       })
     }
     const code = randomToken(PREFIX.code)
-    const approved = await stores.oauth.approve(id, person.personId, await hashToken(code), at)
+    const approved = await stores.oauth.approve(
+      id,
+      person.personId,
+      await hashToken(code),
+      at,
+      basisOf(person),
+    )
     if (!approved.ok) return failed(c)
     if (!approved.value) return c.json({ error: 'NotFound' }, 404)
     return c.json({ redirect: withParams(redirectUri, { code, state, iss: issuer(c) }) })
@@ -364,29 +395,6 @@ export function oauthServerRoutes({
     return { ok: true as const, value: client }
   }
 
-  async function issueTokens(c: Context, family: string, grant: OAuthGrant) {
-    const at = now().getTime()
-    const access = randomToken(PREFIX.accessToken)
-    const refresh = randomToken(PREFIX.refreshToken)
-    const issued = await stores.oauth.issue({
-      family,
-      grant,
-      accessHash: await hashToken(access),
-      accessExpiresAt: new Date(at + ACCESS_TTL_MS),
-      refreshHash: await hashToken(refresh),
-      refreshExpiresAt: new Date(at + REFRESH_TTL_MS),
-    })
-    if (!issued.ok) return failed(c)
-    c.header('cache-control', 'no-store')
-    return c.json({
-      access_token: access,
-      token_type: 'Bearer',
-      expires_in: ACCESS_TTL_MS / 1000,
-      refresh_token: refresh,
-      scope: grant.rights.join(' '),
-    })
-  }
-
   app.post('/oauth/token', async (c) => {
     const form = Object.fromEntries(
       [...(await c.req.formData().catch(() => new FormData())).entries()].filter(
@@ -400,33 +408,39 @@ export function oauthServerRoutes({
 
     if (form.grant_type === 'authorization_code') {
       if (!form.code || !form.code_verifier) return tokenError(c, 'invalid_request')
-      const redeemed = await stores.oauth.redeem(await hashToken(form.code), at)
-      if (!redeemed.ok) return failed(c)
-      const authorization = redeemed.value
+      const codeHash = await hashToken(form.code)
+      const approved = await stores.oauth.approved(codeHash, at)
+      if (!approved.ok) return failed(c)
+      const authorization = approved.value
+      if (authorization === null) return tokenError(c, 'invalid_grant')
       if (
-        authorization === null ||
         authorization.clientId !== client.value.id ||
         (form.redirect_uri ?? authorization.redirectUri) !== authorization.redirectUri ||
         (await pkceChallenge(form.code_verifier)) !== authorization.codeChallenge
       ) {
-        return tokenError(c, 'invalid_grant')
+        // Whoever holds the code without the rest of what goes with it ends it.
+        const denied = await stores.oauth.deny(authorization.id)
+        return denied.ok ? tokenError(c, 'invalid_grant') : failed(c)
       }
-      return issueTokens(c, crypto.randomUUID(), {
-        clientId: authorization.clientId,
-        personId: authorization.personId,
-        rights: authorization.rights,
-      })
+      const tokens = await newTokens(at)
+      const grant = await stores.oauth.exchange(codeHash, crypto.randomUUID(), tokens.kept, at)
+      if (!grant.ok) return failed(c)
+      return grant.value === null ? tokenError(c, 'invalid_grant') : tokens.given(c, grant.value)
     }
 
     if (form.grant_type === 'refresh_token') {
       if (!form.refresh_token) return tokenError(c, 'invalid_request')
-      const outcome = await stores.oauth.refresh(await hashToken(form.refresh_token), at)
+      const tokens = await newTokens(at)
+      const outcome = await stores.oauth.refresh(
+        await hashToken(form.refresh_token),
+        client.value.id,
+        tokens.kept,
+        at,
+      )
       if (!outcome.ok) return failed(c)
-      if (outcome.value.kind !== 'rotated' || outcome.value.grant.clientId !== client.value.id) {
-        return tokenError(c, 'invalid_grant')
-      }
-      const { family, ...grant } = outcome.value.grant
-      return issueTokens(c, family, grant)
+      return outcome.value.kind === 'rotated'
+        ? tokens.given(c, outcome.value.grant)
+        : tokenError(c, 'invalid_grant')
     }
 
     return tokenError(c, 'unsupported_grant_type')

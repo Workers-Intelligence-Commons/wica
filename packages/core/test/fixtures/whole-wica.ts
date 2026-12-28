@@ -12,13 +12,14 @@ import type { Action, Resource } from '../../src/authz/port.ts'
 import { createConsents } from '../../src/consent/consents.ts'
 import { inProcessLinks } from '../../src/machines/adapters/in-process/links.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
-import { inProcessWake } from '../../src/platform/process.ts'
+import { accessEndedOn, inProcessWake } from '../../src/platform/process.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { postgresAgentsStorage, postgresPorts } from '../../src/platform/postgres.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { callerOfAgent } from '../../src/services.ts'
 import type { Scripts } from '../../src/scripts/port.ts'
 import { scriptsHere } from '../scripts/engine.ts'
+import type { Wake } from '../../src/sync/port.ts'
 import { databases } from '../storage.ts'
 import { memoryFiles } from './memory-files.ts'
 import { closed } from '../auth/fake-sign-in.ts'
@@ -28,13 +29,23 @@ const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
 const text = (id: string) => ({ id, version: '1', title: id, body: id })
 
 const storages = {
-  sqlite: async () => {
+  sqlite: async (wake: Wake) => {
     const { db, close } = await databases.sqlite()
-    return { db, close, stored: sqlitePorts(db), agentsStorage: sqliteAgentsStorage(db) }
+    return {
+      db,
+      close,
+      stored: sqlitePorts(db, {}, accessEndedOn(wake)),
+      agentsStorage: sqliteAgentsStorage(db),
+    }
   },
-  postgres: async () => {
+  postgres: async (wake: Wake) => {
     const { db, close } = await databases.postgres()
-    return { db, close, stored: postgresPorts(db), agentsStorage: postgresAgentsStorage(db) }
+    return {
+      db,
+      close,
+      stored: postgresPorts(db, {}, accessEndedOn(wake)),
+      agentsStorage: postgresAgentsStorage(db),
+    }
   },
 }
 
@@ -58,7 +69,8 @@ export async function whole(
     readonly channels?: readonly NotificationChannel[]
   } = {},
 ) {
-  const { db, close, stored, agentsStorage } = await storages[options.on ?? 'sqlite']()
+  const wake = inProcessWake()
+  const { db, close, stored, agentsStorage } = await storages[options.on ?? 'sqlite'](wake)
   let refusing = false
   const asked: string[] = []
   const questions: { action: Action; resource: Resource }[] = []
@@ -96,7 +108,7 @@ export async function whole(
       ...(options.channels ? { channels: () => options.channels ?? [], notifyAfterMs: 0 } : {}),
       agentsStorage,
       files: kept,
-      wake: inProcessWake(),
+      wake,
       upgradeWebSocket,
       auth: { mode: { kind: 'sign-in', signIn: closed } },
       now,

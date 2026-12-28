@@ -1007,13 +1007,22 @@ export function sqliteAgentStore(
         return unavailable(cause)
       }
     },
-    async setNotificationSettings(personId, settings) {
+    async setNotificationSettings(personId, change) {
       try {
-        const notifications = JSON.stringify(settings)
-        db.insert(agentPersonSettings)
-          .values({ personId, notifications, rules: null })
-          .onConflictDoUpdate({ target: agentPersonSettings.personId, set: { notifications } })
-          .run()
+        db.transaction((tx) => {
+          const row = tx
+            .select({ notifications: agentPersonSettings.notifications })
+            .from(agentPersonSettings)
+            .where(eq(agentPersonSettings.personId, personId))
+            .get()
+          const notifications = JSON.stringify(
+            typeof change === 'function' ? change(toSettings(row?.notifications)) : change,
+          )
+          tx.insert(agentPersonSettings)
+            .values({ personId, notifications, rules: null })
+            .onConflictDoUpdate({ target: agentPersonSettings.personId, set: { notifications } })
+            .run()
+        })
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)

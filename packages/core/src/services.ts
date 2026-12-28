@@ -17,6 +17,7 @@ import { agentServices } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
 import { shownBytes } from './files/shown.ts'
 import { createAuthenticator } from './auth/authenticator.ts'
+import { stillHolds } from './auth/access.ts'
 import { clientName } from './auth/port.ts'
 import { authServices } from './auth/services.ts'
 import { hashToken } from './auth/tokens.ts'
@@ -477,6 +478,7 @@ export function wicaServices(options: WicaOptions): Services {
         authorization,
         orgs,
         agents: agents.agents,
+        stillHolds: stillHolds(ports.auth, now),
         models: agents.models,
         log: shownOf(options, agents),
         sight: sightOf({ log: agents.log, knownTo: known }),

@@ -84,6 +84,7 @@ import {
   readWakeLimit,
 } from './bodies.ts'
 import {
+  type StillHolds,
   type Maker,
   type AgentFailure,
   type Agents,
@@ -119,6 +120,8 @@ export type AgentServicesOptions = {
   readonly authorization: Authorization
   readonly orgs: Pick<OrgStore, 'viewer' | 'organization'>
   readonly agents: Agents
+  /** Whether what a caller acts with still holds; absent, it always does. */
+  readonly stillHolds?: (principal: Principal) => ReturnType<StillHolds>
   /** Whether a message's model is one its conversation's access reaches. */
   readonly models: Pick<ModelAccess, 'reaches'>
   readonly log: Pick<SyncLog, 'snapshot'>
@@ -283,6 +286,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   const { agents, authorization, log, now } = options
   const webhookPath = options.webhookPath ?? ((token) => `/agents/hooks/${token}`)
   const { denyOwn, may } = rightsOf(authorization, options.orgs)
+  const { stillHolds } = options
+  const stillOf = (principal: Principal) => stillHolds && (() => stillHolds(principal))
 
   /**
    * Who writes through a call: an agent, with the trust of what it acts on, or a program, under the
@@ -1802,7 +1807,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         },
         ['targets', 'quietHours'],
       ),
-      async run({ person, address }, input) {
+      async run({ person, principal, address }, input) {
         const settings = readNotificationSettings(input)
         if (settings === null) return invalid()
         // Only a request tells Wica's address: without one, the person agrees first, with theirs.
@@ -1811,7 +1816,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const origin = address === undefined ? '' : new URL(address).origin
         const link = (token: string) =>
           `${origin}/api/settings/notifications/confirm?token=${encodeURIComponent(token)}`
-        return given(agents.setNotificationSettings(person, settings, link))
+        return given(agents.setNotificationSettings(person, settings, link, stillOf(principal)))
       },
     },
     // A browser subscribes with a key of Wica's, once its person let it: only the interface does it.
@@ -1837,9 +1842,11 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         },
         ['endpoint', 'keys', 'name'],
       ),
-      async run({ person }, input) {
+      async run({ person, principal }, input) {
         const device = readNotificationDevice(input)
-        return device === null ? invalid() : given(agents.addNotificationDevice(person, device))
+        return device === null
+          ? invalid()
+          : given(agents.addNotificationDevice(person, device, stillOf(principal)))
       },
     },
     {

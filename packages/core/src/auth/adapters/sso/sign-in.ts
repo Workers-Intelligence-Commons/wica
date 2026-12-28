@@ -177,10 +177,14 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     return ok(false)
   }
 
-  /** Keeps what the SSO said: the first address, the access, and what asks again about it. */
+  /**
+   * Keeps what the SSO said since `began`: the first address, the access, and what asks again about
+   * it. Someone put out after `began` stays out, for what the SSO said before that is old.
+   */
   async function welcome(
     personId: string,
     proved: Proved,
+    began: Date,
   ): Promise<Result<void, { _tag: string }>> {
     const person = await people.get(personId)
     if (!person.ok) return person
@@ -198,7 +202,7 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     if (!planned.ok) return planned
     // What the SSO took away it gives back; what a directory took away, only the directory does.
     if (person.value?.deactivatedBy === 'sso') {
-      const back = await people.setDeactivated(personId, null)
+      const back = await people.setDeactivated(personId, null, began)
       if (!back.ok) return back
     }
     return ok(undefined)
@@ -335,6 +339,7 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
         if (answer.get('state') !== flow.state) return refused('ProofRefused')
         if (answer.get('error') === 'access_denied') return refused('AccessDenied')
         let proved: Proved
+        const began = now()
         try {
           const claim = directory()?.claim ?? SUBJECT_CLAIM
           proved = await provider.finish(answer, flow, redirectUri, claim)
@@ -347,7 +352,7 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
           return refused(
             person.failure._tag === 'IdentityTaken' ? 'ProofRefused' : person.failure._tag,
           )
-        const welcomed = await welcome(person.value, proved)
+        const welcomed = await welcome(person.value, proved, began)
         if (!welcomed.ok) return refused('StorageUnavailable')
         const entered = await context.enter(c.req.raw, person.value, {
           lastsMs: proved.tokens ? SESSION_TTL_MS : UNASKED_SESSION_MS,

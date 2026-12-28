@@ -13,7 +13,7 @@ import {
   type SignUpView,
   type SpendingView,
 } from '@workers-intelligence-commons/wica-client/api'
-import { isInterface, type Person, SIGN_UP_MODES, type SignUpMode } from '../auth/port.ts'
+import { basisOf, isInterface, type Person, SIGN_UP_MODES, type SignUpMode } from '../auth/port.ts'
 import { type Action, isGuest, type Principal, type Resource, rightsOf } from '../authz/port.ts'
 import {
   isOrganizationId,
@@ -741,7 +741,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
           ? who
           : `Make a link that lets whoever opens it in as ${who}, once, within a day.`
       },
-      async run(_call, input) {
+      async run(call, input) {
         if (!givesLinks() || !signIn?.linkFor)
           return new Refusal('NotOffered', 'People come in through the SSO here, without a link.')
         const accounts = await everyone()
@@ -749,8 +749,13 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         const person = accounts.get(idOf(input.person))
         if (person === undefined || person.deactivatedAt !== null)
           return new Refusal('UnknownPerson')
-        const made = await signIn.linkFor(person.id)
+        const basis = basisOf(call.principal)
+        const made = await signIn.linkFor(
+          person.id,
+          basis === null ? {} : { from: { of: call.person, basis } },
+        )
         if (!made.ok) return new Refusal('StorageUnavailable')
+        if (made.value === null) return new Refusal('Unauthenticated')
         const until = made.value.until.toISOString()
         return new WithSecret({ until }, { url: made.value.url, until } satisfies SignInLinkView)
       },

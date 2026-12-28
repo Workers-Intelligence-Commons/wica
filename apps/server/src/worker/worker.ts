@@ -22,6 +22,7 @@ import {
   machineObject,
   tidyFilesOnCloudflare,
   personAgents,
+  accessEndedThrough,
 } from '@workers-intelligence-commons/wica-core/platform/cloudflare'
 import { r2Objects, type R2Binding } from '@workers-intelligence-commons/wica-core/platform/files'
 import { instanceAt } from '@workers-intelligence-commons/wica-core/platform/official'
@@ -120,7 +121,11 @@ async function read(env: Env): Promise<Started> {
   const { url, masterKey } = found.value
   const settings = cloudflareSettings({ db: d1(env.DB), masterKey, now })
   const email = emailOf(env)
-  const { auth: stores, secrets } = sqlitePorts(d1(env.DB))
+  const { auth: stores, secrets } = sqlitePorts(
+    d1(env.DB),
+    {},
+    accessEndedThrough((personId, request) => toPerson(env, personId, request)),
+  )
   const way = await chosenSignIn(found.value.signIn, {
     stores,
     secrets: createSecrets({ store: secrets, masterKey, now }),

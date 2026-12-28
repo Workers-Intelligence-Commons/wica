@@ -119,3 +119,12 @@ export interface ServerSocket {
   bufferedAmount(): number
   close(): void
 }
+
+/**
+ * Whether the credential a reader opened its socket with still holds: `false` once it was revoked
+ * or its person deactivated, `null` when that cannot be checked now.
+ */
+export type CredentialCheck = () => Promise<boolean | null>
+
+/** The credential of a reader, and the name under which `Wake` tells that it may have ended. */
+export type ReaderCredential = { readonly holds: CredentialCheck; readonly topic: string }

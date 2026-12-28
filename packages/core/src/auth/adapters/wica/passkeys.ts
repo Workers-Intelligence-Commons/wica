@@ -8,7 +8,7 @@ import {
   verifyRegistrationResponse,
 } from '@simplewebauthn/server'
 import { ok, type Result } from '../../../result.ts'
-import type { AuthStores, Passkey, StorageFailure } from '../../port.ts'
+import type { AuthStores, Basis, Passkey, StorageFailure } from '../../port.ts'
 import { base64Url, hashToken } from '../../tokens.ts'
 
 // A passkey is the only proof asked for, so it must be two: the device, and who holds it, by a finger, a
@@ -119,6 +119,7 @@ export function passkeyCeremonies(
       personId: string,
       given: unknown,
       name: string,
+      from: Basis,
     ): Promise<Result<Passkey | null, StorageFailure>> {
       if (!isResponse(given)) return ok(null)
       const expected = await answered(given, 'add-passkey', personId)
@@ -143,7 +144,7 @@ export function passkeyCeremonies(
         createdAt: now(),
         usedAt: null,
       }
-      const added = await stores.passkeys.add(passkey)
+      const added = await stores.passkeys.add(passkey, from)
       if (!added.ok) return added
       return ok(added.value ? passkey : null)
     },
