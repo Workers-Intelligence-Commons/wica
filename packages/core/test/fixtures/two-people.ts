@@ -32,7 +32,7 @@ export type World = {
   /** What only agents apart have: requests between their objects, which may fail, and alarms. */
   readonly apart?: Pick<
     Awaited<ReturnType<typeof cloudflareLikeWica>>,
-    'failing' | 'alarm' | 'lastAlarm'
+    'failing' | 'alarm' | 'lastAlarm' | 'later'
   >
   readonly close: () => Promise<void>
 }
@@ -120,6 +120,9 @@ export const everywhere = { ...composed, 'one server on Postgres': oneServer('po
 /** A message whose answer fails. */
 export const FAILS = 'The model fails here.'
 
+/** A message with these words is answered with them before the call it asks for. */
+export const FIRST_SAYS = 'Let me see to it.'
+
 const asks = /^CALL (\S+) (.*)$/su
 
 /**
@@ -149,7 +152,8 @@ export function obedient({ view, tools }: ModelRequest) {
       : reply('Noted.')
   const [, tool = '', input = ''] = asked
   const given = JSON.parse(input.replace(/\.$/u, '')) as unknown
-  return has(tool)
+  const call = has(tool)
     ? callTool(crypto.randomUUID(), tool, given)
     : callTool(crypto.randomUUID(), 'use_wica_tool', { tool, input: given })
+  return said.includes(FIRST_SAYS) ? [...reply(FIRST_SAYS), ...call] : call
 }

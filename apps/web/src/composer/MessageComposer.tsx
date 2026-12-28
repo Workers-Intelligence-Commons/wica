@@ -2,12 +2,13 @@
 // the edit of an earlier message, with the model and the reasoning level of that message.
 
 import type {
+  AnsweringModelView,
   ModelProviderView,
   ModelsView,
   ReasoningLevel,
 } from '@workers-intelligence-commons/wica-client'
 import type { Resource } from '@workers-intelligence-commons/wica-react'
-import { Composer, TextInput } from '@workers-intelligence-commons/components'
+import { Composer, TextInput, Tip } from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
 import { Choice, Empty } from '../ui/kit.tsx'
@@ -46,6 +47,7 @@ import {
   levelsOf,
   modelOf,
   modelOptions,
+  saidWords,
   UNAVAILABLE,
 } from './choice.ts'
 import {
@@ -111,6 +113,11 @@ export const sentChoice = (choice: Choice) => ({
 export function MessageComposer(props: {
   readonly models: Resource<ModelsView>
   readonly choice: ChoiceState
+  /**
+   * What answers, for someone who may not choose it (ADR 0082): the composer says it, and offers no
+   * choice. `null` where nobody can tell; absent, the person chooses.
+   */
+  readonly answersWith?: AnsweringModelView | null | undefined
   readonly onSend: (text: string) => Promise<void>
   readonly running?: boolean
   readonly onStop?: () => void
@@ -319,7 +326,13 @@ export function MessageComposer(props: {
           setTimeout(() => shared.current?.meet())
         }}
         tools={
-          props.noModel === true ? undefined : <ModelChoice models={models} choice={props.choice} />
+          props.answersWith === undefined ? (
+            props.noModel === true ? undefined : (
+              <ModelChoice models={models} choice={props.choice} />
+            )
+          ) : props.answersWith === null ? undefined : (
+            <ModelSaid model={props.answersWith} />
+          )
         }
       />
     </WebView>
@@ -361,6 +374,27 @@ export function ModelChoice(props: {
     >
       {(close) => <ModelMenus models={props.models} choice={props.choice} onPicked={close} />}
     </Popover>
+  )
+}
+
+/**
+ * The model that answers and its thinking level, in the words of the button, for someone who does
+ * not choose them.
+ */
+export function ModelSaid({ model }: { readonly model: AnsweringModelView }) {
+  const words = saidWords(model)
+  return (
+    <WebView
+      {...explains('model-said')}
+      role="note"
+      tabIndex={0}
+      aria-label={words.label}
+      style={classes('wica-model-said wic-tipped wic-tip-up wic-focus')}
+    >
+      <ProviderLogo provider={model.provider} />
+      <WebText style={classes('wica-model-button-words')}>{words.text}</WebText>
+      <Tip>{words.label}</Tip>
+    </WebView>
   )
 }
 

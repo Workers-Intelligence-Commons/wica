@@ -121,6 +121,10 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect(await instructions()).toBe('You keep the diary.')
         expect((await decide(ada, request?.callId)).status).toBeLessThan(300)
         expect(await instructions()).toBe(ORDER)
+        // Ada pays, so they do not choose what answers them.
+        const costly = { text: '@Vie-perso hello.', model: 'test/tools' }
+        const chosen = await as(headers, 'POST', `/api/conversations/${room}/messages`, costly)
+        expect(chosen.status).toBe(403)
       })
 
     for (const [who, comes] of Object.entries(cases))

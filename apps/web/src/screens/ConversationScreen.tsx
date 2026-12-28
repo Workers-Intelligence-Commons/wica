@@ -135,12 +135,16 @@ export function ConversationScreen(props: {
   return info.agent === null ? (
     <WithoutAgent info={info} />
   ) : (
-    <WithAgent info={info} above={props.above} />
+    <WithAgent info={info} above={props.above} reread={found.reload} />
   )
 }
 
 /** A Wicamarade's room, under its name as the person's list keeps it. */
-function WithAgent(props: { readonly info: ConversationView; readonly above?: ReactNode }) {
+function WithAgent(props: {
+  readonly info: ConversationView
+  readonly above?: ReactNode
+  readonly reread: () => Promise<unknown>
+}) {
   const { info } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -275,6 +279,7 @@ function WithAgent(props: { readonly info: ConversationView; readonly above?: Re
         {...(manages ? { onRestart: () => setStopped(false) } : {})}
         placeholder={`Write to ${name}`}
         above={props.above}
+        reread={props.reread}
         {...(reads === null
           ? theirs(standing, name, false)
           : {

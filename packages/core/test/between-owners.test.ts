@@ -9,6 +9,7 @@ import { arrive } from './fixtures/signed-in.ts'
 import {
   type Answer,
   everywhere,
+  FIRST_SAYS,
   obedient,
   type Person,
   type World,
@@ -339,6 +340,7 @@ for (const [composition, compose] of Object.entries(everywhere))
               const channel = await channelOf([t.agent, bobs])
               await says('ada', `@Gardener ${note('own/ran.md')}`, channel)
               for (const person of ['ada', 'bob', 'ada'] as const) {
+                t.apart?.later(16_000)
                 await t.apart?.alarm(person)
                 await t.settle()
               }
@@ -357,5 +359,93 @@ for (const [composition, compose] of Object.entries(everywhere))
               ])
             },
           )
+
+      test('the channel says why nobody answers once the access ends while a message waits', async () => {
+        const channel = await channelOf([t.agent, bobs])
+        await does('bob', 'PATCH', `/api/agents/${bobs}`, { stopped: true })
+        await says('ada', '@Gardener are you there?', channel)
+        expect(await read(channel)).not.toContain('does not answer this message')
+        await unshare()
+        await t.settle()
+        await does('bob', 'PATCH', `/api/agents/${bobs}`, { stopped: false })
+        await t.settle()
+        expect((await read(channel)).split('does not answer this message')).toHaveLength(2)
+      })
+
+      if (composition.includes('apart')) {
+        /** Rings each alarm at its moment for `hours`, and says how many times one rang. */
+        const passes = async (hours: number) => {
+          const apart = t.apart!
+          let rung = 0
+          for (let ms = 0; ms < hours * 3_600_000; ms += 5_000) {
+            apart.later(5_000)
+            for (const person of ['ada', 'bob'] as const) {
+              const at = apart.lastAlarm.get(person)
+              if (at == null || at.getTime() > Date.now() + elapsed + ms + 5_000) continue
+              rung++
+              await apart.alarm(person)
+              await t.settle()
+            }
+          }
+          elapsed += hours * 3_600_000
+          return rung
+        }
+        let elapsed = 0
+        beforeEach(() => void (elapsed = 0))
+
+        for (const step of ['hand', 'say'])
+          test(`a place that never answers to ${step} is asked less and less, then no more, and it is said`, async () => {
+            const channel = await channelOf([t.agent, bobs])
+            let asked = 0
+            t.apart?.failing((path) => {
+              if (!path.endsWith(`/${step}`)) return undefined
+              asked++
+              return 'lost'
+            })
+            await says('ada', `@Gardener ${note('own/ran.md')}`, channel)
+            expect(asked).toBe(1)
+            await passes(2)
+            expect(asked).toBeGreaterThan(4)
+            expect(asked).toBeLessThan(12)
+            const seen = asked
+            await passes(3)
+            expect(asked).toBe(seen)
+            t.apart?.failing(() => undefined)
+            const told =
+              step === 'hand' ? await read(channel) : await read(`${channel}:${bobs}`, 'bob')
+            expect(told.split('could not be reached for an hour')).toHaveLength(2)
+          })
+
+        test('what an agent said before it asks for leave is not taken for its reply', async () => {
+          const channel = await channelOf([t.agent, bobs])
+          await says('ada', `@Gardener ${FIRST_SAYS} ${note('own/general.md')}`, channel)
+          expect(await waiting()).toHaveLength(1)
+          const before = await read(channel)
+          for (let i = 0; i < 4; i++) {
+            t.apart?.later(16_000)
+            await t.apart?.alarm('bob')
+            await t.settle()
+          }
+          expect(await read(channel)).toBe(before)
+          expect(before.split(FIRST_SAYS)).toHaveLength(2)
+        })
+
+        test('the end of an access that is lost on its way is sent again, unless it is given back', async () => {
+          const channel = await channelOf([t.agent, bobs])
+          const members = () => there(channel)
+          for (const isGone of [false, true]) {
+            t.apart?.failing((path) => (path.endsWith('/leave') ? 'lost' : undefined))
+            await unshare()
+            await t.settle()
+            expect(await members()).toContain(bobs)
+            t.apart?.failing(() => undefined)
+            if (!isGone) await share()
+            t.apart?.later(16_000)
+            await t.apart?.alarm('bob')
+            await t.settle()
+            expect(((await members()) as string[]).includes(bobs)).toBe(!isGone)
+          }
+        })
+      }
     })
   })

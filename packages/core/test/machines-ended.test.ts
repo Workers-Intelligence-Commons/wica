@@ -119,6 +119,14 @@ async function scene(on: 'sqlite' | 'postgres', owner = 'ada') {
 }
 const taken = () => does('take_access', withBob())
 
+const trashed = () => does('trash_conversation', { conversation: t.agent })
+const erased = async () =>
+  expect(await t.wica.agents.erase('ada', t.agent)).toMatchObject({ ok: true })
+const kept = async () => {
+  const tasks = await t.ports.machines.startedTasks()
+  return tasks.ok ? tasks.value.length : null
+}
+
 for (const on of ['sqlite', 'postgres'] as const)
   describe(`on ${on}`, () => {
     test('what someone had it run ends when they may no longer talk to it, and nothing else', async () => {
@@ -188,5 +196,63 @@ for (const on of ['sqlite', 'postgres'] as const)
       it.attach('ada')
       expect(await ticked(6)).toBeNull()
       await until([], it)
+    })
+
+    describe('a Wicamarade put away', () => {
+      test('in the trash has its programs stopped, which restoring it does not start again', async () => {
+        const it = await scene(on)
+        await calls('ada', 'machines__start_process', 'hers')
+        await until(['hers'], it)
+        await calls('ada', 'machines__run_command', 'her command', { background: true })
+        await until(['her command', 'hers'], it)
+        await trashed()
+        await until([], it)
+        await t.settle()
+        expect(await t.wica.agents.restore('ada', t.agent)).toMatchObject({ ok: true })
+        await t.settle()
+        expect(it.running()).toEqual([])
+      })
+
+      test('while its machine is away has them stopped once the machine is back, even restored', async () => {
+        const it = await scene(on)
+        await calls('ada', 'machines__start_process', 'hers')
+        await until(['hers'], it)
+        it.leaves()
+        await trashed()
+        await t.settle()
+        await t.wica.agents.restore('ada', t.agent)
+        await t.settle()
+        it.attach('ada')
+        t.later(6)
+        await t.wica.agents.tick()
+        await until([], it)
+      })
+
+      test('for good loses no program that is not stopped yet, whoever is erased with it', async () => {
+        for (const all of [false, true]) {
+          const it = await scene(on, 'dora')
+          await calls('ada', 'machines__start_process', 'hers')
+          await until(['hers'], it)
+          it.leaves()
+          if (all) {
+            expect(await t.wica.agents.eraseOwner('ada')).toMatchObject({ ok: true })
+            await t.ports.auth.people.erase('ada')
+          } else {
+            await trashed()
+            await erased()
+          }
+          await t.settle()
+          expect(await kept()).toBe(1)
+          t.later(6)
+          await t.wica.agents.tick()
+          expect(it.running()).toEqual(['hers'])
+          it.attach('dora')
+          t.later(6)
+          await t.wica.agents.tick()
+          await until([], it)
+          expect(await kept()).toBe(0)
+          if (!all) await t.close()
+        }
+      })
     })
   })

@@ -185,16 +185,18 @@ export function machineCalls(
           : null
       const current = taskId === null ? null : await store.machine(id)
       if (taskId !== null && current?.ok && current.value?.bootId) {
-        // The process runs whether or not this record is written; a failure here only loses which
-        // conversation it belongs to.
-        await store.recordTask({
+        // The process runs whether or not this record is written. One whose conversation was erased
+        // meanwhile is kept under none, and so stops.
+        const task = {
           machineId: id,
           taskId,
           conversationId: call.conversationId,
           askedBy: call.askedBy,
           bootId: current.value.bootId,
           createdAt: now(),
-        })
+        }
+        const recorded = await store.recordTask(task)
+        if (!recorded.ok) await store.recordTask({ ...task, conversationId: null })
         deps.started?.()
       }
       return ok(result.value)

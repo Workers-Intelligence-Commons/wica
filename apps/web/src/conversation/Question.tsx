@@ -139,7 +139,7 @@ export function Approval(props: {
   return (
     <Sheet
       from={props.from ?? 'May it go on?'}
-      question={toolAsk(props.tool)}
+      question={toolAsk(props.tool, props.input)}
       onSubmit={submitted(
         () =>
           void busy.run('why', () =>

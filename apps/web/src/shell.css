@@ -156,6 +156,14 @@
   padding-bottom: var(--space-1);
   text-align: left;
 }
+/* The model that answers, where the person does not choose it: the button's words, not pressable. */
+#root .wica-model-said {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) 0;
+}
 #root .wica-model-button-words {
   min-width: 0;
   font-family: var(--font-gothic);

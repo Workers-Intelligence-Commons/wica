@@ -86,6 +86,12 @@ for (const [composition, compose] of Object.entries(everywhere))
     const calls = (person: Person, tool: string, input: unknown, id = t.agent) =>
       says(person, `CALL ${tool} ${JSON.stringify(input)}`, id)
 
+    const details = (person: Person) => does(person, 'GET', `/api/conversations/${t.agent}`)
+    const writes = (person: Person, more: object) =>
+      as(person, 'POST', `/api/conversations/${t.agent}/messages`, { text: 'Hello.', ...more })
+
+    const usual = async () => (await details('ada')).model
+
     const newAgent = async (name: string) =>
       (await does('ada', 'POST', '/api/agents', { name })).id as string
     /** Ada's question without an agent, which holds `text`. */
@@ -664,6 +670,46 @@ return { wake: true, prompt: 'It said: ' + said }`
         const after = await read()
         await t.later(20)
         expect(await read()).toBe(after)
+      })
+    })
+
+    describe('the model that answers, which costs its owner', () => {
+      test('is refused to who may only use it, who reads which one answers', async () => {
+        await share('use')
+        const before = await usual()
+        for (const chosen of [{ model: 'test/tools' }, { reasoning: 'high' }]) {
+          const { status, body } = await writes('bob', chosen)
+          expect([status, body.error]).toEqual([403, 'Forbidden'])
+          expect(String(body.reason)).toContain('Only those who manage it choose its model')
+        }
+        await does('bob', 'POST', `/api/conversations/${t.agent}/messages`, { text: 'Mine.' })
+        await t.settle()
+        const { items } = await does('bob', 'GET', `/api/conversations/${t.agent}/messages`)
+        const mine = (items as { id: string; kind: string }[]).findLast(
+          ({ kind }) => kind === 'message',
+        )
+        const again = { itemId: mine?.id, model: 'test/tools' }
+        const rewritten = await as('bob', 'POST', `/api/conversations/${t.agent}/rewrite`, again)
+        expect(rewritten.status).toBe(403)
+        await t.settle()
+        expect(await usual()).toBe(before)
+        expect(Object.keys((await details('bob')).answersWith as object)).toContain('name')
+        expect(await details('ada')).not.toHaveProperty('answersWith')
+      })
+
+      test('is chosen by who manages it, unless they no longer do once it is read', async () => {
+        await share('manage')
+        expect(await details('bob')).not.toHaveProperty('answersWith')
+        expect((await writes('bob', { model: 'test/tools' })).status).toBeLessThan(300)
+        await t.settle()
+        expect(await usual()).toBe('test/tools')
+        await does('ada', 'PATCH', `/api/agents/${t.agent}`, { stopped: true })
+        expect((await writes('bob', { model: 'test/questions' })).status).toBeLessThan(300)
+        await share('use')
+        await does('ada', 'PATCH', `/api/agents/${t.agent}`, { stopped: false })
+        await t.settle()
+        expect(await read()).toContain('Hello.')
+        expect(await usual()).toBe('test/tools')
       })
     })
   })

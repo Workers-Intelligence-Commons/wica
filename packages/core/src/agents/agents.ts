@@ -185,6 +185,13 @@ export type AgentsDeps = {
   /** The services of Wica as each agent's tools (ADR 0056); absent, agents reach none. */
   readonly services?: AgentServices
   /**
+   * Has what the conversations left running on machines stop, for good, as they are put away (ADR
+   * 0082); once it succeeded, erasing them forgets none of it. Absent, there is no machine.
+   */
+  readonly leavePrograms?: (
+    conversationIds: readonly string[],
+  ) => Promise<Result<void, { readonly _tag: string }>>
+  /**
    * The files kept with the conversations (ADR 0072), which go where their conversation goes;
    * absent, the journals hold what calls return.
    */
@@ -297,9 +304,6 @@ const TRASH_MS = TRASH_DAYS * DAY_MS
 
 /** How long timers that wait go unlooked at: a person may be allowed to talk again at any moment. */
 const WAITING_AGAIN_MS = 60_000
-
-/** When what is under way between two places is looked at again, in case a stop cut it. */
-const CUT_AGAIN_MS = 15_000
 /** Conversations one tick erases from the trash at most; the next tick goes on. */
 const PURGE_BATCH = 50
 
@@ -483,11 +487,19 @@ export function createAgents(deps: AgentsDeps): Agents & {
     rewrite: (agent, rewrite) => rewriteJournal(agent, rewrite),
     begin: (agent) => beginConversation(agent),
     replied: (agent) => channels.replied(agent),
+    dropped: (agent, wake) => channels.dropped(agent, wake),
     model: assembled.model,
     notifier,
     ...(deps.scheduled ? { scheduled: deps.scheduled } : {}),
     mayWork: (agentId) => mayWake(agentId),
     mayAsk: (agentId, askers) => mayAsk(agentId, askers),
+    async mayManage(agentId, people) {
+      const found = await store.conversation(agentId)
+      if (!found.ok) return found
+      return found.value === null
+        ? ok(false)
+        : mayTalkTo(people, found.value, 'conversation.manage')
+    },
     quotas: deps.quotas,
     streamOf: deps.streamOf,
     now: deps.now,
@@ -1095,6 +1107,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
         const erased = await deps.log.erase(deps.streamOf(id))
         if (!erased.ok) return fail({ _tag: 'StorageUnavailable', cause: erased.failure.cause })
       }
+    const programs = await deps.leavePrograms?.(tree.value.map(({ id }) => id))
+    if (programs && !programs.ok)
+      return fail({ _tag: 'StorageUnavailable', cause: programs.failure })
     const files = await deps.files?.forget(tree.value.map(({ id }) => id))
     if (files && !files.ok) return files
     const shelves = await deps.shelf?.forget(tree.value.map(({ id }) => id))
@@ -1132,17 +1147,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return ok(undefined)
   }
 
-  /** Whether each of the people may talk to the room, which the one authorization decides. */
+  /** Whether each of the people may talk to the room, or do more, as the authorization decides. */
   async function mayTalkTo(
     people: readonly string[],
     room: Conversation,
+    action: 'conversation.talk' | 'conversation.manage' = 'conversation.talk',
   ): Promise<Result<boolean, AgentFailure>> {
     for (const person of people) {
-      const may = await deps.authorization.may(
-        asPerson(person),
-        'conversation.talk',
-        conversationResource(room),
-      )
+      const may = await deps.authorization.may(asPerson(person), action, conversationResource(room))
       if (!may.ok) return fail({ _tag: 'StorageUnavailable', cause: may.failure.cause })
       if (!may.value) return ok(false)
     }
@@ -1285,20 +1297,33 @@ export function createAgents(deps: AgentsDeps): Agents & {
     background(held.then(() => notifier.settle(owner)))
   }
 
+  /** Has what the conversations left running on machines stop, which restoring them starts no more. */
+  function leavePrograms(put: readonly Conversation[]) {
+    background(
+      deps.leavePrograms?.(put.map(({ id }) => id)).then(() => undefined) ?? Promise.resolve(),
+    )
+  }
+
   /** Goes on with what waited while the conversation was held, and with the runs of its checks. */
   function resumeWork(conversationId: string) {
     background(runner.drain(conversationId))
     if (checks) background(checks.resume(conversationId))
   }
 
-  /** Puts the conversation in the trash, and stops its work and that of its seats. */
+  /**
+   * Puts the conversation in the trash, and stops its work and that of its seats, what they left
+   * running on machines included.
+   */
   async function putInTrash(id: string): Promise<Result<Conversation, AgentFailure>> {
     const trashed = await store.trash(id, deps.now())
     if (!trashed.ok) return trashed
     const tree = await withSeats(trashed.value)
-    if (tree.ok) for (const c of tree.value) stopWork(c, { kind: 'person' })
+    if (tree.ok) {
+      for (const c of tree.value) stopWork(c, { kind: 'person' })
+      leavePrograms(tree.value)
+    }
     if (trashed.value.agent === 'channel')
-      background(orderAway(id, { kind: 'stop', by: { kind: 'person' } }))
+      background(orderAway(id, { kind: 'stop', by: { kind: 'person' }, putAway: true }))
     return trashed
   }
 
@@ -1419,7 +1444,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const owner = (await elsewhere?.ownerOf(id)) ?? ok(null)
       if (!owner.ok || owner.value === null) continue
       const may = await mayTalkTo([owner.value], agent)
-      if (may.ok && !may.value) await leaveAway(id, agent.id)
+      if (!may.ok || may.value) continue
+      const seat = await store.conversation(seatId(id, agent.id))
+      if (seat.ok && seat.value !== null) await channels.leaveFrom(seat.value)
     }
   }
 
@@ -1598,6 +1625,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       switch (order.kind) {
         case 'stop':
           stopWork(seat.value, order.by)
+          if (order.putAway) leavePrograms([seat.value])
           return ok(undefined)
         case 'resume':
           resumeWork(id)
@@ -1617,6 +1645,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         ? channels.sayAs(channel.value, said)
         : fail({ _tag: 'Forbidden', conversationId: channelId })
     },
+    unanswered: channels.unanswered,
     async leave(channelId, agentId) {
       const channel = await store.conversation(channelId)
       if (!channel.ok) return channel
@@ -1740,7 +1769,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const changed = await store.updateConversation(agentId, { stopped })
       if (changed.ok) {
         if (stopped) stopWork(agent.value, by)
-        else resumeWork(agentId)
+        else {
+          resumeWork(agentId)
+          // What waited for it in the channels goes on too.
+          const seats = await store.seatsOf(agentId)
+          if (seats.ok) for (const { id } of seats.value) background(runner.drain(id))
+        }
       }
       return changed
     },
@@ -2645,7 +2679,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const queued = await store.agentsWithQueue()
       if (!queued.ok) return queued
       for (const agentId of queued.value) background(runner.drain(agentId))
-      const cut = elsewhere ? await channels.takeUp(elsewhere.person) : ok(false)
+      const cut = elsewhere ? await channels.takeUp(elsewhere.person) : ok(null)
       if (!cut.ok) return cut
       const trashDue = await emptyTrash()
       if (!trashDue.ok) return trashDue
@@ -2659,9 +2693,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const notificationDue = await notifier.nextAt()
       if (!notificationDue.ok) return notificationDue
       const waits = waiting.size + looked.value.size > 0
-      const wait = cut.value ? CUT_AGAIN_MS : waits ? WAITING_AGAIN_MS : null
-      const again = wait === null ? null : new Date(deps.now().getTime() + wait)
-      const due = [timerDue, checkDue, trashDue, shelfDue, notificationDue]
+      const again = waits ? new Date(deps.now().getTime() + WAITING_AGAIN_MS) : null
+      const due = [cut, timerDue, checkDue, trashDue, shelfDue, notificationDue]
       return ok(due.reduce<Date | null>((first, it) => earlier(first, it.value), again))
     },
   }

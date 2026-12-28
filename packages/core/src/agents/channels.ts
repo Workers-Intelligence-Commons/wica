@@ -28,6 +28,7 @@ import {
   type HeldMessage,
   type Place,
   type SeatRewrite,
+  type Tries,
   type Wake,
   type Someone,
 } from './port.ts'
@@ -35,15 +36,17 @@ import {
   type Elsewhere,
   isPassing,
   type Joining,
+  isDue,
   OWED_MS,
   type SaidByAgent,
   type SeatDoing,
   type SeatState,
+  triedAgain,
 } from './elsewhere.ts'
 import { waitingCalls } from './answer.ts'
 import { GENERAL_NOTE_HEAD } from './rewrite.ts'
 import { choseSilence, turnStart } from './silence.ts'
-import { askedAtEnd, askersOf, cutsTurn, isUnderWay } from './asked.ts'
+import { askedAtEnd, askersOf, cutsTurn, isUnderWay, waitsForCall } from './asked.ts'
 import { isSent, mayEdit, WAKE_META, wakeSourceOf } from './wakes.ts'
 
 /** How many replies agents give one another in a channel before the person must let them go on. */
@@ -52,6 +55,10 @@ export const REPLY_LIMIT = 10
 export { seatId }
 
 export type ChannelPlace = Extract<Place, { kind: 'channel' }>
+type SeatPlace = Extract<Place, { kind: 'seat' }>
+
+/** When what is under way here, or could not be read, is looked at again. */
+const LOOK_SOON_MS = 15_000
 
 /** The channel's place, or `null` for any other conversation. */
 export const channelPlace = (conversation: Pick<Conversation, 'place'>): ChannelPlace | null =>
@@ -263,17 +270,24 @@ export function createChannels(deps: ChannelsDeps) {
     }
   }
 
-  /** Keeps that `handing` was handed on, but to the agents of `missed`. */
+  /**
+   * Keeps that `handing` was handed on, but to the agents of `missed`, which are tried again later,
+   * and later each time. The channel says it once Wica gives up.
+   */
   async function handed(channel: Conversation, handing: Handing, missed: readonly string[]) {
     if (elsewhere === undefined) return
+    const tries = missed.length === 0 ? null : triedAgain(handing.tries, deps.now())
+    if (tries === null)
+      for (const agentId of missed) await post(channel, await unreached(handing, agentId))
     const left: readonly Handing[] =
-      missed.length === 0
+      tries === null
         ? []
         : [
             handing.kind === 'welcome'
-              ? handing
+              ? { ...handing, tries }
               : {
                   ...handing,
+                  tries,
                   wake: handing.wake.filter((id) => missed.includes(id)),
                   told: handing.told.filter((id) => missed.includes(id)),
                 },
@@ -282,7 +296,7 @@ export function createChannels(deps: ChannelsDeps) {
       const next = (all ?? []).flatMap((it) => (it.id === handing.id ? left : [it]))
       return next.length === 0 ? place : { ...place, handing: next }
     })
-    if (missed.length > 0) deps.scheduled?.()
+    if (tries !== null) deps.scheduled?.()
   }
 
   /** Hands a message of the channel on, and keeps what no place took. */
@@ -312,7 +326,7 @@ export function createChannels(deps: ChannelsDeps) {
     )
   }
 
-  /** Writes `item` at the end of the channel's journal once, whatever was written meanwhile. */
+  /** Writes `item` at the end of the journal of the channel, or of a seat, once, whatever was written meanwhile. */
   async function post(channel: Conversation, item: Item): Promise<Result<void, AgentFailure>> {
     const target = currentJournal(channel)
     for (let tries = 0; tries < 5; tries++) {
@@ -416,7 +430,10 @@ export function createChannels(deps: ChannelsDeps) {
   async function owing(seat: Conversation, wake: Wake): Promise<Result<void, AgentFailure>> {
     if (elsewhere === undefined || seat.place?.kind !== 'seat' || wake.input.type === 'context')
       return ok(undefined)
-    const place = { ...seat.place, owes: deps.now().toISOString() }
+    // The channel can be reached again, so what it did not take before goes first.
+    if (seat.place.tries !== undefined) await sayReply(seat)
+    const { tries: _tries, ...now } = seat.place
+    const place = { ...now, owes: deps.now().toISOString() }
     const kept = await store.updateConversation(seat.id, { place })
     deps.scheduled?.()
     return kept.ok ? ok(undefined) : kept
@@ -453,7 +470,8 @@ export function createChannels(deps: ChannelsDeps) {
         .filter((member) => member !== agentId)
         .map(place.between ? nameOf : callOf),
       whose: owner === channel.owner ? '' : await deps.personName(channel.owner),
-      past: pastOf(items.value, nameOf),
+      // What was said since is handed to it as any message.
+      past: pastOf(items.value.slice(0, at), nameOf),
       key: `joined:${id}:${at ?? items.value.length}`,
     }
     return reader.value.here || elsewhere === undefined
@@ -627,7 +645,10 @@ export function createChannels(deps: ChannelsDeps) {
           }
       const whole = rewrite === undefined ? wake : { ...wake, rewrite }
       const taken = await handTo(channel, agentId, reader.value, whole)
-      if (!taken.ok && isPassing(taken.failure)) missed.push(agentId)
+      if (taken.ok) continue
+      if (isPassing(taken.failure)) missed.push(agentId)
+      // Its owner took the access back since it was asked about, just above.
+      else if (woken) await post(channel, notForThem(message, agentId, seat.title, false))
     }
     return missed
   }
@@ -638,8 +659,36 @@ export function createChannels(deps: ChannelsDeps) {
    */
   function notForThem(message: Item, agentId: string, name: string, several: boolean): Item {
     const text = `${name} does not answer this message: its owner has not let ${several ? 'everyone who asks for this' : 'whoever wrote it'} talk to it. They can share it from its settings.`
+    return told(`unanswered:${message.id}:${agentId}`, text)
+  }
+
+  /** What the channel says of an agent whose place did not answer for as long as Wica tried. */
+  async function unreached(handing: Handing, agentId: string): Promise<Item> {
+    const known = await deps.look(agentId)
+    const owner = known.ok ? null : await elsewhere?.ownerOf(agentId)
+    const whose = owner?.ok && owner.value !== null ? await deps.personName(owner.value) : null
+    const name =
+      known.ok && known.value !== null
+        ? known.value.title
+        : `A Wicamarade of ${whose ?? 'someone else'}`
+    const tried = `${name} could not be reached for an hour`
+    if (handing.kind === 'welcome')
+      return told(
+        `unreached:${agentId}:${handing.at}`,
+        `${tried}, so it does not know yet that it is in this channel. Write to it with an @ before its name to try again.`,
+      )
+    return told(
+      `unreached:${handing.id}:${agentId}${handing.again ? ':again' : ''}`,
+      handing.wake.includes(agentId)
+        ? `${tried}, so it does not answer this message. Write to it again to try once more.`
+        : `${tried}, so it has not read this message.`,
+    )
+  }
+
+  /** What Wica itself says in a channel. */
+  function told(id: string, text: string): Item {
     return {
-      id: `unanswered:${message.id}:${agentId}`,
+      id,
       at: deps.now().toISOString(),
       kind: 'context',
       role: 'user',
@@ -845,15 +894,26 @@ export function createChannels(deps: ChannelsDeps) {
     return done.ok ? ok(undefined) : done
   }
 
-  /** Hands on what a stop left in the channel; whether something is still left. */
-  async function goThrough(channel: Conversation): Promise<boolean> {
+  /** The first of these moments that is to come; one that came already is for a little later. */
+  function firstOf(moments: readonly (string | undefined)[]): Date | null {
+    if (moments.length === 0) return null
+    const soon = soonAgain().getTime()
+    const now = deps.now().getTime()
+    const times = moments.map((at) => (at === undefined ? soon : Date.parse(at)))
+    return new Date(Math.min(...times.map((time) => (time > now ? time : soon))))
+  }
+  const soonAgain = () => new Date(deps.now().getTime() + LOOK_SOON_MS)
+
+  /** Hands on what a stop or a failure left in the channel; when to look at it again, if at all. */
+  async function goThrough(channel: Conversation): Promise<Date | null> {
     // This process is at it: what it could not hand is kept as it ends.
-    if (handingNow.has(channel.id)) return true
+    if (handingNow.has(channel.id)) return soonAgain()
     const place = channelPlace(channel)
-    if (place?.handing === undefined || channel.deletedAt !== null) return false
+    if (place?.handing === undefined || channel.deletedAt !== null) return null
+    const handing = place.handing.filter((it) => isDue(it.tries, deps.now()))
+    if (handing.length === 0) return firstOf(place.handing.map(({ tries }) => tries?.at))
     const items = await read(currentJournal(channel))
-    if (!items.ok) return true
-    const { handing } = place
+    if (!items.ok) return soonAgain()
     await handingOf(channel, async () => {
       for (const it of handing) {
         if (it.kind === 'welcome') {
@@ -868,7 +928,9 @@ export function createChannels(deps: ChannelsDeps) {
       }
     })
     const now = await store.conversation(channel.id)
-    return !now.ok || channelPlace(now.value ?? channel)?.handing !== undefined
+    if (!now.ok) return soonAgain()
+    const left = channelPlace(now.value ?? channel)?.handing ?? []
+    return firstOf(left.map(({ tries }) => tries?.at))
   }
 
   /** Keeps that the seat owes nothing, unless something else waits in its queue. */
@@ -876,28 +938,137 @@ export function createChannels(deps: ChannelsDeps) {
     if (seat.place?.kind !== 'seat' || elsewhere === undefined) return
     const queue = await store.queued(seat.id)
     if (!queue.ok || queue.value.length > 0) return
-    const { kind, channel, agent } = seat.place
-    await store.updateConversation(seat.id, { place: { kind, channel, agent } })
+    await keepSeat(seat.id, ({ owes: _owes, tries: _tries, ...place }) => place)
   }
 
-  /** Posts the reply a stop kept from the channel; whether it is still to look at. */
-  async function payOff(seat: Conversation): Promise<boolean> {
-    if (seat.place?.kind !== 'seat' || seat.place.owes === undefined) return false
+  /** Changes where the seat stands, from what is kept now. */
+  async function keepSeat(id: string, alter: (place: SeatPlace) => SeatPlace) {
+    const seat = await store.conversation(id)
+    if (!seat.ok || seat.value?.place?.kind !== 'seat') return
+    await store.updateConversation(id, { place: alter(seat.value.place) })
+  }
+
+  /** Posts the reply a stop or a failure kept from the channel; when to look again, if at all. */
+  async function payOff(seat: Conversation): Promise<Date | null> {
+    if (seat.place?.kind !== 'seat' || seat.place.owes === undefined) return null
+    const { tries } = seat.place
+    if (tries !== undefined && !isDue(tries, deps.now())) return new Date(tries.at)
     const isRecent = deps.now().getTime() - Date.parse(seat.place.owes) < OWED_MS
+    const later = isRecent ? soonAgain() : null
     const queue = await store.queued(seat.id)
-    if (!queue.ok || queue.value.length > 0) return isRecent
+    if (!queue.ok || queue.value.length > 0) return later
     const items = await read(currentJournal(seat))
-    if (!items.ok) return true
-    if (isUnderWay(items.value, seat.owner)) return isRecent
+    if (!items.ok) return soonAgain()
+    if (isUnderWay(items.value, seat.owner) || waitsForCall(items.value)) return later
     // A reply someone stopped is not posted, as when nothing cuts this place.
     const end = items.value.findLast((item) => item.kind === 'text' || cutsTurn(item))
-    if (end !== undefined && !cutsTurn(end)) return !(await replied(seat)).ok
-    await settled(seat)
-    return false
+    if (end === undefined || cutsTurn(end)) {
+      await settled(seat)
+      return null
+    }
+    if ((await replied(seat)).ok) return null
+    const now = await store.conversation(seat.id)
+    const left = now.ok && now.value?.place?.kind === 'seat' ? now.value.place : seat.place
+    return left.owes === undefined ? null : firstOf([left.tries?.at])
   }
 
   /** Posts the reply a seat's agent just finished into its channel, once. */
   async function replied(seat: Conversation): Promise<Result<void, AgentFailure>> {
+    const done = await sayReply(seat)
+    if (elsewhere !== undefined && !done.ok && isPassing(done.failure)) await missedReply(seat)
+    return done
+  }
+
+  /**
+   * Keeps that the channel did not take the reply of the seat, to send it later. Once Wica gives up,
+   * nothing can be said in a channel that cannot be reached, so the agent learns it, and says again
+   * what matters if someone writes to it there.
+   */
+  async function missedReply(seat: Conversation): Promise<void> {
+    let isOver = false
+    await keepSeat(seat.id, (place) => {
+      const { owes, tries: before, ...rest } = place
+      const now = deps.now()
+      const tries = triedAgain(before, now)
+      isOver = tries === null
+      return tries === null ? rest : { ...rest, owes: owes ?? now.toISOString(), tries }
+    })
+    if (!isOver) return deps.scheduled?.()
+    const text =
+      'Your last answer did not reach the channel, which could not be reached for an hour: nobody there read it. If someone writes to you there again, give again what still matters of it.'
+    const at = deps.now().toISOString()
+    await post(seat, { ...told(`unreached:${at}`, text), defer: true } as Item)
+  }
+
+  /** Takes the agent of the seat out of its channel, which another place keeps. */
+  async function leaveFrom(
+    seat: Conversation,
+    before?: Tries,
+  ): Promise<Result<void, AgentFailure>> {
+    if (seat.place?.kind !== 'seat') return ok(undefined)
+    const { channel, agent } = seat.place
+    const keeper = await keeperOf(channel)
+    // A channel that is gone holds nobody.
+    const left = keeper.ok ? ((await keeper.value?.leave(channel, agent)) ?? ok(undefined)) : keeper
+    const isMissed = !left.ok && isPassing(left.failure)
+    const leaving = isMissed ? triedAgain(before, deps.now()) : null
+    await keepSeat(seat.id, ({ leaving: _leaving, ...place }) =>
+      leaving === null ? place : { ...place, leaving },
+    )
+    if (leaving !== null) deps.scheduled?.()
+    return isMissed ? left : ok(undefined)
+  }
+
+  /** Tells the channel again that the agent left it; when to look at it again, if at all. */
+  async function leaveAgain(seat: Conversation): Promise<Date | null> {
+    if (seat.place?.kind !== 'seat' || seat.place.leaving === undefined) return null
+    const { leaving, agent, channel } = seat.place
+    if (!isDue(leaving, deps.now())) return new Date(leaving.at)
+    const own = await store.conversation(agent)
+    const owner = await elsewhere?.ownerOf(channel)
+    if (!own.ok || !owner?.ok) return soonAgain()
+    // Its owner let whoever has the channel talk to it again since: it stays.
+    if (own.value !== null && owner.value !== null && (await deps.mayTalk(owner.value, own.value)))
+      await keepSeat(seat.id, ({ leaving: _leaving, ...place }) => place)
+    else await leaveFrom(seat, leaving)
+    const now = await store.conversation(seat.id)
+    if (!now.ok) return soonAgain()
+    return now.value?.place?.kind === 'seat' && now.value.place.leaving !== undefined
+      ? firstOf([now.value.place.leaving.at])
+      : null
+  }
+
+  /**
+   * Says in the channel, wherever it is kept, that the agent of the seat does not answer what waited
+   * in its queue, as whoever wrote it may not talk to it any more.
+   */
+  async function dropped(seat: Conversation, wake: Wake): Promise<void> {
+    const said = 'said' in wake.source ? wake.source.said : undefined
+    if (seat.place?.kind !== 'seat' || said === undefined) return
+    const { channel, agent } = seat.place
+    const keeper = await keeperOf(channel)
+    if (keeper.ok && keeper.value !== null) await keeper.value.unanswered(channel, said, agent)
+    else await unanswered(channel, said, agent)
+  }
+
+  /** Says in a channel kept here that the agent does not answer the message `said`. */
+  async function unanswered(
+    channelId: string,
+    said: string,
+    agentId: string,
+  ): Promise<Result<void, AgentFailure>> {
+    const channel = await store.conversation(channelId)
+    if (!channel.ok) return channel
+    if (channel.value === null || channelPlace(channel.value) === null) return ok(undefined)
+    const items = await read(currentJournal(channel.value))
+    if (!items.ok) return items
+    const message = items.value.find((item) => item.id === said)
+    if (message === undefined) return ok(undefined)
+    const known = (await names([agentId])).get(agentId)
+    return post(channel.value, notForThem(message, agentId, known ?? 'The Wicamarade', false))
+  }
+
+  async function sayReply(seat: Conversation): Promise<Result<void, AgentFailure>> {
     if (seat.place?.kind !== 'seat') return ok(undefined)
     const { channel: channelId, agent: agentId } = seat.place
     const channel = await store.conversation(channelId)
@@ -926,10 +1097,7 @@ export function createChannels(deps: ChannelsDeps) {
       keeper.value !== null
         ? await keeper.value.say(channelId, said)
         : await sayAs(channel.value as Conversation, said)
-    if (!done.ok && isPassing(done.failure)) {
-      if (elsewhere !== undefined) deps.scheduled?.()
-      return done
-    }
+    if (!done.ok && isPassing(done.failure)) return done
     await settled(seat)
     return ok(undefined)
   }
@@ -977,6 +1145,9 @@ export function createChannels(deps: ChannelsDeps) {
     sayAs,
     stateOf,
     replied,
+    leaveFrom,
+    dropped,
+    unanswered,
     keeperOf,
 
     /**
@@ -1006,20 +1177,27 @@ export function createChannels(deps: ChannelsDeps) {
       })
     },
 
-    /** Goes on with what a stop cut short between two places; whether something is left. */
-    async takeUp(personId: string): Promise<Result<boolean, AgentFailure>> {
-      let isLeft = false
+    /**
+     * Goes on with what a stop or a failure cut short between two places. Returns when to look
+     * again, or `null` when nothing is left.
+     */
+    async takeUp(personId: string): Promise<Result<Date | null, AgentFailure>> {
+      const moments: (Date | null)[] = []
       const all = await store.agentsOf(personId, 'channel')
       if (!all.ok) return all
-      for (const channel of all.value) if (await goThrough(channel)) isLeft = true
+      for (const channel of all.value) moments.push(await goThrough(channel))
       const seats = await store.agentsOf(personId, 'seat')
       if (!seats.ok) return seats
       for (const { id, place } of seats.value) {
-        if (place?.kind !== 'seat' || place.owes === undefined) continue
+        if (place?.kind !== 'seat') continue
+        if (place.owes === undefined && place.leaving === undefined) continue
         const seat = await store.conversation(id)
-        if (!seat.ok || (seat.value !== null && (await payOff(seat.value)))) isLeft = true
+        if (!seat.ok) moments.push(soonAgain())
+        else if (seat.value !== null)
+          moments.push(await leaveAgain(seat.value), await payOff(seat.value))
       }
-      return ok(isLeft)
+      const left = moments.filter((at) => at !== null).map((at) => at.getTime())
+      return ok(left.length === 0 ? null : new Date(Math.min(...left)))
     },
 
     /** Wakes the agents a held message would have woken, and starts the count again. */

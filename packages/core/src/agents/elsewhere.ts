@@ -5,7 +5,7 @@
 
 import type { Part, Trust } from '@workers-intelligence-commons/harness'
 import type { Result } from '../result.ts'
-import type { AgentFailure, Conversation, Stopper, Wake } from './port.ts'
+import type { AgentFailure, Conversation, Stopper, Tries, Wake } from './port.ts'
 
 /** What a seat needs to know of its channel. */
 export type ChannelNamed = Pick<Conversation, 'id' | 'owner' | 'title'> & {
@@ -49,7 +49,8 @@ export type SeatDoing = { readonly works: boolean; readonly asks: readonly strin
 
 /** What the owner of a channel has every seat there do. */
 export type SeatOrder =
-  | { readonly kind: 'stop'; readonly by: Stopper }
+  /** `putAway`: the channel went in the trash, so what the seat left running on machines stops too. */
+  | { readonly kind: 'stop'; readonly by: Stopper; readonly putAway?: true }
   | { readonly kind: 'resume' }
   | { readonly kind: 'erase' }
   | { readonly kind: 'branch'; readonly branch: number }
@@ -74,6 +75,8 @@ export type Neighbour = {
   order(seatId: string, order: SeatOrder): Promise<Result<void, AgentFailure>>
   /** Writes what an agent says into the channel, and hands it on. */
   say(channelId: string, said: SaidByAgent): Promise<Result<void, AgentFailure>>
+  /** Says in the channel that the agent does not answer the message, whose author lost the right. */
+  unanswered(channelId: string, said: string, agentId: string): Promise<Result<void, AgentFailure>>
   /** Takes the agent out of the channel. */
   leave(channelId: string, agentId: string): Promise<Result<void, AgentFailure>>
 }
@@ -102,3 +105,19 @@ export const OWED_MS = 60 * 60_000
 
 /** Whether sending again may work: the other place, or its storage, did not answer. */
 export const isPassing = (failure: AgentFailure) => failure._tag === 'StorageUnavailable'
+
+/** How long after a first failure another place is asked again; each next wait is twice as long. */
+const FIRST_WAIT_MS = 15_000
+/** How many failures in a row end it, a little more than an hour after the first. */
+const TRIES_MAX = 9
+
+/** When to ask again a place that failed once more, or `null` to give up. */
+export const triedAgain = (before: Tries | undefined, now: Date): Tries | null => {
+  const times = (before?.times ?? 0) + 1
+  if (times >= TRIES_MAX) return null
+  return { times, at: new Date(now.getTime() + FIRST_WAIT_MS * 2 ** (times - 1)).toISOString() }
+}
+
+/** Whether its moment came, for what a place did not take. */
+export const isDue = (tries: Tries | undefined, now: Date): boolean =>
+  tries === undefined || Date.parse(tries.at) <= now.getTime()

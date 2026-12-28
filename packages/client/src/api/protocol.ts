@@ -336,6 +336,12 @@ export type ConversationView = Arranged & {
   readonly model: string | null
   /** The thinking level that goes with `model` (ADR 0065); `null`, the provider chooses. */
   readonly reasoning: ReasoningLevel | null
+  /**
+   * What answers, for someone who does not choose the model because they do not manage the
+   * conversation (ADR 0082): `null` when Wica cannot tell, and in a channel, where each agent has
+   * its own. Absent for whoever chooses it.
+   */
+  readonly answersWith?: AnsweringModelView | null
   readonly stopped: boolean
   /** A channel's agents, by identifier, in the order they joined. */
   readonly members?: readonly string[]
@@ -492,6 +498,11 @@ export type ModelView = {
   /** The tokens it reads in one request. */
   readonly contextSize: number
   readonly access: ModelAccessLevel
+}
+
+/** The model that answers someone who does not choose it, with its thinking level. */
+export type AnsweringModelView = Pick<ModelView, 'id' | 'name' | 'provider' | 'reasoningLevels'> & {
+  readonly reasoning: ReasoningLevel | null
 }
 
 /**

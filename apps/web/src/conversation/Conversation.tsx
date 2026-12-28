@@ -162,6 +162,8 @@ export function Conversation(props: {
    * crab, and it may hold more than what is said.
    */
   readonly led?: Led
+  /** Reads `conversation` again, as its owner may have changed what answers in it. */
+  readonly reread?: () => Promise<unknown>
 }) {
   const id = props.conversation.id
   const client = useWicaClient()
@@ -189,7 +191,7 @@ export function Conversation(props: {
   const models = props.models.state === 'ready' ? props.models.value : null
   const keepModel = useAction(client.updateAgent)
   // In a Wicamarade's room, the model picked is the Wicamarade's from then on (ADR 0065).
-  const choice = useChoice(
+  const picked = useChoice(
     models,
     { model: props.conversation.model, reasoning: props.conversation.reasoning },
     props.conversation.agent === 'agent' && manages
@@ -197,6 +199,9 @@ export function Conversation(props: {
           void keepModel.run(id, { model, reasoning: reasoning ?? 'default' })
       : undefined,
   )
+  // Someone who does not manage it leaves the model to who does (ADR 0082).
+  const { answersWith } = props.conversation
+  const choice = answersWith === undefined ? picked : { ...picked, model: null, reasoning: null }
   /** The person's message being edited, by its item. */
   const [editing, setEditing] = useState<string | null>(null)
   /** The reply being asked again, by its item. */
@@ -230,6 +235,14 @@ export function Conversation(props: {
   useEffect(() => {
     if (!working) void readTheme(client)
   }, [working, client])
+  const reread = useRef(props.reread)
+  reread.current = props.reread
+  const isToldModel = answersWith !== undefined
+  const worked = useRef(working)
+  useEffect(() => {
+    if (worked.current && !working && isToldModel) void reread.current?.()
+    worked.current = working
+  }, [working, isToldModel])
   /** The messages Wica took that the conversation does not hold yet. */
   const [sent, setSent] = useState<readonly Sent[]>(() => sentOf(id))
   const unread = useMemo(
@@ -500,6 +513,7 @@ export function Conversation(props: {
           text={entry.text}
           models={props.models}
           initial={choice}
+          answersWith={answersWith}
           onCancel={() => stopEditing(entry.key)}
           onSend={async (text, chosen) => {
             const { model, reasoning } = sentChoice(chosen)
@@ -806,6 +820,7 @@ export function Conversation(props: {
           <MessageComposer
             models={props.models}
             choice={choice}
+            answersWith={answersWith}
             draft={id}
             noModel={props.crab === null ? props.called !== undefined : !manages}
             {...(byKey ? {} : { focus: 'keyboard' as const })}
@@ -878,6 +893,7 @@ function EditMessage(props: {
   readonly text: string
   readonly models: Resource<ModelsView>
   readonly initial: Choice
+  readonly answersWith: ConversationView['answersWith']
   readonly onCancel: () => void
   readonly onSend: (text: string, choice: Choice) => Promise<void>
 }) {
@@ -898,6 +914,7 @@ function EditMessage(props: {
         label="Edited message"
         models={props.models}
         choice={choice}
+        answersWith={props.answersWith}
         defaultValue={props.text}
         sendLabel="Send the edit"
         focus="always"

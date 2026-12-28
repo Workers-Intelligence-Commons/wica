@@ -183,6 +183,21 @@ export function askedForPage(
 export const isUnderWay = (items: readonly Item[], owner: string): boolean =>
   follow(items, owner).goesOn
 
+/**
+ * Whether the journal ends on calls nothing came of yet, such as one that waits for a permission:
+ * what the agent wrote before them is not its whole reply. A call in the background gave its receipt.
+ */
+export function waitsForCall(items: readonly Item[]): boolean {
+  const waiting = new Set<string>()
+  for (const item of items) {
+    if (cutsTurn(item)) waiting.clear()
+    else if (item.kind === 'tool_call') waiting.add(item.callId)
+    else if (item.kind === 'tool_result' || item.kind === 'tool_outcome')
+      waiting.delete(item.callId)
+  }
+  return waiting.size > 0
+}
+
 /** Who asks for what the agent does once `input`, which comes from `source`, joins its journal. */
 export function askedNext(
   items: readonly Item[],

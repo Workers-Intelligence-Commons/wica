@@ -88,6 +88,8 @@ export type RunnerDeps = {
   readonly begin?: (agent: Conversation) => Promise<Result<Conversation, { readonly _tag: string }>>
   /** Called once a turn of the conversation ended with nothing waiting, such as to hand its reply on. */
   readonly replied?: (agent: Conversation) => Promise<unknown>
+  /** Called once a message left the queue unread, as who wrote it may not talk to the agent now. */
+  readonly dropped?: (agent: Conversation, wake: Wake) => Promise<unknown>
   /**
    * The harness of an agent over `journal`, as the composition assembles it. `listener` hears its
    * calls to the model.
@@ -114,6 +116,14 @@ export type RunnerDeps = {
   readonly mayAsk?: (
     agentId: string,
     askers: readonly string[],
+  ) => Promise<Result<boolean, { readonly _tag: string }>>
+  /**
+   * Whether each of these people, none of them the owner, manages the agent, and so chooses its
+   * model with a message (ADR 0082). Without it, everyone does.
+   */
+  readonly mayManage?: (
+    agentId: string,
+    people: readonly string[],
   ) => Promise<Result<boolean, { readonly _tag: string }>>
   readonly accessWatchMs?: number
   /** Called once a timer moved, for a platform that sets an alarm for its moment. */
@@ -541,21 +551,25 @@ export function createRunner(deps: RunnerDeps): Runner {
 
   /**
    * The agent with the model its sender chose for the message of `wake`, which it calls from this
-   * input on. When the change cannot be written, the agent keeps the model it had.
+   * input on. When the change cannot be written, or whoever asks does not manage the agent, it
+   * keeps the model it had.
    */
   async function withChosenModel(agent: Conversation, wake: Wake): Promise<Conversation> {
     const { source } = wake
     const model = source.kind === 'person' || source.kind === 'program' ? source.model : undefined
     if (model === undefined || model === agent.model) return agent
+    const others = askersOf(source, agent.owner)
+    if (others.length > 0 && deps.mayManage !== undefined) {
+      const may = await deps.mayManage(agent.id, others).catch(() => null)
+      if (may === null || !may.ok || !may.value) return agent
+    }
     const changed = await deps.store.updateConversation(agent.id, { model })
     return changed.ok ? changed.value : agent
   }
 
   /** The next message of the person or of a program, which enters at the next model call. */
-  async function nextMessage({
-    id: agentId,
-    owner,
-  }: Conversation): Promise<QueuedWake | undefined> {
+  async function nextMessage(agent: Conversation): Promise<QueuedWake | undefined> {
+    const { id: agentId, owner } = agent
     const queue = await deps.store.queued(agentId)
     if (!queue.ok) return undefined
     // A message that rewrites the conversation waits for its own turn.
@@ -563,6 +577,7 @@ export function createRunner(deps: RunnerDeps): Runner {
       if ((await mayAsk(agentId, askersOf(wake.source, owner))) !== false) return wake
       // What someone wrote before they lost the access is dropped, and the turn goes on without it.
       await deps.store.dequeue(agentId, wake.seq)
+      await deps.dropped?.(agent, wake)
     }
     return undefined
   }
@@ -602,7 +617,10 @@ export function createRunner(deps: RunnerDeps): Runner {
         }
         const refused = refusedCall(input)
         if (refused === null) {
-          if (pending !== undefined) await deps.store.dequeue(agent.id, pending)
+          if (pending !== undefined) {
+            await deps.store.dequeue(agent.id, pending)
+            await deps.dropped?.(agent, current ?? wake)
+          }
           return true
         }
         input = refused

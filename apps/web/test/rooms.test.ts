@@ -59,6 +59,15 @@ describe('the live line', () => {
     expect(toolLabel('write_note')).toBe('Used “write note”')
     expect(toolLabel('notion_work__searchPages')).toBe('Notion work › search pages')
     expect(toolAsk('write_note')).toBe('May it use the tool “Write note”?')
+    const general = { path: 'own/./general.md', text: 'Answer in one word.' }
+    expect(toolAsk('save_note', general)).toBe('Changing how it behaves: allow it?')
+    expect(toolLabel('edit_note', general)).toBe('Changed how it behaves')
+    expect(toolAsk('move_note', { path: 'own/new.md', to: 'agent/a1//general.md' })).toBe(
+      'Changing how a Wicamarade behaves: allow it?',
+    )
+    expect(toolAsk('save_note', { path: 'own/garden/general.md' })).toBe(
+      'Writing a note: allow it?',
+    )
     expect(toolAsk('notion_work__create_page')).toBe('May it use Notion work to create page?')
     expect(toolAsk('read_note')).toBe('Reading a note: allow it?')
   })

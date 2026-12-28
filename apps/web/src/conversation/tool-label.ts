@@ -166,8 +166,34 @@ export function toolName(name: string): string {
 /** `words` with a capital first letter, as the start of a sentence or a name. */
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 
-/** Wica's own words for a call, with the name of the Wicamarade it gives a task to. */
+/** The tools that write, change or move a note. */
+const NOTE_CHANGES = new Set(['save_note', 'edit_note', 'move_note'])
+
+/**
+ * Whose behaviour a call on a note changes: a general note is what a Wicamarade starts every
+ * conversation with (ADR 0058), its own or another's. `null` for any other call.
+ */
+function behaviourOf(name: string, input: unknown): 'it' | 'a Wicamarade' | null {
+  if (!NOTE_CHANGES.has(name) || typeof input !== 'object' || input === null) return null
+  const { path, to } = input as { readonly path?: unknown; readonly to?: unknown }
+  for (const given of [path, to]) {
+    if (typeof given !== 'string') continue
+    const names = given.split('/').filter((part) => part !== '' && part !== '.')
+    if (names.at(-1) !== 'general.md') continue
+    if (names.length === 2 && names[0] === 'own') return 'it'
+    if (names.length === 3 && names[0] === 'agent') return 'a Wicamarade'
+  }
+  return null
+}
+
+/**
+ * Wica's own words for a call, with the name of the Wicamarade it gives a task to, or what a change
+ * of a general note does.
+ */
 const ownWords = (name: string, words: string, input: unknown): string => {
+  const whose = behaviourOf(name, input)
+  if (whose !== null)
+    return `${words.startsWith(OWN[name]?.doing ?? '') ? 'Changing' : 'Changed'} how ${whose} behaves`
   const given = name === GIVE_TASK ? (input as { name?: unknown } | null | undefined)?.name : null
   return typeof given === 'string' && given.trim() !== ''
     ? words.replace('another Wicamarade', () => given.trim())
@@ -195,9 +221,9 @@ export function toolDoing(name: string, input?: unknown): string {
 }
 
 /** What a Wicamarade asks before it calls the tool `name`, which waits for the person. */
-export function toolAsk(name: string): string {
+export function toolAsk(name: string, input?: unknown): string {
   const outside = sourceOf(name)
-  if (OWN[name] !== undefined) return `${toolDoing(name)}: allow it?`
+  if (OWN[name] !== undefined) return `${toolDoing(name, input)}: allow it?`
   return outside === null
     ? `May it use the tool “${capital(toolWords(name))}”?`
     : `May it use ${sourceWords(outside.source)} to ${toolWords(outside.tool)}?`

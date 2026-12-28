@@ -21,6 +21,7 @@ import {
   WireTransport,
 } from '../protocol/index.ts'
 import type { ExchangeOffer, Suite } from '../protocol/suites/index.ts'
+import { stopLeftPrograms } from './programs.ts'
 import type {
   LinkHost,
   Machine,
@@ -203,6 +204,7 @@ export function acceptMachine(socket: FrameSocket, options: SessionOptions): Ses
       close: () => wire.close(1000, 'superseded'),
     }
     options.host.attach(link)
+    void stopLeftPrograms(options.store, link)
   }
 
   async function rotate(frame: Extract<Frame, { t: 'rotate' }>) {

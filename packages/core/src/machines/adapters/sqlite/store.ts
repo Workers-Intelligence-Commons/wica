@@ -1,7 +1,7 @@
 import { accessRows } from '../../../access-rows.ts'
-import { and, asc, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
-import type { SqliteDatabase } from '../../../storage.ts'
+import { chunks, type SqliteDatabase } from '../../../storage.ts'
 import type { Machine, MachineStore, NotFound, PairingClosed } from '../../port.ts'
 import {
   backgroundCallRow,
@@ -11,6 +11,7 @@ import {
   type MachineRow,
   toMachine,
   toPairing,
+  LEFT_ROOM,
   taskRow,
   toTask,
 } from '../rows.ts'
@@ -27,6 +28,8 @@ const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable' as con
 
 export function sqliteMachineStore(db: SqliteDatabase): MachineStore {
   const accesses = accessRows(db, 'machine')
+  const openLeftRoom = () =>
+    db.run(sql`insert into rooms (id) values (${LEFT_ROOM}) on conflict do nothing`)
   const shown = async (rows: readonly MachineRow[]) => {
     const shared = await accesses.of(rows.map(({ id }) => id))
     return rows.map((row) => toMachine(row, shared.get(row.id)))
@@ -256,6 +259,7 @@ export function sqliteMachineStore(db: SqliteDatabase): MachineStore {
     },
     async recordTask(task) {
       try {
+        if (task.conversationId === null) await openLeftRoom()
         await db.insert(machineTasks).values(taskRow(task)).onConflictDoNothing()
         return ok(undefined)
       } catch (cause) {
@@ -281,6 +285,20 @@ export function sqliteMachineStore(db: SqliteDatabase): MachineStore {
           .from(machineTasks)
           .orderBy(asc(machineTasks.createdAt), asc(machineTasks.taskId))
         return ok(rows.map(toTask))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async leaveTasks(conversationIds) {
+      try {
+        for (const some of chunks(conversationIds)) {
+          const theirs = inArray(machineTasks.conversationId, [...some])
+          const [one] = await db.select().from(machineTasks).where(theirs).limit(1)
+          if (one === undefined) continue
+          await openLeftRoom()
+          await db.update(machineTasks).set({ conversationId: LEFT_ROOM }).where(theirs)
+        }
+        return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
       }
