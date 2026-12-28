@@ -29,6 +29,8 @@ export async function open(
     emails?: boolean
     signUp?: 'open' | 'invitation'
     quick?: boolean
+    /** Checks the passwords in its own way. */
+    passwords?: PasswordHasher
     notified?: AuthServicesOptions['notified']
   } = {},
 ) {
@@ -52,7 +54,7 @@ export async function open(
         now,
         interfaceAddress: WICA,
         email: () => (state.emails ? (sender as never) : null),
-        passwords: options.quick ? QUICK : scryptPasswords,
+        passwords: options.passwords ?? (options.quick ? QUICK : scryptPasswords),
         blind: blindWith('test'),
       }),
     now,

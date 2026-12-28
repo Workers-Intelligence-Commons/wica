@@ -252,7 +252,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
     if (!rows.ok) return rows
     if (!device.ok) return device
     const seen = device.value
-    const from = seen === null ? (source ?? NOWHERE) : knownPlace(seen.name)
+    const from = seen === null ? (source ?? NOWHERE) : knownPlace(seen.personId)
     const tried = await check(password, rows.value, from, passwordTurns(address, source))
     if (tried.ok || tried.failure._tag !== 'Wait' || seen === null) return tried
     // Strangers used up what may be tried here, and this browser still opens the account it knows.

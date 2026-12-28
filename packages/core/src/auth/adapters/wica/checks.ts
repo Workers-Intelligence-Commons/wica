@@ -9,8 +9,9 @@ export class TooBusy extends Error {}
 
 export type Bounds = {
   readonly atOnce: number
-  /** How many may wait in all, and from one place; one Wica knows counts in no total. */
+  /** How many may wait among those Wica knows, and as many among the others. */
   readonly waiting: number
+  /** How many may wait from one place, or for one person Wica knows. */
   readonly fromOne: number
 }
 
@@ -18,37 +19,52 @@ const BOUNDS: Bounds = { atOnce: 2, waiting: 40, fromOne: 8 }
 
 /** Where a check comes from when Wica cannot tell: many people may be there. */
 export const NOWHERE = ''
-/** Where a check comes from when it is someone Wica knows already: a crowd takes no place of theirs. */
-export const knownPlace = (name: string) => `known ${name}`
+/**
+ * Where a check comes from when Wica knows the person already: a crowd of strangers takes no place of
+ * theirs. It is the person and not their browser, since one person may have as many as they want.
+ */
+export const knownPlace = (personId: string) => `known ${personId}`
 const isKnown = (from: string) => from.startsWith('known ')
 
 /** `hasher`, whose work is asked for from a place, and throws `TooBusy` when it cannot wait. */
 export function boundedChecks(hasher: PasswordHasher, bounds: Bounds = BOUNDS) {
+  type Waiting = { readonly start: () => void; readonly refuse: () => void }
   /** What waits, by place, the place whose turn is next first. */
-  const waiting = new Map<string, (() => void)[]>()
+  const waiting = new Map<string, Waiting[]>()
   let running = 0
-  const count = () =>
-    [...waiting].reduce((sum, [from, those]) => sum + (isKnown(from) ? 0 : those.length), 0)
+
+  /**
+   * Whether one more from `from` may wait. When no more may, the place with the most gives one up for
+   * a place that has fewer, so whoever fills the line keeps nobody else out of it.
+   */
+  const room = (from: string, those: readonly Waiting[]): boolean => {
+    if (from !== NOWHERE && those.length >= bounds.fromOne) return false
+    const same = [...waiting].filter(([place]) => isKnown(place) === isKnown(from))
+    if (same.reduce((sum, [, all]) => sum + all.length, 0) < bounds.waiting) return true
+    const [, most] = same.reduce((a, b) => (b[1].length > a[1].length ? b : a))
+    if (most.length <= those.length + 1) return false
+    most.pop()?.refuse()
+    return true
+  }
 
   const next = () => {
     const [first] = waiting
     if (first === undefined || running >= bounds.atOnce) return
     const [from, those] = first
-    const start = those.shift()
+    const turn = those.shift()
     // The place goes behind the others.
     waiting.delete(from)
     if (those.length > 0) waiting.set(from, those)
     running++
-    start?.()
+    turn?.start()
   }
 
   const inTurn = async <A>(from: string, work: () => Promise<A>): Promise<A> => {
     const those = waiting.get(from) ?? []
     if (running >= bounds.atOnce) {
-      const full = !isKnown(from) && count() >= bounds.waiting
-      if (full || (from !== NOWHERE && those.length >= bounds.fromOne)) throw new TooBusy()
-      await new Promise<void>((start) => {
-        those.push(start)
+      if (!room(from, those)) throw new TooBusy()
+      await new Promise<void>((start, refuse) => {
+        those.push({ start, refuse: () => refuse(new TooBusy()) })
         waiting.set(from, those)
       })
     } else running++

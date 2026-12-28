@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 import { hex } from '../../src/auth/tokens.ts'
 import { boundedChecks, knownPlace, TooBusy } from '../../src/auth/adapters/wica/checks.ts'
 import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
+import type { PasswordHasher } from '../../src/auth/port.ts'
 import { placeOf } from '../../src/auth/place.ts'
 import { signInTries } from '../../src/auth/adapters/sqlite/schema.ts'
 import { SoftDevice } from './soft-passkey.ts'
@@ -263,6 +264,63 @@ describe('checks of passwords', () => {
     const refused = (await all).filter((it) => it.status === 'rejected')
     expect(refused).toHaveLength(400 - 42)
   })
+
+  test('a crowd of people Wica knows waits in a line that has an end too', async () => {
+    const { hasher } = slow()
+    const checks = boundedChecks(hasher, { atOnce: 2, waiting: 40, fromOne: 8 })
+    const crowd = Array.from({ length: 400 }, (_, i) => checks.verify(knownPlace(`${i}`), '', []))
+    const refused = (await Promise.allSettled(crowd)).filter((it) => it.status === 'rejected')
+    expect(refused).toHaveLength(400 - 42)
+  })
+
+  test('a full line leaves room for who has nothing in it, at the cost of who has the most', async () => {
+    const { hasher } = slow()
+    const checks = boundedChecks(hasher, { atOnce: 2, waiting: 40, fromOne: 8 })
+    const crowd = Promise.allSettled(
+      Array.from({ length: 80 }, (_, i) => checks.verify(knownPlace(`eve ${i % 8}`), '', [])),
+    )
+    expect(await checks.verify(knownPlace('ada'), '', [])).toEqual([true])
+    const refused = (await crowd).filter((it) => it.status === 'rejected')
+    expect(refused.length).toBeGreaterThan(80 - 42)
+    for (const it of refused) expect(it).toMatchObject({ reason: expect.any(TooBusy) })
+  })
+})
+
+test('someone with many marks of a known browser makes nobody else wait behind them', async () => {
+  const waited: string[] = []
+  const passwords: PasswordHasher = {
+    hash: async (password) => `quick ${password}`,
+    outdated: () => false,
+    verify: async (password, hashes) => {
+      await Bun.sleep(5)
+      waited.push(password)
+      return hashes.map((hash) => hash === `quick ${password}`)
+    },
+  }
+  const t = await open({ emails: false, passwords })
+  await t.post(t.browser(), 'password/create', account(ada, 'Ada'), ADA)
+  const [eve, device] = [t.browser(), new SoftDevice('https://wica.test')]
+  await t.post(eve, 'password/create', account('eve@example.org', 'Eve', OTHER), EVE)
+  expect((await t.passkey(eve, device)).status).toBe(201)
+  // Each entry by passkey from a browser without a cookie marks one more browser as known.
+  const marked = await Promise.all(
+    Array.from({ length: 40 }, async () => {
+      const tab = t.browser()
+      await t.byPasskey(tab, device)
+      return tab
+    }),
+  )
+  waited.length = 0
+  const crowd = marked.flatMap((tab) =>
+    Array.from({ length: 5 }, (_, i) =>
+      t.post(tab, 'password/enter', { email: 'eve@example.org', password: `guess ${i}` }, EVE),
+    ),
+  )
+  const mine = await t.post(t.browser(), 'password/enter', { email: ada, password: GOOD }, ADA)
+  expect(mine.status).toBe(204)
+  expect(waited.indexOf(GOOD)).toBeLessThan(8)
+  await Promise.all(crowd)
+  expect(waited.length).toBeLessThan(20)
 })
 
 test('a place on the network is one address, or the block one subscriber has', () => {
