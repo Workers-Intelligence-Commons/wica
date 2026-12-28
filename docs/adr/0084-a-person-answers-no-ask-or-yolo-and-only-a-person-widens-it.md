@@ -24,11 +24,11 @@ An answer has no condition and no end date. It lasts until someone changes it.
 
 ### An answer is for whose calls, and for what
 
-An answer is set for the whole instance, an organization, a person, one agent, or one program the person connected. It holds for everything there, or for one service, one machine or one action, or for one action of one service or machine. It is a row that references what it names, so it goes when that thing goes.
+An answer is set for the whole instance, an organization, a person, one agent, or one program the person connected. It holds for everything there, or for one service, one machine or one action, or for one action of one service or machine. It is a row that references what it names, so it goes when that thing goes. The answer for a machine also covers the Connectors reached through it. An address Wica reaches is a machine of its own, answered for like any other.
 
 ### The most precise answer of the person holds, inside what the organization and the instance allow
 
-Among the answers of a person and those of their agent, the one that names the call most precisely holds, whether it is wider or stricter. When two are as precise, the agent's holds. An answer of an organization or of the instance is a limit: nothing a person sets goes beyond it. It is also what holds when they set nothing.
+Among the answers of a person and those of their agent, the one that names the call most precisely holds, whether it is wider or stricter. When two are as precise, the agent's holds. An answer of an organization or of the instance is a limit: nothing a person sets goes beyond it. It is also what holds when they set nothing. The limit an organization or the instance sets on a thing of its own holds for every agent that reaches the thing, whoever the agent belongs to.
 
 A program follows what the person refuses or wants to be asked about. It goes ahead without asking only by an answer given to that program, because the person gave yolo to their agents and not to it.
 
@@ -37,6 +37,8 @@ A program follows what the person refuses or wants to be asked about. It goes ah
 Under yolo an agent does everything without asking, the keys, the legal texts and the ways to sign in included. Five things always ask the person, whatever was answered: deleting their account, erasing another account, erasing a conversation, erasing something from a shelf, and deleting a skill. Something new that erases for good joins them.
 
 A new agent is still made only when the person agrees to the sheet that shows it ([ADR 0074](0074-a-person-makes-an-agent-by-talking-with-it-before-it-exists.md)).
+
+A yolo for everything leaves the more precise answers as they are. When some of them are stricter, Wica says how many and offers to remove them in one press.
 
 Wica warns a person once, before the first yolo they set. An agent on yolo shows it wherever it is drawn.
 
@@ -50,7 +52,7 @@ Removing a thing follows the answers, even when others had it, because it is a c
 
 An agent that makes another one passes on its own answers, never wider ones. An agent made by a program receives only what that program is refused or asked about.
 
-When someone uses an agent that is not theirs, a person agrees to the calls that wait, never an agent. Someone who manages an agent for its owner can make it do less without asking, and never more.
+When someone uses an agent that is not theirs, a person agrees to the calls that wait, never an agent ([ADR 0082](0082-what-is-shared-is-a-row-between-two-things-that-exist.md) says which person). Someone who manages an agent for its owner can make it do less without asking, and never more.
 
 ### "Always allow" gives yolo to exactly what was asked
 

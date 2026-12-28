@@ -26,7 +26,7 @@ A guest who signs in to an account that already exists has two people to join. T
 
 ### What can be shared with a guest is a room, to read or to talk
 
-A guest reads or talks in a room shared with them. They manage nothing, and no other kind of thing is shared with them.
+A guest reads or talks in a room shared with them by name. They manage nothing, and no other kind of thing is shared with them. What is shared with everyone on the instance is for those who have an account, so a guest gets nothing from it.
 
 ## Consequences
 
