@@ -1,6 +1,8 @@
 // Checking a password takes a processor on purpose, so only a few are checked at once, and the
 // others wait their turn: each place they come from in turn, so that a crowd of tries from one makes
-// nobody else wait behind it, and no more than a small number, past which a try is refused at once.
+// nobody else wait behind it, and no more than a small number. Past it, one of those who wait goes
+// out at random for each that comes: were the last always refused, whoever holds the line would keep
+// everyone else out of it.
 
 import type { PasswordHasher } from '../../port.ts'
 
@@ -35,18 +37,27 @@ export function boundedChecks(hasher: PasswordHasher, bounds: Bounds = BOUNDS) {
   /** Whether the last that started was of someone Wica knows. */
   let known = false
 
+  /** Refuses one of `lines` at random. */
+  const refuseOneOf = (lines: readonly Waiting[][]) => {
+    const all = lines.flatMap((line) => line.map((it) => ({ line, it })))
+    const out = all[Math.floor(Math.random() * all.length)]
+    if (out === undefined) return
+    out.line.splice(out.line.indexOf(out.it), 1)
+    out.it.refuse()
+  }
+
   /**
-   * Whether one more from `from` may wait. When no more may, the place with the most gives one up for
-   * a place that has fewer, so whoever fills the line keeps nobody else out of it.
+   * Makes room for one more from `from`: at the cost of its own place when that one has all it may,
+   * and of the places with the most when the line is full.
    */
-  const room = (from: string, those: readonly Waiting[]): boolean => {
-    if (from !== NOWHERE && those.length >= bounds.fromOne) return false
+  const makeRoom = (from: string, those: Waiting[]) => {
+    if (from !== NOWHERE && those.length >= bounds.fromOne) return refuseOneOf([those])
     const same = [...waiting].filter(([place]) => isKnown(place) === isKnown(from))
-    if (same.reduce((sum, [, all]) => sum + all.length, 0) < bounds.waiting) return true
-    const [, most] = same.reduce((a, b) => (b[1].length > a[1].length ? b : a))
-    if (most.length <= those.length + 1) return false
-    most.pop()?.refuse()
-    return true
+    const lines = same.map(([, line]) => line)
+    if (lines.reduce((sum, line) => sum + line.length, 0) < bounds.waiting) return
+    const most = Math.max(...lines.map((line) => line.length))
+    refuseOneOf(lines.filter((line) => line.length === most))
+    for (const [place, line] of same) if (line.length === 0) waiting.delete(place)
   }
 
   const next = () => {
@@ -66,9 +77,9 @@ export function boundedChecks(hasher: PasswordHasher, bounds: Bounds = BOUNDS) {
   }
 
   const inTurn = async <A>(from: string, work: () => Promise<A>): Promise<A> => {
-    const those = waiting.get(from) ?? []
     if (running >= bounds.atOnce) {
-      if (!room(from, those)) throw new TooBusy()
+      const those = waiting.get(from) ?? []
+      makeRoom(from, those)
       await new Promise<void>((start, refuse) => {
         those.push({ start, refuse: () => refuse(new TooBusy()) })
         waiting.set(from, those)

@@ -15,3 +15,10 @@ export function placeOf(address: string | undefined): string | null {
   const zeros = Array.from({ length: 8 - start!.length - end!.length }, () => '0')
   return [...start!, ...zeros, ...end!].slice(0, 4).join(':')
 }
+
+/**
+ * The /48 around an IPv6 place, since one line often has a /56, which is 256 places; `null` for an
+ * IPv4 one, whose neighbours are other people.
+ */
+export const blockOf = (place: string): string | null =>
+  place.includes(':') ? place.split(':').slice(0, 3).join(':') : null

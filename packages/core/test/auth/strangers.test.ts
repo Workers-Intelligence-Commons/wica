@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { hex } from '../../src/auth/tokens.ts'
-import { boundedChecks, knownPlace, TooBusy } from '../../src/auth/adapters/wica/checks.ts'
+import { boundedChecks, knownPlace, NOWHERE, TooBusy } from '../../src/auth/adapters/wica/checks.ts'
 import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
 import type { PasswordHasher } from '../../src/auth/port.ts'
 import { placeOf } from '../../src/auth/place.ts'
@@ -14,6 +14,8 @@ import { account, GOOD, MINUTE, open, type Open, OTHER } from './wica-server.ts'
 const DAY = 24 * 60 * MINUTE
 const [ADA, EVE, SCHOOL] = ['198.51.100.1', '203.0.113.9', '192.0.2.5']
 const ada = 'ada@example.org'
+/** An address of one line, which often has a /56: 256 places. */
+const line = (i: number) => `2001:db8:1:${(0xab00 + (i % 256)).toString(16)}::1`
 
 describe('passwords tried by a stranger', () => {
   let t: Open
@@ -102,6 +104,20 @@ describe('passwords tried by a stranger', () => {
         }
     }
     expect((await enter(t.browser(), GOOD, ADA)).status).toBe(204)
+  }, 60_000)
+
+  test('from every place of one line, they keep nobody out who comes from elsewhere', async () => {
+    let checked = 0
+    for (let i = 0; i < 2600; i++) {
+      const answer = await enter(t.browser(), `guess number ${i}`, line(i))
+      if (answer.status === 401) checked++
+    }
+    for (let i = 0; i < 100; i++) await enter(t.browser(), `short ${i}`, line(i))
+    expect((await enter(t.browser(), GOOD, ADA)).status).toBe(204)
+    expect((await enter(t.browser(), 'short', ADA)).status).toBe(401)
+    expect((await enter(t.browser(), GOOD, '2001:db8:2:1::1')).status).toBe(204)
+    expect(checked).toBeGreaterThan(9)
+    expect(checked).toBeLessThan(60)
   }, 60_000)
 
   test('a short one of before stays hard to guess, and nothing says which kind an account has', async () => {
@@ -399,6 +415,28 @@ describe('checks of passwords', () => {
     expect(refused.length).toBeGreaterThan(80 - 42)
     for (const it of refused) expect(it).toMatchObject({ reason: expect.any(TooBusy) })
   })
+
+  for (const [where, crowded, mine] of [
+    ['from as many places', (i: number) => `place ${i}`, ADA],
+    ['from places Wica cannot tell apart', () => NOWHERE, NOWHERE],
+    ['of people Wica knows', (i: number) => knownPlace(`${i}`), knownPlace('ada')],
+    ['from the same place', () => SCHOOL, SCHOOL],
+  ] as const)
+    test(`a full line ${where} lets one more in, and one of those who wait goes out, at random`, async () => {
+      const out = new Set<number>()
+      for (let round = 0; round < 12; round++) {
+        const { hasher } = slow()
+        const checks = boundedChecks(hasher, { atOnce: 2, waiting: 8, fromOne: 8 })
+        const crowd = Promise.allSettled(
+          Array.from({ length: 10 }, (_, i) => checks.verify(crowded(i), '', [])),
+        )
+        expect(await checks.verify(mine, '', [])).toEqual([true])
+        const refused = (await crowd).flatMap((it, i) => (it.status === 'rejected' ? [i] : []))
+        expect(refused).toHaveLength(1)
+        out.add(refused[0]!)
+      }
+      expect(out.size).toBeGreaterThan(1)
+    })
 })
 
 test('someone with many marks of a known browser makes nobody else wait behind them', async () => {
