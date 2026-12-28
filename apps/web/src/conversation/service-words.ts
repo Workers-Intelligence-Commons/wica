@@ -51,17 +51,6 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     icon: 'users',
   },
   read_sign_up: { done: 'Looked at who may join', doing: 'Looking at who may join', icon: 'users' },
-  set_sign_up: { done: 'Changed who may join', doing: 'Changing who may join', icon: 'users' },
-  invite_to_sign_up: {
-    done: 'Invited someone',
-    doing: 'Inviting someone',
-    icon: 'envelope-simple',
-  },
-  withdraw_invitation: {
-    done: 'Withdrew an invitation',
-    doing: 'Withdrawing an invitation',
-    icon: 'envelope-simple',
-  },
   list_accounts: {
     done: 'Looked at the accounts',
     doing: 'Looking at the accounts',
@@ -103,26 +92,6 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Looking at what has access to your account',
     icon: 'key',
   },
-  disconnect_everything_else: {
-    done: 'Disconnected everything else from your account',
-    doing: 'Disconnecting everything else from your account',
-    icon: 'key',
-  },
-  set_scim_groups: {
-    done: 'Set what the groups of your directory give',
-    doing: 'Setting what the groups of your directory give',
-    icon: 'key',
-  },
-  set_scim_claim: {
-    done: 'Set how the SSO and your directory name the same person',
-    doing: 'Setting how the SSO and your directory name the same person',
-    icon: 'key',
-  },
-  remove_scim: {
-    done: 'Ended the link with your directory',
-    doing: 'Ending the link with your directory',
-    icon: 'key',
-  },
   list_api_keys: { done: 'Looked at your keys', doing: 'Looking at your keys', icon: 'key' },
   rename_api_key: { done: 'Renamed a key', doing: 'Renaming a key', icon: 'key' },
   read_access: {
@@ -140,19 +109,9 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Looking at what is allowed',
     icon: 'list-checks',
   },
-  approve_machine: {
-    done: 'Connected a machine',
-    doing: 'Connecting a machine',
-    icon: 'desktop-tower',
-  },
   list_my_machines: {
     done: 'Looked at your machines',
     doing: 'Looking at your machines',
-    icon: 'desktop-tower',
-  },
-  share_machine: {
-    done: 'Changed who may use a machine',
-    doing: 'Changing who may use a machine',
     icon: 'desktop-tower',
   },
   remove_machine: { done: 'Removed a machine', doing: 'Removing a machine', icon: 'desktop-tower' },

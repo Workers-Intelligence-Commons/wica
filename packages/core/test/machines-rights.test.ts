@@ -18,6 +18,7 @@ import { peopled } from './storage.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
 import { closed } from './auth/fake-sign-in.ts'
 import { yolo } from './yolo.ts'
+import { keepAlone, share } from './share.ts'
 
 const at = new Date('2026-12-05T10:00:00.000Z')
 const closing: (() => Promise<void>)[] = []
@@ -53,15 +54,7 @@ async function sharedLaptop() {
   await ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: at })
   await ports.orgs.setMember('acme', { personId: 'ada', role: 'owner' })
   await ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
-  await ports.machines.setMachineVisibility(
-    'ada',
-    'm1',
-    {
-      level: 'organization',
-      organizationId: 'acme',
-    },
-    new Date(0),
-  )
+  await share(ports, 'ada', 'machine', 'm1', 'acme')
   return { db, ports }
 }
 
@@ -143,7 +136,7 @@ test('a background call whose person became a viewer while it waited never reach
 
 test('a background call on a machine made private while it waited never reaches the machine', async () => {
   const bob = await queuedByBob()
-  await bob.ports.machines.setMachineVisibility('ada', 'm1', { level: 'private' }, new Date(0))
+  await keepAlone(bob.ports, 'machine', 'm1', 'acme')
   await bob.attach()
   expect(bob.received).toEqual([])
 })
@@ -174,15 +167,7 @@ test('a name two shared machines carry reaches neither', async () => {
   const { ports } = await sharedLaptop()
   await pairMachine(ports.machines, 'carol', 'm2', 'laptop')
   await ports.orgs.setMember('acme', { personId: 'carol', role: 'member' })
-  await ports.machines.setMachineVisibility(
-    'carol',
-    'm2',
-    {
-      level: 'organization',
-      organizationId: 'acme',
-    },
-    new Date(0),
-  )
+  await share(ports, 'carol', 'machine', 'm2', 'acme')
   const calls = machineCalls({
     store: ports.machines,
     links: inProcessLinks(),

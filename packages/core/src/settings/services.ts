@@ -24,6 +24,7 @@ import {
   number,
   object,
   oneOf,
+  quoted,
   Refusal,
   type Service,
   type ServiceCall,
@@ -202,6 +203,28 @@ const keyField = (saved: boolean, label: string) => ({
   label: saved ? `${label} (leave it empty to keep the saved one)` : `${label}, if it needs one`,
   optional: true as const,
 })
+
+/** The role each group of the directory gives, as the administrator wrote it. */
+function groupsIn(input: Input): Readonly<Record<string, GroupRole>> | Refusal {
+  const given = Array.isArray(input.groups) ? (input.groups as unknown[]) : null
+  if (given === null || given.length > 200) return new Refusal('InvalidRequest')
+  const groups: Record<string, GroupRole> = {}
+  for (const it of given) {
+    if (!isRecord(it)) return new Refusal('InvalidRequest')
+    const group = textIn(it, 'group')
+    const organization = textIn(it, 'organization')
+    const role = ROLES.find((known) => known === it.role)
+    if (group === '' || group.length > TEXT_MAX) return wrong('Give the name of each group.')
+    if (group in groups) return wrong(`The group ${group} is there twice.`)
+    if (!isOrganizationId(organization))
+      return wrong(
+        'An organization has an id of lowercase letters, digits and dashes, such as sales.',
+      )
+    if (role === undefined) return wrong(`A role is one of ${ROLES.join(', ')}.`)
+    groups[group] = { organization, role }
+  }
+  return groups
+}
 
 export function settingServices(options: SettingServicesOptions): readonly Service[] {
   const { administration, now, newId } = options
@@ -847,6 +870,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     }),
     service({
       name: 'set_scim_groups',
+      kind: 'permission',
       offered: offers.scim,
       description:
         'set the role that each group of the directory gives its members in an organization, which is created when it does not exist. In such an organization the directory alone decides who is a member. The list takes the place of the former one, and applies as the directory next sends a group.',
@@ -867,24 +891,20 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         },
         ['groups'],
       ),
+      async says(_call, input) {
+        const groups = groupsIn(input)
+        if (groups instanceof Refusal) return groups
+        const given = Object.entries(groups).map(
+          ([group, { organization, role }]) =>
+            `the group ${quoted(group)} makes its members ${role} of ${quoted(organization)}`,
+        )
+        return given.length === 0
+          ? 'Have no group of the directory give a role in an organization any more.'
+          : `Let the directory alone decide who is in these organizations: ${given.join('; ')}. No other group gives a role.`
+      },
       async run(call, input) {
-        const given = Array.isArray(input.groups) ? (input.groups as unknown[]) : null
-        if (given === null || given.length > 200) return new Refusal('InvalidRequest')
-        const groups: Record<string, GroupRole> = {}
-        for (const it of given) {
-          if (!isRecord(it)) return new Refusal('InvalidRequest')
-          const group = textIn(it, 'group')
-          const organization = textIn(it, 'organization')
-          const role = ROLES.find((known) => known === it.role)
-          if (group === '' || group.length > TEXT_MAX) return wrong('Give the name of each group.')
-          if (group in groups) return wrong(`The group ${group} is there twice.`)
-          if (!isOrganizationId(organization))
-            return wrong(
-              'An organization has an id of lowercase letters, digits and dashes, such as sales.',
-            )
-          if (role === undefined) return wrong(`A role is one of ${ROLES.join(', ')}.`)
-          groups[group] = { organization, role }
-        }
+        const groups = groupsIn(input)
+        if (groups instanceof Refusal) return groups
         if (settings.current().scim === null)
           return new Refusal('NotOffered', 'Make a token for the directory first.')
         return changed(call, 'scim', (scim) => scim && { ...scim, groups })
@@ -892,10 +912,13 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     }),
     service({
       name: 'set_scim_claim',
+      kind: 'permission',
       offered: offers.scim,
       description:
         'set the claim in which the SSO says the identifier that the directory gives each person (the externalId of SCIM), so that Wica knows that both speak of the same person. It is sub unless the directory gives another identifier than the SSO.',
       input: object({ claim: text('The name of the claim, such as sub or oid.') }, ['claim']),
+      says: async (_call, input) =>
+        `Recognize the people of the directory by the claim ${quoted(textIn(input, 'claim'))} of the SSO, which decides whose account someone signs in to.`,
       async run(call, input) {
         const claim = textIn(input, 'claim')
         if (!/^[\w:/.-]{1,200}$/u.test(claim))
@@ -911,9 +934,12 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     }),
     service({
       name: 'remove_scim',
+      kind: 'permission',
       offered: offers.scim,
       description:
         'stop the directory from creating and removing people. Those it made stay, and come in through the SSO.',
+      says: async () =>
+        'Stop the directory from creating and removing people here. Those it made stay, and come in through the SSO.',
       run: (call) => changed(call, 'scim', () => null),
     }),
     service({

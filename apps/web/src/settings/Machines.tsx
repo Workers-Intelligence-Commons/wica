@@ -37,6 +37,7 @@ import { space, text } from '../ui/theme.ts'
 import { OutLink } from '../Link.tsx'
 import { Menu } from '../ui/Menu.tsx'
 import { WebText, WebView } from '../ui/web.ts'
+import { shareWithCircle } from './circle.ts'
 import { Confirm, Description, Fold, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
 import { dateText } from './tree.ts'
 
@@ -310,7 +311,9 @@ function Sharing(props: {
     const visibility: VisibilityView = chosen.startsWith('organization:')
       ? { level: 'organization', organizationId: chosen.slice('organization:'.length) }
       : { level: chosen === 'instance' ? 'instance' : 'private' }
-    const done = await changes.run(() => client.setMachineVisibility(props.machine.id, visibility))
+    const done = await changes.run(() =>
+      shareWithCircle(client, 'machine', props.machine.id, visibility),
+    )
     if (done !== null) await props.onDone()
   }
   return (

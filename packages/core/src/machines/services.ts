@@ -4,19 +4,14 @@
 
 import { isLocalServers } from '../protocol/index.ts'
 import type { Suite } from '../protocol/suites/index.ts'
-import {
-  type Authorization,
-  type KindRights,
-  type Principal,
-  readVisibility,
-  rightsOf,
-} from '../authz/port.ts'
-import type { OrgStore, Placement } from '../orgs/port.ts'
+import { type Authorization, type KindRights, type Principal, rightsOf } from '../authz/port.ts'
+import type { OrgStore } from '../orgs/port.ts'
 import {
   type Input,
   list,
   NOTHING,
   object,
+  quoted,
   Refusal,
   type Service,
   type ServiceCall,
@@ -60,12 +55,7 @@ const MACHINE_ID = text('The id of the machine, from list_my_machines.')
 
 export function machineServices(options: MachineServicesOptions): readonly Service[] {
   const { store, links, now } = options
-  const {
-    denyOwn,
-    managed: managedBy,
-    seen,
-    placementRefusal,
-  } = rightsOf(options.authorization, options.orgs)
+  const { denyOwn, managed: managedBy, seen } = rightsOf(options.authorization, options.orgs)
   const pairing = pairings({ store, suites: options.suites, now })
 
   const online = async (id: string) => {
@@ -128,11 +118,13 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
     ...(options.computer ? thisComputerServices(options.computer) : []),
     {
       name: 'approve_machine',
-      kind: 'change',
+      kind: 'permission',
       right: 'machine.manage',
       description:
         'Pair a computer that shows a code, so agents can work on it: the person reads you the code the machine shows.',
       input: object({ code: text('The code the machine shows, such as K7QF-3MZD.') }, ['code']),
+      says: async (_call, { code }) =>
+        `Pair the computer that shows the code ${quoted(typeof code === 'string' ? code : '')}, so that your Wicamarades can work on it.`,
       async run({ person }, { code }) {
         if (typeof code !== 'string')
           return new Refusal('InvalidRequest', 'The code must be a text.')
@@ -171,36 +163,6 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
           ),
           ...(options.computer ? { thisComputer: options.computer.view() } : {}),
         }
-      },
-    },
-    {
-      // Sharing a machine lets the agents of others run on it (ADR 0004).
-      name: 'share_machine',
-      kind: 'change',
-      right: 'machine.manage',
-      description:
-        "Choose who may use a computer of the person's: them alone, everyone in an organization, or everyone on this Wica. The agents of those people can then run commands on it.",
-      input: object(
-        {
-          machine: MACHINE_ID,
-          level: { type: 'string', enum: ['private', 'organization', 'instance'] },
-          organizationId: text('The organization, for the level organization.'),
-        },
-        ['machine', 'level'],
-      ),
-      async run(call, input) {
-        const { principal, person } = call
-        const visibility = readVisibility(input)
-        if (visibility === null) return new Refusal('InvalidRequest')
-        const id = String(input.machine)
-        const placement: Placement = { owner: { kind: 'person', personId: person }, visibility }
-        const placed = await placementRefusal(principal, 'machine', id, placement)
-        if (placed) return placed
-        const machine = await managed(call, (owner) => store.machines(owner), id)
-        if (machine instanceof Refusal) return machine
-        const set = await store.setMachineVisibility(person, id, visibility, now())
-        if (!set.ok) return missing(set.failure)
-        return { id: set.value.id, visibility: set.value.visibility }
       },
     },
     {

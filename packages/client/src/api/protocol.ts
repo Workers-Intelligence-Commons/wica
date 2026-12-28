@@ -1329,11 +1329,35 @@ export type OwnerView =
   | { readonly kind: 'organization'; readonly id: string }
   | { readonly kind: 'instance' }
 
-/** Who may use a resource besides its owner. */
+/** The widest circle that may use a resource besides its owner, as its accesses say (ADR 0082). */
 export type VisibilityView =
   | { readonly level: 'private' }
   | { readonly level: 'organization'; readonly organizationId: string }
   | { readonly level: 'instance' }
+
+/** The kinds of thing that can be shared (ADR 0082). */
+export type SharedKindView =
+  | 'agent'
+  | 'channel'
+  | 'machine'
+  | 'connector'
+  | 'skill'
+  | 'model'
+  | 'folder'
+
+/** Whom a thing is shared with. */
+export type SharedWithView =
+  | { readonly kind: 'person'; readonly id: string }
+  | { readonly kind: 'organization'; readonly id: string }
+  | { readonly kind: 'everyone' }
+
+/** One access to a thing: whom it is shared with, how far, and who shared it since when. */
+export type AccessView = {
+  readonly with: SharedWithView
+  readonly level: 'see' | 'use' | 'manage'
+  readonly by: string | null
+  readonly since: string
+}
 
 /**
  * One account on a Connector's server (ADR 0024), with its own credential. `status` is `sign-in`
@@ -1756,8 +1780,8 @@ export type ModelSignInAnswerBody = { readonly answer: string }
  * A new Connector, from an entry of the catalog or from a server's address, the Streamable HTTP
  * endpoint. Its name and the label of its first account are lowercase letters, digits and
  * dashes, 32 at most. From the catalog, the name is the entry's id unless given; the label is the
- * name unless given. Without an owner it is the person's, and without a visibility it is private,
- * or visible to its organization when an organization owns it.
+ * name unless given. Without an owner it is the person's. Its owner alone, or the members of the
+ * organization that owns it, has it until it is shared.
  */
 export type NewConnectorBody = (
   | { readonly catalogId: string; readonly name?: string }
@@ -1770,7 +1794,6 @@ export type NewConnectorBody = (
    */
   readonly machine?: string
   readonly owner?: OwnerView
-  readonly visibility?: VisibilityView
 }
 
 /** A new account on a Connector, whose label prefixes its tools. */
@@ -1785,21 +1808,18 @@ export type ConnectorPatchBody = {
   readonly url?: string
   /** A machine to go through, as in `NewConnectorBody`, or `null` to reach the server directly. */
   readonly machine?: string | null
-  readonly visibility?: VisibilityView
 }
 
 /**
  * A new skill. Its name is 1 to 64 lowercase letters, digits and single hyphens, unique among its
- * owner's skills; its description is 1 to 1024 characters. Without an owner it is the person's,
- * and without a visibility it is private, or visible to its organization when an organization
- * owns it.
+ * owner's skills; its description is 1 to 1024 characters. Without an owner it is the person's.
+ * Its owner alone, or the members of the organization that owns it, has it until it is shared.
  */
 export type NewSkillBody = {
   readonly name: string
   readonly description: string
   readonly body: string
   readonly owner?: OwnerView
-  readonly visibility?: VisibilityView
 }
 
 /** What can change on a skill; absent fields stay as they are. */
@@ -1807,7 +1827,6 @@ export type SkillPatchBody = {
   readonly name?: string
   readonly description?: string
   readonly body?: string
-  readonly visibility?: VisibilityView
 }
 
 /** A key the server accepts, sent as `authorization: Bearer <key>`; never sent back. */
@@ -2449,6 +2468,8 @@ export type TextVersionView = {
 export type ShelfView = { readonly things: readonly ThingView[] }
 
 export const apiPaths = {
+  /** Who a thing is shared with (ADR 0082). */
+  access: (kind: SharedKindView, id: string) => `${API_PREFIX}/access/${kind}/${segment(id)}`,
   /** The shelf of a room (ADR 0073): list it, or put a text on it. */
   shelf: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf`,
   shelfFolders: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf/folders`,
@@ -2713,7 +2734,6 @@ export const apiPaths = {
   machines: () => '/machines',
   machine: (machineId: string) => `/machines/${segment(machineId)}`,
   /** Shares a machine with an organization of its person or with the instance, or with nobody. */
-  machineVisibility: (machineId: string) => `/machines/${segment(machineId)}/visibility`,
   approvePairing: () => '/machines/pairings/approve',
   /** The machines Wica reaches at their address. */
   machineEndpoints: () => '/machines/endpoints',

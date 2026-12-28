@@ -62,6 +62,7 @@ test('each field of a change of permission is in its sentence, or is refused', a
     ),
   )
   const [garden, kitchen] = places.map(({ id }) => id)
+  const place = { channel: 'ntfy', server: 'https://ntfy.sh', minimum: 'low' }
   const role = { organization: 'acme', person: 'bob', role: 'admin' }
   const grant = { agent: t.agent, kind: 'skill', resource: hello }
   /** A change each service takes, and another value for each of its fields. */
@@ -106,6 +107,24 @@ test('each field of a change of permission is in its sentence, or is refused', a
     give_to_agent: [grant, { agent: t.other, kind: 'machine', resource: bye }],
     open_folder: [{ path: '/home/ada/one' }, { path: '/home/ada/two', write: true }],
     close_folder: [{ path: '/home/ada/one' }, { path: '/home/ada/two' }],
+    approve_machine: [{ code: 'K7QF-3MZD' }, { code: 'K7QF-3MZE' }],
+    set_sign_up: [{ mode: 'open' }, { mode: 'invitation' }],
+    invite_to_sign_up: [{ email: 'eve@example.com' }, { email: 'fay@example.com' }],
+    withdraw_invitation: [{ email: 'eve@example.com' }, { email: 'fay@example.com' }],
+    disconnect_everything_else: [{}, { endpoint: 'https://push.example/1' }],
+    set_scim_claim: [{ claim: 'oid' }, { claim: 'employee' }],
+    set_scim_groups: [
+      { groups: [{ group: 'sales', organization: 'acme', role: 'member' }] },
+      { groups: [{ group: 'sales', organization: 'acme', role: 'admin' }] },
+    ],
+    remove_scim: [{}, {}],
+    set_notification_settings: [
+      { targets: [{ ...place, topic: 'one' }], quietHours: null },
+      {
+        targets: [{ ...place, topic: 'two' }],
+        quietHours: { from: 1320, to: 420, timeZone: 'Europe/Paris', passes: 'high' },
+      },
+    ],
     open_terminal: [{}, {}],
     make_scim_token: [{}, {}],
     renew_agent_webhook: [{ agent: t.agent }, { agent: t.other }],
@@ -131,7 +150,7 @@ test('each field of a change of permission is in its sentence, or is refused', a
   }
   const hidden: string[] = []
   for (const service of t.wica.services.all.values()) {
-    if (service.kind !== 'permission') continue
+    if (service.kind !== 'permission' && !(service.gives && service.says)) continue
     const [from, other] = changes[service.name] ?? []
     if (!from || !other) throw new Error(`No change is tried for ${service.name}.`)
     const first = await proposed(service.name, from)

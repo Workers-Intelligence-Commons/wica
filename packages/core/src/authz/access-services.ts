@@ -268,12 +268,14 @@ export function accessServices(options: AccessServicesOptions): readonly Service
     const given = await access.of(kind, id)
     if (!given.ok) return unavailable()
     const lasts = await managesBy(given.value, call.person, async (personId, organizationId) => {
-      const [now, lasting] = await Promise.all([
+      const [current, lasting] = await Promise.all([
         roleNow(orgs)(personId, organizationId),
         orgs.lastingRole(organizationId, personId),
       ])
       // A temporary role over a lasting one may also be the lower of the two.
-      return now.ok && (now.value === null || now.value === 'viewer') ? now : lasting
+      return current.ok && (current.value === null || current.value === 'viewer')
+        ? current
+        : lasting
     })
     if (!lasts.ok) return unavailable()
     return lasts.value

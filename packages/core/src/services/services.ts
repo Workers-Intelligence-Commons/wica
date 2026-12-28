@@ -131,7 +131,7 @@ const byThemself = ({ kind, personal, makesSecret }: Service, input?: Input): bo
 
 /**
  * Whether a call concerns other people than `person`, or administers: what its service declares, the
- * owner and the sharing it asks for, and where what it would manage is now.
+ * owner it asks for, and where what it would manage is now.
  */
 async function concernsOthers(
   service: Service,
@@ -140,8 +140,6 @@ async function concernsOthers(
   placementOf: ServicesDeps['placementOf'],
 ): Promise<boolean | null> {
   if (service.administers === true) return true
-  const shared = isRecord(input.visibility) ? input.visibility.level : input.level
-  if (shared !== undefined && shared !== 'private') return true
   const { owner } = input
   if (isRecord(owner) && (owner.kind !== 'person' || (owner.id ?? person) !== person)) return true
   const managed = MANAGED.find((kind) => service.right === `${kind}.manage`)
@@ -260,6 +258,9 @@ export function createServices({
     const call = callOf(caller, way)
     const refusal = await unfit(service, call, input)
     if (refusal) return refusal
+    const gives = (await service.gives?.(call, input)) ?? null
+    if (gives instanceof Refusal) return gives
+    if (gives !== null) return { answer: 'deny', reason: gives, decidedBy: 'wica' }
     const shut = (await closed?.({ tool: service.name, input })) ?? null
     if (shut !== null) return { answer: 'deny', reason: shut, decidedBy: 'wica' }
     const goesAhead =
@@ -657,7 +658,7 @@ export function createServices({
 
     async proposal(person, name, input) {
       const service = all.get(name)
-      if (service?.kind !== 'permission' || !service.says)
+      if (!service?.says || (service.kind !== 'permission' && !service.gives))
         return new Refusal(
           'InvalidRequest',
           `${name} is not a change of permission that can be proposed.`,
@@ -666,6 +667,12 @@ export function createServices({
       const found = await read({ principal }, service, input)
       if (found instanceof Refusal) return found
       const call: ServiceCall = { principal, person }
+      if (service.kind !== 'permission') {
+        const gives = await service.gives?.(call, found.given)
+        if (gives instanceof Refusal) return gives
+        if (!gives)
+          return new Refusal('InvalidRequest', `This gives nobody an access: call ${name} itself.`)
+      }
       const until = untilOf(found.given, now())
       if (until instanceof Refusal) return until
       const says =

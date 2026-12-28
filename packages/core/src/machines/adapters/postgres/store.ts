@@ -167,20 +167,6 @@ export function postgresMachineStore(db: PostgresDatabase): MachineStore {
         return unavailable(cause)
       }
     },
-    async setMachineVisibility(owner, id, visibility, at) {
-      try {
-        const [row] = await db
-          .select()
-          .from(machines)
-          .where(and(eq(machines.owner, owner), eq(machines.id, id)))
-        if (row === undefined) return fail({ _tag: 'NotFound' })
-        await accesses.publish(id, visibility, owner, at)
-        const [machine] = await shown([row])
-        return ok(machine as Machine)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
     async removeMachine(owner, id) {
       try {
         const removed = await db

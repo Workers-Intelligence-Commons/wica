@@ -237,7 +237,6 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono<AuthorizedE
     app.post('/this-computer/terminal/open', serve('open_terminal'))
     app.post('/this-computer/terminal/close', serve('close_terminal'))
   }
-  app.put('/:machine/visibility', serve('share_machine'))
   app.delete('/:machine', serve('remove_machine'))
   return app
 }

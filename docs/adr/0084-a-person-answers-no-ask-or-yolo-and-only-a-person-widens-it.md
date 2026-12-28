@@ -1,6 +1,6 @@
 # 0084. What an agent does without asking is no, ask or yolo, and only a person changes it
 
-Status: enforced, 2026-12-28, by a test that goes through every combination of answers over the levels against the rule below, by a test that lists what always asks and fails when something new erases for good without it, by tests in which an agent tries to widen its own permissions by every way it has and only makes a proposal, and by the migration test, which opens a Wica of the version before on every database and compares each old rule with what now holds. The conformance suite of each storage holds how the answers are kept. That Wica warns before the first yolo is held by the browser checks. It replaces the section "Rules on tool calls cascade from the instance to the agent" of [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), and in [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md) the default rules, the list of what always needs the person and temporary changes, except of a role. The same list was made longer by [ADR 0080](0080-the-screen-sets-wica-and-its-variables-only-start-it.md) and [ADR 0081](0081-one-way-in-at-a-time-and-accounts-that-belong-to-wica.md), and what they add to it, which always needs the administrator, now follows the answers too. It also replaces the rules of [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md) by which a lower level only makes an answer stricter.
+Status: enforced, 2026-12-28, by a test that goes through every combination of answers over the levels against the rule below, by a test that lists what always asks and fails when something new erases for good without it, by tests in which an agent tries to widen its own permissions by every way it has and only makes a proposal, by a test that runs everything else an agent can do under yolo and fails when who or what has an access changed, and by the migration test, which opens a Wica of the version before on every database and compares each old rule with what now holds. The conformance suite of each storage holds how the answers are kept. That Wica warns before the first yolo is held by the browser checks. It replaces the section "Rules on tool calls cascade from the instance to the agent" of [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), and in [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md) the default rules, the list of what always needs the person and temporary changes, except of a role. The same list was made longer by [ADR 0080](0080-the-screen-sets-wica-and-its-variables-only-start-it.md) and [ADR 0081](0081-one-way-in-at-a-time-and-accounts-that-belong-to-wica.md), and what they add to it, which always needs the administrator, now follows the answers too. It also replaces the rules of [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md) by which a lower level only makes an answer stricter.
 
 ## Context
 
@@ -42,7 +42,11 @@ Wica warns a person once, before the first yolo they set. An agent on yolo shows
 
 ### Only a person changes a permission
 
-An agent, a script, a program and a key can only propose a change of permission, even under yolo, and the person accepts or refuses it in Wica's interface. A change of permission is a change of these answers, of what is given to an agent, of an access given to someone, of who belongs to an organization and with which role, and anything that makes a secret which gives access, such as a key. Whether a service, a skill or a machine is for one person, an organization or everyone is a setting of that thing, so it follows the answers like any other setting.
+An agent, a script, a program and a key can only propose a change of permission, even under yolo, and the person accepts or refuses it in Wica's interface. A change of permission is a change of these answers, of what is given to an agent, of an access given to someone, of who belongs to an organization and with which role, and anything that makes a secret which gives access, such as a key. It is also any other change that lets someone or something in or keeps it out: pairing a computer, saying who may create an account and inviting someone, what a directory decides, a new place that receives the notifications, and disconnecting everything at once.
+
+Whether a service, a skill or a machine is for one person, an organization or everyone is said by who has access to it ([ADR 0082](0082-what-is-shared-is-a-row-between-two-things-that-exist.md)) and by nothing else, so it is a change of permission too. What belongs to an organization or to the instance is open to other people from the start, so an agent does not make such a thing. It makes it for its person, then proposes to share it.
+
+Removing a thing follows the answers, even when others had it, because it is a change of the thing. So does removing a passkey or a password.
 
 An agent that makes another one passes on its own answers, never wider ones. An agent made by a program receives only what that program is refused or asked about.
 
@@ -57,6 +61,8 @@ A person who answers a request with "Always allow" sets yolo for all their agent
 A person can be careful in general and let one agent go ahead, or the other way round, in one press.
 
 A person can no longer say that a call is allowed only with certain words in it, only from some conversation, or only until a date. When an older Wica is updated, a rule that allowed something with such a condition is dropped, so the call asks again. One that refused or asked with a condition now holds without it. Nothing becomes wider.
+
+An agent that sets something up for an organization needs its person once more, to share it.
 
 An organization that wants something never to happen sets No, and one that wants its members to decide sets nothing.
 

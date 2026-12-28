@@ -39,6 +39,7 @@ import {
   object,
   oneOf,
   quotedAmong,
+  quoted,
   Refusal,
   type Service,
   type ServiceCall,
@@ -53,6 +54,12 @@ const isRole = (value: unknown): value is Role => ROLES.includes(value as Role)
 const EMAIL_MAX = 320
 /** An address with one `@` between two parts without spaces, as forms check it. */
 const EMAIL = /^[^\s@]+@[^\s@]+$/
+
+/** What each way to sign up lets in, as the administrator reads it before they accept it. */
+const SIGN_UP_SAID: Readonly<Record<SignUpMode, string>> = {
+  open: 'Let anyone create an account on this Wica.',
+  invitation: 'Let only the people an administrator invited create an account on this Wica.',
+}
 
 /** The first day of the month that holds `at`, in UTC: usage limits count by month (ADR 0028). */
 const monthOf = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1))
@@ -632,11 +639,15 @@ export function adminServices(options: AdminOptions): readonly Service[] {
     },
     {
       name: 'set_sign_up',
-      kind: 'change',
+      kind: 'permission',
       administers: true,
       right: administers,
       description: 'For an administrator of this Wica: choose who may create an account.',
       input: object({ mode: oneOf(SIGN_UP_MODES, 'Who may create an account.') }, ['mode']),
+      says: async (_call, { mode }) =>
+        SIGN_UP_MODES.includes(mode as SignUpMode)
+          ? SIGN_UP_SAID[mode as SignUpMode]
+          : new Refusal('InvalidRequest', `The mode is one of ${SIGN_UP_MODES.join(', ')}.`),
       async run(_call, input) {
         const mode = input.mode
         if (!SIGN_UP_MODES.includes(mode as SignUpMode))
@@ -647,11 +658,13 @@ export function adminServices(options: AdminOptions): readonly Service[] {
     },
     {
       name: 'invite_to_sign_up',
-      kind: 'change',
+      kind: 'permission',
       administers: true,
       right: administers,
       description: 'For an administrator of this Wica: let an email address create an account.',
       input: object({ email: text('The email address.') }, ['email']),
+      says: async (_call, { email }) =>
+        `Let ${quoted(idOf(email))} create an account on this Wica.`,
       async run({ person }, input) {
         const email = typeof input.email === 'string' ? input.email.trim() : ''
         if (!EMAIL.test(email) || email.length > EMAIL_MAX)
@@ -666,13 +679,15 @@ export function adminServices(options: AdminOptions): readonly Service[] {
     },
     {
       name: 'withdraw_invitation',
-      kind: 'change',
+      kind: 'permission',
       personal: true,
       administers: true,
       right: administers,
       description:
         'For an administrator of this Wica: withdraw the invitation of an email address.',
       input: object({ email: text('The email address.') }, ['email']),
+      says: async (_call, { email }) =>
+        `Withdraw the invitation of ${quoted(idOf(email))} to create an account on this Wica.`,
       async run(_call, input) {
         const withdrawn = await signUp.withdraw(idOf(input.email))
         return withdrawn.ok ? null : new Refusal('StorageUnavailable')

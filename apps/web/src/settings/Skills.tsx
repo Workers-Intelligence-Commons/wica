@@ -2,11 +2,7 @@
 // same section serves the person, who also sees what is shared with them (ADR 0028), an
 // organization and this Wica.
 
-import type {
-  AccountView,
-  SkillView,
-  VisibilityView,
-} from '@workers-intelligence-commons/wica-client'
+import type { AccountView, SkillView } from '@workers-intelligence-commons/wica-client'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextArea, TextInput } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
@@ -26,6 +22,7 @@ import { space, text } from '../ui/theme.ts'
 import { useFocusBack, useFocusFirstField } from '../ui/focus.ts'
 import { slugOf } from '../ui/slug.ts'
 import { WebText } from '../ui/web.ts'
+import { shareWithCircle } from './circle.ts'
 import { fromText } from './Connectors.tsx'
 import {
   Confirm,
@@ -161,9 +158,10 @@ function SkillForm(props: {
   const [name, setName] = useState(skill?.name ?? '')
   const [when, setWhen] = useState(skill?.description ?? '')
   const [body, setBody] = useState(skill?.body ?? '')
-  const [visibility, setVisibility] = useState(
-    skill?.visibility.level === 'organization' ? skill.visibility.organizationId : '',
-  )
+  // One that was saved but not shared yet is changed, never saved twice, as the person tries again.
+  const [saved, setSaved] = useState(skill)
+  const shownFor = saved?.visibility.level === 'organization' ? saved.visibility.organizationId : ''
+  const [visibility, setVisibility] = useState(shownFor)
   const changes = useChanges(undefined, props.organization)
   /** What is wrong with a field, said on the field itself. */
   const [wrong, setWrong] = useState<{
@@ -191,29 +189,38 @@ function SkillForm(props: {
     }
     setWrong(problems)
     if (Object.keys(problems).length > 0) return setRefused((times) => times + 1)
-    const shared: VisibilityView | undefined = choosesWho
-      ? visibility === ''
-        ? { level: 'private' }
-        : { level: 'organization', organizationId: visibility }
-      : undefined
     const fields = {
       name: trimmed,
       description: when.trim(),
       body,
-      ...(shared ? { visibility: shared } : {}),
     }
-    const saved = await changes.run(
+    const kept = await changes.run(
       () =>
-        skill === null
+        saved === null
           ? client.addSkill({
               ...fields,
               ...(scope.kind === 'person' ? {} : { owner: ownerOf(scope) }),
             })
-          : client.updateSkill(skill.id, fields),
+          : client.updateSkill(saved.id, fields),
       (failure) =>
         failure._tag === 'NameTaken' ? `You already have a skill named “${trimmed}”.` : null,
     )
-    if (saved !== null) await props.onDone()
+    if (kept === null) return
+    setSaved(kept)
+    if (choosesWho && visibility !== shownFor) {
+      const shared = await changes.run(() =>
+        shareWithCircle(
+          client,
+          'skill',
+          kept.id,
+          visibility === ''
+            ? { level: 'private' }
+            : { level: 'organization', organizationId: visibility },
+        ),
+      )
+      if (shared === null) return
+    }
+    await props.onDone()
   }
 
   return (

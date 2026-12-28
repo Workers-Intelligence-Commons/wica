@@ -159,7 +159,7 @@ describe('everything else that has access', () => {
       method: 'DELETE',
       headers: { authorization: 'Bearer wica_key_thief' },
     })
-    expect((await t.fetch(byKey)).status).toBe(202)
+    expect((await t.fetch(byKey)).status).toBe(403)
     expect(await reach(t.fetch)).toEqual([200, 200, null])
     expect(await t.who(here)).not.toBeNull()
   })

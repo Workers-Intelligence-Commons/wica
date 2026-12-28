@@ -231,13 +231,6 @@ describe('the same server with its real authorization', () => {
       (await asKey('/machines/pairings/approve', { method: 'POST', body: '{"code":"X"}' })).status,
     ).toBe(403)
     expect((await asKey('/api/agents')).status).toBe(200)
-    const share = (organizationId: string) =>
-      asPerson('/machines/nope/visibility', {
-        method: 'PUT',
-        body: JSON.stringify({ level: 'organization', organizationId }),
-      })
-    // A machine is shared only with an organization its person belongs to.
-    expect([(await share('acme')).status, (await share('initech')).status]).toEqual([404, 403])
   })
 
   test('lets its person through the routes the walk refused', async () => {

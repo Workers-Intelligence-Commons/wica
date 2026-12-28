@@ -270,20 +270,18 @@ return { wake: true, prompt: 'The bakery has bread again.' }`
     await picture('9-permission')
   })
 
-  test('a request says whose the thing would be, however long what comes before it', async () => {
+  test('a request says whose the thing is, however long what comes before it', async () => {
     await api(page, 'POST', '/api/admin/organizations', {
       id: 'acme',
       name: 'Acme',
       owner: 'local',
     })
     await page.goto(`${wica.interface}/a/${room}`)
-    const skill = {
-      name: 'tidy',
-      description: 'Tidies a text.',
-      body: 'Make it short. '.repeat(60),
+    const server = {
+      server: 'A server of models with a long name. '.repeat(30),
       owner: { kind: 'organization', id: 'acme' },
     }
-    await say(page, `use create_skill ${JSON.stringify(skill)}`)
+    await say(page, `use remove_model_server ${JSON.stringify(server)}`)
     await page.getByText('Acme, the organization').waitFor()
     await reachable('Refuse')
     await picture('10-whose')

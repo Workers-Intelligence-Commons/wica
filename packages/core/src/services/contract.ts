@@ -135,6 +135,15 @@ export type Service = {
    */
   readonly own?: (call: ServiceCall, input: Readonly<Record<string, unknown>>) => Promise<boolean>
   /**
+   * Why this call would give someone or something an access, for a service that otherwise changes no
+   * permission: an agent never makes such a call, and proposes it when the service `says` it
+   * (ADR 0084).
+   */
+  readonly gives?: (
+    call: ServiceCall,
+    input: Readonly<Record<string, unknown>>,
+  ) => Promise<string | null | Refusal>
+  /**
    * It touches more than the agent that asks, such as a Connector or a machine of its person: when
    * it asks, only that person agrees to it, with a button of Wica's interface. A function says so of
    * one input, which the person may otherwise also agree to from their editor or in words.
@@ -224,6 +233,17 @@ export type Service = {
   readonly run: (call: ServiceCall, input: Readonly<Record<string, unknown>>) => Promise<unknown>
 }
 
+/**
+ * What `gives` says of a service that makes a thing for the owner its input names: the members of
+ * an organization, or everyone on this Wica, get what belongs to it.
+ */
+export const givesOthers: NonNullable<Service['gives']> = async ({ person }, { owner }) =>
+  typeof owner === 'object' &&
+  owner !== null &&
+  !('kind' in owner && owner.kind === 'person' && (!('id' in owner) || owner.id === person))
+    ? 'Everyone in an organization, or on this Wica, gets what belongs to it, so an agent does not make it. Make it for the person, then propose to share it with give_access.'
+    : null
+
 /** The schema of the owner a service may be given. */
 export const OWNER_INPUT = {
   type: 'object',
@@ -233,19 +253,6 @@ export const OWNER_INPUT = {
     id: { type: 'string' },
   },
   required: ['kind'],
-  additionalProperties: false,
-} as const
-
-/** The schema of the visibility a service may be given. */
-export const VISIBILITY_INPUT = {
-  type: 'object',
-  description:
-    'Who may use it: private, everyone in an organization, or everyone on this Wica (instance).',
-  properties: {
-    level: { type: 'string', enum: ['private', 'organization', 'instance'] },
-    organizationId: { type: 'string' },
-  },
-  required: ['level'],
   additionalProperties: false,
 } as const
 

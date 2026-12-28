@@ -6,7 +6,7 @@
 import { placed, type Principal } from '../authz/port.ts'
 import { MachineFetchError, type SecretWithheld } from '../machines/port.ts'
 import type { SecretRef } from '../secrets/port.ts'
-import type { Audience, Placement, Visibility } from '../orgs/port.ts'
+import type { Audience, Placement } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
 /**
@@ -140,9 +140,6 @@ export type ConnectorPatch = {
   readonly url?: string
   /** The machine to go through, by its identifier, or `null` to reach the server directly. */
   readonly machineId?: string | null
-  readonly visibility?: Visibility
-  /** Who changes it, which an access it gives says. */
-  readonly by?: string
 }
 
 /** What can change on an account; absent fields stay as they are. */

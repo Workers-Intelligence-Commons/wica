@@ -91,12 +91,17 @@ test('an editor answers nothing in a conversation that goes on elsewhere', async
 test('an editor never answers what always needs the person, nor what runs an organization or Wica', async () => {
   await open()
   await t.wica.services.byPerson(ada, 'trash_conversation', { conversation: t.other })
+  const acmes = (await t.wica.services.byPerson(
+    ada,
+    'create_skill',
+    skillOf({ kind: 'organization', id: 'acme' }),
+  )) as { readonly id: string }
   for (const [tool, input] of [
     ['erase_conversation', { conversation: t.other }],
     ['erase_account', { person: 'bob' }],
-    ['set_sign_up', { mode: 'open' }],
+    ['set_spending_limit', { organization: 'acme', cap: null }],
     ['create_organization', { id: 'mine', name: 'Mine' }],
-    ['create_skill', skillOf({ kind: 'organization', id: 'acme' })],
+    ['update_skill', { skill: acmes.id, body: 'Tidy more.' }],
   ] as const) {
     await say(editor, t.agent, tool, input)
     const call = (await waiting()).find(({ service }) => service === tool)

@@ -61,7 +61,6 @@ export function toldPorts<P extends Told>(ports: P, tell: TellRights): P {
     },
     machines: {
       ...machines,
-      setMachineVisibility: then(machines.setMachineVisibility, all),
       removeMachine: then(machines.removeMachine, all),
     },
     connectors: {

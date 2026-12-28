@@ -16,7 +16,6 @@ import {
   type ConnectorPatchBody,
   type ConnectorView,
   type OwnerView,
-  type VisibilityView,
 } from '@workers-intelligence-commons/wica-client/api'
 import {
   type Authorization,
@@ -26,7 +25,6 @@ import {
   ownerView,
   type Principal,
   readOwner,
-  readVisibility,
   rightsOf,
 } from '../authz/port.ts'
 import { type OrgStore, ownVisibility, type Placement, sameOwner } from '../orgs/port.ts'
@@ -37,13 +35,13 @@ import {
   isRecord,
   NOTHING,
   object,
+  givesOthers,
   OWNER_INPUT,
   quoted,
   Refusal,
   type Service,
   type ServiceCall,
   text,
-  VISIBILITY_INPUT,
   Waiting,
 } from '../services/port.ts'
 import {
@@ -137,7 +135,6 @@ type NewConnector = {
   /** The machine to go through, as the person named it. */
   readonly machine?: string
   readonly owner?: OwnerView
-  readonly visibility?: VisibilityView
 }
 
 const isMachine = (value: unknown): value is string =>
@@ -150,8 +147,7 @@ function readNew(value: unknown): NewConnector | null | 'unknown' {
   if (value.label !== undefined && !isName(value.label)) return null
   if (value.machine !== undefined && !isMachine(value.machine)) return null
   const owner = value.owner === undefined ? undefined : readOwner(value.owner)
-  const visibility = value.visibility === undefined ? undefined : readVisibility(value.visibility)
-  if (owner === null || visibility === null) return null
+  if (owner === null) return null
   let server: NewConnector['server']
   let name: string
   if (value.catalogId !== undefined) {
@@ -178,7 +174,6 @@ function readNew(value: unknown): NewConnector | null | 'unknown' {
       : { label: value.label as string }),
     ...(value.machine === undefined ? {} : { machine: value.machine as string }),
     ...(owner ? { owner } : {}),
-    ...(visibility ? { visibility } : {}),
   }
 }
 
@@ -188,13 +183,10 @@ function readPatch(value: unknown): ConnectorPatchBody | null {
   if (value.url !== undefined && typeof value.url !== 'string') return null
   if (value.machine !== undefined && value.machine !== null && !isMachine(value.machine))
     return null
-  const visibility = value.visibility === undefined ? undefined : readVisibility(value.visibility)
-  if (visibility === null) return null
   return {
     ...(value.name === undefined ? {} : { name: value.name as string }),
     ...(value.url === undefined ? {} : { url: value.url as string }),
     ...(value.machine === undefined ? {} : { machine: value.machine as string | null }),
-    ...(visibility ? { visibility } : {}),
   }
 }
 
@@ -473,7 +465,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
     const owner = ownerFromView(given.owner ?? { kind: 'person', id: person })
     const creating = await deny(principal, 'connector.manage', ownerResource(owner))
     if (creating) return creating
-    const placement: Placement = { owner, visibility: given.visibility ?? ownVisibility(owner) }
+    const placement: Placement = { owner, visibility: ownVisibility(owner) }
     const viewer = await orgs.viewer(person)
     if (!viewer.ok) return new Refusal('StorageUnavailable')
     const visible = await store.visibleTo({
@@ -640,6 +632,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
     {
       name: 'connect_service',
       kind: 'change',
+      gives: givesOthers,
       right: 'connector.manage',
       description:
         'Connect an outside service for the person, such as Notion, from its id in list_known_services, or any MCP server from its address. Wica shows the person a button to sign in, or a field for a key, and gives you the result once they are done. Never ask for a password or a key yourself.',
@@ -656,7 +649,6 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
           description: 'True to connect with a key the person has, rather than a sign-in.',
         },
         owner: OWNER_INPUT,
-        visibility: VISIBILITY_INPUT,
       }),
       // An agent that uses some Connectors only would not reach the one it connects (ADR 0056).
       async joint({ principal }, input) {
@@ -709,7 +701,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
         const url = address('entry' in server ? server.entry.url : server.url, machineId !== null)
         if (url === null)
           return new Refusal('InvalidRequest', 'This server does not connect this address.')
-        const placement: Placement = { owner, visibility: given.visibility ?? ownVisibility(owner) }
+        const placement: Placement = { owner, visibility: ownVisibility(owner) }
         const id = options.newId()
         const placed = await placementRefusal(principal, 'connector', id, placement)
         if (placed) return placed
@@ -753,7 +745,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
       personal: ({ url }) => url !== undefined,
       right: 'connector.manage',
       description:
-        'Rename a Connector, change its address or the machine it goes through, or share it. A new address signs every account out.',
+        'Rename a Connector, or change its address or the machine it goes through. A new address signs every account out.',
       input: object(
         {
           connector: CONNECTOR_ID,
@@ -763,7 +755,6 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
             type: ['string', 'null'],
             description: 'The machine to go through, or null to reach the server directly.',
           },
-          visibility: VISIBILITY_INPUT,
         },
         ['connector'],
       ),
@@ -796,13 +787,6 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
         // A service from the catalog stays at its official server (ADR 0024).
         if (connector.catalogId !== null && url !== connector.url)
           return new Refusal('InvalidRequest', 'A known service keeps its own address.')
-        if (patch.visibility) {
-          const placed = await placementRefusal(call.principal, 'connector', connector.id, {
-            owner: connector.placement.owner,
-            visibility: patch.visibility,
-          })
-          if (placed) return placed
-        }
         // A credential belongs to the server it was given for: a new address drops every one. A
         // failure part way leaves accounts whose credential is gone, which ask for a sign-in at use.
         const moved = url !== connector.url
@@ -815,7 +799,6 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
             ...(patch.name === undefined ? {} : { name: patch.name }),
             ...(moved ? { url } : {}),
             ...(machineId === connector.machineId ? {} : { machineId }),
-            ...(patch.visibility ? { visibility: patch.visibility, by: call.person } : {}),
           },
           at,
         )

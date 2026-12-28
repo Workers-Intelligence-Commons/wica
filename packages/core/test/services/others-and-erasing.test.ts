@@ -39,11 +39,6 @@ const SHARED = [
   {},
   { owner: { kind: 'organization', id: 'acme' } },
   { owner: { kind: 'instance' } },
-  { visibility: { level: 'instance' } },
-  { visibility: { level: 'organization', organizationId: 'acme' } },
-  { level: 'instance' },
-  { level: 'organization', organizationId: 'acme' },
-  { level: 'private' },
 ]
 
 const editor: Principal = {
@@ -90,9 +85,11 @@ test('an editor answers for a call only when it concerns the person alone', asyn
     if (name !== services.at(-1)?.name) await t.close()
   }
   // What is the person's alone stays in reach of their editor, and the rest does not.
-  for (const name of ['create_skill', 'update_skill', 'connect_service', 'update_connector'])
+  for (const name of ['update_skill', 'update_connector'])
     expect([name, allowed.has(`${name} mine`), refused.has(name)]).toEqual([name, true, true])
-  expect(allowed).toContain('share_machine mine')
+  // What an agent makes for others is not even asked: only its person makes it.
+  for (const name of ['create_skill', 'connect_service'])
+    expect([name, allowed.has(`${name} mine`)]).toEqual([name, true])
   expect(allowed).toContain('set_theme mine')
 })
 
@@ -110,7 +107,6 @@ const ERASES_FOR_EVER = [
  */
 const ENDS: Readonly<Record<string, string>> = {
   cancel_agent_timer: "a timer is the agent's own, which sets it again",
-  disconnect_everything_else: 'the person signs in again and connects each program again',
   disconnect_model: 'the person gives the key or signs in again',
   give_up_files_service: 'its files stay in the service, and setting it again finds them',
   leave_files_service: 'its files stay in the service, and setting it again finds them',
@@ -129,10 +125,8 @@ const ENDS: Readonly<Record<string, string>> = {
   remove_passkey: 'the person makes another one',
   remove_password: 'the person sets another one',
   remove_proxy: 'the administrator sets the proxy again',
-  remove_scim: 'the administrator sets the directory again',
   sign_out_connector_account: 'the person signs in again',
   update_connector: 'a new address signs the accounts out, and the person signs in again',
-  withdraw_invitation: 'the administrator invites again',
 }
 const NAMED_LIKE_ONE =
   /^(remove|delete|erase|disconnect|sign_out|withdraw|cancel|forget|clear|leave|give_up)_/u

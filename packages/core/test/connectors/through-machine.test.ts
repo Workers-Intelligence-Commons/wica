@@ -22,6 +22,7 @@ import { type FakeServerOptions, fakeConnectorServer, MCP_URL } from './fake-ser
 import { memoryFiles } from '../fixtures/memory-files.ts'
 import { closed } from '../auth/fake-sign-in.ts'
 import { yolo } from '../yolo.ts'
+import { share } from '../share.ts'
 
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
 const at = new Date('2026-12-16T10:00:00.000Z')
@@ -200,15 +201,7 @@ test('a Connector is reached through the machine of the identifier it kept, neve
   t.online('m-ada', 'ada')
   t.online('m-bob', 'bob')
   // Ada shares her laptop with Acme, so Bob may use it, beside his own laptop.
-  await t.ports.machines.setMachineVisibility(
-    'ada',
-    'm-ada',
-    {
-      level: 'organization',
-      organizationId: 'acme',
-    },
-    new Date(0),
-  )
+  await share(t.ports, 'ada', 'machine', 'm-ada', 'acme')
   const added = await ada('POST', '/api/connectors', {
     name: 'notes',
     url: MCP_URL,
@@ -348,15 +341,7 @@ async function acmeKeyedThroughBob(t: Awaited<ReturnType<typeof setUp>>) {
   // Bob manages Acme's secrets as its admin, so its credential may go through his machine.
   await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
   t.online('m-bob', 'bob')
-  await t.ports.machines.setMachineVisibility(
-    'bob',
-    'm-bob',
-    {
-      level: 'organization',
-      organizationId: 'acme',
-    },
-    new Date(0),
-  )
+  await share(t.ports, 'bob', 'machine', 'm-bob', 'acme')
   const added = await ada('POST', '/api/connectors', {
     name: 'notes',
     url: MCP_URL,
@@ -378,15 +363,7 @@ test("a person's Connector credential is not sent through another person's machi
   await t.person('bob')
   t.online('m-bob', 'bob')
   // Bob lets Acme's members use his laptop, so Ada may use it.
-  await t.ports.machines.setMachineVisibility(
-    'bob',
-    'm-bob',
-    {
-      level: 'organization',
-      organizationId: 'acme',
-    },
-    new Date(0),
-  )
+  await share(t.ports, 'bob', 'machine', 'm-bob', 'acme')
   // A Connector without a credential may go through it: nothing secret would pass.
   const through = await ada('POST', '/api/connectors', {
     name: 'notes',

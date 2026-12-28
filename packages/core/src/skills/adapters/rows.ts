@@ -1,10 +1,10 @@
 // Conversions between rows and the port's records, which both dialects share.
 
 import { type Access, visibilityOf } from '../../access-rows.ts'
-import { type Owner, ownerColumns, ownerOfColumns, type Placement } from '../../orgs/port.ts'
+import { ownerColumns, ownerOfColumns } from '../../orgs/port.ts'
 import type { Skill, SkillPatch } from '../port.ts'
 
-export { ownerColumns } from '../../orgs/port.ts'
+export { ownerColumns, ownerOfColumns } from '../../orgs/port.ts'
 
 export type SkillRow = {
   id: string
@@ -46,11 +46,6 @@ export function patchColumns(patch: SkillPatch, at: Date): Partial<SkillRow> {
     ...(patch.name === undefined ? {} : { name: patch.name }),
     ...(patch.description === undefined ? {} : { description: patch.description }),
     ...(patch.body === undefined ? {} : { body: patch.body }),
-    ...(patch.placement === undefined ? {} : ownerColumns(patch.placement.owner)),
     updatedAt: at,
   }
 }
-
-/** The owner a patch leaves the skill with. */
-export const ownerAfter = (row: SkillRow, placement: Placement | undefined): Owner =>
-  placement === undefined ? ownerOfColumns(row) : placement.owner

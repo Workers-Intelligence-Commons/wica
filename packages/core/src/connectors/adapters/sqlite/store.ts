@@ -97,7 +97,7 @@ export function sqliteConnectorStore(db: SqliteDatabase): ConnectorStore {
       }
       try {
         const { placement, createdBy, createdAt } = connector
-        await accesses.publish(row.id, placement.visibility, createdBy, createdAt)
+        await accesses.open(row.id, placement.visibility, createdBy, createdAt)
         for (const account of connector.accounts) {
           const added = await db
             .insert(connectorAccounts)
@@ -137,8 +137,6 @@ export function sqliteConnectorStore(db: SqliteDatabase): ConnectorStore {
           .where(eq(connectors.id, id))
           .returning()
         if (!changed) return fail({ _tag: 'UnknownConnector', connectorId: id })
-        if (patch.visibility !== undefined)
-          await accesses.publish(id, patch.visibility, patch.by ?? null, at)
         return ok(await withAccounts(changed as ConnectorRow))
       } catch (cause) {
         return unavailable(cause)

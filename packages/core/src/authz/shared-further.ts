@@ -2,9 +2,10 @@
 // while they may still say who it is shared with (ADR 0082). Here is what holds of the accesses to a
 // thing, and what ends the rest: when an access is taken away, and when a role changes.
 
+import type { Access, SharedKind } from '../access-rows.ts'
 import type { OrgStore, Role } from '../orgs/port.ts'
 import { ok, type Result } from '../result.ts'
-import type { Access, AccessStore, SharedKind } from './port.ts'
+import type { AccessStore } from './access.ts'
 
 type Failed = { readonly _tag: string }
 

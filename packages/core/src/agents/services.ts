@@ -93,6 +93,7 @@ import {
   type Saw,
   type Sender,
   conversationResource,
+  type GivenNotificationSettings,
 } from './port.ts'
 import { unshown, wroteToSheet } from './newcomer.ts'
 import { agentRefusal, readableBy, reachAgentOf, reachOf } from './reach.ts'
@@ -189,6 +190,35 @@ const ANSWERED_IN_WORDS =
 /** Messages one read returns at most. */
 const READ_LIMIT = 200
 const unavailable = () => new Refusal('StorageUnavailable')
+/** A place that receives notifications, as the person reads it. */
+const targetSaid = (target: GivenNotificationSettings['targets'][number]): string =>
+  target.channel === 'web-push'
+    ? target.endpoint
+    : target.channel === 'email'
+      ? `the address ${quoted(target.address)}`
+      : `the topic ${quoted(target.topic)} on ${quoted(target.server)}`
+
+const LEAST_SAID = {
+  low: 'for everything',
+  normal: 'for what is of normal urgency or more',
+  high: 'only for what is urgent',
+} as const
+
+const PASSES_SAID = {
+  low: 'everything still comes',
+  normal: 'only what is of normal urgency or more comes',
+  high: 'only what is urgent comes',
+  nothing: 'nothing comes',
+} as const
+
+const clock = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+
+const quietSaid = (quiet: GivenNotificationSettings['quietHours']): string =>
+  quiet === null
+    ? 'You have no quiet hours.'
+    : `Your quiet hours are from ${clock(quiet.from)} to ${clock(quiet.to)} in ${quoted(quiet.timeZone)}, when ${PASSES_SAID[quiet.passes]}.`
+
 const invalid = (reason?: string) => new Refusal('InvalidRequest', reason)
 const same = (id: string) => `Your own when left out: ${id}.`
 
@@ -1884,6 +1914,35 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'set_notification_settings',
       kind: 'change',
+      // Whoever reads a new place reads what the agents of the person say (ADR 0084).
+      async gives({ person }, input) {
+        const settings = readNotificationSettings(input)
+        if (settings === null) return null
+        const kept = await agents.notificationSettings(person)
+        if (!kept.ok) return agentRefusal(kept.failure)
+        const known = new Set(kept.value.targets.map(targetSaid))
+        return settings.targets.every(
+          (it) => it.channel === 'web-push' || known.has(targetSaid(it)),
+        )
+          ? null
+          : 'Whoever reads a new place reads the notifications of the person, so an agent does not add one. Propose it to them with propose_change.'
+      },
+      async says({ person }, input) {
+        const settings = readNotificationSettings(input)
+        if (settings === null) return invalid()
+        const kept = await agents.notificationSettings(person)
+        if (!kept.ok) return agentRefusal(kept.failure)
+        const named = new Map(
+          kept.value.targets.flatMap((it) =>
+            it.channel === 'web-push' ? [[it.endpoint, it.name] as const] : [],
+          ),
+        )
+        const places = settings.targets.map(
+          (it) =>
+            `${it.channel === 'web-push' ? quoted(named.get(it.endpoint) ?? it.endpoint) : targetSaid(it)}, ${LEAST_SAID[it.minimum]}`,
+        )
+        return `Send your notifications to ${places.join('; ')}. ${quietSaid(settings.quietHours)}`
+      },
       right: 'settings.manage',
       // The link that confirms an email address needs Wica's own address, which a request tells.
       atOnce: true,

@@ -27,14 +27,11 @@ export function skillResource(skill: Pick<Skill, 'id' | 'placement'>): ReturnTyp
   return placed('skill', skill.id, skill.placement)
 }
 
-/** What can change on a skill; absent fields stay as they are. */
+/** What can change on a skill; absent fields stay as they are. Its owner never changes. */
 export type SkillPatch = {
   readonly name?: string
   readonly description?: string
   readonly body?: string
-  readonly placement?: Placement
-  /** Who changes it, which an access it gives says. */
-  readonly by?: string
 }
 
 export type { Audience }

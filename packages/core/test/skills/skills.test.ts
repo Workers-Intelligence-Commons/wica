@@ -94,6 +94,14 @@ test('skills follow the Agent Skills format', () => {
   )
 })
 
+const TO_ACME = { with: { kind: 'organization', id: 'acme' }, level: 'use' }
+type Api = Awaited<ReturnType<Awaited<ReturnType<typeof setUp>>['person']>>
+/** Saves a skill of the person and shares it with Acme. */
+async function shareWithAcme(api: Api, body: object) {
+  const made = await api('POST', '/api/skills', body)
+  expect((await api('PUT', `/api/access/skill/${made.body?.['id']}`, TO_ACME)).status).toBe(204)
+}
+
 test('a person creates, edits and removes their skills; others see only what is shared with them', async () => {
   const t = await setUp(() => reply('Hi.'))
   await t.ports.orgs.setMember('acme', { personId: 'ada', role: 'admin' })
@@ -117,25 +125,18 @@ test('a person creates, edits and removes their skills; others see only what is 
 
   // A member keeps their skills to themselves: sharing one with the organization, or giving it
   // one of its own, takes an admin of it (ADR 0040).
-  const sharing = {
-    ...skill('notes'),
-    visibility: { level: 'organization', organizationId: 'acme' },
-  }
   const team = { ...skill('triage'), owner: { kind: 'organization', id: 'acme' } }
-  expect((await bob('POST', '/api/skills', sharing)).status).toBe(403)
+  const shared = await bob('POST', '/api/skills', skill('notes'))
+  expect(shared.status).toBe(201)
+  const path = `/api/access/skill/${shared.body?.['id']}`
+  expect((await bob('PUT', path, TO_ACME)).status).toBe(403)
   expect((await bob('POST', '/api/skills', team)).status).toBe(403)
   await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
-  const shared = await bob('POST', '/api/skills', sharing)
-  expect(shared.status).toBe(201)
+  expect((await bob('PUT', path, TO_ACME)).status).toBe(204)
   expect((await ada('POST', '/api/skills', team)).status).toBe(201)
-  expect(
-    (
-      await eve('POST', '/api/skills', {
-        ...skill('x'),
-        visibility: { level: 'organization', organizationId: 'acme' },
-      })
-    ).status,
-  ).toBe(403)
+  const eves = await eve('POST', '/api/skills', skill('x'))
+  expect((await eve('PUT', `/api/access/skill/${eves.body?.['id']}`, TO_ACME)).status).toBe(403)
+  expect((await eve('DELETE', `/api/skills/${eves.body?.['id']}`)).status).toBe(204)
 
   const listed = (await ada('GET', '/api/skills')).body?.['skills'] as {
     name: string
@@ -200,10 +201,7 @@ test("an agent sees the skills its person may use, and loads one's instructions"
   const ada = await t.person('ada')
   const bob = await t.person('bob')
   await ada('POST', '/api/skills', { ...skill('review'), body: 'Read every line twice.' })
-  await bob('POST', '/api/skills', {
-    ...skill('notes'),
-    visibility: { level: 'organization', organizationId: 'acme' },
-  })
+  await shareWithAcme(bob, skill('notes'))
   await bob('POST', '/api/skills', skill('secret-of-bob'))
 
   const agent = await t.wica.agents.create('ada', { name: 'Reviewer' })
@@ -234,11 +232,7 @@ test('a skill the agent may no longer use does not load, though its conversation
   await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
   await t.person('ada')
   const bob = await t.person('bob')
-  await bob('POST', '/api/skills', {
-    ...skill('notes'),
-    body: 'The notes of Acme.',
-    visibility: { level: 'organization', organizationId: 'acme' },
-  })
+  await shareWithAcme(bob, { ...skill('notes'), body: 'The notes of Acme.' })
   let left: Promise<unknown> = Promise.resolve()
   hooks.leave = () => {
     left = t.ports.orgs.removeMember('acme', 'ada')

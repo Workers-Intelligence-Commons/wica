@@ -14,7 +14,6 @@ afterEach(() => t.close())
 const INPUTS: Readonly<Record<string, object>> = {
   approve_machine: { code: 'K7QF-3MZD' },
   list_my_machines: {},
-  share_machine: { machine: 'laptop', level: 'instance' },
   remove_machine: { machine: 'laptop' },
   list_endpoints: {},
   add_endpoint: { name: 'mine', url: 'https://tools.example/mcp' },

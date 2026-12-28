@@ -17,6 +17,7 @@ import {
   isRecord,
   object,
   oneOf,
+  givesOthers,
   OWNER_INPUT,
   Refusal,
   type SecretField,
@@ -269,6 +270,7 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
     {
       name: 'connect_model_key',
       kind: 'change',
+      gives: givesOthers,
       right: manages,
       description: 'Connect a provider of models with an API key, which the person gives in Wica.',
       input: object({ provider: PROVIDER, owner: OWNER_INPUT }, ['provider']),
@@ -304,6 +306,7 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
     {
       name: 'sign_in_to_model',
       kind: 'change',
+      gives: givesOthers,
       right: manages,
       description:
         'Connect a provider of models with a sign-in, such as a subscription: the person signs in from a button, and you go on once they have.',
@@ -357,6 +360,7 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
     {
       name: 'add_model_server',
       kind: 'change',
+      gives: givesOthers,
       right: manages,
       description:
         'Add a model server of the person, such as one that runs on their computer, reached by its address or through one of their machines.',

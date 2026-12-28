@@ -305,20 +305,29 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
     },
     {
       name: 'disconnect_everything_else',
-      kind: 'change',
+      kind: 'permission',
       personal: true,
       right,
       description:
-        'End everything that has access to the account of the person: browsers signed in, passkeys, API keys, connected programs, and notifications sent elsewhere than to their confirmed address. In their settings, under Profile, they do it themself and stay signed in where they are; from here, they sign in again everywhere.',
+        'End everything that has access to the account of the person: browsers signed in, passkeys, API keys, connected programs, and notifications sent elsewhere than to their confirmed address. In their settings, under Profile, they do it themself. They stay signed in where they do it or accept it.',
       input: object({
         endpoint: text(
           'The browser whose notifications stay, by its endpoint; none when left out.',
         ),
       }),
-      says: async ({ principal }) =>
-        principal.kind === 'person' && principal.session !== undefined
-          ? 'Disconnect everything that has access to your account, but this browser.'
-          : 'Disconnect everything that has access to your account: your passkeys, your keys, your programs, and every browser, this one included. You then sign in again.',
+      async says({ person }, { endpoint }) {
+        const all =
+          'Disconnect everything that has access to your account: your passkeys, your keys, your programs, and every browser but the one you accept this in'
+        if (endpoint === undefined) return `${all}.`
+        const settings = await options.notified?.notificationSettings(person)
+        if (settings && !settings.ok) return unavailable()
+        const kept = settings?.value.targets.find(
+          (it) => it.channel === 'web-push' && it.endpoint === endpoint,
+        )
+        return kept?.channel === 'web-push'
+          ? `${all}. The notifications of ${quoted(kept.name)} stay.`
+          : new Refusal('InvalidRequest', 'No browser of theirs has this endpoint.')
+      },
       async run(call, input) {
         const others = await othersOf(call)
         if (others instanceof Refusal) return others

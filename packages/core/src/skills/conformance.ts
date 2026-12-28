@@ -94,16 +94,12 @@ export function skillStoreConformance(bare: ConformanceDatabases): void {
             {
               description: 'Review code.',
               body: 'Read every line.',
-              placement: {
-                owner: { kind: 'person', personId: 'ada' },
-                visibility: { level: 'instance' },
-              },
             },
             t1,
           ),
         )
         expect(changed).toEqual({
-          ...placed('s1', 'review', 'ada', 'instance'),
+          ...placed('s1', 'review'),
           description: 'Review code.',
           body: 'Read every line.',
           updatedAt: t1,

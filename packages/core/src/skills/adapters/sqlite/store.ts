@@ -5,8 +5,8 @@ import { holds, type SqliteDatabase } from '../../../storage.ts'
 import type { OwnerColumns } from '../../../orgs/port.ts'
 import type { Skill, SkillStore, StorageUnavailable } from '../../port.ts'
 import {
-  ownerAfter,
   ownerColumns,
+  ownerOfColumns,
   patchColumns,
   skillRow,
   type SkillRow,
@@ -45,7 +45,7 @@ export function sqliteSkillStore(db: SqliteDatabase): SkillStore {
           .returning({ id: skills.id })
         if (rows.length > 0) {
           const { placement, createdBy, createdAt } = skill
-          await accesses.publish(row.id, placement.visibility, createdBy, createdAt)
+          await accesses.open(row.id, placement.visibility, createdBy, createdAt)
           return ok(skill)
         }
         if (await nameHeld(ownerColumns(skill.placement.owner), row.name, row.id))
@@ -67,17 +67,15 @@ export function sqliteSkillStore(db: SqliteDatabase): SkillStore {
       try {
         const row = await rowOf(id)
         if (row === null) return fail({ _tag: 'UnknownSkill', skillId: id })
-        const owner = ownerColumns(ownerAfter(row, patch.placement))
         const name = patch.name ?? row.name
-        if (await nameHeld(owner, name, id)) return fail({ _tag: 'NameTaken', name })
+        if (await nameHeld(ownerColumns(ownerOfColumns(row)), name, id))
+          return fail({ _tag: 'NameTaken', name })
         const [changed] = await db
           .update(skills)
           .set(patchColumns(patch, at))
           .where(eq(skills.id, id))
           .returning()
         if (!changed) return fail({ _tag: 'UnknownSkill', skillId: id })
-        if (patch.placement !== undefined)
-          await accesses.publish(id, patch.placement.visibility, patch.by ?? null, at)
         const [skill] = await shown([changed as SkillRow])
         return ok(skill as Skill)
       } catch (cause) {

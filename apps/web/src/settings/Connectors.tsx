@@ -46,6 +46,7 @@ import {
 } from '../ui/kit.tsx'
 import { color, space, text } from '../ui/theme.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
+import { shareWithCircle } from './circle.ts'
 import {
   Confirm,
   Description,
@@ -729,7 +730,7 @@ export function ConnectorWindow(props: {
       }
       case 'share': {
         const shared = await changes.run(() =>
-          client.updateConnector(connector.id, { visibility: visibilityOf(visibility) }),
+          shareWithCircle(client, 'connector', connector.id, visibilityOf(visibility)),
         )
         if (shared !== null) await props.onDone(null)
       }

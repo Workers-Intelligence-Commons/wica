@@ -64,7 +64,10 @@ import {
   type SeenMark,
   INDEX_CHECK_PREFIX,
   INDEX_TIMER_PREFIX,
+  type AccessView,
   type AgentResourcesView,
+  type SharedKindView,
+  type SharedWithView,
   type GuestKeyView,
   type IndexAgent,
   type IndexChannel,
@@ -130,7 +133,6 @@ import {
   type RequestAnswerBody,
   type RequestView,
   type ToolAnswerBody,
-  type VisibilityView,
   type FileView,
   type SavedTextView,
   type TextVersionView,
@@ -544,12 +546,16 @@ export function createWicaClient(options: WicaClientOptions) {
       call('POST', apiPaths.thisComputer(opened ? 'terminal/open' : 'terminal/close'), {}, none),
     removeMachine: (machineId: string) =>
       call('DELETE', apiPaths.machine(machineId), undefined, none),
-    setMachineVisibility: (machineId: string, visibility: VisibilityView) =>
-      call<{ id: string; visibility: VisibilityView }>(
-        'PUT',
-        apiPaths.machineVisibility(machineId),
-        visibility,
-      ),
+    /** Who a thing is shared with, for whoever manages it. */
+    access: (kind: SharedKindView, id: string) =>
+      call<{ name: string; access: AccessView[] }>('GET', apiPaths.access(kind, id)),
+    giveAccess: (
+      kind: SharedKindView,
+      id: string,
+      body: { readonly with: SharedWithView; readonly level: AccessView['level'] },
+    ) => call('PUT', apiPaths.access(kind, id), body, none),
+    takeAccess: (kind: SharedKindView, id: string, body: { readonly with: SharedWithView }) =>
+      call('DELETE', apiPaths.access(kind, id), body, none),
     /** The machines Wica reaches at their address. */
     machineEndpoints: () =>
       call<{ endpoints: MachineEndpointView[] }>('GET', apiPaths.machineEndpoints()),

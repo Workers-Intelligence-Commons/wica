@@ -116,7 +116,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
           )})`
     return sql`(${table}.person_id = ${personId}${theirs} or (${table}.person_id is null and ${table}.organization_id is null))`
   }
-  const write = async (id: string, access: Access, keep: SQL): Promise<void> => {
+  const write = async (id: string, access: Access): Promise<void> => {
     const { person, organization } = columnsOf(access.to)
     const at = lite ? access.givenAt.getTime() : access.givenAt.toISOString()
     const from = lite ? Number(access.fromAccess === true) : access.fromAccess === true
@@ -124,7 +124,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
       sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at, from_access)
         values (${id}, ${person}, ${organization}, ${access.level}, ${access.givenBy}, ${at}, ${from})
         on conflict (${thing}, coalesce(person_id, ''), coalesce(organization_id, ''))
-        do update set level = excluded.level, given_by = excluded.given_by, given_at = excluded.given_at, from_access = excluded.from_access ${keep}
+        do update set level = excluded.level, given_by = excluded.given_by, given_at = excluded.given_at, from_access = excluded.from_access
         returning level`,
     )
   }
@@ -190,7 +190,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
     },
 
     /** Gives the thing, or changes how far it is given. */
-    give: (id: string, access: Access) => write(id, access, sql``),
+    give: write,
 
     /** Takes it back; whether it was given. */
     async take(id: string, to: AccessTo): Promise<boolean> {
@@ -200,28 +200,14 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
       return taken.length > 0
     },
 
-    /**
-     * Leaves `visibility` as the one circle that uses the thing. What is taken back goes first, so a
-     * failure on the way leaves it shared with fewer than asked. What is given to one person stays.
-     */
-    async publish(id: string, visibility: Visibility, by: string | null, at: Date): Promise<void> {
-      const to: AccessTo | null =
+    /** Shares a thing just made with those it is made for: nobody but its owner when private. */
+    async open(id: string, visibility: Visibility, by: string | null, at: Date): Promise<void> {
+      if (visibility.level === 'private') return
+      const to: AccessTo =
         visibility.level === 'instance'
           ? { kind: 'everyone' }
-          : visibility.level === 'organization'
-            ? { kind: 'organization', organizationId: visibility.organizationId }
-            : null
-      const kept = to === null ? sql`` : sql` and not (${same(to)})`
-      await read(
-        sql`delete from ${table} where ${thing} = ${id} and person_id is null${kept} returning level`,
-      )
-      // A circle that already manages it goes on managing it.
-      if (to !== null)
-        await write(
-          id,
-          { to, level: 'use', givenBy: by, givenAt: at },
-          sql`where ${table}.level = 'see'`,
-        )
+          : { kind: 'organization', organizationId: visibility.organizationId }
+      await write(id, { to, level: 'use', givenBy: by, givenAt: at })
     },
   }
 }

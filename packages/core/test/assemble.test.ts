@@ -17,6 +17,7 @@ import { toolsFromPromise } from '@workers-intelligence-commons/harness'
 import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
 import { yolo } from './yolo.ts'
+import { keepAlone, share } from './share.ts'
 
 const MILLION = 1_000_000
 
@@ -506,22 +507,14 @@ test("a machine shared with an organization reaches its members' agents, not its
   expect(received).toEqual([])
   expect(outcomes.get(bobBefore)).toContain('laptop')
 
-  await machines.setMachineVisibility(
-    'ada',
-    'm1',
-    {
-      level: 'organization',
-      organizationId: 'acme',
-    },
-    new Date(0),
-  )
+  await share(wica.ports, 'ada', 'machine', 'm1', 'acme')
   const bob = await run('bob')
   const carl = await run('carl')
   expect(received).toEqual([`echo ${bob}`])
   expect(outcomes.get(bob)).toContain('ran')
   expect(outcomes.get(carl)).not.toContain('ran')
 
-  await machines.setMachineVisibility('ada', 'm1', { level: 'private' }, new Date(0))
+  await keepAlone(wica.ports, 'machine', 'm1', 'acme')
   await run('bob')
   expect(received).toEqual([`echo ${bob}`])
   await wica.close()

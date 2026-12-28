@@ -5,9 +5,7 @@
 // each agent of a person gets. What may go ahead without asking is the permissions' (ADR 0084).
 
 import type { GrantedKind, Grants, Principal } from '../auth/port.ts'
-import type { Access, AccessTo, SharedKind } from '../access-rows.ts'
-import { type Audience, type Owner, ownerKey } from '../orgs/port.ts'
-import type { Result } from '../result.ts'
+import { type Owner, ownerKey } from '../orgs/port.ts'
 import { type Action, ACTIONS } from './actions.ts'
 
 export type { GrantedKind, Grants, Principal }
@@ -125,56 +123,7 @@ export function delegate(parent: Pick<AgentConversation, 'grants'>, wanted: Gran
 export const modelAccessId = (owner: Owner, provider: string): string =>
   `${ownerKey(owner)}/${provider}`
 
-export type AccessFailure = {
-  readonly _tag: 'StorageUnavailable'
-  readonly cause: unknown
-}
-
-/**
- * Who each thing is shared with (ADR 0082). It says what was given, and decides nothing: the
- * authorization reads it.
- */
-export interface AccessStore {
-  /** The accesses to a thing, everyone's first, then organizations' and people's by identifier. */
-  of(kind: SharedKind, id: string): Promise<Result<readonly Access[], AccessFailure>>
-  /** Those of them that reach the audience: theirs, their organizations' and everyone's. */
-  reaching(
-    kind: SharedKind,
-    id: string,
-    audience: Audience,
-  ): Promise<Result<readonly Pick<Access, 'to' | 'level'>[], AccessFailure>>
-  /** Everything shared with the audience, by kind, then by identifier. */
-  sharedWith(
-    audience: Audience,
-  ): Promise<
-    Result<
-      readonly ({ readonly kind: SharedKind; readonly id: string } & Pick<
-        Access,
-        'to' | 'level'
-      >)[],
-      AccessFailure
-    >
-  >
-  /** The things the person shared with someone from an access of theirs, not for the owner. */
-  givenFromAccess(
-    personId: string,
-  ): Promise<Result<readonly { readonly kind: SharedKind; readonly id: string }[], AccessFailure>>
-  /**
-   * Shares a thing, or changes how far it is shared with the same ones. `room` is the room of a
-   * folder. It fails when the thing, the person or the organization is unknown.
-   */
-  give(
-    kind: SharedKind,
-    id: string,
-    access: Access,
-    room?: string,
-  ): Promise<Result<void, AccessFailure | { readonly _tag: 'NotFound' }>>
-  /** Takes back what was given; whether there was something. */
-  take(kind: SharedKind, id: string, to: AccessTo): Promise<Result<boolean, AccessFailure>>
-  /** Forgets the folders of shelves that are gone, and who they were shared with. */
-  forgetFolders(ids: readonly string[]): Promise<Result<void, AccessFailure>>
-}
-
+export * from './access.ts'
 export * from './http.ts'
 export * from './rights.ts'
 export * from './shared-further.ts'

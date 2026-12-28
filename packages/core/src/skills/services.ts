@@ -14,7 +14,6 @@ import {
   ownerResource,
   ownerView,
   readOwner,
-  readVisibility,
   rightsOf,
 } from '../authz/port.ts'
 import { type OrgStore, ownVisibility, type Placement } from '../orgs/port.ts'
@@ -24,12 +23,12 @@ import {
   isRecord,
   NOTHING,
   object,
+  givesOthers,
   OWNER_INPUT,
   Refusal,
   type Service,
   type ServiceCall,
   text,
-  VISIBILITY_INPUT,
 } from '../services/port.ts'
 import { type Skill, type SkillStore, type SkillStoreFailure, skillResource } from './port.ts'
 import { skillProblem } from './skills.ts'
@@ -59,14 +58,12 @@ function readNew(value: unknown): NewSkillBody | null {
   if (typeof name !== 'string' || typeof description !== 'string') return null
   if (typeof instructions !== 'string') return null
   const owner = value.owner === undefined ? undefined : readOwner(value.owner)
-  const visibility = value.visibility === undefined ? undefined : readVisibility(value.visibility)
-  if (owner === null || visibility === null) return null
+  if (owner === null) return null
   return {
     name,
     description,
     body: instructions,
     ...(owner ? { owner } : {}),
-    ...(visibility ? { visibility } : {}),
   }
 }
 
@@ -74,13 +71,10 @@ function readPatch(value: unknown): SkillPatchBody | null {
   if (!isRecord(value)) return null
   const { name, description, body: instructions } = value
   if (!optionalText(name) || !optionalText(description) || !optionalText(instructions)) return null
-  const visibility = value.visibility === undefined ? undefined : readVisibility(value.visibility)
-  if (visibility === null) return null
   return {
     ...(name === undefined ? {} : { name }),
     ...(description === undefined ? {} : { description }),
     ...(instructions === undefined ? {} : { body: instructions }),
-    ...(visibility ? { visibility } : {}),
   }
 }
 
@@ -110,7 +104,6 @@ const TEXTS = {
   name: text('1 to 64 lowercase letters, digits and single hyphens.'),
   description: text('What the skill does and when to use it, up to 1024 characters.'),
   body: text('The instructions, in Markdown.'),
-  visibility: VISIBILITY_INPUT,
 }
 
 export function skillServices(options: SkillServicesOptions): readonly Service[] {
@@ -149,6 +142,7 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
     {
       name: 'create_skill',
       kind: 'change',
+      gives: givesOthers,
       right: 'skill.manage',
       description:
         "Save a new skill, in the person's private skills unless told otherwise. A skill is a name, a description of when to use it, and instructions in Markdown; conversations that start after it is saved can load it.",
@@ -166,7 +160,7 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
         }
         const problem = skillProblem(skill)
         if (problem) return new Refusal('InvalidRequest', problem)
-        const placement: Placement = { owner, visibility: given.visibility ?? ownVisibility(owner) }
+        const placement: Placement = { owner, visibility: ownVisibility(owner) }
         const id = options.newId()
         const placed = await placementRefusal(principal, 'skill', id, placement)
         if (placed) return placed
@@ -187,7 +181,7 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
       name: 'update_skill',
       kind: 'change',
       right: 'skill.manage',
-      description: 'Change the name, the description or the instructions of a skill, or share it.',
+      description: 'Change the name, the description or the instructions of a skill.',
       input: object({ skill: SKILL_ID, ...TEXTS }, ['skill']),
       async run(call, input) {
         const skill = await managed(call, input)
@@ -201,21 +195,7 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
         }
         const problem = skillProblem(next)
         if (problem) return new Refusal('InvalidRequest', problem)
-        const placement =
-          patch.visibility === undefined
-            ? undefined
-            : { owner: skill.placement.owner, visibility: patch.visibility }
-        if (placement) {
-          const placed = await placementRefusal(call.principal, 'skill', skill.id, placement)
-          if (placed) return placed
-        }
-        return answer(
-          await store.update(
-            skill.id,
-            { ...next, ...(placement ? { placement, by: call.person } : {}) },
-            now(),
-          ),
-        )
+        return answer(await store.update(skill.id, next, now()))
       },
     },
     {

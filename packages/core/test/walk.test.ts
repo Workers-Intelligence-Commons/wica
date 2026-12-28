@@ -129,7 +129,6 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     // Whoever read the address could wake the Wicamarade once their access is taken away.
     'renew_agent_webhook',
     'remove_machine',
-    'share_machine',
     'write_to_agent',
   ],
 }
@@ -264,7 +263,6 @@ function inputs(w: World, service: Service): Record<string, unknown>[] {
     search_notes: { pattern: 'tea', path: `agent/${t.other}/` },
     set_permission: { level: 'agent', id: t.other, answer: 'no' },
     read_permissions: { level: 'agent', id: t.other },
-    share_machine: { machine: 'machine-mine', level: 'instance' },
     create_channel: { name: 'Ours', agents: [t.other] },
     set_agent_grants: { agent: t.other, connectors: [], machines: [], skills: [], models: [] },
     give_to_agent: { agent: t.other, kind: 'skill', resource: 'skill-shown' },

@@ -156,13 +156,6 @@ export interface MachineStore {
     personId: string,
     organizationIds: readonly string[],
   ): Promise<Result<Machine[], StorageUnavailable>>
-  /** Shares the machine of `owner` as `visibility`, and answers it. */
-  setMachineVisibility(
-    owner: string,
-    id: string,
-    visibility: Visibility,
-    at: Date,
-  ): Promise<Result<Machine, StorageUnavailable | NotFound>>
   /** Removes the machine of `owner`, with its tasks and the pairing that created it. */
   removeMachine(owner: string, id: string): Promise<Result<void, StorageUnavailable | NotFound>>
   /** Moves the machine to a new key, only while its key is still `from`. */

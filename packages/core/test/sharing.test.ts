@@ -145,6 +145,10 @@ for (const [composition, compose] of Object.entries(composed))
     }
     const LEVELS = ['see', 'use', 'manage'] as const
 
+    /** What the person gets when they open the shared conversation. */
+    const opens = async (person: Person) =>
+      (await as(person, 'GET', `/api/conversations/${t.agent}`)).status
+
     describe('a Wicamarade shared with someone', () => {
       beforeEach(async () => {
         const note = { path: `agent/${t.agent}/general.md`, text: 'Ada likes tea.' }
@@ -278,8 +282,6 @@ for (const [composition, compose] of Object.entries(composed))
 
       test('ends for everyone who got it from someone whose access is taken away', async () => {
         const withDora = { with: { kind: 'person', id: 'dora' } }
-        const opens = async (person: Person) =>
-          (await as(person, 'GET', `/api/conversations/${t.agent}`)).status
         for (const end of [
           () => as('ada', 'DELETE', access(), withBob),
           () => as('ada', 'PUT', access(), { ...withBob, level: 'use' }),
@@ -302,8 +304,6 @@ for (const [composition, compose] of Object.entries(composed))
         const withDora = { with: { kind: 'person', id: 'dora' } }
         const withAcme = { with: { kind: 'organization', id: 'acme' } }
         const bobInAcme = '/api/admin/organizations/acme/members/bob'
-        const opens = async (person: Person) =>
-          (await as(person, 'GET', `/api/conversations/${t.agent}`)).status
         const back = async () => {
           expect((await as('ada', 'PUT', bobInAcme, { role: 'member' })).status).toBeLessThan(300)
           expect((await as('ada', 'PUT', access(), { ...withAcme, level: 'manage' })).status).toBe(
@@ -355,17 +355,16 @@ for (const [composition, compose] of Object.entries(composed))
         const withAcme = { with: { kind: 'organization', id: 'acme' }, level: 'manage' }
         await as('ada', 'PUT', access(), withAcme)
         const withDora = { with: { kind: 'person', id: 'dora' }, level: 'see' }
-        const opens = async () => (await as('dora', 'GET', `/api/conversations/${t.agent}`)).status
         expect((await as('bob', 'PUT', access(), withDora)).status).toBe(204)
-        expect(await opens()).toBe(200)
+        expect(await opens('dora')).toBe(200)
         expect(await group()).toBe(200)
-        expect(await opens()).toBe(404)
+        expect(await opens('dora')).toBe(404)
 
         await share('manage')
         expect((await as('bob', 'PUT', access(), withDora)).status).toBe(204)
-        expect(await opens()).toBe(200)
+        expect(await opens('dora')).toBe(200)
         expect((await as('ada', 'DELETE', '/api/admin/accounts/bob')).status).toBeLessThan(300)
-        expect(await opens()).toBe(404)
+        expect(await opens('dora')).toBe(404)
       })
 
       test('stays shared by an administrator who leaves the organization it belongs to', async () => {

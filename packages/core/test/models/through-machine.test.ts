@@ -21,6 +21,7 @@ import { peopled } from '../storage.ts'
 import { chatText, fakeNet, json } from './fake-net.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 import { closed } from '../auth/fake-sign-in.ts'
+import { share } from '../share.ts'
 
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
 const at = new Date('2026-12-16T10:00:00.000Z')
@@ -99,16 +100,7 @@ async function setUp() {
   for (const owner of ['ada', 'bob', 'vic']) {
     const machineId = `m-${owner}`
     await pairMachine(ports.machines, owner, machineId)
-    if (owner !== 'ada')
-      await ports.machines.setMachineVisibility(
-        owner,
-        machineId,
-        {
-          level: 'organization',
-          organizationId: 'acme',
-        },
-        new Date(0),
-      )
+    if (owner !== 'ada') await share(ports, owner, 'machine', machineId, 'acme')
     const connection: MachineConnection = {
       machineId,
       owner,

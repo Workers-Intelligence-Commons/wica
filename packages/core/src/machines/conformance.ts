@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { accessRows } from '../access-rows.ts'
 import { withCast } from '../known-rows.ts'
 import { createMcpHandler, Server } from '@modelcontextprotocol/server'
 import type { ForwardHead } from '../protocol/index.ts'
@@ -25,7 +26,11 @@ import type {
   ToolResult,
 } from './port.ts'
 
-type OpenStore = () => Promise<{ store: MachineStore; close: () => Promise<void> }>
+type OpenStore = () => Promise<{
+  store: MachineStore
+  accesses: ReturnType<typeof accessRows>
+  close: () => Promise<void>
+}>
 
 const description: MachineDescription = {
   os: 'linux',
@@ -61,15 +66,15 @@ export function machineStoreConformance(bare: ConformanceDatabases): void {
   const adapters: Record<string, OpenStore> = {
     postgres: async () => {
       const { db, close } = await databases.postgres()
-      return { store: postgresMachineStore(db), close }
+      return { store: postgresMachineStore(db), accesses: accessRows(db, 'machine'), close }
     },
     sqlite: async () => {
       const { db, close } = await databases.sqlite()
-      return { store: sqliteMachineStore(db), close }
+      return { store: sqliteMachineStore(db), accesses: accessRows(db, 'machine'), close }
     },
     d1: async () => {
       const { db, close } = await databases.d1()
-      return { store: sqliteMachineStore(db), close }
+      return { store: sqliteMachineStore(db), accesses: accessRows(db, 'machine'), close }
     },
   }
   for (const [name, open] of Object.entries(adapters)) {
@@ -209,8 +214,8 @@ export function machineStoreConformance(bare: ConformanceDatabases): void {
         await close()
       })
 
-      test('shares a machine with an organization or the instance, and finds what a person reaches', async () => {
-        const { store, close } = await open()
+      test('finds the machines of a person, and those shared with their organizations or everyone', async () => {
+        const { store, accesses, close } = await open()
         for (const [i, owner, machineName] of [
           [1, 'ada', 'server'],
           [2, 'ada', 'laptop'],
@@ -230,24 +235,10 @@ export function machineStoreConformance(bare: ConformanceDatabases): void {
         const names = (found: Awaited<ReturnType<typeof store.machinesFor>>) =>
           found.ok ? found.value.map((m) => m.name) : found
         expect(names(await store.machinesFor('bob', ['acme']))).toEqual(['desktop'])
-        const shared = await store.setMachineVisibility(
-          'ada',
-          'm1',
-          {
-            level: 'organization',
-            organizationId: 'acme',
-          },
-          new Date(0),
-        )
-        expect(shared).toMatchObject({
-          ok: true,
-          value: { id: 'm1', visibility: { level: 'organization', organizationId: 'acme' } },
-        })
-        await store.setMachineVisibility('carl', 'm4', { level: 'instance' }, new Date(0))
-        // Only its person shares a machine.
-        expect(
-          tag(await store.setMachineVisibility('bob', 'm2', { level: 'instance' }, new Date(0))),
-        ).toBe('NotFound')
+        const acme = { kind: 'organization', organizationId: 'acme' } as const
+        const given = { level: 'use', givenBy: null, givenAt: new Date(0) } as const
+        await accesses.give('m1', { to: acme, ...given })
+        await accesses.give('m4', { to: { kind: 'everyone' }, ...given })
         expect(names(await store.machinesFor('bob', ['acme']))).toEqual([
           'desktop',
           'rig',
@@ -259,7 +250,7 @@ export function machineStoreConformance(bare: ConformanceDatabases): void {
           ok: true,
           value: { visibility: { level: 'organization', organizationId: 'acme' } },
         })
-        await store.setMachineVisibility('ada', 'm1', { level: 'private' }, new Date(0))
+        await accesses.take('m1', acme)
         expect(names(await store.machinesFor('bob', ['acme']))).toEqual(['desktop', 'rig'])
         await close()
       })

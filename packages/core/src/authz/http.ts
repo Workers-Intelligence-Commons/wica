@@ -6,7 +6,6 @@ import {
   type ApiError,
   type ApiErrorTag,
   type OwnerView,
-  type VisibilityView,
 } from '@workers-intelligence-commons/wica-client/api'
 import type { Context, MiddlewareHandler } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
@@ -67,15 +66,6 @@ export function readOwner(value: unknown): OwnerView | null {
   if (value.kind === 'instance') return { kind: 'instance' }
   if ((value.kind === 'person' || value.kind === 'organization') && typeof value.id === 'string')
     return { kind: value.kind, id: value.id }
-  return null
-}
-
-/** The visibility of a request's body, or `null` when it is of the wrong shape. */
-export function readVisibility(value: unknown): VisibilityView | null {
-  if (!isRecord(value)) return null
-  if (value.level === 'private' || value.level === 'instance') return { level: value.level }
-  if (value.level === 'organization' && typeof value.organizationId === 'string')
-    return { level: 'organization', organizationId: value.organizationId }
   return null
 }
 

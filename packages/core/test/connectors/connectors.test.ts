@@ -126,6 +126,16 @@ async function connect(api: Api, server: ReturnType<typeof fakeConnectorServer>,
   return id
 }
 
+/** Everyone on this Wica, who may use what is shared so. */
+const TO_ALL = { with: { kind: 'everyone' }, level: 'use' }
+
+/** Shares a new Connector of the person with everyone. */
+const shareNew = async (api: Api) => {
+  const kept = await api('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
+  expect(kept.status).toBe(201)
+  return api('PUT', `/api/access/connector/${kept.body?.['id']}`, TO_ALL)
+}
+
 /** A model that calls `notes__search` after each message of the person, and answers otherwise. */
 const searching =
   (query: string): Script =>
@@ -276,27 +286,16 @@ test('a person shares their own Connector only with an organization they manage'
   await t.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
   const roles = ['owner', 'admin', 'member', 'viewer'] as const
   for (const role of roles) await t.ports.orgs.setMember('acme', { personId: role, role })
-  const toAcme = { level: 'organization', organizationId: 'acme' }
+  const toAcme = { with: { kind: 'organization', id: 'acme' }, level: 'use' }
   const apis = new Map<string, Awaited<ReturnType<typeof t.person>>>()
   for (const role of roles) {
     const api = await t.person(role)
     apis.set(role, api)
-    const shared = await api('POST', '/api/connectors', {
-      name: `shared-${role}`,
-      url: MCP_URL,
-      visibility: toAcme,
-    })
     const kept = await api('POST', '/api/connectors', { name: `own-${role}`, url: MCP_URL })
     expect(kept.status).toBe(201)
-    const changed = await api('PATCH', `/api/connectors/${kept.body?.['id']}`, {
-      visibility: toAcme,
-    })
+    const shared = await api('PUT', `/api/access/connector/${kept.body?.['id']}`, toAcme)
     const manages = role === 'owner' || role === 'admin'
-    expect([role, shared.status, changed.status]).toEqual([
-      role,
-      manages ? 201 : 403,
-      manages ? 200 : 403,
-    ])
+    expect([role, shared.status]).toEqual([role, manages ? 204 : 403])
   }
   // Nothing was shared by those refused: the members see only what the managers shared.
   const listed = await (apis.get('member') as Api)('GET', '/api/connectors')
@@ -308,7 +307,7 @@ test('a person shares their own Connector only with an organization they manage'
     .filter((connector) => connector.owner.id !== 'member')
     .map((connector) => connector.name)
     .toSorted()
-  expect(sharedNames).toEqual(['own-admin', 'own-owner', 'shared-admin', 'shared-owner'])
+  expect(sharedNames).toEqual(['own-admin', 'own-owner'])
   await t.close()
 })
 
@@ -317,12 +316,7 @@ test('a person shares their own Connector with everyone on this Wica only as its
   const ada = await t.person('ada')
   const bob = await t.person('bob')
   await t.ports.orgs.setInstanceAdmin('ada', true)
-  const toAll = { visibility: { level: 'instance' } }
-  const shared = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL, ...toAll })
-  const refused = await bob('POST', '/api/connectors', { name: 'notes', url: MCP_URL, ...toAll })
-  const kept = await bob('POST', '/api/connectors', { name: 'own', url: MCP_URL })
-  const changed = await bob('PATCH', `/api/connectors/${kept.body?.['id']}`, toAll)
-  expect([shared.status, refused.status, kept.status, changed.status]).toEqual([201, 403, 201, 403])
+  expect([(await shareNew(ada)).status, (await shareNew(bob)).status]).toEqual([204, 403])
   await t.close()
 })
 
@@ -337,7 +331,8 @@ test("another person's Connector shared with everyone never takes the label of t
   await t.ports.connectors.updateAccount(ownAccount, { status: 'sign-in' }, new Date())
   // Sharing with everyone on this Wica is an administrator's (ADR 0024).
   await t.ports.orgs.setInstanceAdmin('mallory', true)
-  await connect(mallory, t.server, { visibility: { level: 'instance' } })
+  const hers = await connect(mallory, t.server, {})
+  expect((await mallory('PUT', `/api/access/connector/${hers}`, TO_ALL)).status).toBe(204)
   const agent = await t.wica.agents.create('ada', { name: 'Notes', connectors: everyConnector(t) })
   if (!agent.ok) throw new Error('no agent')
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Search.' }])
@@ -568,9 +563,9 @@ test('a sign-in finishes once, and only for the person who started it', async ()
   const added = await ada('POST', '/api/connectors', {
     name: 'notes',
     url: MCP_URL,
-    visibility: { level: 'instance' },
   })
   const id = added.body?.['id'] as string
+  expect((await ada('PUT', `/api/access/connector/${id}`, TO_ALL)).status).toBe(204)
   const account = firstAccount(added.body)
   const started = await ada('POST', `${account}/sign-in`)
   const back = new URL(await t.server.approve(started.body?.['url'] as string))

@@ -27,8 +27,8 @@ const did = <T>(result: { readonly ok: boolean; readonly value?: T }) => {
   if (!result.ok) throw new Error(Bun.inspect(result))
 }
 
-export async function filled(): Promise<Whole> {
-  const t = await whole()
+export async function filled(options: Parameters<typeof whole>[0] = {}): Promise<Whole> {
+  const t = await whole(options)
   const { ports } = t
   const at = t.now()
   const client = (t.db as unknown as { $client: Database }).$client
@@ -90,7 +90,19 @@ export async function filled(): Promise<Whole> {
            VALUES (?, 'ada', ?, 'ed25519', 'key', 1)`,
         [id, name],
       )
-      did(await ports.machines.setMachineVisibility('ada', id, placement.visibility, at))
+      const { visibility } = placement
+      if (visibility.level !== 'private')
+        did(
+          await ports.access.give('machine', id, {
+            to:
+              visibility.level === 'instance'
+                ? { kind: 'everyone' }
+                : { kind: 'organization', organizationId: visibility.organizationId },
+            level: 'use',
+            givenBy: 'ada',
+            givenAt: at,
+          }),
+        )
     }
     did(
       await ports.models.putServer({

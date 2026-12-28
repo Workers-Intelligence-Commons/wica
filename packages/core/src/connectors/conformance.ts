@@ -197,20 +197,12 @@ export function connectorStoreConformance(bare: ConformanceDatabases): void {
         const { store, close } = await open()
         const created = value(await store.create(connector({ id: 'c1', name: 'notion' })))
         const changed = value(
-          await store.update(
-            'c1',
-            { name: 'notes', url: 'https://other.example/mcp', visibility: { level: 'instance' } },
-            t1,
-          ),
+          await store.update('c1', { name: 'notes', url: 'https://other.example/mcp' }, t1),
         )
         const expected = connector({
           id: 'c1',
           name: 'notes',
           url: 'https://other.example/mcp',
-          placement: {
-            owner: { kind: 'person', personId: 'ada' },
-            visibility: { level: 'instance' },
-          },
           accounts: created.accounts,
           updatedAt: t1,
         })
