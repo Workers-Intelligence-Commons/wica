@@ -27,7 +27,7 @@ export type GuestsApart = {
 export type AccountOptions = {
   readonly authenticator: Authenticator
   /** How people come in, which may ask something of them; `null` on a Wica of one person. */
-  readonly signIn: Pick<SignIn, 'awaited'> | null
+  readonly signIn: Pick<SignIn, 'awaited' | 'turnedAway'> | null
   /** Decides every call before it acts. */
   readonly authorization: Authorization
   readonly people: Pick<PeopleStore, 'get' | 'endSetup' | 'setTheme' | 'erase'>

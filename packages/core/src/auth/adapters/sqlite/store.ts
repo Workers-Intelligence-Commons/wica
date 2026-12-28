@@ -46,6 +46,7 @@ import type {
   SessionStore,
   SignInProof,
   SignInProofStore,
+  Rate,
   SignInTryStore,
   SignUpStore,
   StorageFailure,
@@ -1311,6 +1312,15 @@ function signInProofStore(db: SqliteDatabase): SignInProofStore {
 }
 
 function signInTryStore(db: SqliteDatabase): SignInTryStore {
+  /** When one more turn may be taken; `null` for now. */
+  const next = async (key: string, { atOnce, everyMs }: Rate, now: Date) => {
+    const [row] = await db
+      .select({ at: signInTries.at })
+      .from(signInTries)
+      .where(eq(signInTries.key, key))
+    const free = (row?.at.getTime() ?? 0) - (atOnce - 1) * everyMs
+    return free > now.getTime() ? new Date(free) : null
+  }
   return {
     // What is counted is kept as the moment when nothing of it is left. One statement reads and writes
     // it, so that many at once are each counted.
@@ -1327,13 +1337,9 @@ function signInTryStore(db: SqliteDatabase): SignInTryStore {
           })
           .returning({ key: signInTries.key })
         if (taken.length > 0) return ok(null)
-        const [row] = await db
-          .select({ at: signInTries.at })
-          .from(signInTries)
-          .where(eq(signInTries.key, key))
-        const empty = Math.max(row?.at.getTime() ?? 0, now.getTime())
-        return ok(new Date(Math.max(empty - (atOnce - 1) * everyMs, now.getTime())))
+        return ok((await next(key, { atOnce, everyMs }, now)) ?? now)
       }),
+    next: (key, rate, now) => attempt(async () => ok(await next(key, rate, now))),
     giveBack: (key, { everyMs }) =>
       attempt(async () => {
         await db

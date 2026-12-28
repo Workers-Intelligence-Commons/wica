@@ -89,8 +89,8 @@ describe('a link by email', () => {
       answers.push([answer.status, await answer.text()])
     }
     expect(answers).toEqual([
-      [202, ''],
-      [202, ''],
+      [202, '{"busy":false}'],
+      [202, '{"busy":false}'],
     ])
     // The owner of the mailbox alone learns that there is no account, and gets no link.
     expect(await strict.linkTo('eve@example.org')).toBeNull()

@@ -6,7 +6,7 @@ import type { ApiError } from '@workers-intelligence-commons/wica-client/api'
 import { blindWith } from '../../src/auth/blind.ts'
 import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
 import { wicaSignIn } from '../../src/auth/adapters/wica/sign-in.ts'
-import type { PasswordHasher } from '../../src/auth/port.ts'
+import type { PasswordHasher, SignIn } from '../../src/auth/port.ts'
 import type { Email } from '../../src/email/port.ts'
 import { fail, ok } from '../../src/result.ts'
 import { browserOf, testWica, WICA } from './harness.ts'
@@ -47,16 +47,17 @@ export async function open(
     },
   }
   const now = () => new Date(at)
+  let signIn: SignIn | null = null
   const t = await testWica(
     (stores) =>
-      wicaSignIn({
+      (signIn = wicaSignIn({
         stores,
         now,
         interfaceAddress: WICA,
         email: () => (state.emails ? (sender as never) : null),
         passwords: options.passwords ?? (options.quick ? QUICK : scryptPasswords),
         blind: blindWith('test'),
-      }),
+      })),
     now,
     {
       ...(options.signUp ? { signUp: options.signUp } : {}),
@@ -113,6 +114,11 @@ export async function open(
     passkey,
     byPasskey,
     who: t.wica.personOf,
+    /** Since when newcomers got no email for want of any left, as the administrators read it. */
+    turnedAway: async () => {
+      const since = await signIn?.turnedAway?.()
+      return since?.ok ? since.value : undefined
+    },
     later: (ms: number) => void (at += ms),
   }
 }

@@ -393,6 +393,58 @@ test('the keyboard alone makes an account, gives the code and comes back', async
   }
 })
 
+test('when many ask for a link, the page says so to everyone, and the administrator learns it', async () => {
+  const at = await start()
+  const [ada, first] = [
+    await device({ finger: false }),
+    await device({ width: 360, finger: false }),
+  ]
+  const ask = async (page: Page, address: string) => {
+    await page.goto(`${at.wica.url}/sign-in`)
+    await page.getByLabel('Your email address').fill(address)
+    await press(button(page, 'Email me a link'))
+    await heading(page, 'Look at your emails').waitFor()
+  }
+  try {
+    await ask(ada.page, 'ada@example.org')
+    expect(await ada.page.getByText('Many people are asking').count()).toBe(0)
+    await ada.page.goto(await at.link('ada@example.org'))
+    await ada.page.getByLabel('Your name').fill('Ada')
+    await press(button(ada.page, 'Create my account'))
+    await ada.page.getByLabel('Code from the server').fill(at.code())
+    await press(button(ada.page, 'Become the administrator'))
+    await press(button(ada.page, 'Not now'))
+    await ada.page.waitForURL('**/settings/wica/accounts')
+    expect(await endSetup(ada.page)).toBe(200)
+    await ada.page.getByRole('switch', { name: /^Anyone who reaches/u }).click()
+    await ada.page.getByText('Anyone who finds the address').waitFor()
+    await first.page.goto(`${at.wica.url}/sign-in`)
+    await first.page.evaluate(async () => {
+      for (let i = 0; i < 125; i++)
+        await fetch('/auth/wica/link', {
+          method: 'POST',
+          body: JSON.stringify({ email: `someone${i}@example.org` }),
+          headers: { 'content-type': 'application/json' },
+        })
+    })
+    await ask(first.page, 'first@example.org')
+    await first.page.getByText('Many people are asking').waitFor()
+    await picture(first.page, 'crowded')
+    expect(await wrongs(first.page)).toEqual([])
+    await ada.page.goto(at.wica.url)
+    await ada.page.getByText('some who are new here got no email').waitFor()
+    await picture(ada.page, 'turned-away')
+    await press(ada.page.getByRole('link', { name: 'See what to do' }))
+    await ada.page.getByText('If you do not expect so many').waitFor()
+    await picture(ada.page, 'turned-away-accounts')
+    expect(await wrongs(ada.page)).toEqual([])
+  } finally {
+    await ada.context.close()
+    await first.context.close()
+    await at.wica.stop()
+  }
+})
+
 test('the administrator is told that Wica tells nobody apart, and sets the proxy that does', async () => {
   const at = await start({
     emails: false,

@@ -222,11 +222,11 @@ type FormProps = {
 function useAttempt() {
   const busy = useBusy()
   const [failure, setFailure] = useState<string | null>(null)
-  const run = (attempt: () => ClientResult<unknown>, then: () => void) =>
+  const run = <A,>(attempt: () => ClientResult<A>, then: (value: A) => void) =>
     busy.run('form', async () => {
       setFailure(null)
       const result = await attempt()
-      if (result.ok) then()
+      if (result.ok) then(result.value)
       else setFailure(describe(result.failure))
     })
   return { busy, failure, run }
@@ -266,6 +266,7 @@ function LinkForm(props: FormProps & { readonly onPassword: () => void }) {
   const client = useWicaClient()
   const { busy, failure, run } = useAttempt()
   const [sentTo, setSentTo] = useState<string | null>(null)
+  const [crowded, setCrowded] = useState(false)
   const fields = useFields()
   useFirstField(fields.box, props.leads && sentTo === null, 'link')
   const send = () => {
@@ -273,7 +274,10 @@ function LinkForm(props: FormProps & { readonly onPassword: () => void }) {
     const address = props.email.trim()
     void run(
       () => client.sendLink(address),
-      () => setSentTo(address),
+      ({ busy: many }) => {
+        setCrowded(many)
+        setSentTo(address)
+      },
     )
   }
   if (sentTo !== null)
@@ -283,12 +287,18 @@ function LinkForm(props: FormProps & { readonly onPassword: () => void }) {
           <Heading level={2}>Look at your emails</Heading>
           <P>
             If {sentTo} can come in here, a link is on its way to it. Open it on the device you want
-            to use: it brings you in. It works once, for 30 minutes.
+            to use: it brings you in, once. The email says how long it works.
           </P>
           <P>
-            Nothing after a minute? Look among the junk mail, check the address, or ask an
-            administrator of this Wica.
+            Nothing after a minute? Look among the junk mail, check the address, or use the link of
+            the last email you had from this Wica. An administrator can help you too.
           </P>
+          {crowded ? (
+            <P>
+              Many people are asking for a link at this moment, so an email may not leave. If none
+              comes, ask again in a quarter of an hour.
+            </P>
+          ) : null}
         </View>
         <Failure>{failure}</Failure>
         <Row>

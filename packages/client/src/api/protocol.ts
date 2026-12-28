@@ -884,6 +884,11 @@ export type AccountView = {
    */
   readonly signInBefore: string | null
   /**
+   * For an administrator: since when, within a day, people new to this Wica got no email because too
+   * many were asked for, as an ISO 8601 date; `null` otherwise.
+   */
+  readonly turnedAwaySince: string | null
+  /**
    * When the person signed in to the session that asks, as an ISO 8601 date; `null` for a key
    * or a token. Deleting the account takes a sign-in of the last 5 minutes.
    */
@@ -1244,6 +1249,12 @@ export type OtherAccessView = {
   /** The passkeys stay when the rest goes, since nothing else lets the person in. */
   readonly passkeysStay: boolean
 }
+
+/**
+ * What Wica answers to someone who asks for a link by email, the same for every address: whether so
+ * many people ask that an email may not leave now.
+ */
+export type LinkAskedView = { readonly busy: boolean }
 
 /** What a link opens, which the page says before the person uses it. */
 export type LinkView = {

@@ -159,6 +159,7 @@ const account: AccountView = {
   administrator: false,
   awaitsAdministrator: false,
   signInBefore: null,
+  turnedAwaySince: null,
   email: null,
   signedInAt: null,
   setupEndedAt: null,

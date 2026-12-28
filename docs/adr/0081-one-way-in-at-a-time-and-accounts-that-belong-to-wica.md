@@ -65,7 +65,9 @@ Published guidance has an account refuse its password after a number of wrong on
 
 What everyone together may try at one address depends on the length of what is typed. A password from before the rule may be short, so few short ones are tried. One as long as the rule asks is not found at a far higher pace, so far more long ones are tried before one is refused: a few places alone can then not refuse the right one for ever. The limit follows what is typed and never what the account has, so it tells nobody which kind that is.
 
-A person is never locked out by what strangers do. A browser where they came in before has turns of its own, and so do a passkey and a link an administrator gives them. Someone who has an account and no link that still works always gets one when they ask, whatever strangers asked for before.
+A person is never locked out by what strangers do. A browser where they came in before has turns of its own, and so do a passkey and a link an administrator gives them. Someone who has an account and no link that still works always gets one when they ask, whatever strangers asked for before. An address gets only a few emails a day: past them, one leaves when no link works any more, and that link works for a day, so that its person has one and strangers cannot fill their mailbox.
+
+A part of the emails that strangers can have the server send is kept for places that asked for few, so that a few places cannot keep everyone new out. When none is left, an administrator is told, on every page. The page where people ask for a link says to everyone that many people are asking, from the number of links asked for whatever their address, because the number of those that left would say which addresses have an account.
 
 Many people may share one network address, such as a school, so the limit of a place is wide and its known browsers do not count in it. Checking a password costs the server on purpose, so only a few are checked at once, few wait, and no place fills the line.
 

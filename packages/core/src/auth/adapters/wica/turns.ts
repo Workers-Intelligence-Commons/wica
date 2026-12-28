@@ -27,6 +27,11 @@ export function turns(store: SignInTryStore, blind: Blind, now: () => Date) {
   }
 
   return {
+    /** When a turn of `counted` may be taken; `null` for now. It takes none. */
+    async next({ name, rate }: Counted): Promise<Result<Date | null, StorageFailure>> {
+      const key = await blind(name)
+      return key.ok ? store.next(key.value, rate, now()) : key
+    },
     /** Takes a turn of each of `counted`, or none of them and the moment to come back at. */
     async take(...counted: readonly Counted[]): Promise<Result<Turn | Date, StorageFailure>> {
       const forgotten = await store.forgetBefore(now())
@@ -93,27 +98,80 @@ export const ownTurns = (personId: string): readonly Counted[] => [
 
 const spaced = (name: string): Counted => ({ name, rate: { atOnce: 1, everyMs: MINUTE } })
 
+const DAY = 24 * HOUR
+
+/** The emails to people nobody knows, for the whole server, an hour: for anyone, then kept apart. */
+const FOR_ANYONE = 120
+const KEPT_APART = 80
+/** Once used up, someone new may get no email. */
+export const ANYONE: Counted = {
+  name: 'emails to strangers',
+  rate: { atOnce: FOR_ANYONE, everyMs: HOUR / FOR_ANYONE },
+}
+const APART: Counted = {
+  name: 'emails to strangers from quiet places',
+  rate: { atOnce: KEPT_APART, everyMs: HOUR / KEPT_APART },
+}
+
 /**
- * What an email that lets in counts against. One whose owner Wica knows, and who has no link that
- * still serves, always leaves, whatever others asked for. The others share what is left.
+ * Every link asked for, whoever it is for. It empties as `ANYONE` does and nothing takes a turn there
+ * without one here, so it is used up first: what is said from it says nothing of any address.
+ */
+export const LINKS_ASKED: Counted = { name: 'links asked for', rate: ANYONE.rate }
+/** Marks for a day that someone new got no email because none was left. */
+export const TURNED_AWAY: Counted = { name: 'turned away', rate: { atOnce: 1, everyMs: DAY } }
+export const TURNED_AWAY_MS = DAY
+
+/** The network around a place, which one person may have the whole of. */
+const around = (place: string) =>
+  place.includes(':') ? place.split(':').slice(0, 3).join(':') : place.replace(/\.\d+$/u, '')
+
+/** One way for an email that lets in to leave: what it counts against, and how long its link serves. */
+export type LinkTurns = { readonly counted: readonly Counted[]; readonly long: boolean }
+
+/**
+ * The ways for an email that lets in to leave, the first that has turns left being taken. An address
+ * gets a few a day, whoever asks. Past them, one whose link serves until the next day leaves when no
+ * link serves any more, so its owner always has one, and others cannot fill their mailbox. A browser
+ * the person came in with has turns of its own. For an address nobody knows, the whole server also
+ * has a limit, a part of which is kept for places that asked little.
  */
 export function linkTurns(
   address: string,
   source: Source,
-  to: { readonly known: boolean; readonly served: boolean },
-): readonly Counted[] {
+  to: {
+    readonly known: boolean
+    /** Whether a link sent there still serves, or none is to be made. */
+    readonly served: boolean
+    /** Whether one still serves for longer than a new one usually would. */
+    readonly lasting: boolean
+    /** The browser that asks, when the person came in with it before. */
+    readonly device: string | null
+  },
+): readonly LinkTurns[] {
   const apart = spaced(`email ${address}`)
-  if (to.known && !to.served) return [apart]
-  const own = { name: `emails ${address}`, rate: { atOnce: 5, everyMs: HOUR / 5 } }
-  if (to.known) return [apart, own]
-  return [
-    apart,
-    own,
-    ...(source === null
-      ? []
-      : [{ name: `emails from ${source}`, rate: { atOnce: 60, everyMs: MINUTE } }]),
-    { name: 'emails to strangers', rate: { atOnce: 200, everyMs: HOUR / 200 } },
+  const few = { name: `emails ${address}`, rate: { atOnce: 6, everyMs: 4 * HOUR } }
+  const own: readonly LinkTurns[] = [
+    // The last email is the one people open, so its link serves as long as one before it.
+    { counted: [apart, few], long: to.lasting },
+    ...(to.served ? [] : [{ counted: [apart], long: true }]),
   ]
+  if (to.known) {
+    const device = { name: `emails by ${to.device}`, rate: { atOnce: 5, everyMs: 12 * MINUTE } }
+    return to.device === null ? own : [...own, { counted: [device], long: to.lasting }]
+  }
+  const place =
+    source === null
+      ? []
+      : [{ name: `emails from ${source}`, rate: { atOnce: 60, everyMs: MINUTE } }]
+  const quiet = source && {
+    name: `few emails from ${around(source)}`,
+    rate: { atOnce: 4, everyMs: 15 * MINUTE },
+  }
+  return own.flatMap(({ counted, long }) => [
+    { counted: [...counted, ...place, ANYONE], long },
+    ...(quiet ? [{ counted: [...counted, ...place, quiet, APART], long }] : []),
+  ])
 }
 
 /** What an email that confirms the address someone gives for their account counts against. */

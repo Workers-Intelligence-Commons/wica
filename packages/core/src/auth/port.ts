@@ -407,6 +407,8 @@ export interface SignInTryStore {
    * many turns asked at once is counted, and none of them is refused for the others' sake.
    */
   take(key: string, rate: Rate, now: Date): Promise<Result<Date | null, StorageFailure>>
+  /** What `take` would answer, taking nothing. */
+  next(key: string, rate: Rate, now: Date): Promise<Result<Date | null, StorageFailure>>
   /** Gives a turn back. */
   giveBack(key: string, rate: Rate): Promise<Result<void, StorageFailure>>
   /** Forgets what nothing is left of at `now`. */
@@ -830,6 +832,11 @@ export interface SignIn {
   readonly awaited?: () => Promise<
     Result<{ readonly people: readonly Person[]; readonly until: Date }, StorageFailure>
   >
+  /**
+   * Since when, within the last day, emails that let new people in did not leave because too many
+   * were asked for; `null` when all of them did. Absent where Wica sends none.
+   */
+  readonly turnedAway?: () => Promise<Result<Date | null, StorageFailure>>
   /** Its routes, under `/auth/<way>`. */
   routes(context: SignInContext): Hono
   /**

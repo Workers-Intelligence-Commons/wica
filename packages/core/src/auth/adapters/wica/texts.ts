@@ -10,13 +10,18 @@ const email = (to: string, subject: string, ...paragraphs: readonly string[]): E
   text: `${paragraphs.join('\n\n')}\n`,
 })
 
-export const enterEmail = (to: string, host: string, url: string, minutes: number): Email =>
+const lasting = (ms: number) => {
+  const minutes = ms / 60_000
+  return minutes < 120 ? `${minutes} minutes` : `${minutes / 60} hours`
+}
+
+export const enterEmail = (to: string, host: string, url: string, lastsMs: number): Email =>
   email(
     to,
     `Your link to enter ${host}`,
     `Open this link to enter ${host}:`,
     url,
-    `It works once, during ${minutes} minutes. Give it to nobody: it lets anyone in as you.`,
+    `It works once, during ${lasting(lastsMs)}. Give it to nobody: it lets anyone in as you.`,
     UNASKED,
   )
 
@@ -42,13 +47,13 @@ export const unconfirmedEmail = (to: string, host: string, url: string | null): 
     UNASKED,
   )
 
-export const confirmEmail = (to: string, host: string, url: string, minutes: number): Email =>
+export const confirmEmail = (to: string, host: string, url: string, lastsMs: number): Email =>
   email(
     to,
     `Confirm this address for ${host}`,
     `Open this link, in the browser where you are signed in, to use this address at ${host}:`,
     url,
-    `It works once, during ${minutes} minutes.`,
+    `It works once, during ${lasting(lastsMs)}.`,
     UNASKED,
   )
 

@@ -2,6 +2,7 @@ import { type Context, Hono } from 'hono'
 import type {
   ApiError,
   ApiErrorTag,
+  LinkAskedView,
   LinkView,
   PasskeyView,
 } from '@workers-intelligence-commons/wica-client/api'
@@ -37,13 +38,17 @@ import {
 } from './texts.ts'
 import { boundedChecks, knownPlace, NOWHERE, TooBusy } from './checks.ts'
 import {
+  ANYONE,
   confirmTurns,
   type Counted,
   deviceTurns,
+  LINKS_ASKED,
   linkTurns,
   ownTurns,
   passwordTurns,
   type Source,
+  TURNED_AWAY,
+  TURNED_AWAY_MS,
   turns,
 } from './turns.ts'
 
@@ -144,17 +149,18 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
   const { host } = new URL(interfaceAddress)
   const ceremonies = place && passkeyCeremonies(stores, place, now)
   const passwords = boundedChecks(options.passwords)
-  const { take: takeTurn } = turns(stores.tries, blind, now)
+  const { take: takeTurn, next: nextTurn } = turns(stores.tries, blind, now)
 
   const link = async (
     kind: 'enter' | 'confirm',
     personId: string | null,
     email: string,
+    lastsMs = EMAILED_LINK_MS,
   ): Promise<MadeLink> => {
     const made = await makeLink(
       stores.proofs,
       interfaceAddress,
-      { kind, personId, email, lastsMs: EMAILED_LINK_MS },
+      { kind, personId, email, lastsMs },
       now(),
     )
     if (!made.ok || made.value === null)
@@ -296,22 +302,27 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
   }
 
   /**
-   * Sends the email `write` makes, with the link it holds, if there are turns left for it. One that
-   * did not leave counts for nothing, and its link serves nobody.
+   * Sends the email `write` makes for the first of `ways` that has turns left, with the link it
+   * holds, and says whether one had. An email that did not leave counts for nothing, and its link
+   * serves nobody.
    */
-  const sendCounted = async (
+  const sendCounted = async <W extends { readonly counted: readonly Counted[] }>(
     sender: EmailSender,
-    counted: readonly Counted[],
-    write: () => Promise<{ readonly email: Email; readonly link: MadeLink | null }>,
-  ): Promise<void> => {
-    const turn = await takeTurn(...counted)
-    if (!turn.ok) throw new Error('could not count an email', { cause: turn.failure })
-    if (turn.value instanceof Date) return
-    const { email, link: made } = await write()
-    if (await send(sender, email)) return
-    await turn.value.back()
-    if (made !== null)
-      await stores.proofs.take(await hashToken(made.token), ['enter', 'confirm'], now())
+    ways: readonly W[],
+    write: (way: W) => Promise<{ readonly email: Email; readonly link: MadeLink | null }>,
+  ): Promise<boolean> => {
+    for (const way of ways) {
+      const turn = await takeTurn(...way.counted)
+      if (!turn.ok) throw new Error('could not count an email', { cause: turn.failure })
+      if (turn.value instanceof Date) continue
+      const { email, link: made } = await write(way)
+      if (await send(sender, email)) return true
+      await turn.value.back()
+      if (made !== null)
+        await stores.proofs.take(await hashToken(made.token), ['enter', 'confirm'], now())
+      return true
+    }
+    return false
   }
 
   /** Tells the person by email what changed, when Wica can. */
@@ -381,6 +392,11 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         now(),
         from,
       ),
+    async turnedAway() {
+      const until = await nextTurn(TURNED_AWAY)
+      if (!until.ok || until.value === null) return until
+      return ok(new Date(until.value.getTime() - TURNED_AWAY_MS))
+    },
     async tend() {
       const forgotten = await stores.proofs.forgetEnded(now())
       if (!forgotten.ok) return forgotten
@@ -479,40 +495,64 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
             'This Wica cannot send emails now. Try again later, or tell its administrator.',
           )
         const source = sourceOf(c)
+        const asked = await takeTurn(LINKS_ASKED)
+        if (!asked.ok) return failed(c, asked.failure)
         const answer = async () => {
-          const [personId, invited, admitted, typed, served] = [
+          const [personId, invited, admitted, typed, served, lasting, device] = [
             await people.byEmail(address),
             await stores.signUp.invited(address),
             await context.admits(address),
             await stores.passwords.ofAddress(address),
             await stores.proofs.serves('enter', address, now()),
+            await stores.proofs.serves(
+              'enter',
+              address,
+              new Date(now().getTime() + EMAILED_LINK_MS),
+            ),
+            await deviceIn(c.req.raw),
           ]
-          if (!personId.ok || !invited.ok || !admitted.ok || !typed.ok || !served.ok)
+          if (
+            !personId.ok ||
+            !invited.ok ||
+            !admitted.ok ||
+            !typed.ok ||
+            !served.ok ||
+            !lasting.ok ||
+            !device.ok
+          )
             throw new Error('could not read who may come in')
           const expected = personId.value !== null || invited.value
-          await sendCounted(
+          const enters = personId.value !== null || admitted.value
+          const theirs = device.value !== null && device.value.personId === personId.value
+          const left = await sendCounted(
             sender,
-            linkTurns(address, source, { known: expected, served: served.value }),
-            async () => {
-              const made =
-                personId.value !== null || admitted.value
-                  ? await link('enter', personId.value, address)
-                  : null
+            linkTurns(address, source, {
+              known: expected,
+              served: served.value || !enters,
+              lasting: lasting.value,
+              device: theirs ? (device.value?.name ?? null) : null,
+            }),
+            async ({ long }) => {
+              const lastsMs = long ? GIVEN_LINK_MS : EMAILED_LINK_MS
+              const made = enters ? await link('enter', personId.value, address, lastsMs) : null
               const url = made?.url ?? null
-              const minutes = EMAILED_LINK_MS / 60_000
               const email =
                 personId.value === null && typed.value.length > 0
                   ? unconfirmedEmail(address, host, url)
                   : url === null
                     ? noAccountEmail(address, host)
-                    : enterEmail(address, host, url, minutes)
+                    : enterEmail(address, host, url, lastsMs)
               return { email, link: made }
             },
           )
+          // Without an invitation, nobody new was to come in.
+          if (left || expected || !enters) return
+          const none = await nextTurn(ANYONE)
+          if (none.ok && none.value !== null) await takeTurn(TURNED_AWAY)
         }
         // The answer is the same for any address, one that had an email a moment ago included.
         afterAnswer(c, answer())
-        return c.body(null, 202)
+        return c.json({ busy: asked.value instanceof Date } satisfies LinkAskedView, 202)
       })
 
       // Reading a link leaves it as it is, so that a mail server that opens links uses none up.
@@ -583,13 +623,13 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         const { id } = found.person
         afterAnswer(
           c,
-          sendCounted(sender, confirmTurns(id, address), async () => {
+          sendCounted(sender, [{ counted: confirmTurns(id, address) }], async () => {
             const owner = await people.byEmail(address)
             if (!owner.ok) throw new Error('could not read the accounts')
             if (owner.value !== null && owner.value !== id)
               return { email: takenEmail(address, host), link: null }
             const made = await link('confirm', id, address)
-            const email = confirmEmail(address, host, made.url, EMAILED_LINK_MS / 60_000)
+            const email = confirmEmail(address, host, made.url, EMAILED_LINK_MS)
             return { email, link: made }
           }),
         )

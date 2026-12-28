@@ -3,7 +3,12 @@
 // company asks of people (ADR 0081).
 
 import type { AdminAccountView } from '@workers-intelligence-commons/wica-client'
-import { useResource, useWayIn, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import {
+  useAccount,
+  useResource,
+  useWayIn,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
 import { Badge, Button, Dialog } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -59,6 +64,7 @@ export function Accounts(props: {
   return (
     <Stack>
       <Description>Every account on this Wica, and who may create one.</Description>
+      <TurnedAway />
       <SignUp bySso={bySso} />
       <Heading level={3}>Accounts</Heading>
       <Loaded resource={accounts} label="Loading the accounts of this Wica">
@@ -157,6 +163,20 @@ export function Accounts(props: {
       />
       {letIn ? <LetIn account={letIn} onClose={() => setLetIn(null)} /> : null}
     </Stack>
+  )
+}
+
+/** What an administrator can do while strangers use up the emails that let new people in. */
+function TurnedAway() {
+  const account = useAccount()
+  if (account.state !== 'ready' || !account.value.turnedAwaySince) return null
+  return (
+    <P>
+      Wica sends new people a limited number of emails an hour, and on{' '}
+      {momentText(account.value.turnedAwaySince)} more were asked for. If you do not expect so many
+      people, turn off the creation of accounts by anyone below, and invite those you want: their
+      emails always leave. Otherwise it settles by itself.
+    </P>
   )
 }
 

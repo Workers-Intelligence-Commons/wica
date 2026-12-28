@@ -1072,7 +1072,11 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await tries.take('k', rate, at(1))).toEqual(ok(null))
           expect(await tries.take('k', rate, at(1))).toEqual(ok(at(2)))
           await tries.giveBack('k', rate)
+          // Reading what is left takes nothing.
+          for (let i = 0; i < 2; i++) expect(await tries.next('k', rate, at(1))).toEqual(ok(null))
           expect(await tries.take('k', rate, at(1))).toEqual(ok(null))
+          expect(await tries.next('k', rate, at(1))).toEqual(ok(at(2)))
+          expect(await tries.next('never', rate, at(1))).toEqual(ok(null))
           // What is full empties whole, and what is forgotten starts again.
           await tries.take('other', { atOnce: 1, everyMs: 300_000 }, at(0))
           await tries.forgetBefore(at(4))

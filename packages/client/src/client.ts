@@ -11,6 +11,7 @@ import {
   type FilesServiceBody,
   type InstanceModelBody,
   type InstanceSettingsView,
+  type LinkAskedView,
   type SearchBody,
   type SettingCheckView,
   type SignUpView,
@@ -453,7 +454,8 @@ export function createWicaClient(options: WicaClientOptions) {
      * Emails a link that lets in whoever opens it. The answer is the same whether the address has an
      * account or not; `EmailUnavailable` when no email leaves this Wica now.
      */
-    sendLink: (email: string) => call('POST', apiPaths.wicaSignIn('link'), { email }, none),
+    sendLink: (email: string) =>
+      call<LinkAskedView>('POST', apiPaths.wicaSignIn('link'), { email }),
     /** What a link opens, which reading leaves as it is; `LinkEnded` once it opens nothing. */
     readLink: (token: string) =>
       call<LinkView>('POST', apiPaths.wicaSignIn('link/read'), { token }),

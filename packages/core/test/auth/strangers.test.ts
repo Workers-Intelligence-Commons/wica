@@ -205,17 +205,67 @@ describe('emails asked for by a stranger', () => {
         t.later(MINUTE)
         await ask(ada, EVE)
       }
-      // The last one that left no longer serves.
+      // The last one that left serves no more, or it is one that lasts until the next day.
       t.later(31 * MINUTE)
-      const before = lefts(ada)
       expect(await ask(ada, ADA)).toBe(202)
-      expect(lefts(ada)).toBe(before + 1)
-      // Used, it serves no more either: another leaves, a minute later.
       const token = await t.linkTo(ada)
       expect((await t.post(t.browser(), 'link/enter', { token })).status).toBe(204)
+      // Used, it serves no more either: another leaves, a minute later.
+      t.later(MINUTE)
+      const before = lefts(ada)
+      await ask(ada, ADA)
+      expect(lefts(ada)).toBe(before + 1)
     }
-    expect(lefts(ada)).toBeLessThan(27)
   })
+
+  test('are few in a day for someone a stranger asks them for, who has one that serves all day', async () => {
+    const own = t.browser()
+    await t.byLink(own, ada, 'Ada')
+    t.later(31 * MINUTE)
+    t.sent.length = 0
+    let without = 0
+    for (let quarter = 0; quarter < 96; quarter++) {
+      await ask(ada, EVE)
+      const token = await t.linkTo(ada)
+      const read = await t.post(t.browser(), 'link/read', { token })
+      if (read.status !== 200) without += 1
+      t.later(15 * MINUTE)
+    }
+    expect(without).toBe(0)
+    expect(lefts(ada)).toBeLessThanOrEqual(14)
+    // From a browser of theirs, which no stranger has, a new one leaves all the same.
+    const before = lefts(ada)
+    expect((await t.post(own, 'link', { email: ada }, ADA)).status).toBe(202)
+    await Bun.sleep(20)
+    expect(lefts(ada)).toBe(before + 1)
+  })
+
+  test('go to newcomers from places that ask little, whatever a few places used up', async () => {
+    const asked = async (email: string, from: string) =>
+      (await (await t.post(t.browser(), 'link', { email }, from)).json()) as { busy: boolean }
+    const quiet = await asked('quiet@example.org', '192.0.2.7')
+    expect(quiet).toEqual({ busy: false })
+    expect(await t.turnedAway()).toBeNull()
+    // Eight addresses, as in the attack: more emails than the hour has for people nobody knows.
+    for (let i = 0; i < 400; i++) await asked(`someone${i}@example.org`, `198.51.${i % 8}.3`)
+    await Bun.sleep(50)
+    expect(t.sent.length).toBeLessThanOrEqual(201)
+    expect(await asked('first@example.org', '203.0.113.9')).toEqual({ busy: true })
+    await Bun.sleep(20)
+    expect(lefts('first@example.org')).toBe(1)
+    // The page says the same for everyone, those Wica knows included, and the administrator knows.
+    await t.stores.people.create({
+      id: 'cy',
+      name: 'Cy',
+      email: 'cy@example.org',
+      at: new Date('2026-12-20T10:00:00Z'),
+    })
+    expect(await asked('cy@example.org', '198.51.1.3')).toEqual({ busy: true })
+    expect(await t.turnedAway()).toBeInstanceOf(Date)
+    t.later(26 * 60 * MINUTE)
+    expect(await asked('last@example.org', '198.51.1.3')).toEqual({ busy: false })
+    expect(await t.turnedAway()).toBeNull()
+  }, 60_000)
 
   test('are few for people nobody knows, and the ones Wica knows still get theirs', async () => {
     await t.byLink(t.browser(), ada, 'Ada')
