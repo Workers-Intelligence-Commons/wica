@@ -105,11 +105,11 @@ An address that was never confirmed on one side finds no account. An administrat
 
 There is no such link for an account the SSO already knows, and an identity that already has another account cannot take a second one. Every page tells a person who still has to come in only what will work for them: the address when it can find their account, and otherwise the link.
 
+Before the move, the accounts show an administrator who has no confirmed address, by which an SSO finds them, beginning with the administrator.
+
 ### Nobody gets a second account without being told
 
 While accounts from before the move are not tied to the SSO, someone it lets in and whom no account matches may well have one. Wica then makes none by itself. It says that no account was found, that an earlier one is still there and how an administrator ties it, and it makes a new one when the person says that they are new.
-
-Before the move, the accounts show an administrator who has no confirmed address, by which an SSO finds them, beginning with the administrator.
 
 An SSO may be open to the whole world, so the rule of the administrators on who creates an account ([ADR 0036](0036-administrators-decide-who-creates-an-account.md)) holds for someone new who comes through it. Whom a directory created needs no invitation.
 
