@@ -521,3 +521,52 @@ test('what one person of the organization has seen changes nothing for another o
   await mine.context.close()
   await theirs.context.close()
 })
+
+test('who can use a service or a skill is chosen on the screen, and is its accesses', async () => {
+  const { context, page } = await open('admin', 1280)
+  const accesses = async (kind: string, id: string) =>
+    (await api(page, 'GET', `/api/access/${kind}/${id}`)).body.access.map(
+      ({ with: other, level }: { with: object; level: string }) => ({ with: other, level }),
+    )
+  const coop = [{ with: { kind: 'organization', id: 'coop' }, level: 'use' }]
+  const members = page.getByText(`Members of ${NAME}`, { exact: true })
+  const onlyYou = page.getByText('Only you', { exact: true })
+
+  const added = await api(page, 'POST', '/api/connectors', {
+    name: 'orders',
+    url: 'https://orders.example/mcp',
+  })
+  expect(added.status).toBe(201)
+  await page.goto(`${wica.url}/settings/connectors`)
+  for (const [choice, held] of [
+    [members, coop],
+    [onlyYou, []],
+  ] as const) {
+    await press(page.getByRole('button', { name: 'More for orders' }))
+    await press(page.getByText('Who can use it', { exact: true }))
+    await press(page.getByRole('dialog').locator(choice))
+    await press(page.getByRole('dialog').getByRole('button', { name: 'Save' }))
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    expect(await accesses('connector', added.body.id)).toEqual(held)
+  }
+
+  await page.goto(`${wica.url}/settings/skills`)
+  await press(page.getByRole('button', { name: 'New skill' }))
+  await page.getByLabel('Name', { exact: true }).fill('orders')
+  await page.getByLabel('When to use it').fill('When someone orders bread.')
+  await page.getByLabel('Instructions').fill('Write the order down.')
+  await press(members)
+  // The skill is saved, then sharing it fails once: saving again shares it, and makes no other.
+  await page.route('**/api/access/**', (route) => route.abort(), { times: 1 })
+  const save = page.getByRole('button', { name: 'Save the skill' })
+  await press(save)
+  await page.getByRole('alert').first().waitFor()
+  await press(save)
+  await save.waitFor({ state: 'detached' })
+  const mine = (await api(page, 'GET', '/api/skills')).body.skills.filter(
+    ({ name }: { name: string }) => name === 'orders',
+  )
+  expect(mine).toHaveLength(1)
+  expect(await accesses('skill', mine[0].id)).toEqual(coop)
+  await context.close()
+})
