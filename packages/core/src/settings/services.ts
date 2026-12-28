@@ -149,6 +149,10 @@ function proxyIn(input: Input): ProxySetting | Refusal {
     .split(/[\s,]+/u)
     .filter(Boolean)
   const none = from.find((it) => !isRange(it))
+  if (from.some((it) => Number(it.split('/')[1] ?? 1) === 0))
+    return wrong(
+      'A range that ends in /0 is every address, so anyone could write who they are. Give the addresses of the proxy alone.',
+    )
   if (none !== undefined || from.length > 100)
     return wrong(
       none === undefined

@@ -187,7 +187,9 @@ function ByWica(props: {
 }) {
   const { way, onSignedIn } = props
   const [shown, setForm] = useState<Shown>(way.emailLinks ? 'link' : 'password')
-  const setShown = (next: Shown) => {
+  const [sent, setSent] = useState<Sent | null>(null)
+  const setShown = (next: Shown, link: Sent | null = null) => {
+    setSent(link)
     setForm(next)
     props.onCreating(next === 'new')
   }
@@ -214,11 +216,12 @@ function ByWica(props: {
         </View>
       ) : null}
       {shown === 'link' ? (
-        <LinkForm {...form} onPassword={() => setShown('password')} />
+        <LinkForm {...form} sent={sent} onPassword={() => setShown('password')} />
       ) : shown === 'password' ? (
         <PasswordForm
           {...form}
           emailLinks={way.emailLinks}
+          onSent={(link) => setShown('link', link)}
           onOther={() => setShown(way.emailLinks ? 'link' : 'new')}
         />
       ) : (
@@ -281,16 +284,29 @@ type FormProps = {
   readonly onSignedIn: () => void
 }
 
+type Failed = Extract<Awaited<ClientResult<unknown>>, { readonly ok: false }>['failure']
+
+/** A link that was asked for, and whether so many are that it may not leave. */
+type Sent = { readonly to: string; readonly crowded: boolean }
+
 /** Runs the requests of a form, one at a time, and says why one failed. */
 function useAttempt() {
   const busy = useBusy()
   const [failure, setFailure] = useState<string | null>(null)
-  const run = <A,>(attempt: () => ClientResult<A>, then: (value: A) => void) =>
+  const run = <A,>(
+    attempt: () => ClientResult<A>,
+    then: (value: A) => void,
+    /** Also hears why it failed. */
+    refused?: (failure: Failed) => void,
+  ) =>
     busy.run('form', async () => {
       setFailure(null)
       const result = await attempt()
       if (result.ok) then(result.value)
-      else setFailure(describe(result.failure))
+      else {
+        setFailure(describe(result.failure))
+        refused?.(result.failure)
+      }
     })
   return { busy, failure, run }
 }
@@ -325,38 +341,40 @@ function EmailField(props: {
 }
 
 /** New here or not, an address is enough: Wica emails a link that lets its owner in. */
-function LinkForm(props: FormProps & { readonly onPassword: () => void }) {
+function LinkForm(
+  props: FormProps & {
+    /** One asked for just before, from another form. */
+    readonly sent: Sent | null
+    readonly onPassword: () => void
+  },
+) {
   const client = useWicaClient()
   const { busy, failure, run } = useAttempt()
-  const [sentTo, setSentTo] = useState<string | null>(null)
-  const [crowded, setCrowded] = useState(false)
+  const [sent, setSent] = useState(props.sent)
   const fields = useFields()
-  useFirstField(fields.box, props.leads && sentTo === null, 'link')
+  useFirstField(fields.box, props.leads && sent === null, 'link')
   const send = () => {
     if (busy.any || !fields.check({ email: emailWrong(props.email) })) return
     const address = props.email.trim()
     void run(
       () => client.sendLink(address),
-      ({ busy: many }) => {
-        setCrowded(many)
-        setSentTo(address)
-      },
+      ({ busy: crowded }) => setSent({ to: address, crowded }),
     )
   }
-  if (sentTo !== null)
+  if (sent !== null)
     return (
       <Form box={fields.box}>
         <View role="status" style={{ gap: space[3] }}>
           <Heading level={2}>Look at your emails</Heading>
           <P>
-            If {sentTo} can come in here, a link is on its way to it. Open it on the device you want
-            to use: it brings you in, once. The email says how long it works.
+            If {sent.to} can come in here, a link is on its way to it. Open it on the device you
+            want to use: it brings you in, once. The email says how long it works.
           </P>
           <P>
             Nothing after a minute? Look among the junk mail, check the address, or use the link of
             the last email you had from this Wica. An administrator can help you too.
           </P>
-          {crowded ? (
+          {sent.crowded ? (
             <P>
               Many people are asking for a link at this moment, so an email may not leave. If none
               comes, ask again in a quarter of an hour.
@@ -366,7 +384,7 @@ function LinkForm(props: FormProps & { readonly onPassword: () => void }) {
         <Failure>{failure}</Failure>
         <Row>
           <Button busy={busy.any} onClick={send} label="Send it again" />
-          <Button variant="quiet" onClick={() => setSentTo(null)} label="Change the address" />
+          <Button variant="quiet" onClick={() => setSent(null)} label="Change the address" />
         </Row>
       </Form>
     )
@@ -393,13 +411,28 @@ function LinkForm(props: FormProps & { readonly onPassword: () => void }) {
 }
 
 function PasswordForm(
-  props: FormProps & { readonly emailLinks: boolean; readonly onOther: () => void },
+  props: FormProps & {
+    readonly emailLinks: boolean
+    readonly onSent: (link: Sent) => void
+    readonly onOther: () => void
+  },
 ) {
   const client = useWicaClient()
   const { busy, failure, run } = useAttempt()
   const [password, setPassword] = useState('')
+  /** No password is tried for now, so a link leaves in one press and becomes what the page leads to. */
+  const [held, setHeld] = useState(false)
   const fields = useFields()
   useFirstField(fields.box, props.leads, 'password')
+  const sendsLink = held && props.emailLinks
+  const sendLink = () => {
+    if (busy.any || !fields.check({ email: emailWrong(props.email) })) return
+    const to = props.email.trim()
+    void run(
+      () => client.sendLink(to),
+      ({ busy: crowded }) => props.onSent({ to, crowded }),
+    )
+  }
   const submit = () => {
     if (busy.any) return
     const whole = fields.check({
@@ -413,6 +446,7 @@ function PasswordForm(
         cameIn()
         props.onSignedIn()
       },
+      ({ _tag }) => setHeld(_tag === 'TooManyTries'),
     )
   }
   return (
@@ -437,15 +471,15 @@ function PasswordForm(
       <Failure>{failure}</Failure>
       <Row>
         <Button
-          variant={props.leads ? 'primary' : 'ink'}
+          variant={props.leads && !sendsLink ? 'primary' : 'ink'}
           busy={busy.any}
           onClick={submit}
           label="Sign in"
         />
         <Button
-          variant="quiet"
+          variant={!sendsLink ? 'quiet' : props.leads ? 'primary' : 'ink'}
           disabled={busy.any}
-          onClick={props.onOther}
+          onClick={sendsLink ? sendLink : props.onOther}
           label={props.emailLinks ? 'Email me a link' : 'Create an account'}
         />
       </Row>

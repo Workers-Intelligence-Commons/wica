@@ -6,6 +6,7 @@
 import { fail, ok, type Result } from '../../../result.ts'
 import type { Rate, SignInTryStore, StorageFailure } from '../../port.ts'
 import type { Blind } from '../../blind.ts'
+import { blockOf } from '../../place.ts'
 
 const MINUTE = 60_000
 
@@ -76,6 +77,15 @@ export const passwordTurns = (
   ...(source === null
     ? []
     : [
+        // From one line, whatever the places it has: too few as well, and more than one place alone.
+        ...(blockOf(source) === null
+          ? []
+          : [
+              {
+                name: `password ${address} around ${blockOf(source)}`,
+                rate: { atOnce: 30, everyMs: 10 * MINUTE },
+              },
+            ]),
         // From one place, too few for that place alone to use up what everyone may try.
         { name: `password ${address} from ${source}`, rate: { atOnce: 10, everyMs: 15 * MINUTE } },
         // Whatever the address: a school has many people behind one.
@@ -123,8 +133,7 @@ export const TURNED_AWAY: Counted = { name: 'turned away', rate: { atOnce: 1, ev
 export const TURNED_AWAY_MS = DAY
 
 /** The network around a place, which one person may have the whole of. */
-const around = (place: string) =>
-  place.includes(':') ? place.split(':').slice(0, 3).join(':') : place.replace(/\.\d+$/u, '')
+const around = (place: string) => blockOf(place) ?? place.replace(/\.\d+$/u, '')
 
 /** One way for an email that lets in to leave: what it counts against, and how long its link serves. */
 export type LinkTurns = { readonly counted: readonly Counted[]; readonly long: boolean }

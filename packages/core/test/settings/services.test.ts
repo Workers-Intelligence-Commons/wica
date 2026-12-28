@@ -773,6 +773,10 @@ test('the proxy in front of Wica is set once it says who the administrator is, a
     { ...real, from: 'proxy.example.org' },
     { ...real, from: '1.2.3' },
     { ...real, from: '203.0.113.0/33' },
+    // Every address: anyone could then write who they are.
+    { ...real, from: '0.0.0.0/0' },
+    { ...real, from: '203.0.113.0/24, ::/0' },
+    { ...real, from: '203.0.113.4/00' },
   ])
     expect((await t.ada('PUT', `${SETTINGS}/proxy`, wrong)).body.error).toBe('InvalidRequest')
   expect((await seen()).proxy).toBeNull()

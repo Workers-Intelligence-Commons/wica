@@ -293,6 +293,47 @@ test('a second person comes back by passkey in one press, by password and by lin
   }
 })
 
+test('a password refused after too many tries leaves the link and the passkey one press away', async () => {
+  const at = await start()
+  const ada = await device()
+  const { page, context } = await device()
+  try {
+    await firstPerson(ada.page, at)
+    const said: string[] = []
+    for (const email of ['ada@example.org', 'nobody@example.org']) {
+      for (let i = 0; i < 60; i++)
+        await fetch(`${at.wica.url}/auth/wica/password/enter`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: at.wica.url },
+          body: JSON.stringify({ email, password: `guess ${i}` }),
+        })
+      await page.goto(`${at.wica.url}/sign-in`)
+      await press(button(page, 'Use a password'))
+      await page.getByLabel('Your email address').fill(email)
+      await page.getByLabel('Password', { exact: true }).fill('my words')
+      await press(button(page, 'Sign in'))
+      await page.getByText('Too many wrong passwords were tried').waitFor()
+      said.push((await page.locator('body').innerText()).replace(/\d+ minutes?|a minute/u, 'soon'))
+      expect(await wrongs(page)).toEqual([])
+      // A passkey this device does not have changes nothing of what was typed.
+      await press(button(page, 'Use a passkey'))
+      await page.getByText('No passkey was used').waitFor()
+      expect(await page.getByLabel('Your email address').inputValue()).toBe(email)
+      await press(button(page, 'Email me a link'))
+      await page.getByText(`If ${email} can come in here, a link is on its way`).waitFor()
+      await holdsFocus(page)
+      await press(button(page, 'Change the address'))
+      expect(await page.getByLabel('Your email address').inputValue()).toBe(email)
+    }
+    // Nothing there says which of the two has an account.
+    expect(said[0]).toBe(said[1]!)
+  } finally {
+    await ada.context.close()
+    await context.close()
+    await at.wica.stop()
+  }
+})
+
 test('without email, a password makes an account, and an administrator lets someone in again', async () => {
   const at = await start({ emails: false })
   const ada = await device({ finger: false })
@@ -743,6 +784,19 @@ for (const theme of ['light', 'dark'] as const)
         await press(button(page, 'Email me a link'))
         await heading(page, 'Look at your emails').waitFor()
         await look('link-sent')
+        for (let i = 0; i < 60; i++)
+          await fetch(`${at.wica.url}/auth/wica/password/enter`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', origin: at.wica.url },
+            body: JSON.stringify({ email: 'cy@example.org', password: `guess ${i}` }),
+          })
+        await page.goto(`${at.wica.url}/sign-in`)
+        await press(button(page, 'Use a password'))
+        await page.getByLabel('Your email address').fill('cy@example.org')
+        await page.getByLabel('Password', { exact: true }).fill('my words')
+        await press(button(page, 'Sign in'))
+        await page.getByText('Too many wrong passwords were tried').waitFor()
+        await look('password-refused')
         await page.goto(await at.link('ada@example.org'))
         await page.getByLabel('Your name').waitFor()
         await look('welcome')
