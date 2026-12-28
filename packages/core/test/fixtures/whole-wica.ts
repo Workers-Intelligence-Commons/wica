@@ -22,6 +22,7 @@ import { scriptsHere } from '../scripts/engine.ts'
 import type { Wake } from '../../src/sync/port.ts'
 import { databases } from '../storage.ts'
 import { memoryFiles } from './memory-files.ts'
+import type { SignIn } from '../../src/auth/port.ts'
 import { closed } from '../auth/fake-sign-in.ts'
 
 const now = () => new Date()
@@ -67,6 +68,8 @@ export async function whole(
     readonly on?: 'sqlite' | 'postgres'
     /** Where notifications go, at once; nowhere when absent. */
     readonly channels?: readonly NotificationChannel[]
+    /** How people come in; a way nobody comes through when absent. */
+    readonly signIn?: SignIn
   } = {},
 ) {
   const wake = inProcessWake()
@@ -110,7 +113,7 @@ export async function whole(
       files: kept,
       wake,
       upgradeWebSocket,
-      auth: { mode: { kind: 'sign-in', signIn: closed } },
+      auth: { mode: { kind: 'sign-in', signIn: options.signIn ?? closed } },
       now,
       defaultModel: { id: 'scripted', port: model },
       quotas: { kind: 'none' },

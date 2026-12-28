@@ -3,6 +3,7 @@
 // half way leaves the person able to sign in and run the erasure again.
 
 import { type Agents, TRASH_DAYS } from '../agents/port.ts'
+import { type AccessStore, forgetWhatTheyShared } from '../authz/port.ts'
 import type { GuestStore, PeopleStore } from '../auth/port.ts'
 import type { ConnectorStore } from '../connectors/port.ts'
 import type { ConsentStore } from '../consent/port.ts'
@@ -68,6 +69,8 @@ export type ErasureDeps = {
    * Wica serves no machine, so none is connected.
    */
   readonly disconnect?: (machineId: string) => Promise<unknown>
+  /** What they shared with others from what was shared with them (ADR 0082). */
+  readonly access: Pick<AccessStore, 'of' | 'take' | 'givenFromAccess'>
   readonly models: Pick<ModelAccessStore, 'forget'>
   readonly quotas: Pick<Quotas, 'forget'>
   readonly consents: Pick<ConsentStore, 'forget'>
@@ -228,6 +231,7 @@ export function createErasure(deps: ErasureDeps): Erasure {
             return fail({ _tag: 'LastAdministrator' } as const)
           return step('organizations', removed)
         },
+        async () => step('accesses', await forgetWhatTheyShared(deps, personId)),
         async () => step('person', await deps.people.erase(personId)),
       ])
     },

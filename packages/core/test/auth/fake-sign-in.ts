@@ -13,6 +13,13 @@ export const closed: SignIn = {
   routes: () => new Hono(),
 }
 
+/** The same behind an SSO, which is where a directory may say who is in an organization. */
+export const directory: SignIn = {
+  ...closed,
+  way: 'sso',
+  view: () => ({ way: 'sso', name: 'sso.test' }),
+}
+
 /** A way in that believes whoever posts `{ subject }`, for tests of what comes after it. */
 export const trusting = (stores: AuthStores, _db: unknown, now: () => Date): SignIn => ({
   way: 'wica',

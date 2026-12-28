@@ -155,6 +155,10 @@ export interface AccessStore {
       AccessFailure
     >
   >
+  /** The things the person shared with someone from an access of theirs, not for the owner. */
+  givenFromAccess(
+    personId: string,
+  ): Promise<Result<readonly { readonly kind: SharedKind; readonly id: string }[], AccessFailure>>
   /**
    * Shares a thing, or changes how far it is shared with the same ones. `room` is the room of a
    * folder. It fails when the thing, the person or the organization is unknown.
@@ -173,4 +177,5 @@ export interface AccessStore {
 
 export * from './http.ts'
 export * from './rights.ts'
+export * from './shared-further.ts'
 export * from './under-way.ts'

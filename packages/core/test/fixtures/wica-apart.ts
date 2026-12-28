@@ -17,16 +17,18 @@ type Script = Parameters<typeof scriptedModel>[0]
 export const settingsOn = (db: SqliteDatabase) =>
   createInstanceSettings({ store: sqlitePorts(db).settings, now: () => new Date() })
 
-/** `mode` is how people come in: one person alone when absent. */
+/** `mode` is how people come in, one person alone when absent; `before` writes what it starts with. */
 export async function cloudflareLikeWica(
   mode: AuthMode = ALONE,
   script: Script = () => reply('Noted.'),
+  before?: (db: SqliteDatabase) => Promise<void>,
 ) {
   const closing: (() => Promise<void>)[] = []
   // The people's objects and the Worker share the bucket.
   const store = memoryFiles()
   const wicaDb = await databases.sqlite()
   closing.push(wicaDb.close)
+  await before?.(wicaDb.db)
   const pending: Promise<unknown>[] = []
   let ahead = 0
   const alarms: (Date | null)[] = []

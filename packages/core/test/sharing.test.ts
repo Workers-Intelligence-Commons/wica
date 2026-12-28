@@ -10,10 +10,12 @@ import {
   shelfStream,
 } from '@workers-intelligence-commons/wica-client/protocol'
 import { arrive } from './fixtures/signed-in.ts'
-import { closed } from './auth/fake-sign-in.ts'
+import { directory } from './auth/fake-sign-in.ts'
 import { whole } from './fixtures/whole-wica.ts'
 import { cloudflareLikeWica } from './fixtures/wica-apart.ts'
 import type { WicaPorts } from '../src/options.ts'
+import { hashToken } from '../src/auth/tokens.ts'
+import { createInstanceSettings } from '../src/platform/settings.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
 
 type Person = 'ada' | 'bob' | 'dora'
@@ -31,13 +33,25 @@ type World = {
 }
 
 const script = () => reply('Noted.')
+
+/** A directory says who is in Acme by its group of sales, from before the server first starts. */
+async function withDirectory({ settings: store }: WicaPorts) {
+  const settings = createInstanceSettings({ store, now: () => new Date() })
+  const groups = { sales: { organization: 'acme', role: 'member' } } as const
+  const tokenHash = await hashToken('directory-token')
+  await settings.change('scim', () => ({ tokenHash, groups }))
+}
+
 const composed: Readonly<Record<string, () => Promise<World>>> = {
   async 'one server'() {
-    const t = await whole({ script })
+    const t = await whole({ script, signIn: directory })
+    await withDirectory(t.ports)
     return { ...t, fetch: (request) => t.wica.app.fetch(request) }
   },
   async 'each person apart, as on Cloudflare'() {
-    const wica = await cloudflareLikeWica({ kind: 'sign-in', signIn: closed }, script)
+    const wica = await cloudflareLikeWica({ kind: 'sign-in', signIn: directory }, script, (db) =>
+      withDirectory(sqlitePorts(db)),
+    )
     const ports = sqlitePorts(wica.db)
     const at = new Date()
     for (const id of ['ada', 'bob']) await ports.auth.people.create({ id, name: id, at })
@@ -282,6 +296,106 @@ for (const [composition, compose] of Object.entries(composed))
         await as('ada', 'PUT', access(), { ...withDora, level: 'see' })
         await as('ada', 'DELETE', access(), withBob)
         expect(await opens('dora')).toBe(200)
+      })
+
+      test('ends for everyone who got it through an organization its giver leaves or that loses it', async () => {
+        const withDora = { with: { kind: 'person', id: 'dora' } }
+        const withAcme = { with: { kind: 'organization', id: 'acme' } }
+        const bobInAcme = '/api/admin/organizations/acme/members/bob'
+        const opens = async (person: Person) =>
+          (await as(person, 'GET', `/api/conversations/${t.agent}`)).status
+        const back = async () => {
+          expect((await as('ada', 'PUT', bobInAcme, { role: 'member' })).status).toBeLessThan(300)
+          expect((await as('ada', 'PUT', access(), { ...withAcme, level: 'manage' })).status).toBe(
+            204,
+          )
+        }
+        const tomorrow = new Date(Date.now() + 86_400_000).toISOString()
+        const ends: Readonly<Record<string, () => Promise<Answer>>> = {
+          'is removed': () => as('ada', 'DELETE', bobInAcme),
+          'is removed for a day': () => as('ada', 'DELETE', bobInAcme, { until: tomorrow }),
+          leaves: () => as('bob', 'DELETE', '/api/admin/organizations/acme/membership'),
+          'only sees there': () => as('ada', 'PUT', bobInAcme, { role: 'viewer' }),
+          'has it private again': () => as('ada', 'DELETE', access(), withAcme),
+          'only uses it': () => as('ada', 'PUT', access(), { ...withAcme, level: 'use' }),
+        }
+        for (const [how, end] of Object.entries(ends)) {
+          await back()
+          expect((await as('bob', 'PUT', access(), { ...withDora, level: 'manage' })).status).toBe(
+            204,
+          )
+          expect(`${how}: ${await opens('dora')}`).toBe(`${how}: 200`)
+          expect((await end()).status).toBeLessThan(300)
+          expect(`${how}: ${await opens('dora')}`).toBe(`${how}: 404`)
+          // Coming back gives Bob his access, and nobody what he had shared.
+          await back()
+          expect(await opens('bob')).toBe(200)
+          expect(`${how}, then back: ${await opens('dora')}`).toBe(`${how}, then back: 404`)
+        }
+      })
+
+      test('ends for everyone who got it from someone a directory removes, or who deletes their account', async () => {
+        const group = async (...members: string[]) =>
+          (
+            await t.fetch(
+              new Request('http://localhost/scim/v2/Groups/sales', {
+                method: 'PUT',
+                headers: {
+                  authorization: 'Bearer directory-token',
+                  'content-type': 'application/scim+json',
+                },
+                body: JSON.stringify({
+                  displayName: 'sales',
+                  members: members.map((value) => ({ value })),
+                }),
+              }),
+            )
+          ).status
+        await t.ports.orgs.putGroup({ id: 'sales', name: 'sales', members: ['bob'] })
+        const withAcme = { with: { kind: 'organization', id: 'acme' }, level: 'manage' }
+        await as('ada', 'PUT', access(), withAcme)
+        const withDora = { with: { kind: 'person', id: 'dora' }, level: 'see' }
+        const opens = async () => (await as('dora', 'GET', `/api/conversations/${t.agent}`)).status
+        expect((await as('bob', 'PUT', access(), withDora)).status).toBe(204)
+        expect(await opens()).toBe(200)
+        expect(await group()).toBe(200)
+        expect(await opens()).toBe(404)
+
+        await share('manage')
+        expect((await as('bob', 'PUT', access(), withDora)).status).toBe(204)
+        expect(await opens()).toBe(200)
+        expect((await as('ada', 'DELETE', '/api/admin/accounts/bob')).status).toBeLessThan(300)
+        expect(await opens()).toBe(404)
+      })
+
+      test('stays shared by an administrator who leaves the organization it belongs to', async () => {
+        const admin = { role: 'admin' }
+        await as('ada', 'PUT', '/api/admin/organizations/acme/members/bob', admin)
+        const skill = { name: 'letters', description: 'Writes letters.', body: 'Write them.' }
+        const owner = { kind: 'organization', id: 'acme' }
+        const made = await as('ada', 'POST', '/api/skills', { ...skill, owner })
+        const path = access(made.body.id as string, 'skill')
+        const withDora = { with: { kind: 'person', id: 'dora' }, level: 'use' }
+        expect((await as('bob', 'PUT', path, withDora)).status).toBe(204)
+        const left = await as('bob', 'DELETE', '/api/admin/organizations/acme/membership')
+        expect(left.status).toBeLessThan(300)
+        expect((await as('dora', 'GET', '/api/skills')).body).toMatchObject({
+          skills: [{ name: 'letters' }],
+        })
+      })
+
+      test('is not shared further by someone whose place in the organization ends by itself', async () => {
+        const bobInAcme = '/api/admin/organizations/acme/members/bob'
+        const until = new Date(Date.now() + 86_400_000).toISOString()
+        await as('ada', 'PUT', bobInAcme, { role: 'viewer' })
+        await as('ada', 'PUT', bobInAcme, { role: 'member', until })
+        const withAcme = { with: { kind: 'organization', id: 'acme' }, level: 'manage' }
+        expect((await as('ada', 'PUT', access(), withAcme)).status).toBe(204)
+        const withDora = { with: { kind: 'person', id: 'dora' }, level: 'see' }
+        expect(await as('bob', 'PUT', access(), withDora)).toMatchObject({
+          status: 403,
+          body: { reason: expect.stringContaining('ends by itself') },
+        })
       })
 
       test('is shared with an organization by its admins, each member at the level', async () => {

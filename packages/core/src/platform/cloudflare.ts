@@ -9,7 +9,7 @@ import { ownerOfRoom, roomsApart } from './rooms-apart.ts'
 import { type TellRights, tellRights } from './told.ts'
 import { partedRooms } from './parted-rooms.ts'
 import { bringEarlierPermissions, once } from './earlier-permissions.ts'
-import { rightsOf } from '../authz/port.ts'
+import { endingShares, rightsOf } from '../authz/port.ts'
 import { defaultSuite, type Suite, webSuites } from '../protocol/suites/index.ts'
 import { Hono } from 'hono'
 import { defineWebSocketHelper, WSContext } from 'hono/ws'
@@ -574,7 +574,7 @@ export function cloudflareFront(
     accessEndedThrough(options.forward),
   )
   return createWica({
-    ports,
+    ports: endingShares(ports),
     refreshed: () => options.settings.refresh(),
     scim: () => options.settings.current().scim,
     auth: options.auth,

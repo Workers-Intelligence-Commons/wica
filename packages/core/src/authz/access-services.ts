@@ -29,6 +29,7 @@ import {
   type SharedKind,
 } from './port.ts'
 import type { Rights } from './rights.ts'
+import { endWhatNoLongerHolds, managesBy, roleNow } from './shared-further.ts'
 
 /** A thing that can be shared, as it is now. */
 export type SharedThing = {
@@ -41,7 +42,7 @@ export type SharedThing = {
 export type AccessServicesOptions = {
   readonly rights: Rights
   readonly access: AccessStore
-  readonly orgs: Pick<OrgStore, 'viewer' | 'organizations'>
+  readonly orgs: Pick<OrgStore, 'viewer' | 'organizations' | 'lastingRole'>
   readonly people: Pick<PeopleStore, 'get' | 'isGuest'>
   /** The thing of this kind and identifier; `null` when there is none that can be shared. */
   readonly thingOf: (
@@ -244,44 +245,52 @@ export function accessServices(options: AccessServicesOptions): readonly Service
     return to === null ? new Refusal('InvalidRequest') : { ...found, to }
   }
 
+  /** Takes back what nobody who may share the thing stands behind any more. */
+  const settle = async ({ kind, id }: Named): Promise<Refusal | null> =>
+    (await endWhatNoLongerHolds({ access, orgs }, kind, id)).ok ? null : unavailable()
+
   /**
-   * Takes back what those of `from` gave when they may no longer say who the thing is shared with,
-   * then what the ones they gave it to had given, until nothing made from their access is left. Each
-   * change calls it once written, so of a change and of the end of its author's own access,
-   * whichever comes last sees the other. What an administrator who left had given stays: they gave
-   * it for the owner, not from an access.
+   * Whether the caller shares the thing from an access of theirs rather than for its owner. A place
+   * in an organization that ends by itself lets them manage the thing, never share it further:
+   * nothing would tell Wica to take that back at its end.
    */
-  async function endWhatTheyGave(
-    { kind, id }: Named,
-    from: readonly AccessTo[],
-  ): Promise<Refusal | null> {
-    let roots = from
-    while (roots.length > 0) {
-      const found = await options.thingOf(kind, id)
-      if (!found.ok) return unavailable()
-      const given = await access.of(kind, id)
-      if (!given.ok) return unavailable()
-      if (found.value === null) return null
-      const many = roots.some((root) => root.kind !== 'person')
-      const lost = new Set<string>()
-      for (const giver of new Set(given.value.flatMap(({ givenBy }) => givenBy ?? []))) {
-        if (!many && !roots.some((it) => it.kind === 'person' && it.personId === giver)) continue
-        const may = await rights.may(asPerson(giver), 'access.manage', found.value.resource)
-        if (may === null) return unavailable()
-        if (!may) lost.add(giver)
-      }
-      const left = given.value.filter(({ givenBy }) => givenBy !== null && lost.has(givenBy))
-      for (const { to } of left) if (!(await access.take(kind, id, to)).ok) return unavailable()
-      roots = left.filter(({ level }) => level === 'manage').map(({ to }) => to)
-    }
-    return null
+  async function fromAccess(call: ServiceCall, { kind, id, thing }: Named) {
+    const { kind: placed, id: placedId, placement } = thing.resource
+    const own = { owner: placement.owner, visibility: { level: 'private' } } as const
+    const author = asPerson(call.person)
+    const forOwner = await rights.may(author, 'resource.place', {
+      kind: placed,
+      id: placedId,
+      placement: own,
+    })
+    if (forOwner === null) return unavailable()
+    if (forOwner) return false
+    const given = await access.of(kind, id)
+    if (!given.ok) return unavailable()
+    const lasts = await managesBy(given.value, call.person, async (personId, organizationId) => {
+      const [now, lasting] = await Promise.all([
+        roleNow(orgs)(personId, organizationId),
+        orgs.lastingRole(organizationId, personId),
+      ])
+      // A temporary role over a lasting one may also be the lower of the two.
+      return now.ok && (now.value === null || now.value === 'viewer') ? now : lasting
+    })
+    if (!lasts.ok) return unavailable()
+    return lasts.value
+      ? true
+      : new Refusal(
+          'Forbidden',
+          'Your place in the organization this is shared with ends by itself, so you cannot share it further.',
+        )
   }
 
-  /** `to`, when it may say now who the thing is shared with, so that what it gave ends with that. */
-  async function managing({ kind, id }: Named, to: AccessTo): Promise<readonly AccessTo[] | null> {
-    const given = await access.of(kind, id)
-    if (!given.ok) return null
-    return given.value.some((it) => it.level === 'manage' && same(it.to, to)) ? [to] : []
+  /** Whether the author of a change just written may still make it. */
+  async function stillShares(call: ServiceCall, { kind, id }: Named): Promise<boolean | null> {
+    const found = await options.thingOf(kind, id)
+    if (!found.ok) return null
+    return found.value === null
+      ? false
+      : rights.may(asPerson(call.person), 'access.manage', found.value.resource)
   }
 
   return [
@@ -388,23 +397,29 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         const change = await giving(call, input)
         if (change instanceof Refusal) return change
         const { kind, id, thing, to, level } = change
-        const before = await managing(change, to)
-        if (before === null) return unavailable()
+        const from = await fromAccess(call, change)
+        if (from instanceof Refusal) return from
         const given = await access.give(
           kind,
           id,
-          { to, level, givenBy: call.person, givenAt: now() },
+          {
+            to,
+            level,
+            givenBy: call.person,
+            givenAt: now(),
+            ...(from ? { fromAccess: true as const } : {}),
+          },
           thing.room,
         )
         if (!given.ok)
           return given.failure._tag === 'NotFound' ? new Refusal('NotFound') : unavailable()
         // What the caller acts with may have ended since it was asked.
         const holds = (await options.stillHolds?.(call.principal)) ?? ok(true)
-        if (!holds.ok || !holds.value) await access.take(kind, id, to)
-        const author = { kind: 'person', personId: call.person } as const
-        const left = await endWhatTheyGave(change, [...before, author])
+        const may = await stillShares(call, change)
+        if (!holds.ok || !holds.value || may !== true) await access.take(kind, id, to)
+        const left = await settle(change)
         await options.changed(kind, id)
-        if (!holds.ok) return unavailable()
+        if (!holds.ok || may === null) return unavailable()
         if (!holds.value) return new Refusal('Unauthenticated')
         if (left) return left
         const kept = await access.of(kind, id)
@@ -435,11 +450,9 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         const change = await taking(call, input)
         if (change instanceof Refusal) return change
         const { kind, id, to } = change
-        const before = await managing(change, to)
-        if (before === null) return unavailable()
         const taken = await access.take(kind, id, to)
         if (!taken.ok) return unavailable()
-        const left = await endWhatTheyGave(change, before)
+        const left = await settle(change)
         await options.changed(kind, id)
         if (left) return left
         return taken.value ? null : new Refusal('NotFound')

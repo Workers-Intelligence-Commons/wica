@@ -30,6 +30,15 @@ export function accessStore(db: PostgresDatabase | SqliteDatabase): AccessStore 
         )
         return found.flat()
       }),
+    givenFromAccess: (personId) =>
+      attempt(async () => {
+        const found = await Promise.all(
+          SHARED_KINDS.map(async (kind) =>
+            (await rows(kind).givenFromAccess(personId)).map((id) => ({ kind, id })),
+          ),
+        )
+        return found.flat()
+      }),
     async give(kind, id, access, room) {
       const given = await attempt(async () => {
         if (kind === 'folder' && room !== undefined)

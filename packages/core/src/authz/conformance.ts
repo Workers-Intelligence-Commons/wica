@@ -536,6 +536,30 @@ export function accessStoreConformance(bare: ConformanceDatabases): void {
         await close()
       })
 
+      test('remembers what someone gave from an access of theirs, until it is given for the owner', async () => {
+        const { store, close } = await open()
+        for (const kind of SHARED) {
+          const give = (access: Access) =>
+            store.give(kind, 'thing', access, kind === 'folder' ? 'thing' : undefined)
+          const further = { ...gives(acme, 'use'), givenBy: 'bob', fromAccess: true } as const
+          await give(gives(bob, 'manage'))
+          await give(further)
+          expect(await store.of(kind, 'thing')).toEqual({
+            ok: true,
+            value: [further, gives(bob, 'manage')],
+          })
+        }
+        const given = { ok: true, value: SHARED.map((kind) => ({ kind, id: 'thing' })) } as const
+        expect(await store.givenFromAccess('bob')).toEqual(given)
+        expect(await store.givenFromAccess('ada')).toEqual({ ok: true, value: [] })
+        await store.give('skill', 'thing', gives(acme, 'use'))
+        expect(await store.givenFromAccess('bob')).toEqual({
+          ok: true,
+          value: given.value.filter(({ kind }) => kind !== 'skill'),
+        })
+        await close()
+      })
+
       test('says what reaches someone: theirs, their organizations and everyone, and no more', async () => {
         const { store, close } = await open()
         await store.give('machine', 'thing', gives(bob, 'see'))

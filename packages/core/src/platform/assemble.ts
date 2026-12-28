@@ -59,7 +59,7 @@ import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
 import { machineResource } from '../machines/port.ts'
 import { answeredPermissions, toolsFor } from '../agents/assemble.ts'
 import type { AccessServicesOptions } from '../authz/access-services.ts'
-import { asAgent, whileAllowed } from '../authz/port.ts'
+import { asAgent, endingShares, whileAllowed } from '../authz/port.ts'
 import { type TellRights, tellRights, toldPorts, toldStorage } from './told.ts'
 import { withGrants } from '../grants/given.ts'
 import { agentSkills } from '../skills/tools.ts'
@@ -249,7 +249,7 @@ export function tasksGoneNotices(
 export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const { now } = options
   const tell = tellRights(options.wake, options.tellElsewhere)
-  const ports = toldPorts(options.ports, tell)
+  const ports = endingShares(toldPorts(options.ports, tell))
   const newId = options.newId ?? randomId
   const background =
     options.background ??

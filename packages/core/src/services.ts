@@ -164,6 +164,7 @@ export function erasureOf({
     agents: eraseConversations ? { eraseOwner: eraseConversations } : agents.agents,
     people: ports.auth.people,
     orgs: ports.orgs,
+    access: ports.access,
     skills: ports.skills,
     connectors: ports.connectors,
     secrets: ports.secrets,

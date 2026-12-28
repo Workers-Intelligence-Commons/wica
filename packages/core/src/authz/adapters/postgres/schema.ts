@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import {
   type AnyPgColumn,
+  boolean,
   check,
   index,
   pgTable,
@@ -24,6 +25,8 @@ export const accessColumns = () => ({
   level: text('level', { enum: ['see', 'use', 'manage'] }).notNull(),
   givenBy: text('given_by').references(() => people.id, { onDelete: 'set null' }),
   givenAt: timestamp('given_at', { withTimezone: true }).notNull(),
+  /** Whether it was given from an access of `givenBy`, with which it ends, not for the owner. */
+  fromAccess: boolean('from_access').notNull().default(false),
 })
 
 /** One row for each of those a thing is shared with, found from either side. */

@@ -28,6 +28,11 @@ export type Access = {
   /** Who gave it; `null` once they are gone, or when nothing said so. */
   readonly givenBy: string | null
   readonly givenAt: Date
+  /**
+   * Whether they gave it from an access of theirs, with which it ends; absent when they gave it for
+   * the owner of the thing.
+   */
+  readonly fromAccess?: true
 }
 
 /** The table of each kind of thing, with its column that names the thing. */
@@ -50,9 +55,11 @@ type Row = {
   readonly level: AccessLevel
   readonly given_by: string | null
   readonly given_at: number | string | Date
+  /** A database without booleans says 0 or 1. */
+  readonly from_access: boolean | number
 }
 
-const toOf = (row: Row): AccessTo =>
+const toOf = (row: Pick<Row, 'person_id' | 'organization_id'>): AccessTo =>
   row.person_id !== null
     ? { kind: 'person', personId: row.person_id }
     : row.organization_id !== null
@@ -112,11 +119,12 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
   const write = async (id: string, access: Access, keep: SQL): Promise<void> => {
     const { person, organization } = columnsOf(access.to)
     const at = lite ? access.givenAt.getTime() : access.givenAt.toISOString()
+    const from = lite ? Number(access.fromAccess === true) : access.fromAccess === true
     await read(
-      sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at)
-        values (${id}, ${person}, ${organization}, ${access.level}, ${access.givenBy}, ${at})
+      sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at, from_access)
+        values (${id}, ${person}, ${organization}, ${access.level}, ${access.givenBy}, ${at}, ${from})
         on conflict (${thing}, coalesce(person_id, ''), coalesce(organization_id, ''))
-        do update set level = excluded.level, given_by = excluded.given_by, given_at = excluded.given_at ${keep}
+        do update set level = excluded.level, given_by = excluded.given_by, given_at = excluded.given_at, from_access = excluded.from_access ${keep}
         returning level`,
     )
   }
@@ -131,7 +139,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
       const found = new Map<string, Access[]>()
       for (const some of chunks(ids)) {
         const rows = await read<Row>(
-          sql`select ${thing} as thing, person_id, organization_id, level, given_by, given_at from ${table}
+          sql`select ${thing} as thing, person_id, organization_id, level, given_by, given_at, from_access from ${table}
             where ${thing} in (${sql.join(
               some.map((id) => sql`${id}`),
               sql`, `,
@@ -143,6 +151,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
             level: row.level,
             givenBy: row.given_by,
             givenAt: new Date(row.given_at),
+            ...(row.from_access ? { fromAccess: true as const } : {}),
           }
           found.set(row.thing, [...(found.get(row.thing) ?? []), access])
         }
@@ -163,11 +172,21 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
       readonly { readonly id: string; readonly to: AccessTo; readonly level: AccessLevel }[]
     > {
       const one = id === undefined ? sql`` : sql` and ${thing} = ${id}`
-      const rows = await read<Row>(
-        sql`select ${thing} as thing, person_id, organization_id, level, given_by, given_at from ${table}
+      const rows = await read<Pick<Row, 'thing' | 'person_id' | 'organization_id' | 'level'>>(
+        sql`select ${thing} as thing, person_id, organization_id, level from ${table}
           where ${reaches(audience)}${one} order by ${thing}`,
       )
       return rows.map((row) => ({ id: row.thing, to: toOf(row), level: row.level }))
+    },
+
+    /** The things someone gave from an access of theirs, by identifier. */
+    async givenFromAccess(personId: string): Promise<readonly string[]> {
+      const yes = lite ? 1 : true
+      const rows = await read<{ readonly thing: string }>(
+        sql`select distinct ${thing} as thing from ${table}
+          where given_by = ${personId} and from_access = ${yes} order by thing`,
+      )
+      return rows.map((row) => row.thing)
     },
 
     /** Gives the thing, or changes how far it is given. */
