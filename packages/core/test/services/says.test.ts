@@ -76,6 +76,7 @@ test('each field of a change of permission is in its sentence, or is refused', a
         machine: 'm1',
         action: 'read_page',
         answer: 'yolo',
+        alone: true,
       },
     ],
     set_member_role: [role, { organization: 'spare', person: 'ada', role: 'owner', until: later }],

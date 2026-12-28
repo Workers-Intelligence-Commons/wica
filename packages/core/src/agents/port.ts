@@ -731,6 +731,10 @@ export interface AgentStore {
     owner: string,
     kind: AgentKind | null,
   ): Promise<Result<readonly Conversation[], StorageUnavailable>>
+  /** The seats of the agent, in every channel, or those in the channel, whoever they belong to. */
+  seatsOf(id: string): Promise<Result<readonly Conversation[], StorageUnavailable>>
+  /** The channels the agent is in, whoever they belong to, oldest first. */
+  channelsWith(agentId: string): Promise<Result<readonly Conversation[], StorageUnavailable>>
   updateConversation(
     id: string,
     change: ConversationChange,
@@ -1221,7 +1225,8 @@ export interface Agents {
   /** The person's agents, without those in the trash. */
   list(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
   /**
-   * A channel of the person with agents of theirs (ADR 0057), each of which then keeps its own
+   * A channel of the person with agents of theirs, or of others who let them talk to these
+   * (ADR 0057, 0082), each of which then keeps its own
    * journal of it and reads what was said there. An agent that makes one is among its agents.
    * Fails with `NotAnAgent` for a member that is no agent, and `OutsidePlace` for agents of
    * different organizations.
@@ -1239,6 +1244,8 @@ export interface Agents {
     personId: string,
     channelId: string,
     change: ChannelChange,
+    /** The people other than the owner who ask for it, who may each talk to whom they add. */
+    askedBy?: readonly string[],
   ): Promise<Result<Conversation, AgentFailure>>
   /**
    * Lets the agents of a channel go on after the limit of their replies held them (ADR 0057):
@@ -1247,7 +1254,8 @@ export interface Agents {
   letGoOn(personId: string, channelId: string): Promise<Result<Conversation, AgentFailure>>
   /**
    * Writes the message of the agent `fromAgentId` to the agent `toAgentId`, in the conversation of
-   * the two, which begins with this message and has the writer as its host (ADR 0057).
+   * the two, which begins with this message and has the writer as its host (ADR 0057). The one it
+   * writes to may be someone else's, when the person may talk to it (ADR 0082).
    */
   writeToAgent(
     personId: string,

@@ -189,6 +189,8 @@ export type AgentsDeps = {
    * each agent receives (ADR 0020).
    */
   readonly authorization: Authorization
+  /** How a person is called, for the agents of others. */
+  readonly personName: (personId: string) => Promise<string>
   /** Decides which calls go ahead without asking (ADR 0084), from what `answers` keeps. */
   readonly permissions: Deciding
   readonly answers: Pick<PermissionStore, 'at' | 'set'>
@@ -495,6 +497,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
     now: deps.now,
     newId: deps.newId,
     instructionsOf: generalNote,
+    personName: deps.personName,
+    async mayTalk(personId, agent) {
+      const may = await mayTalkTo([personId], agent)
+      return may.ok && may.value
+    },
     wake: (seat, wake) => wakeAgent(seat, wake),
     nothingSeen: (seat) => nothingSeen(seat),
     held: (channel, names, message) => notifier.notify(heldNotice(channel, names, message)),
@@ -986,15 +993,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
    */
   async function withSeats(root: Conversation): Promise<Result<Conversation[], AgentFailure>> {
     if (root.agent !== 'agent' && root.agent !== 'channel') return ok([root])
-    const seats = await store.agentsOf(root.owner, 'seat')
-    if (!seats.ok) return seats
-    return ok([
-      root,
-      ...seats.value.filter(
-        ({ place }) =>
-          place?.kind === 'seat' && (place.agent === root.id || place.channel === root.id),
-      ),
-    ])
+    const seats = await store.seatsOf(root.id)
+    return seats.ok ? ok([root, ...seats.value]) : seats
   }
 
   /**
@@ -1029,31 +1029,78 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const left = await leaveChannels(root)
       if (!left.ok) return left
     }
-    const seen = await deps.seen.forget(root.owner, tree.value.flatMap(journalsOf))
-    if (!seen.ok) return seen
+    // The seat of an agent of someone else is counted by its own person.
+    const owners = new Set(tree.value.map((it) => it.owner))
+    for (const owner of owners) {
+      const theirs = tree.value.filter((it) => it.owner === owner)
+      const seen = await deps.seen.forget(owner, theirs.flatMap(journalsOf))
+      if (!seen.ok) return seen
+    }
     const rows = await store.erase(tree.value.map((c) => c.id))
     if (!rows.ok) return rows
-    const trimmed = await deps.log.trim(indexStream(root.owner), 0)
-    return trimmed.ok
-      ? ok(undefined)
-      : fail({ _tag: 'StorageUnavailable', cause: trimmed.failure.cause })
+    for (const owner of owners) {
+      const trimmed = await deps.log.trim(indexStream(owner), 0)
+      if (!trimmed.ok) return fail({ _tag: 'StorageUnavailable', cause: trimmed.failure.cause })
+    }
+    return ok(undefined)
+  }
+
+  /** Whether each of the people may talk to the room, which the one authorization decides. */
+  async function mayTalkTo(
+    people: readonly string[],
+    room: Conversation,
+  ): Promise<Result<boolean, AgentFailure>> {
+    for (const person of people) {
+      const may = await deps.authorization.may(
+        asPerson(person),
+        'conversation.talk',
+        conversationResource(room),
+      )
+      if (!may.ok) return fail({ _tag: 'StorageUnavailable', cause: may.failure.cause })
+      if (!may.value) return ok(false)
+    }
+    return ok(true)
   }
 
   /**
-   * The person's agents `ids`, live, in one organization: the organization a channel of them
-   * spends for. Fails with `NotAnAgent` for one that is no agent, and `OutsidePlace` when they are
-   * in different organizations.
+   * The agent `id`, live, when the person and each of those who ask may talk to it (ADR 0082). One
+   * they may not looks unknown.
+   */
+  async function talkedTo(
+    personId: string,
+    askedBy: readonly string[],
+    id: string,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const found = await store.conversation(id)
+    if (!found.ok) return found
+    const may =
+      found.value === null ? ok(false) : await mayTalkTo([personId, ...askedBy], found.value)
+    if (!may.ok) return may
+    if (found.value === null || !may.value)
+      return fail({ _tag: 'UnknownConversation', conversationId: id })
+    if (found.value.deletedAt !== null) return fail({ _tag: 'InTrash', conversationId: id })
+    return found.value.agent === 'agent'
+      ? ok(found.value)
+      : fail({ _tag: 'NotAnAgent', conversationId: id })
+  }
+
+  /**
+   * The agents `ids` the person and those who ask may talk to, theirs in one organization: the
+   * organization a channel of them spends for. Fails with `NotAnAgent` for one that is no agent, and
+   * `OutsidePlace` when theirs are in different organizations. One of someone else spends for whom
+   * its owner said.
    */
   async function membersFor(
     personId: string,
     ids: readonly string[],
     organizationId?: string | null,
+    askedBy: readonly string[] = [],
   ): Promise<Result<string | null, AgentFailure>> {
     let place = organizationId
     for (const id of ids) {
-      const agent = await live(personId, id)
+      const agent = await talkedTo(personId, askedBy, id)
       if (!agent.ok) return agent
-      if (agent.value.agent !== 'agent') return fail({ _tag: 'NotAnAgent', conversationId: id })
+      if (agent.value.owner !== personId) continue
       if (place === undefined) place = agent.value.organizationId
       else if (place !== agent.value.organizationId) return fail({ _tag: 'OutsidePlace' })
     }
@@ -1079,8 +1126,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     host: string | null,
     between: boolean,
     madeBy: string | null,
+    askedBy: readonly string[] = [],
   ): Promise<Result<Conversation, AgentFailure>> {
-    const organizationId = await membersFor(personId, members)
+    const organizationId = await membersFor(personId, members, undefined, askedBy)
     if (!organizationId.ok) return organizationId
     const made = await store.createConversation({
       id: deps.newId(),
@@ -1122,11 +1170,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
    * their agents becomes the host where it was one (ADR 0057).
    */
   async function leaveChannels(agent: Conversation): Promise<Result<void, AgentFailure>> {
-    const all = await store.agentsOf(agent.owner, 'channel')
+    const all = await store.channelsWith(agent.id)
     if (!all.ok) return all
     for (const channel of all.value) {
       const place = channelPlace(channel)
-      if (place === null || !place.members.includes(agent.id)) continue
+      if (place === null) continue
       const changed = await store.updateConversation(channel.id, {
         place: withoutMember(place, agent.id),
       })
@@ -1213,7 +1261,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
   /**
    * Whether each of those who ask may still talk to the conversation (ADR 0082). In a seat, who may
-   * talk to its channel or to the agent itself may.
+   * talk to its channel or to the agent itself may, and so does the owner of another agent of the
+   * channel, whose words reach it there. An agent of someone else follows only those who may talk to
+   * the agent itself, whoever writes in the channel.
    */
   async function mayAsk(
     agentId: string,
@@ -1223,25 +1273,45 @@ export function createAgents(deps: AgentsDeps): Agents & {
     if (!found.ok) return found
     if (found.value === null) return ok(true)
     const { place } = found.value
-    const rooms: Conversation[] = []
-    for (const id of place?.kind === 'seat' ? [place.channel, place.agent] : []) {
-      const room = await store.conversation(id)
-      if (!room.ok) return room
-      if (room.value !== null) rooms.push(room.value)
-    }
-    if (place?.kind !== 'seat') rooms.push(found.value)
+    if (place?.kind !== 'seat') return mayTalkTo(askers, found.value)
+    const agent = await store.conversation(place.agent)
+    if (!agent.ok) return agent
+    const channel = await store.conversation(place.channel)
+    if (!channel.ok) return channel
+    if (agent.value === null || channel.value === null) return ok(false)
+    if (agent.value.owner !== channel.value.owner) return mayTalkTo(askers, agent.value)
     for (const asker of askers) {
-      const allowed = await Promise.all(
-        rooms.map((room) =>
-          deps.authorization.may(asPerson(asker), 'conversation.talk', conversationResource(room)),
-        ),
-      )
-      const failed = allowed.find((it) => !it.ok)
-      if (failed?.ok === false)
-        return fail({ _tag: 'StorageUnavailable', cause: failed.failure.cause })
-      if (!allowed.some((it) => it.ok && it.value)) return ok(false)
+      const inIt = await mayTalkTo([asker], channel.value)
+      if (!inIt.ok) return inIt
+      const toIt = inIt.value ? inIt : await mayTalkTo([asker], agent.value)
+      if (!toIt.ok) return toIt
+      if (!toIt.value && !(await isBehind(asker, channel.value))) return ok(false)
     }
     return ok(true)
+  }
+
+  /** Whether the person is the owner of an agent of the channel. */
+  async function isBehind(personId: string, channel: Conversation): Promise<boolean> {
+    for (const id of channelPlace(channel)?.members ?? []) {
+      const agent = await store.conversation(id)
+      if (agent.ok && agent.value?.owner === personId) return true
+    }
+    return false
+  }
+
+  /**
+   * Takes the agent out of the channels of those who may no longer talk to it, where it would answer
+   * nobody.
+   */
+  async function leaveOthers(agent: Conversation): Promise<void> {
+    const all = await store.channelsWith(agent.id)
+    for (const channel of all.ok ? all.value : []) {
+      const place = channelPlace(channel)
+      if (place === null || channel.owner === agent.owner) continue
+      const may = await mayTalkTo([channel.owner], agent)
+      if (may.ok && !may.value)
+        await store.updateConversation(channel.id, { place: withoutMember(place, agent.id) })
+    }
   }
 
   /** Ends the timers and checks of the agent whose asker may no longer talk to it (ADR 0082). */
@@ -1786,8 +1856,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (changed.ok) background(runner.drain(conversationId))
       // Each agent of a channel goes on from its own journal of the branch shown (ADR 0057).
       const seats = channelPlace(conversation)?.seatBranches?.[String(branch)] ?? {}
-      for (const [agentId, seatBranch] of Object.entries(seats))
-        await this.chooseBranch(personId, seatId(conversationId, agentId), seatBranch)
+      for (const [agentId, seatBranch] of Object.entries(seats)) {
+        const seat = await store.conversation(seatId(conversationId, agentId))
+        // The seat of an agent of someone else belongs to them.
+        if (seat.ok && seat.value !== null)
+          await this.chooseBranch(seat.value.owner, seat.value.id, seatBranch)
+      }
       return changed
     },
 
@@ -1800,7 +1874,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         return fail({ _tag: 'NotAnAgent', conversationId: host })
       return openChannel(personId, request.name.trim(), members, host, false, by)
     },
-    async changeChannel(personId, channelId, change) {
+    async changeChannel(personId, channelId, change, askedBy = []) {
       const channel = await liveChannel(personId, channelId)
       if (!channel.ok) return channel
       let place = channelPlace(channel.value)
@@ -1810,6 +1884,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         personId,
         added,
         place.members.length > 0 ? channel.value.organizationId : undefined,
+        askedBy,
       )
       if (!placed.ok) return placed
       for (const id of change.remove ?? []) place = withoutMember(place, id)
@@ -1841,7 +1916,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
     async writeToAgent(personId, fromAgentId, toAgentId, parts, trust, askedBy = []) {
       if (fromAgentId === toAgentId) return fail({ _tag: 'NotAnAgent', conversationId: toAgentId })
-      const all = await store.agentsOf(personId, 'channel')
+      const to = await talkedTo(personId, askedBy, toAgentId)
+      if (!to.ok) return to
+      const all = await store.channelsWith(fromAgentId)
       if (!all.ok) return all
       const pair = [fromAgentId, toAgentId]
       let channel = all.value.find((c) => {
@@ -1856,8 +1933,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (channel === undefined) {
         const from = await live(personId, fromAgentId)
         if (!from.ok) return from
-        const to = await live(personId, toAgentId)
-        if (!to.ok) return to
         const opened = await openChannel(
           personId,
           `${from.value.title} and ${to.value.title}`,
@@ -1865,6 +1940,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
           fromAgentId,
           true,
           fromAgentId,
+          askedBy,
         )
         if (!opened.ok) return opened
         channel = opened.value
@@ -2004,12 +2080,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async accessChanged(conversationId) {
       const found = await store.conversation(conversationId)
       if (!found.ok || found.value === null) return
-      const seats = channelPlace(found.value)?.members.map((it) => seatId(conversationId, it)) ?? []
+      const seats = await store.seatsOf(conversationId)
       await Promise.all(
-        [conversationId, ...seats].map((id) =>
+        [conversationId, ...(seats.ok ? seats.value.map(({ id }) => id) : [])].map((id) =>
           Promise.all([runner.accessChanged(id), endAskedFor(id)]),
         ),
       )
+      if (found.value.agent === 'agent') await leaveOthers(found.value)
     },
     async interrupt(personId, agentId, by = { kind: 'person' }) {
       const agent = await owned(personId, agentId)

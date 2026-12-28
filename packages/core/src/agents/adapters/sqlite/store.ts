@@ -23,12 +23,14 @@ import type {
   AgentStore,
   Check,
   Conversation,
+  Place,
   StorageUnavailable,
   Timer,
   Wake,
 } from '../../port.ts'
 import {
   changedColumns,
+  changedConversation,
   checkChange,
   checkColumns,
   checkRow,
@@ -38,6 +40,8 @@ import {
   entryChanged,
   indexChanges,
   likePattern,
+  membersOf,
+  membersRead,
   newConversationRow,
   toCheck,
   toConversation,
@@ -59,6 +63,7 @@ import {
   agentQueue,
   conversations,
   agentTimers,
+  channelMembers,
   rooms,
 } from './schema.ts'
 
@@ -74,6 +79,7 @@ const rowColumns = {
   agent: conversations.agent,
   madeBy: conversations.madeBy,
   place: conversations.place,
+  ...membersRead(sql`json_group_array(agent_id)`),
   title: conversations.title,
   instructions: conversations.instructions,
   model: conversations.model,
@@ -160,6 +166,14 @@ const checkAwake = (tx: Tx) =>
 
 const conversationRow = (tx: Tx, id: string) =>
   tx.select(rowColumns).from(conversations).where(eq(conversations.id, id)).get()
+
+/** Writes who is in the channel; nothing for any other conversation. */
+function putMembers(tx: Tx, channelId: string, place: Place | null | undefined) {
+  if (place?.kind !== 'channel') return
+  tx.delete(channelMembers).where(eq(channelMembers.channelId, channelId)).run()
+  const members = membersOf(channelId, place)
+  if (members.length > 0) tx.insert(channelMembers).values(members).run()
+}
 
 /** Queues a wake-up inside a transaction; with a key already queued, returns that one. */
 function enqueueIn(tx: Tx, agentId: string, wake: Wake, at: Date) {
@@ -349,6 +363,7 @@ export function sqliteAgentStore(
             .onConflictDoNothing()
             .run()
           tx.insert(conversations).values(newConversationRow(conversation)).run()
+          putMembers(tx, conversation.id, conversation.place)
           if (first) enqueueIn(tx, conversation.id, first, conversation.createdAt)
           for (const entry of indexChanges(conversation)) index(entry.stream, entry.change)
           return conversation
@@ -382,6 +397,48 @@ export function sqliteAgentStore(
         return unavailable(cause)
       }
     },
+    async seatsOf(id) {
+      try {
+        const rows = db
+          .select(rowColumns)
+          .from(conversations)
+          .where(
+            and(
+              eq(conversations.agent, 'seat'),
+              or(
+                sql`json_extract(${conversations.place}, '$.channel') = ${id}`,
+                sql`json_extract(${conversations.place}, '$.agent') = ${id}`,
+              ),
+            ),
+          )
+          .orderBy(asc(conversations.createdAt), asc(conversations.id))
+          .all()
+        return ok(rows.map(toConversation))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async channelsWith(agentId) {
+      try {
+        const rows = db
+          .select(rowColumns)
+          .from(conversations)
+          .where(
+            inArray(
+              conversations.id,
+              db
+                .select({ id: channelMembers.channelId })
+                .from(channelMembers)
+                .where(eq(channelMembers.agentId, agentId)),
+            ),
+          )
+          .orderBy(asc(conversations.createdAt), asc(conversations.id))
+          .all()
+        return ok(rows.map(toConversation))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
     async updateConversation(id, change) {
       let before: Conversation | undefined
       const result = await withIndex(
@@ -393,16 +450,18 @@ export function sqliteAgentStore(
           if (Object.keys(columns).length > 0) {
             tx.update(conversations).set(columns).where(eq(conversations.id, id)).run()
           }
-          const after = toConversation({ ...row, ...columns })
+          putMembers(tx, id, change.place)
+          const after = changedConversation(before, change)
           for (const entry of indexChanges(after)) index(entry.stream, entry.change)
           return after
         },
         () => {
-          if (before)
-            db.update(conversations)
-              .set(conversationColumns(before))
-              .where(eq(conversations.id, id))
-              .run()
+          if (!before) return
+          db.update(conversations)
+            .set(conversationColumns(before))
+            .where(eq(conversations.id, id))
+            .run()
+          putMembers(db, id, before.place)
         },
       )
       if (!result.ok) return result

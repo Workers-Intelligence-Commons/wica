@@ -3,11 +3,7 @@
 // that runs agents builds them here, after choosing its storage and its wake adapters.
 
 import type { PromiseJournal } from '@workers-intelligence-commons/harness'
-import {
-  conversationStream,
-  seatId,
-  shelfStream,
-} from '@workers-intelligence-commons/wica-client/protocol'
+import { conversationStream, shelfStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { createAgents, type AgentsDeps } from './agents/agents.ts'
 import { type AgentStore, journalsOf } from './agents/port.ts'
 import { type KnownTo, shownLog } from './agents/shown.ts'
@@ -154,14 +150,8 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
     const { rightsChanged } = syncWriter(log, wake)
     const found = await agents.find(conversationId)
     if (!found.ok || found.value === null) return
-    const { place } = found.value
-    const seats =
-      place?.kind === 'channel' ? place.members.map((it) => seatId(conversationId, it)) : []
-    const rooms = [found.value]
-    for (const id of seats) {
-      const seat = await agents.find(id)
-      if (seat.ok && seat.value !== null) rooms.push(seat.value)
-    }
+    const seats = await store.seatsOf(conversationId)
+    const rooms = [found.value, ...(seats.ok ? seats.value : [])]
     const streams = rooms.flatMap((room) => [
       ...journalsOf(room).map(conversationStream),
       shelfStream(room.id),

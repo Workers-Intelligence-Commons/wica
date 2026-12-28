@@ -118,6 +118,7 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
   const files = createFiles({ ...store, records: ports.files, now })
   const runtime = agentsRuntime({
     files,
+    personName: async (personId) => personId,
     authorization: ports.authorization,
     knownTo: knownTo({
       secrets: secrets ?? undefined,

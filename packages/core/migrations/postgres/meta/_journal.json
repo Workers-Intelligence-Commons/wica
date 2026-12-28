@@ -386,6 +386,13 @@
       "when": 1798470184181,
       "tag": "0054_an_answer_for_an_address",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798470693342,
+      "tag": "0055_who_is_in_a_channel",
+      "breakpoints": true
     }
   ]
 }

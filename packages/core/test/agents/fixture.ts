@@ -102,6 +102,7 @@ export async function agentsFixture(options: {
             Effect.sync(() => clock.advance(options.modelMs ?? 0)),
           ),
       }),
+      personName: async (personId) => personId,
       permissions: deciding({ store: permissions }),
       answers: permissions,
       toolSources: options.toolSources ?? (() => []),

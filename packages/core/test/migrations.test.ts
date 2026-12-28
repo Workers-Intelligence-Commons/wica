@@ -5,8 +5,9 @@ import { PGlite } from '@electric-sql/pglite'
 import { describe, expect, test } from 'bun:test'
 import { drizzle as drizzleSqlite } from 'drizzle-orm/bun-sqlite'
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
-import { postgresPorts } from '../src/platform/postgres.ts'
-import { sqlitePorts } from '../src/platform/sqlite.ts'
+import { postgresAgentsStorage, postgresPorts } from '../src/platform/postgres.ts'
+import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
+import type { AgentsStorage } from '../src/runtime.ts'
 import type { WicaPorts } from '../src/wica.ts'
 
 // ADR 0025 renamed values that a database written before it holds. Rows written with the old
@@ -570,6 +571,59 @@ describe('the migration that makes every agent of the same kind', () => {
       1,
       0,
     )
+    client.close()
+  })
+})
+
+// A channel named its Wicamarades in a text; they are rows since (ADR 0082).
+
+const inText = (members: readonly string[], host: string) =>
+  JSON.stringify({ kind: 'channel', members, host, between: false, replies: 3, held: null })
+const beforeMembers = (at: string, no: string) => [
+  `INSERT INTO people (id, name, created_at) VALUES ('ada', 'Ada', ${at})`,
+  `INSERT INTO rooms (id, person_id) VALUES ('a1', 'ada'), ('a2', 'ada'), ('c1', 'ada'), ('c2', 'ada')`,
+  `INSERT INTO conversations (id, owner, agent, place, title, instructions, tool_mode, stopped, created_at, memory, queue_seq, stop_requested) VALUES
+     ('a1', 'ada', 'agent', NULL, 'Seeds', '', 'fixed', ${no}, ${at}, '', 0, ${no}),
+     ('a2', 'ada', 'agent', NULL, 'Taxes', '', 'fixed', ${no}, ${at}, '', 0, ${no}),
+     ('c1', 'ada', 'channel', '${inText(['a2', 'gone', 'a1'], 'a1')}', 'Both', '', 'fixed', ${no}, ${at}, '', 0, ${no}),
+     ('c2', 'ada', 'channel', '${inText([], 'gone')}', 'Empty', '', 'fixed', ${no}, ${at}, '', 0, ${no})`,
+]
+
+const quietly = async () => {}
+async function expectMembers(storage: Pick<AgentsStorage, 'store'>) {
+  const channels = await storage.store.agentsOf('ada', 'channel')
+  if (!channels.ok) throw new Error('unread')
+  const kept = { kind: 'channel', between: false, replies: 3, held: null } as const
+  expect(channels.value.map(({ place }) => place)).toEqual([
+    { ...kept, members: ['a2', 'a1'], host: 'a1' },
+    { ...kept, members: [], host: null },
+  ])
+}
+
+describe('the migration that gives the Wicamarades of a channel their rows', () => {
+  test('on Postgres', async () => {
+    const client = new PGlite()
+    const upTo = statementsUpTo('postgres', 54)
+    for (const statement of [
+      ...upTo,
+      ...beforeMembers(pgTime(0), 'false'),
+      ...statementsUpTo('postgres', 55).slice(upTo.length),
+    ])
+      await client.exec(statement)
+    await expectMembers(postgresAgentsStorage(drizzlePglite(client))(quietly))
+    await client.close()
+  })
+
+  test('on SQLite', async () => {
+    const client = new Database(':memory:')
+    const upTo = statementsUpTo('sqlite', 54)
+    for (const statement of [
+      ...upTo,
+      ...beforeMembers(sqliteTime(0), '0'),
+      ...statementsUpTo('sqlite', 55).slice(upTo.length),
+    ])
+      client.run(statement)
+    await expectMembers(sqliteAgentsStorage(drizzleSqlite(client))(quietly))
     client.close()
   })
 })

@@ -33,6 +33,7 @@ import {
   grantsGive,
   rightsOf,
   askersFor,
+  askersIn,
 } from '../authz/port.ts'
 import type { ModelAccess } from '../models/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
@@ -1309,10 +1310,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       // Agents write to one another under the default rules; a rule on tool calls can restrict it.
       own: async ({ principal }) => principal.kind === 'agent',
       description:
-        'Write to another agent of the person. You two talk in a conversation of your own, which the person can read; its answer comes back to you as a message. What you write gives it no permission of yours.',
+        'Write to another agent of the person, or to one that someone else lets them talk to. You two talk in a conversation of your own, which the person can read; its answer comes back to you as a message. What you write gives it no permission of yours.',
       input: object(
         {
-          agent: text('The id of the agent to write to, from list_agents.'),
+          agent: text('The id of the agent to write to, from list_agents or list_shared_with_me.'),
           text: text('The message.'),
         },
         ['agent', 'text'],
@@ -1327,12 +1328,12 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           return invalid('Give the message.')
         return given(
           agents.writeToAgent(
-            agent.owner,
+            principal.personId,
             principal.agentId,
             agent.id,
             [{ type: 'text', text: input.text }],
             (await trust?.()) === 'untrusted' ? 'untrusted' : 'known',
-            askersFor(principal, agent.owner),
+            askersIn(principal),
           ),
           (channel) => ({ conversation: channel.id }),
         )
@@ -1348,7 +1349,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       input: object(
         {
           name: text('Its name.'),
-          agents: list({ type: 'string' }, 'Its agents, by id from list_agents.'),
+          agents: list(
+            { type: 'string' },
+            'Its agents, by id from list_agents, or from list_shared_with_me for one of someone else.',
+          ),
           host: text(
             'The agent that answers a message that names nobody; the first when left out.',
           ),
@@ -1401,16 +1405,21 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         },
         ['conversation'],
       ),
-      run: withConversation('conversation.manage', async (channel, _call, input) => {
+      run: withConversation('conversation.manage', async (channel, { principal }, input) => {
         const add = idsIn(input.add)
         const remove = idsIn(input.remove)
         return given(
-          agents.changeChannel(channel.owner, channel.id, {
-            ...(typeof input.name === 'string' ? { name: input.name } : {}),
-            ...(add ? { add } : {}),
-            ...(remove ? { remove } : {}),
-            ...(typeof input.host === 'string' ? { host: input.host } : {}),
-          }),
+          agents.changeChannel(
+            channel.owner,
+            channel.id,
+            {
+              ...(typeof input.name === 'string' ? { name: input.name } : {}),
+              ...(add ? { add } : {}),
+              ...(remove ? { remove } : {}),
+              ...(typeof input.host === 'string' ? { host: input.host } : {}),
+            },
+            askersFor(principal, channel.owner),
+          ),
           conversationView,
         )
       }),

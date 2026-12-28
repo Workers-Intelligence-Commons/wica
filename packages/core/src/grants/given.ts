@@ -66,6 +66,8 @@ export function withGrants(store: AgentStore, grants: GrantStore): AgentStore {
     },
     conversation: async (id) => maybe(await store.conversation(id)),
     agentsOf: async (...args) => all(await store.agentsOf(...args)),
+    seatsOf: async (...args) => all(await store.seatsOf(...args)),
+    channelsWith: async (...args) => all(await store.channelsWith(...args)),
     async updateConversation(id, { grants: wanted, ...change }) {
       if (wanted !== undefined) {
         const kept = await keep(id, wanted)

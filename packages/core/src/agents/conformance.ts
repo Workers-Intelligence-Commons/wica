@@ -94,7 +94,7 @@ const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
   ...overrides,
 })
 
-/** A channel of `ada` with the agents a1 and a2, and the seat of a1 in it (ADR 0057). */
+/** A channel of `ada` with the agent a1, and the seat of a1 in it (ADR 0057). */
 const aChannel = (overrides: Partial<Conversation> = {}): Conversation =>
   agent({
     id: 'ch1',
@@ -102,7 +102,7 @@ const aChannel = (overrides: Partial<Conversation> = {}): Conversation =>
     title: 'Garden meeting',
     place: {
       kind: 'channel',
-      members: ['a1', 'a2'],
+      members: ['a1'],
       host: 'a1',
       between: false,
       replies: 0,
@@ -341,6 +341,44 @@ export function agentStoreConformance(
         await close()
       })
 
+      test('keeps who is in a channel in the order they joined, whoever each one belongs to', async () => {
+        const { value: store, close } = await open()
+        for (const it of [agent(), agent({ id: 'a2' }), agent({ id: 'b1', owner: 'bob' })])
+          value(await store.createConversation(it))
+        const place = aChannel().place as Extract<Conversation['place'], { kind: 'channel' }>
+        const made = aChannel({ place: { ...place, members: ['b1', 'a1'], host: 'a1' } })
+        expect(value(await store.createConversation(made))).toEqual(made)
+        const other = aChannel({ id: 'ch2', createdAt: at(1) })
+        value(await store.createConversation(other))
+        const channels = async (id: string) =>
+          value(await store.channelsWith(id)).map((it) => it.id)
+        expect(value(await store.conversation('ch1'))).toEqual(made)
+        expect(await channels('a1')).toEqual(['ch1', 'ch2'])
+        expect(await channels('b1')).toEqual(['ch1'])
+        const next = { ...place, members: ['b1', 'a2'], host: 'b1', replies: 2 }
+        const changed = value(await store.updateConversation('ch1', { place: next }))
+        expect(changed.place).toEqual(next)
+        expect(value(await store.agentsOf('ada', 'channel')).map((it) => it.place)).toEqual([
+          next,
+          other.place,
+        ])
+        expect(await channels('a1')).toEqual(['ch2'])
+        // Another change leaves them, and nobody who is not there is ever named.
+        value(await store.updateConversation('ch1', { title: 'Garden' }))
+        const unknown = { ...next, members: ['b1', 'nobody'] }
+        expect((await store.updateConversation('ch1', { place: unknown })).ok).toBe(false)
+        expect(value(await store.conversation('ch1'))?.place).toEqual(next)
+        value(await store.erase(['b1']))
+        expect(value(await store.conversation('ch1'))?.place).toEqual({
+          ...next,
+          members: ['a2'],
+          host: null,
+        })
+        value(await store.erase(['ch1', 'ch2']))
+        expect(await channels('a2')).toEqual([])
+        await close()
+      })
+
       test("keeps a Wicamarade's model and thinking level, and gives them to the index (ADR 0065)", async () => {
         const { value: store, log, close } = await open()
         value(await store.createConversation(agent({ model: 'test/tools', reasoning: 'low' })))
@@ -431,7 +469,7 @@ export function agentStoreConformance(
         expect(snapshot.entries[1]?.value).toEqual({
           id: 'ch1',
           title: 'Garden meeting',
-          members: ['a1', 'a2'],
+          members: ['a1'],
           host: 'a1',
           between: false,
           held: false,

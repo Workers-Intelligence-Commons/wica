@@ -9,6 +9,7 @@ import { type Item, type Part, replay, type Trust } from '@workers-intelligence-
 import { SAID_IN_CHANNEL_META, STAY_SILENT } from '@workers-intelligence-commons/wica-client/api'
 import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
 import { journalId, seatId } from '@workers-intelligence-commons/wica-client/protocol'
+import { union } from '../authz/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
   type AgentFailure,
@@ -162,6 +163,10 @@ export type ChannelsDeps = {
   readonly newId: () => string
   /** The instructions an agent wrote for itself, which every conversation of it starts with. */
   readonly instructionsOf: (agentId: string) => Promise<string>
+  /** How a person is called, for an agent of someone else that reads what they write. */
+  readonly personName: (personId: string) => Promise<string>
+  /** Whether the person may talk to the agent (ADR 0082). */
+  readonly mayTalk: (personId: string, agent: Conversation) => Promise<boolean>
   /** Queues `wake` for the seat and runs its queue in the background. */
   readonly wake: (seat: Conversation, wake: Wake) => Promise<Result<void, AgentFailure>>
   /** Counts nothing as seen of a seat that has just been made (ADR 0075). */
@@ -292,10 +297,18 @@ export function createChannels(deps: ChannelsDeps) {
     const others = place.members.filter((id) => id !== agentId).map(nameOf)
     const past = pastOf(items.value, nameOf)
     const own = (await deps.instructionsOf(agentId)).trim()
+    // In the channel of someone else, "the person" would read as its own.
+    const isGuest = seat.value.owner !== channel.owner
+    const whose = isGuest ? await deps.personName(channel.owner) : 'the person'
     const text = [
       place.between
-        ? `This is your conversation with the agent ${others.join(', ')}, which the person can read and write in. What you write here is read by both.`
-        : `You are in the channel "${channel.title}" with the person and the agents ${others.join(', ') || '(none yet)'}. Everyone there reads what you write.`,
+        ? `This is your conversation with the agent ${others.join(', ')}, which ${whose} can read and write in. What you write here is read by both.`
+        : `You are in the channel "${channel.title}" with ${whose} and the agents ${others.join(', ') || '(none yet)'}. Everyone there reads what you write.`,
+      ...(isGuest
+        ? [
+            `${whose} is not your owner: your owner lets them talk to you. When what is asked here needs something of your owner's that is refused to you, say so and go on with the rest.`,
+          ]
+        : []),
       'A message that names you, or one that names nobody when you are the host, is for you to answer. Name an agent to ask it something. You read the others, never their reasoning or their tools.',
       `You may leave a message of another agent unanswered, for example a thanks or a goodbye: call ${STAY_SILENT}. Nothing of yours is then posted, and the exchange ends there without the person having to step in.`,
       ...(own === '' ? [] : [`${GENERAL_NOTE_HEAD}\n${own}`]),
@@ -315,6 +328,37 @@ export function createChannels(deps: ChannelsDeps) {
     return told
   }
 
+  /**
+   * Who writes, for an agent of `owner`: nobody but the person when it is its owner, and someone by
+   * their name otherwise, the owner of the channel included.
+   */
+  async function writerFor(
+    channel: Conversation,
+    author: Extract<ChannelAuthor, { kind: 'person' }>,
+    owner: string,
+  ): Promise<Someone | undefined> {
+    const personId = author.someone?.personId ?? channel.owner
+    if (personId === owner) return undefined
+    return author.someone ?? { personId, name: await deps.personName(personId) }
+  }
+
+  /**
+   * How far the seat trusts what `agent` says: as the agent does, but as words from outside when its
+   * owner may not talk to the one that reads them.
+   */
+  async function trustOf(
+    author: Extract<ChannelAuthor, { kind: 'agent' }>,
+    agent: Conversation | null,
+    seat: Conversation,
+  ): Promise<Trust> {
+    if (agent === null || agent.owner === seat.owner || seat.place?.kind !== 'seat')
+      return author.trust
+    const reader = await store.conversation(seat.place.agent)
+    const talks =
+      reader.ok && reader.value !== null && (await deps.mayTalk(agent.owner, reader.value))
+    return talks ? author.trust : 'untrusted'
+  }
+
   /** Hands a message of the channel to the seats it wakes, and to the others to read. */
   async function deliver(
     channel: Conversation,
@@ -328,41 +372,50 @@ export function createChannels(deps: ChannelsDeps) {
       message.kind === 'message' || message.kind === 'agent_message' ? message.parts : []
     // A message held at the limit was read already: when the person lets it go, it wakes anew.
     const key = `channel:${message.id}${again ? ':again' : ''}`
-    const authorName =
-      author.kind === 'person'
-        ? (author.someone?.name ?? 'The person')
-        : ((await names([author.agentId])).get(author.agentId) ?? author.agentId)
-    const asked = author.kind === 'person' && author.askedBy ? { askedBy: author.askedBy } : {}
+    const writer = author.kind === 'agent' ? await store.conversation(author.agentId) : null
+    const agent = writer?.ok ? writer.value : null
     for (const agentId of [...to.wake, ...to.told]) {
       const seat = await seatOf(channel, agentId)
       if (!seat.ok) continue
+      const { owner } = seat.value
+      const someone = author.kind === 'person' ? await writerFor(channel, author, owner) : undefined
+      const authorName =
+        author.kind === 'agent' ? (agent?.title ?? author.agentId) : (someone?.name ?? 'The person')
+      const trust = author.kind === 'agent' ? await trustOf(author, agent, seat.value) : 'known'
+      const askedBy = askersIn(author, agent, channel, owner, rewrites !== undefined)
+      const asked = askedBy.length > 0 ? { askedBy } : {}
       const rewrite = rewrites?.get(agentId)
       const woken = to.wake.includes(agentId)
       const said = message.id
       const wake: Wake = woken
         ? author.kind === 'person'
-          ? author.someone === undefined
+          ? someone === undefined
             ? {
                 source: { kind: 'person', said, ...asked },
                 input: { type: 'message', parts: [...parts] },
                 key,
               }
             : {
-                source: { kind: 'person', someone: author.someone, said, ...asked },
+                source: { kind: 'person', someone, said, ...asked },
                 input: {
                   type: 'agent_message',
-                  agent: author.someone.name,
+                  agent: someone.name,
                   trust: 'known',
                   parts: [...parts],
                 },
                 key,
               }
           : {
-              source: { kind: 'agent', agentId: author.agentId, said, askedBy: author.askedBy },
+              source: {
+                kind: 'agent',
+                agentId: author.agentId,
+                said,
+                askedBy,
+              },
               input: {
                 type: 'agent_message',
                 agent: author.agentId,
-                trust: author.trust,
+                trust,
                 parts: [...parts],
               },
               key,
@@ -372,12 +425,7 @@ export function createChannels(deps: ChannelsDeps) {
             input: {
               type: 'context',
               role: 'user',
-              trust:
-                author.kind === 'agent'
-                  ? author.trust
-                  : author.someone === undefined
-                    ? 'owner'
-                    : 'known',
+              trust: author.kind === 'person' && someone === undefined ? 'owner' : trust,
               defer: true,
               parts: [
                 { type: 'text', text: `${authorName} wrote in the channel: ${textOf(parts)}` },
@@ -460,6 +508,14 @@ export function createChannels(deps: ChannelsDeps) {
         }
   }
 
+  /** The author as the channel keeps them: what an agent of someone else says is asked by its owner. */
+  async function askedIn(channel: Conversation, author: ChannelAuthor): Promise<ChannelAuthor> {
+    if (author.kind === 'person') return author
+    const agent = await store.conversation(author.agentId)
+    if (!agent.ok || agent.value === null) return author
+    return { ...author, askedBy: askersIn(author, agent.value, channel, channel.owner, false) }
+  }
+
   /**
    * Writes a message into the channel and hands it on. The person's message lets the agents go
    * on: their count of replies starts again. An agent's message counts toward the limit, past
@@ -473,7 +529,7 @@ export function createChannels(deps: ChannelsDeps) {
   ): Promise<Result<Conversation, AgentFailure>> {
     const place = channelPlace(channel)
     if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channel.id })
-    const item = itemOf(parts, author, id)
+    const item = itemOf(parts, await askedIn(channel, author), id)
     const posted = await post(channel, item)
     if (!posted.ok) return posted
     const from = author.kind === 'person' ? null : author.agentId
@@ -679,6 +735,27 @@ export function createChannels(deps: ChannelsDeps) {
 }
 
 export type Channels = ReturnType<typeof createChannels>
+
+/**
+ * The people other than `owner`, whose agent reads it, who ask for what `author` says: those the
+ * author names, and the owner of the agent that says it. For an agent of someone else, whatever
+ * happens in a channel is also asked by its owner, but for what that agent's own person just wrote.
+ */
+const askersIn = (
+  author: ChannelAuthor,
+  agent: Pick<Conversation, 'owner'> | null,
+  channel: Pick<Conversation, 'owner'>,
+  owner: string,
+  rewritten: boolean,
+): readonly string[] =>
+  union(
+    author.askedBy ?? [],
+    agent === null ? [] : [agent.owner],
+    owner !== channel.owner &&
+      (author.kind === 'agent' || author.askedBy !== undefined || rewritten)
+      ? [channel.owner]
+      : [],
+  ).filter((id) => id !== owner)
 
 /** Whether a person wrote the item, its owner or someone the channel is shared with. */
 const byPerson = (item: Item) => isSent(item) && (wakeSourceOf(item)?.kind ?? 'person') === 'person'

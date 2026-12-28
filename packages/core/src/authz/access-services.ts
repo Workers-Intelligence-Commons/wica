@@ -397,7 +397,7 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         const does = LEVEL_WORDS[level][kind === 'agent' || kind === 'channel' ? 0 : 1]
         const whole =
           kind === 'agent'
-            ? ' It is shared whole, with its old conversations and what it knows.'
+            ? ' It is shared whole, with its old conversations, what it knows and the personal notes all the Wicamarades of its owner read.'
             : ''
         return `Share ${WORDS[kind]} ${quoted(thing.name)} with ${who}, who can then ${does}.${whole}`
       },

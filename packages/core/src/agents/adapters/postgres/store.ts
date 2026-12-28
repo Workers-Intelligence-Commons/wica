@@ -20,9 +20,10 @@ import { titleWords } from '../../port.ts'
 import { heldRun } from '../../runs.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn } from '../../../sync/port.ts'
-import type { AgentStore, Check, StorageUnavailable, Timer, Wake } from '../../port.ts'
+import type { AgentStore, Check, Place, StorageUnavailable, Timer, Wake } from '../../port.ts'
 import {
   changedColumns,
+  changedConversation,
   checkChange,
   checkColumns,
   checkRow,
@@ -31,6 +32,8 @@ import {
   entryChanged,
   indexChanges,
   likePattern,
+  membersOf,
+  membersRead,
   newConversationRow,
   toCheck,
   toConversation,
@@ -52,6 +55,7 @@ import {
   agentQueue,
   conversations,
   agentTimers,
+  channelMembers,
   rooms,
 } from './schema.ts'
 
@@ -67,6 +71,7 @@ const rowColumns = {
   agent: conversations.agent,
   madeBy: conversations.madeBy,
   place: conversations.place,
+  ...membersRead(sql`json_agg(agent_id order by position)::text`),
   title: conversations.title,
   instructions: conversations.instructions,
   model: conversations.model,
@@ -151,6 +156,14 @@ const checkAwake = (tx: Tx) =>
 const conversationRow = async (tx: Tx, id: string) => {
   const [row] = await tx.select(rowColumns).from(conversations).where(eq(conversations.id, id))
   return row
+}
+
+/** Writes who is in the channel; nothing for any other conversation. */
+async function putMembers(tx: Tx, channelId: string, place: Place | null | undefined) {
+  if (place?.kind !== 'channel') return
+  await tx.delete(channelMembers).where(eq(channelMembers.channelId, channelId))
+  const members = membersOf(channelId, place)
+  if (members.length > 0) await tx.insert(channelMembers).values(members)
 }
 
 /** Queues a wake-up inside a transaction; with a key already queued, returns that one. */
@@ -288,6 +301,7 @@ export function postgresAgentStore(
           .values({ id: conversation.id, personId: conversation.owner })
           .onConflictDoNothing()
         await tx.insert(conversations).values(newConversationRow(conversation))
+        await putMembers(tx, conversation.id, conversation.place)
         if (first) await enqueueIn(tx, conversation.id, first, conversation.createdAt)
         for (const entry of indexChanges(conversation)) await index(entry.stream, entry.change)
         return conversation
@@ -318,6 +332,46 @@ export function postgresAgentStore(
         return unavailable(cause)
       }
     },
+    async seatsOf(id) {
+      try {
+        const rows = await db
+          .select(rowColumns)
+          .from(conversations)
+          .where(
+            and(
+              eq(conversations.agent, 'seat'),
+              or(
+                sql`${conversations.place}::jsonb ->> 'channel' = ${id}`,
+                sql`${conversations.place}::jsonb ->> 'agent' = ${id}`,
+              ),
+            ),
+          )
+          .orderBy(asc(conversations.createdAt), asc(conversations.id))
+        return ok(rows.map(toConversation))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async channelsWith(agentId) {
+      try {
+        const rows = await db
+          .select(rowColumns)
+          .from(conversations)
+          .where(
+            inArray(
+              conversations.id,
+              db
+                .select({ id: channelMembers.channelId })
+                .from(channelMembers)
+                .where(eq(channelMembers.agentId, agentId)),
+            ),
+          )
+          .orderBy(asc(conversations.createdAt), asc(conversations.id))
+        return ok(rows.map(toConversation))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
     async updateConversation(id, change) {
       const result = await withIndex(async (tx, index) => {
         const row = await conversationRow(tx, id)
@@ -326,7 +380,8 @@ export function postgresAgentStore(
         if (Object.keys(columns).length > 0) {
           await tx.update(conversations).set(columns).where(eq(conversations.id, id))
         }
-        const after = toConversation({ ...row, ...columns })
+        await putMembers(tx, id, change.place)
+        const after = changedConversation(toConversation(row), change)
         for (const entry of indexChanges(after)) await index(entry.stream, entry.change)
         return after
       })

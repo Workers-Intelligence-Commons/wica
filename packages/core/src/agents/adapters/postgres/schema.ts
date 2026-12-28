@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import { accessColumns, accessKeys } from '../../../authz/adapters/postgres/schema.ts'
 import {
   type AnyPgColumn,
@@ -287,4 +288,30 @@ export const channelAccess = pgTable(
     ...accessColumns(),
   },
   (t) => accessKeys('channel_access', t.channelId, t),
+)
+
+/**
+ * The Wicamarades of each channel, in the order they joined (ADR 0057). The people who read and write
+ * there beside its owner are those it is shared with.
+ */
+export const channelMembers = pgTable(
+  'channel_members',
+  {
+    channelId: text('channel_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    agentId: text('agent_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    /** Whether it answers a message that names nobody. */
+    host: boolean('host').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.channelId, t.agentId] }),
+    index('channel_members_agent').on(t.agentId),
+    uniqueIndex('channel_members_host')
+      .on(t.channelId)
+      .where(sql`${sql.identifier(t.host.name)}`),
+  ],
 )

@@ -509,6 +509,10 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     },
     wake: options.wake,
     model,
+    async personName(personId) {
+      const person = await ports.auth.people.get(personId)
+      return (person.ok && person.value?.name) || 'Someone'
+    },
     // Read before each turn, so that a change at any level holds from the next one (ADR 0065).
     chosenModel: async (agent) => {
       await settings.refresh()
