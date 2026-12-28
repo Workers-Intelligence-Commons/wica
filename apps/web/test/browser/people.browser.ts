@@ -229,7 +229,8 @@ test('a stranger opens a link, reads, talks, makes an account and keeps everythi
   await field(guest).waitFor()
   // The same person: Ada sees their name on what they wrote before.
   await ada.reload()
-  await ada.getByText('Lou Garcia').first().waitFor()
+  await ada.getByText('Lou', { exact: true }).first().waitFor()
+  expect(await ada.getByText('Guest', { exact: true }).count()).toBe(0)
 })
 
 test('closing a link ends it for the guests who are reading', async () => {

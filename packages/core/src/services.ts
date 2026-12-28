@@ -313,13 +313,10 @@ export function sharedThings({
   const membersOf = async (ids: readonly string[]) => {
     const met = await Promise.all(
       ids.map(async (id) => {
-        const here = await room(id)
-        if (here.ok && here.value !== null)
-          return [{ id, name: here.value.title, owner: here.value.owner }]
-        const there = await elsewhere('agent', id)
-        const owner = there.ok ? there.value?.resource.placement.owner : undefined
-        return there.ok && there.value && owner?.kind === 'person'
-          ? [{ id, name: there.value.name, owner: owner.personId }]
+        // Where people's agents live apart, those of others are in another place.
+        const agent = await agents?.agents.look(id)
+        return agent?.ok && agent.value !== null
+          ? [{ id, name: agent.value.title, owner: agent.value.owner }]
           : []
       }),
     )

@@ -269,6 +269,12 @@ for (const [composition, compose] of Object.entries(everywhere))
           with: { kind: 'person', id: 'bob' },
           level: 'use',
         })
+        // Both read whose each one is, wherever they are kept.
+        for (const person of ['ada', 'bob'] as const) {
+          const { agents } = (await does(person, 'GET', '/api/around')) as { agents: object[] }
+          expect(agents).toContainEqual({ id: t.agent, name: 'Vie perso', owner: 'ada' })
+          expect(agents).toContainEqual({ id: bobs, name: 'Gardener', owner: 'bob' })
+        }
         await says('bob', 'No, leave it.', channel)
         expect(await waiting()).toEqual([])
         expect(await now()).toEqual({ working: [], waiting: [] })
