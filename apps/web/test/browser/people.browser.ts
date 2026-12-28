@@ -320,6 +320,8 @@ test('in a channel, two people and a Wicamarade of each: they wake each other, a
   // Mina has Samira's Wicamarade ask for something: it waits for Samira, and Mina sees that.
   await say(mina, '@Semainier, note que nous partons le 14 mai')
   await mina.getByText(/waits for Samira/u).waitFor()
+  expect(await button(mina, /^Allow( once)?$/u).count()).toBe(0)
+  await button(samira, /^Allow( once)?$/u).waitFor()
   const hall = await as('samira')
   await press(button(hall, /^Open/u))
   await hall

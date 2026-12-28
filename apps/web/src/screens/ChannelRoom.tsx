@@ -238,7 +238,11 @@ function AtWork(props: { readonly now: ChannelNowView | null; readonly among: re
     const owner = personOf(agent.owner)
     const name = crabWords(agent.name, owner)
     return [
-      <WebView key={id} style={classes('wica-now')} dataSet={{ others: waits ? 'waits' : 'works' }}>
+      <WebView
+        key={id}
+        style={classes('wica-others-now')}
+        dataSet={{ others: waits ? 'waits' : 'works' }}
+      >
         <Turn figure={<MateCrab id={id} size={78} working={!waits} />}>
           {waits ? (
             <WebText role="status" style={classes('wica-not-read')}>

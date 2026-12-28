@@ -143,11 +143,11 @@ export function Conversation(props: {
    */
   readonly seats?: { readonly feeds: readonly SeatFeed[]; readonly loading: boolean }
   /**
-   * Set when Wica would refuse every message, every change and every answer of the person here, as
-   * for a Viewer: `words` say why in place of the composer, which the room does not draw, and a
-   * request that waits shows as something to read, for `who` to answer.
+   * Set when Wica would refuse every message and every change of the person here, as for a Viewer:
+   * `words` say why in place of the composer, which the room does not draw. A request that waits
+   * shows as something to read, for `who` to answer; absent, it is the person's own to answer.
    */
-  readonly onlyReads?: { readonly words: string; readonly who: string }
+  readonly onlyReads?: { readonly words: string; readonly who?: string }
   /** Whoever answers what waits here, when the person may write and not agree in their place. */
   readonly decides?: string | undefined
   /** The Wicamarades of a channel as a message calls them (ADR 0086); absent anywhere else. */

@@ -1446,8 +1446,8 @@ export interface Agents {
     options?: SendOptions,
   ): Promise<Result<void, AgentFailure>>
   /**
-   * The seats of the channel `conversationId` whose request waits for the person and that the
-   * sentence `parts` is for, which the person has just sent there: the Wicamarade it names, or the
+   * The seats of the channel `conversationId` whose request waits for `writer` and that the
+   * sentence `parts` is for, which they have just sent there: the Wicamarade it names, or the
    * only one that waits (ADR 0063). The sentence answers the request of each. Empty for a
    * conversation that is not a channel.
    */
@@ -1455,6 +1455,7 @@ export interface Agents {
     personId: string,
     conversationId: string,
     parts: readonly Part[],
+    writer: string,
   ): Promise<Result<Conversation[], AgentFailure>>
   /**
    * What a call that waits for the person's permission would send, whole, so that they can judge

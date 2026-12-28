@@ -474,7 +474,11 @@ export function createChannels(deps: ChannelsDeps) {
     parts: readonly Part[],
     writer = channel.owner,
   ) {
-    const asking = await askingIn(channel, place)
+    // What someone writes answers only what waits for them: the request of an agent of another person
+    // is answered by that person (ADR 0086). In an organization, the role of each one says it.
+    const asking: string[] = []
+    for (const id of await askingIn(channel, place))
+      if (channel.organizationId !== null || (await ownerOf(id)) === writer) asking.push(id)
     const named = await calledIn(place, parts, writer)
     const to = recipients(place, null, named, asking)
     // A sentence answers the request of the one it calls, or of the only one that asks; when several
@@ -601,10 +605,11 @@ export function createChannels(deps: ChannelsDeps) {
     async answeredBy(
       channel: Conversation,
       parts: readonly Part[],
+      writer: string,
     ): Promise<Result<Conversation[], AgentFailure>> {
       const place = channelPlace(channel)
       if (place === null) return ok([])
-      const { answers } = await audience(channel, place, parts)
+      const { answers } = await audience(channel, place, parts, writer)
       const seats: Conversation[] = []
       for (const agentId of answers) {
         const seat = await store.conversation(seatId(channel.id, agentId))

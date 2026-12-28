@@ -588,11 +588,11 @@
 }
 
 /* ---------- What a message says of itself in a channel. */
-#root .wica-now {
+#root .wica-others-now {
   display: flex;
   flex-direction: column;
 }
-#root .wica-now .wica-not-read {
+#root .wica-others-now .wica-not-read {
   align-self: flex-start;
   text-align: start;
 }

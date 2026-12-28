@@ -20,7 +20,7 @@ A reply quotes the message it answers. An at sign in a quoted line wakes nobody,
 
 ### Two cases call without an at sign
 
-When exactly one agent of the channel waits for a person's answer, a sentence that calls nobody answers it. In the conversation two agents have with each other, what one says is for the other. A person who writes there calls with an at sign, as in a channel.
+When exactly one agent of a person waits in the channel for their answer, a sentence of theirs that calls nobody answers it. What anyone else writes answers nothing in their place and wakes nobody. In the conversation two agents have with each other, what one says is for the other. A person who writes there calls with an at sign, as in a channel.
 
 ### Whoever may use an agent has it for their own agents too
 

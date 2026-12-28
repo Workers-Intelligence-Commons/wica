@@ -35,15 +35,18 @@ export const letsReadWords = (owner: PersonView, name: string, channel: boolean)
   return `${who} lets you read ${name}, not ${channel ? 'write there' : 'talk to it'}. Ask ${who} to open it further.`
 }
 
-/** What the room of someone else lets the person do in the conversation. */
+/**
+ * What the room of someone else lets the person do in the conversation. What waits in a channel is
+ * the person's to answer even there: its page reads only the seats of their own Wicamarades.
+ */
 export const theirs = (
   { owner, talks, manages }: Standing,
   name: string,
   channel: boolean,
-): { onlyReads?: { words: string; who: string }; decides?: string } => {
+): { onlyReads?: { words: string; who?: string }; decides?: string } => {
   if (owner === null || manages) return {}
   const who = firstNameOf(owner)
-  return talks
-    ? { decides: who }
-    : { onlyReads: { words: letsReadWords(owner, name, channel), who } }
+  if (talks) return channel ? {} : { decides: who }
+  const words = letsReadWords(owner, name, channel)
+  return { onlyReads: channel ? { words } : { words, who } }
 }

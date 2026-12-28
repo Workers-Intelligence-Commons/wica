@@ -525,8 +525,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     })
     if (!sent.ok) return agentRefusal(sent.failure)
     // A person who writes while a request waits for them answers it with their sentence.
-    if (isInterface(call.principal) && (await approves(call, conversation)))
-      await answerWithWords(call, conversation, parts, answers)
+    if (isInterface(call.principal)) await answerWithWords(call, conversation, parts, answers)
     return { sent: true, after: before.at(-1)?.seq ?? 0 }
   }
 
@@ -545,11 +544,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     // In a channel, the requests wait in the seats of its Wicamarades: the sentence answers those
     // of the seat it is for (ADR 0063).
     if (conversation.place?.kind === 'channel') {
-      const seats = await agents.seatsAnswered(conversation.owner, conversation.id, parts)
-      if (seats.ok) for (const seat of seats.value) await answerIn(call, seat)
+      const seats = await agents.seatsAnswered(
+        conversation.owner,
+        conversation.id,
+        parts,
+        call.person,
+      )
+      if (!seats.ok) return
+      for (const seat of seats.value) if (await approves(call, seat)) await answerIn(call, seat)
       return
     }
-    await answerIn(call, conversation, answers)
+    if (await approves(call, conversation)) await answerIn(call, conversation, answers)
   }
 
   /**
