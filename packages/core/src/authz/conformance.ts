@@ -2,9 +2,16 @@ import { describe, expect, test } from 'bun:test'
 import { AGENTS_RIGHT } from '@workers-intelligence-commons/wica-client/api'
 import type { OrgStore, Owner, Placement, Visibility } from '../orgs/port.ts'
 import { ok } from '../result.ts'
+import { withCast } from '../known-rows.ts'
+import type { ConformanceDatabases } from '../storage.ts'
+import { accessStore } from './adapters/access.ts'
 import { fixedRolesAuthorization } from './adapters/fixed-roles/authorization.ts'
 import {
+  type Access,
+  type AccessLevel,
   type AccessStore,
+  type AccessTo,
+  SHARED_KINDS as SHARED,
   type Action,
   asPerson,
   type Authorization,
@@ -463,4 +470,113 @@ function fixedRoles(orgs: OrgStore, access: AccessStore): Authorization {
     guest: async (personId) => ok(GUESTS.includes(personId)),
     deactivated: async (personId) => ok(personId === GONE),
   })
+}
+
+const audience = (personId: string, ...organizationIds: readonly string[]) => ({
+  personId,
+  organizationIds,
+})
+
+/** Runs the behavior `AccessStore` promises on every database, D1 included (ADR 0082). */
+export function accessStoreConformance(bare: ConformanceDatabases): void {
+  const databases = withCast(bare, {
+    machines: { thing: 'ada', other: 'ada' },
+    connectors: { thing: 'ada', other: 'ada' },
+    skills: { thing: 'ada', other: 'ada' },
+    models: { thing: 'ada', other: 'ada' },
+    rooms: { thing: 'ada', other: 'ada' },
+  })
+  const adapters = {
+    postgres: async () => {
+      const { db, close } = await databases.postgres()
+      return { store: accessStore(db), close }
+    },
+    sqlite: async () => {
+      const { db, close } = await databases.sqlite()
+      return { store: accessStore(db), close }
+    },
+    d1: async () => {
+      const { db, close } = await databases.d1()
+      return { store: accessStore(db), close }
+    },
+  }
+  const at = new Date('2026-12-28T10:00:00Z')
+  const bob = { kind: 'person', personId: 'bob' } as const
+  const acme = { kind: 'organization', organizationId: 'acme' } as const
+  const everyone = { kind: 'everyone' } as const
+  const gives = (to: AccessTo, level: AccessLevel): Access => ({
+    to,
+    level,
+    givenBy: 'ada',
+    givenAt: at,
+  })
+
+  for (const [name, open] of Object.entries(adapters))
+    describe(`AccessStore: ${name}`, () => {
+      test('gives each kind of thing at one level to each one, and takes back that one alone', async () => {
+        const { store, close } = await open()
+        for (const kind of SHARED) {
+          const give = (access: Access) =>
+            store.give(kind, 'thing', access, kind === 'folder' ? 'thing' : undefined)
+          for (const access of [gives(bob, 'see'), gives(acme, 'use'), gives(everyone, 'see')])
+            expect(await give(access)).toEqual({ ok: true, value: undefined })
+          expect((await give(gives(bob, 'manage'))).ok).toBe(true)
+          expect(await store.of(kind, 'thing')).toEqual({
+            ok: true,
+            value: [gives(everyone, 'see'), gives(acme, 'use'), gives(bob, 'manage')],
+          })
+          expect(await store.of(kind, 'other')).toEqual({ ok: true, value: [] })
+          expect(await store.take(kind, 'thing', acme)).toEqual({ ok: true, value: true })
+          expect(await store.take(kind, 'thing', acme)).toEqual({ ok: true, value: false })
+          expect(await store.of(kind, 'thing')).toEqual({
+            ok: true,
+            value: [gives(everyone, 'see'), gives(bob, 'manage')],
+          })
+        }
+        await close()
+      })
+
+      test('says what reaches someone: theirs, their organizations and everyone, and no more', async () => {
+        const { store, close } = await open()
+        await store.give('machine', 'thing', gives(bob, 'see'))
+        await store.give('machine', 'thing', gives(acme, 'use'))
+        await store.give('skill', 'other', gives(everyone, 'use'))
+        const reaching = async (who: ReturnType<typeof audience>) => {
+          const found = await store.reaching('machine', 'thing', who)
+          return found.ok ? found.value.map(({ level }) => level).toSorted() : null
+        }
+        expect(await reaching(audience('bob', 'acme', 'beta'))).toEqual(['see', 'use'])
+        expect(await reaching(audience('eve', 'acme'))).toEqual(['use'])
+        expect(await reaching(audience('eve', 'beta'))).toEqual([])
+        const shared = async (who: ReturnType<typeof audience>) => {
+          const found = await store.sharedWith(who)
+          return found.ok ? found.value.map(({ kind, id }) => `${kind} ${id}`).toSorted() : null
+        }
+        expect(await shared(audience('bob'))).toEqual(['machine thing', 'skill other'])
+        expect(await shared(audience('eve'))).toEqual(['skill other'])
+        await close()
+      })
+
+      test('shares only what exists, with someone who exists', async () => {
+        const { store, close } = await open()
+        const unknown = { ok: false, failure: { _tag: 'NotFound' } } as const
+        expect(await store.give('skill', 'gone', gives(bob, 'see'))).toEqual(unknown)
+        const nobody = { kind: 'person', personId: 'nobody' } as const
+        expect(await store.give('skill', 'thing', gives(nobody, 'see'))).toEqual(unknown)
+        const nowhere = { kind: 'organization', organizationId: 'nowhere' } as const
+        expect(await store.give('skill', 'thing', gives(nowhere, 'see'))).toEqual(unknown)
+        expect(await store.of('skill', 'thing')).toEqual({ ok: true, value: [] })
+        await close()
+      })
+
+      test('forgets a folder that is gone with who it was shared with', async () => {
+        const { store, close } = await open()
+        await store.give('folder', 'trip', gives(bob, 'see'), 'thing')
+        await store.give('folder', 'bills', gives(bob, 'see'), 'thing')
+        expect(await store.forgetFolders(['trip'])).toEqual({ ok: true, value: undefined })
+        expect(await store.of('folder', 'trip')).toEqual({ ok: true, value: [] })
+        expect(await store.of('folder', 'bills')).toMatchObject({ value: [{ to: bob }] })
+        await close()
+      })
+    })
 }

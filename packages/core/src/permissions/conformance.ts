@@ -28,9 +28,9 @@ const TARGETS: readonly PermissionTarget[] = [
   { machineId: 'm1', action: 'send' },
 ]
 
-/** Runs the behavior `PermissionStore` promises against every adapter of the port, D1 included. */
 const levels = (kept: readonly Permission[]) => kept.map(({ level }) => level.kind).toSorted()
 
+/** Runs the behavior `PermissionStore` promises against every adapter of the port, D1 included. */
 export function permissionStoreConformance(bare: ConformanceDatabases): void {
   const databases = withCast(bare, {
     keys: { k1: 'ada', k2: 'bob' },

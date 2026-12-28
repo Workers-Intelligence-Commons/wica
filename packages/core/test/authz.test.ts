@@ -1,12 +1,14 @@
 import { GUEST_PROVIDER } from '../src/auth/port.ts'
 import { expect, test } from 'bun:test'
-import { authorizationConformance } from '../src/authz/conformance.ts'
+import { accessStoreConformance, authorizationConformance } from '../src/authz/conformance.ts'
 import { accessStore } from '../src/authz/adapters/access.ts'
 import { asPerson } from '../src/authz/port.ts'
 import { postgresOrgStore } from '../src/orgs/adapters/postgres/store.ts'
 import { sqliteOrgStore } from '../src/orgs/adapters/sqlite/store.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
-import { peopled } from './storage.ts'
+import { databases, peopled } from './storage.ts'
+
+accessStoreConformance(databases)
 
 authorizationConformance({
   postgres: async () => {
