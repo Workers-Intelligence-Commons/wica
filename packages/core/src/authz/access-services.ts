@@ -101,7 +101,8 @@ const THING = {
 } as const
 const WITH = {
   type: 'object',
-  description: 'With whom: a person or an organization by its id, or everyone on this Wica.',
+  description:
+    'With whom: a person or an organization by its id, or everyone who has an account on this Wica.',
   properties: {
     kind: { type: 'string', enum: ['person', 'organization', 'everyone'] },
     id: { type: 'string' },
@@ -177,7 +178,7 @@ export function accessServices(options: AccessServicesOptions): readonly Service
 
   /** How those a thing is shared with are called. */
   async function nameOf(to: AccessTo): Promise<string | Refusal> {
-    if (to.kind === 'everyone') return 'everyone on this Wica'
+    if (to.kind === 'everyone') return 'everyone who has an account on this Wica'
     if (to.kind === 'person') {
       const found = await people.get(to.personId)
       if (!found.ok) return unavailable()

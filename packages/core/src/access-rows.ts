@@ -16,7 +16,7 @@ export type AccessLevel = (typeof ACCESS_LEVELS)[number]
 export const wider = (a: AccessLevel | null, b: AccessLevel | null): AccessLevel | null =>
   a === null ? b : b === null || ACCESS_LEVELS.indexOf(a) >= ACCESS_LEVELS.indexOf(b) ? a : b
 
-/** Who a thing is shared with: someone, every member of an organization, or everyone on this Wica. */
+/** Who a thing is shared with: someone, every member of an organization, or everyone who has an account on this Wica. */
 export type AccessTo =
   | { readonly kind: 'person'; readonly personId: string }
   | { readonly kind: 'organization'; readonly organizationId: string }

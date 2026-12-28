@@ -230,6 +230,33 @@ for (const [composition, compose] of Object.entries(composed))
         ])
       })
 
+      test('is open to everyone who has an account, and to a guest only when shared with them', async () => {
+        const taken = await t.fetch(new Request('http://localhost/auth/guests', { method: 'POST' }))
+        const { id, secret } = (await taken.json()) as { id: string; secret: string }
+        const asGuest = async (path: string) => {
+          const response = await t.fetch(
+            new Request(`http://localhost${path}`, {
+              headers: { 'x-wica-guest': `${id}.${secret}`, origin: 'http://localhost' },
+            }),
+          )
+          return { status: response.status, body: await response.json() }
+        }
+        const messages = `/api/conversations/${t.agent}/messages`
+        const everyone = { with: { kind: 'everyone' }, level: 'use' }
+        expect((await as('ada', 'PUT', access(), everyone)).status).toBe(204)
+        expect((await as('dora', 'GET', messages)).status).toBe(200)
+        expect((await asGuest(messages)).status).toBe(404)
+        expect((await asGuest('/api/shared')).body).not.toMatchObject({
+          things: [{ id: t.agent }],
+        })
+        const { body } = (await asGuest('/auth/session')) as {
+          body: { principal: { personId: string } }
+        }
+        const alone = { with: { kind: 'person', id: body.principal.personId }, level: 'see' }
+        expect((await as('ada', 'PUT', access(), alone)).status).toBe(204)
+        expect((await asGuest(messages)).status).toBe(200)
+      })
+
       test('ends for everyone who got it from someone whose access is taken away', async () => {
         const withDora = { with: { kind: 'person', id: 'dora' } }
         for (const end of [
