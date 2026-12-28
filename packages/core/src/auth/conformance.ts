@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { ok, type Result } from '../result.ts'
+import { fail, ok, type Result } from '../result.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresAuthStores } from './adapters/postgres/store.ts'
 import { sqliteAuthStores } from './adapters/sqlite/store.ts'
@@ -1147,6 +1147,55 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           await people.link('p1', { provider: 'wica', subject: 'p1' }, at(1))
           const found = await people.unknownTo(sso.provider, at(5))
           expect(found.ok && found.value.map((it) => it.id)).toEqual(['p2', 'p1'])
+        }),
+      )
+
+      test(
+        'those an SSO took the access of are named with the others when asked',
+        withStores(async ({ people }) => {
+          for (const id of ['p1', 'p2', 'p3']) await people.create({ id, name: id, at: at(1) })
+          await people.setDeactivated('p2', { at: at(2), by: 'sso' })
+          await people.setDeactivated('p3', { at: at(2), by: 'scim' })
+          const found = await people.unknownTo(sso.provider, at(5), true)
+          expect(found.ok && found.value.map((it) => it.id)).toEqual(['p1', 'p2'])
+        }),
+      )
+
+      test(
+        'a link ties one identity to its person, once, and stays when the identity is taken',
+        withStores(async ({ people, proofs }) => {
+          for (const id of ['p1', 'p2']) await people.create({ id, name: id, at: at(1) })
+          await people.link('p2', { provider: sso.provider, subject: 'theirs' }, at(1))
+          const link = { hash: 'h', now: at(3) }
+          const make = (kind: 'tie' | 'enter', personId: string) =>
+            proofs.keep({
+              hash: 'h',
+              kind,
+              personId,
+              email: null,
+              expiresAt: at(9),
+            })
+          const mine = { provider: sso.provider, subject: 'mine' }
+          expect(await people.tie('p1', mine, link)).toEqual(ok(false))
+          await make('tie', 'p1')
+          await proofs.keep({
+            hash: 'other',
+            kind: 'tie',
+            personId: 'p1',
+            email: null,
+            expiresAt: at(9),
+          })
+          expect(await people.tie('p2', mine, link)).toEqual(ok(false))
+          expect(await people.tie('p1', mine, { ...link, now: at(9) })).toEqual(ok(false))
+          const taken = await people.tie('p1', { ...mine, subject: 'theirs' }, link)
+          expect(taken).toEqual(fail({ _tag: 'IdentityTaken', personId: 'p2' }))
+          expect(await people.tie('p1', mine, link)).toEqual(ok(true))
+          expect(await people.owner(mine)).toEqual(ok('p1'))
+          // Neither this link nor another one given for them opens the account to someone else.
+          for (const hash of ['h', 'other'])
+            expect(await people.tie('p1', { ...mine, subject: hash }, { ...link, hash })).toEqual(
+              ok(false),
+            )
         }),
       )
     })

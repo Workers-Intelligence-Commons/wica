@@ -42,6 +42,21 @@ export class SsoUnreachable extends Error {}
  */
 export class SsoUnclear extends Error {}
 
+/** The SSO refuses Wica itself, by its client identifier or its secret, whoever comes. */
+export class SsoRefusesWica extends Error {}
+
+/** What the SSO said of why it refused, and whether it is about Wica itself. */
+const refusalOf = (
+  status: number,
+  {
+    error,
+    error_description: more,
+  }: { readonly error?: unknown; readonly error_description?: unknown },
+) => ({
+  said: [error, more].map(text).filter(Boolean).join(', ').slice(0, 300) || `status ${status}`,
+  ofWica: status === 401 || error === 'invalid_client' || error === 'unauthorized_client',
+})
+
 const TIMEOUT_MS = 10_000
 const DISCOVERY_KEPT_MS = 60 * 60_000
 /** Before it sends a browser there, Wica makes sure that the SSO answered this lately. */
@@ -179,12 +194,22 @@ export function ssoProvider(
     metadata.scopes_supported?.includes('offline_access') === true
 
   return {
-    /** Whether it answers now, as it must for anyone to come in. */
-    answers: () =>
-      discover(ANSWERED_MS).then(
-        () => true,
-        () => false,
-      ),
+    /**
+     * Asks it now what a sign-in asks, with a code nobody was given: it then refuses the code alone
+     * when it takes Wica. Throws `SsoUnreachable` or `SsoRefusesWica` when nobody can come in.
+     */
+    async ready(redirectUri: string): Promise<void> {
+      await discover(ANSWERED_MS)
+      const response = await token({
+        grant_type: 'authorization_code',
+        code: 'none-wica-only-asks-whether-it-is-known',
+        redirect_uri: redirectUri,
+        code_verifier: 'x'.repeat(43),
+      })
+      if (response.status >= 500) throw new SsoUnreachable(`the SSO answered ${response.status}`)
+      const { said: why, ofWica } = refusalOf(response.status, await read(response))
+      if (ofWica) throw new SsoRefusesWica(why)
+    },
 
     /** The address to send the browser to. */
     async start(flow: Flow, redirectUri: string): Promise<string> {
@@ -228,7 +253,11 @@ export function ssoProvider(
       )
         throw new Error('the answer comes from another provider')
       const code = answer.get('code')
-      if (!code) throw new Error(`the SSO gave no code: ${answer.get('error') ?? ''}`)
+      if (!code) {
+        // Anyone can write this address, and an administrator reads the word: only a word passes.
+        const word = /^\w{1,60}$/u.exec(answer.get('error') ?? '')?.[0] ?? 'no reason'
+        throw new Error(`the SSO gave no code: ${word}`)
+      }
       const response = await token({
         grant_type: 'authorization_code',
         code,
@@ -242,8 +271,8 @@ export function ssoProvider(
       }
       if (!response.ok) {
         // Whoever runs Wica reads there what to change at the SSO.
-        const why = [tokens.error, tokens.error_description].map(text).filter(Boolean).join(', ')
-        throw new Error(`the SSO refused the code: ${why.slice(0, 300)}`)
+        const { said: why, ofWica } = refusalOf(response.status, tokens)
+        throw new (ofWica ? SsoRefusesWica : Error)(`the SSO refused the code: ${why}`)
       }
       const idToken = text(tokens.id_token)
       if (idToken === null) throw new Error('the SSO gave no ID token')

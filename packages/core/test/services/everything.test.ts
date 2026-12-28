@@ -268,6 +268,8 @@ test('what an agent always asks is what the decision lists, with a rule that all
       'set_scim_claim',
       'remove_scim',
     ],
+    // ADR 0081: "Saying where Wica reads the address of visitors always needs the administrator."
+    'saying who sent a request': ['set_proxy', 'remove_proxy'],
     'rewriting a conversation': ['rewrite_conversation'],
     'accepting a legal text': ['accept_text'],
     // ADR 0080: "What sends something of the people to another service, and what declares that the

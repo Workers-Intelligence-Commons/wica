@@ -1,6 +1,6 @@
 # 0081. People come in by one way at a time, and accounts belong to Wica
 
-Status: enforced, 2026-12-27, by the conformance suite of the stores of the accounts on each database, by one conformance suite that both ways in pass, by tests of what a link, a password, a passkey and an SSO must refuse, by tests of what a stranger learns and of how much they may try, by tests of what else has access to an account and of how a person ends it, by tests that make an access at every moment around the end of the one it comes from, by tests that move a server from one way to the other and try to reach someone else's account, by tests of the people an SSO or a directory cuts, by a test that brings the accounts of an earlier version over on each database, by tests of the commands that let someone in from the server, by a dependency rule that keeps the libraries of signing in inside the adapters, and by browser tests of the pages of signing in. No check of the repository holds a real SSO.
+Status: enforced, 2026-12-27, by the conformance suite of the stores of the accounts on each database, by one conformance suite that both ways in pass, by tests of what a link, a password, a passkey and an SSO must refuse, by tests of what a stranger learns and of how much they may try, by tests of what else has access to an account and of how a person ends it, by tests that make an access at every moment around the end of the one it comes from, by tests that move a server from one way to the other and try to reach someone else's account, by tests of the people an SSO or a directory cuts, by tests of an SSO that is badly set and of the link that ties an account to it, by a test that brings the accounts of an earlier version over on each database, by tests of the commands that let someone in from the server, by a dependency rule that keeps the libraries of signing in inside the adapters, and by browser tests of the pages of signing in. No check of the repository holds a real SSO.
 
 It replaces, in these records:
 
@@ -73,7 +73,7 @@ Many people may share one network address, such as a school, so the limit of a p
 
 The network address is the one of the connection. One written in a header counts only where Wica knows that its platform, or the proxy that comes with it, writes that header. An address that many visitors may share without Wica knowing it, such as the one of a private network, or the gateway behind which a container engine hides them, counts as no address, even when the proxy that comes with Wica wrote it. Wica then counts by address typed and for the whole server, tells nobody apart by place, and says so to an administrator who comes that way. A network address and an address typed are kept only as marks made with a secret of the server, for the time of the count.
 
-Behind another proxy, an administrator says on the screen in which header it writes who the visitor is, and how many proxies write there. Wica reads that header from its end, because a visitor may write its beginning, and believes it only from a private network or from the addresses given for the proxy. It shows the administrator the address it would see for them, and keeps no setting with which it would see none.
+Behind another proxy, an administrator says on the screen in which header it writes who the visitor is, and how many proxies write there. Wica reads that header from its end, because a visitor may write its beginning, and believes it only from a private network or from the addresses given for the proxy. It shows the administrator the address it would see for them, and keeps no setting with which it would see none. Saying where Wica reads the address of visitors always needs the administrator, because whoever writes that header chooses where they seem to come from.
 
 ### Without email, a password keeps an address it does not confirm
 
@@ -93,9 +93,21 @@ The first time an SSO signs someone in, the address it says it confirmed opens t
 
 What passes between Wica and the SSO holds Wica's secret and says who a person is, so every address of the SSO is in https. An SSO on the same computer needs none.
 
-### After a move to an SSO, people have two weeks to come in through it once
+### After a move to an SSO, people have two weeks once an administrator came in
 
-Nothing asks an SSO about someone it never let in, so whoever left the company before would stay for ever. Everyone who had an account when the SSO took over therefore has two weeks to come in through it once. Until they have, every page tells them the day and the way, and the accounts tell the administrators who is left. After that, they are cut as someone who left is, and they find everything again by coming in through the SSO. Nobody is cut while the SSO does not answer.
+Nothing asks an SSO about someone it never let in, so whoever left the company before would stay for ever. Everyone who had an account when the SSO took over therefore has to come in through it once. An SSO that is badly set would then cut everyone, the administrators included, and nobody could repair it from the screen. So nobody is cut until an administrator came in through this SSO, which shows that people can, and the two weeks of the others begin that day. After that, they are cut as someone who left is, and they find everything again by coming in through the SSO. Nobody is cut while the SSO does not answer or refuses Wica itself.
+
+Until an administrator came in, and whenever nobody can, the administrators read on the screen what is wrong and what to change: the SSO is out of reach, it refuses the client or its secret, its answer proves nothing, or it says of nobody that it confirmed their address. Wica asks the SSO itself, without waiting for someone to fail. A person who cannot come in is only told to see an administrator, since the rest says how Wica is set.
+
+### A link ties an account when the address cannot
+
+An address that was never confirmed on one side finds no account. An administrator then makes a link that works once, within a day, for the account of one person, their own included. Whoever opens it signs in at the SSO, and that identity opens the account from then on. The link lets nobody in without the SSO, and it is used up only when the account is tied. Tying an account ends every other link given for it. It gives back the access that was taken from someone for not coming, and never the one a directory took. An administrator does not confirm an address in someone's place: a link is given to a person, whereas an address confirmed by mistake would open the account to its owner at the SSO.
+
+There is no such link for an account the SSO already knows, and an identity that already has another account cannot take a second one. Every page tells a person who still has to come in only what will work for them: the address when it can find their account, and otherwise the link.
+
+### Nobody gets a second account without being told
+
+While accounts from before the move are not tied to the SSO, someone it lets in and whom no account matches may well have one. Wica then makes none by itself. It says that no account was found, that an earlier one is still there and how an administrator ties it, and it makes a new one when the person says that they are new.
 
 Before the move, the accounts show an administrator who has no confirmed address, by which an SSO finds them, beginning with the administrator.
 
@@ -107,7 +119,7 @@ While nobody administers Wica, whoever comes in is asked at once for the code th
 
 ### Whoever runs the server can always let someone in
 
-A command on the server makes an account an administrator. Another one gives a link that lets one account in, once and soon, without any email, for whoever has no other way left. It also gives access back to someone who had lost it. They exist wherever Wica runs. With an SSO, Wica has no link to give, so the command says that people come in there, and what to change if the SSO is gone for good.
+A command on the server makes an account an administrator. Another one gives a link that lets one account in, once and soon, without any email, for whoever has no other way left. It also gives access back to someone who had lost it. They exist wherever Wica runs. With an SSO, that link ties the account to whoever comes in there with it. For an account the SSO already knows, there is no link to give, so the command says that the person comes in there, and what to change if the SSO is gone for good.
 
 ### The SSO says who still has access
 
@@ -137,4 +149,4 @@ Someone cut is cut within the time Wica leaves between two questions, and not at
 
 Someone who tries from many places at once can use up the turns of one address while they go on. Its person then comes in from a browser they used before, with a passkey or by a link.
 
-Someone who never confirmed an address cannot be found by an SSO. They are cut after the two weeks, unless a directory gives the SSO's identifier for them, or the server goes back to its former way in for the time they confirm one.
+Someone who never confirmed an address cannot be found by an SSO, and needs a link from an administrator. While one person from before the move is still unknown to the SSO, everyone new answers one question more before their account is made. A Wica whose administrators never come in through their SSO keeps the access of people who left the company, and says so to those administrators on every page.

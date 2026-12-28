@@ -3,7 +3,7 @@
 // for Connectors, email, search by meaning, limits, the directory of an SSO, the proxy in front of
 // Wica, and where the files are kept.
 
-import type { ScimSetting } from '../auth/port.ts'
+import type { ScimSetting, SsoNote } from '../auth/port.ts'
 import type { Result } from '../result.ts'
 
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
@@ -197,6 +197,8 @@ export type Settings = {
   readonly files: FilesSetting
   /** The directory of the SSO, which SCIM lets in (ADR 0081). */
   readonly scim: ScimSetting | null
+  /** What this Wica saw of its SSO, which no administrator sets (ADR 0081). */
+  readonly sso: SsoNote | null
   /** The proxy that says who sent each request (ADR 0081). */
   readonly proxy: ProxySetting | null
 }

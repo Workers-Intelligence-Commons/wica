@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
     left: [],
   },
   scim: null,
+  sso: null,
   proxy: null,
 }
 

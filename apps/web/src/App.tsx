@@ -216,6 +216,15 @@ function Session(props: { readonly page: ReactNode }) {
     return <Guest route={route} />
   }
 
+  // Someone already in who comes in through the SSO and fails still learns why.
+  if (route.page === 'sign-in' && route.error !== null)
+    return (
+      <>
+        <PageTitle route={route} />
+        <SignIn error={route.error} onSignedIn={signedIn(route)} />
+      </>
+    )
+
   const { name } = session.session
   const signOut = () => void leave(client)
   return (

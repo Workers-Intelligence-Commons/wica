@@ -113,6 +113,7 @@ import {
   type ProxyBody,
   type ProxyTrialView,
   type ScimTokenView,
+  type TieView,
   type SignInLinkView,
   type SkillPatchBody,
   type SkillView,
@@ -450,6 +451,12 @@ export function createWicaClient(options: WicaClientOptions) {
     wayIn: () => call<WayInView>('GET', apiPaths.wayIn()),
     /** The address where a browser goes to come in through the SSO. */
     ssoAddress: () => `${base}${apiPaths.ssoSignIn()}`,
+    /** Where someone new goes, once they were told that an account from before may be theirs. */
+    ssoNewAddress: () => `${base}${apiPaths.ssoSignIn()}?new=1`,
+    /** Whose account a link ties to the SSO; reading leaves it as it is. */
+    readTie: (token: string) => call<LinkView>('POST', apiPaths.ssoLink('read'), { token }),
+    /** Where the browser goes to come in through the SSO with a link, which then opens the account. */
+    followTie: (token: string) => call<TieView>('POST', apiPaths.ssoLink(), { token }),
     /**
      * Emails a link that lets in whoever opens it. The answer is the same whether the address has an
      * account or not; `EmailUnavailable` when no email leaves this Wica now.

@@ -85,6 +85,7 @@ export const API_PREFIX = '/api'
  * - `LinkEnded` (404): the link was used, is too old, or never was;
  * - `OtherPerson` (409): the link confirms the address of someone else than who is signed in;
  * - `PersonDeactivated` (403): the person has no access to this Wica any more;
+ * - `SsoUnreachable` (503): the SSO that lets people in does not answer;
  * - `EmailUnavailable` (503): this Wica cannot send an email now;
  * - `InvalidName` (400): the name is empty or too long;
  * - `RightsTooWide` (403): the key asks for rights its person does not hold;
@@ -162,6 +163,7 @@ export type ApiErrorTag =
   | 'TooManyTries'
   | 'PasswordRefused'
   | 'LinkEnded'
+  | 'SsoUnreachable'
   | 'OtherPerson'
   | 'PersonDeactivated'
   | 'EmailUnavailable'
@@ -235,6 +237,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   TooManyTries: 429,
   PasswordRefused: 422,
   LinkEnded: 404,
+  SsoUnreachable: 503,
   OtherPerson: 409,
   PersonDeactivated: 403,
   EmailUnavailable: 503,
@@ -878,11 +881,8 @@ export type AccountView = {
   readonly awaitsAdministrator: boolean
   /** The address of the person, once it is confirmed that it is theirs. */
   readonly email: string | null
-  /**
-   * When the person loses their access unless they come in once through the SSO this Wica moved to,
-   * as an ISO 8601 date; `null` when nothing is asked of them.
-   */
-  readonly signInBefore: string | null
+  /** What the move to an SSO asks of them; `null` when nothing. */
+  readonly move: MoveView | null
   /**
    * For an administrator: since when, within a day, people new to this Wica got no email because too
    * many were asked for, as an ISO 8601 date; `null` otherwise.
@@ -963,12 +963,9 @@ export type AdminAccountView = {
   readonly createdAt: string
   readonly deactivatedAt: string | null
   readonly administrator: boolean
-  /**
-   * When the person loses their access unless they come in once through the SSO this Wica moved to,
-   * as an ISO 8601 date; `null` when nothing is asked of them.
-   */
-  readonly signInBefore: string | null
-  /** Whether an admin may make a link that lets the person in. */
+  /** What the move to an SSO asks of them; `null` when nothing. */
+  readonly move: MoveView | null
+  /** Whether an admin may make a link that lets the person in, or ties their account to the SSO. */
   readonly linkOffered: boolean
 }
 
@@ -1154,7 +1151,7 @@ export type InstanceSettingsView = {
 }
 
 /** The settings that can be tried once they are saved. */
-export type CheckedSetting = 'model' | 'email' | 'search' | 'files'
+export type CheckedSetting = 'model' | 'email' | 'search' | 'files' | 'sso'
 
 /** What a saved setting answers when it is tried; `problem` is `null` when it works. */
 export type SettingCheckView = {
@@ -1256,10 +1253,27 @@ export type OtherAccessView = {
  */
 export type LinkAskedView = { readonly busy: boolean }
 
+/** Where the browser goes next with a link that ties an account to the SSO. */
+export type TieView = { readonly to: string }
+
+/** What a move of this Wica to an SSO asks of someone who had an account (ADR 0081). */
+export type MoveView = {
+  /**
+   * When they lose their access unless they come in once through the SSO, as an ISO 8601 date; `null`
+   * while no administrator did, which only administrators are told.
+   */
+  readonly until: string | null
+  /** Whether the SSO may find their account by their address; otherwise only a link does. */
+  readonly byAddress: boolean
+}
+
 /** What a link opens, which the page says before the person uses it. */
 export type LinkView = {
-  /** `enter` lets someone in; `confirm` makes `email` the address of the person signed in. */
-  readonly kind: 'enter' | 'confirm'
+  /**
+   * `enter` lets someone in; `confirm` makes `email` the address of the person signed in; `tie` has
+   * the SSO open an account made before it.
+   */
+  readonly kind: 'enter' | 'confirm' | 'tie'
   readonly email: string | null
   /** Whom it is for; `null` when it creates an account, which needs a name. */
   readonly name: string | null
@@ -2635,6 +2649,8 @@ export const apiPaths = {
   wicaSignIn: (step: string) => `/auth/wica/${step}`,
   /** Where a browser starts the sign-in through the SSO. */
   ssoSignIn: () => '/auth/sso/start',
+  /** The link that ties an account to the SSO: read, then followed. */
+  ssoLink: (step?: 'read') => `/auth/sso/link${step ? '/read' : ''}`,
   /** What lets the person in. */
   myWaysIn: () => '/auth/ways',
   myPasskey: (passkeyId: string) => `/auth/ways/passkeys/${segment(passkeyId)}`,

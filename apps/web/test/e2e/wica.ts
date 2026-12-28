@@ -341,6 +341,8 @@ export async function startDemoWica(
       return setting && sender(setting)
     },
     directory: () => settings.current().scim,
+    orgs: ports.orgs,
+    settings,
   })
   if (options.announce) await announceSetupToken(ports.orgs, clock(), options.announce)
   // Assembled as every platform assembles it, so that a Wicamarade has here all it has there.

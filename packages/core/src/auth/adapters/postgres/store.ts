@@ -258,6 +258,34 @@ function peopleStore(db: PostgresDatabase): PeopleStore {
         return ok(updated.length > 0)
       }),
     owner: (identity) => attempt(async () => ok(await owner(identity))),
+    tie: (personId, identity, link) =>
+      attempt(async () => {
+        const done = await inTurn(db, personId, async (tx) => {
+          const serves = and(
+            stillServes(link.hash, ['tie'], link.now),
+            eq(signInProofs.personId, personId),
+          )
+          const [held] = await tx
+            .select({ id: signInProofs.hash })
+            .from(signInProofs)
+            .where(serves)
+            .for('update')
+          if (held === undefined) return 'ended'
+          const linked = await tx
+            .insert(identities)
+            .values({ ...identity, personId, linkedAt: link.now })
+            .onConflictDoNothing()
+            .returning({ id: identities.personId })
+          if (linked.length === 0) return 'taken'
+          await tx
+            .delete(signInProofs)
+            .where(and(eq(signInProofs.kind, 'tie'), eq(signInProofs.personId, personId)))
+          return 'tied'
+        })
+        return done === 'taken'
+          ? fail({ _tag: 'IdentityTaken', personId: (await owner(identity)) ?? '' })
+          : ok(done === 'tied')
+      }),
     link: (personId, identity, at) =>
       attempt(async () => {
         const linked = await db
@@ -304,7 +332,7 @@ function peopleStore(db: PostgresDatabase): PeopleStore {
             .limit(limit),
         ),
       ),
-    unknownTo: (provider, before) =>
+    unknownTo: (provider, before, cut = false) =>
       attempt(async () => {
         const known = db
           .select({ id: identities.personId })
@@ -316,7 +344,7 @@ function peopleStore(db: PostgresDatabase): PeopleStore {
           .where(
             and(
               lt(people.createdAt, before),
-              isNull(people.deactivatedAt),
+              or(isNull(people.deactivatedAt), cut ? eq(people.deactivatedBy, 'sso') : undefined),
               notInArray(people.id, known),
               notLike(people.id, 'guest:%'),
             ),

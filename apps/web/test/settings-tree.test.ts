@@ -18,7 +18,7 @@ const account = (roles: readonly RoleName[] = [], administrator = false): Accoun
   name: 'Ada',
   administrator,
   awaitsAdministrator: false,
-  signInBefore: null,
+  move: null,
   turnedAwaySince: null,
   email: null,
   signedInAt: null,

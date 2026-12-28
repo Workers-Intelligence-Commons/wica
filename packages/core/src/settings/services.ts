@@ -56,7 +56,7 @@ export type SettingServicesOptions = {
   readonly orgs: Pick<OrgStore, 'viewer'>
   readonly administration: SettingAdministration
   /** How people come in, which the variables of the server choose; `null` on a Wica of one person. */
-  readonly signIn: Pick<SignIn, 'way' | 'sso'> | null
+  readonly signIn: Pick<SignIn, 'way' | 'sso' | 'trouble'> | null
   readonly now: () => Date
   readonly newId: () => string
 }
@@ -1064,7 +1064,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       description:
         'try a saved setting now and say what is wrong with it. It sends no email and asks a model nothing.',
       input: object(
-        { setting: oneOf(['model', 'email', 'search', 'files'], 'The setting to try.') },
+        { setting: oneOf(['model', 'email', 'search', 'files', 'sso'], 'The setting to try.') },
         ['setting'],
       ),
       async run(_call, input) {
@@ -1075,6 +1075,12 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
           email: async () => (email ? tries.email(email) : working),
           search: async () => (search ? tries.search(search) : working),
           files: () => tries.place(files.use),
+          sso: async () => {
+            const reason = (await signIn?.trouble?.()) ?? null
+            return reason === null
+              ? working
+              : { ok: false, failure: { _tag: 'NotWorking', reason } }
+          },
         }
         const lost = lostSecret(settings.current(), idOf(input.setting))
         if (lost !== null) return { problem: lost, server: null }

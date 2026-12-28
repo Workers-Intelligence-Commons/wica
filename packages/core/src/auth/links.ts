@@ -23,7 +23,7 @@ export async function makeLink(
   proofs: SignInProofStore,
   address: string,
   proof: Pick<SignInProof, 'personId' | 'email'> & {
-    readonly kind: 'enter' | 'confirm'
+    readonly kind: 'enter' | 'confirm' | 'tie'
     readonly lastsMs: number
   },
   now: Date,

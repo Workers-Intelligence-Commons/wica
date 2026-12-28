@@ -583,7 +583,7 @@ async function moved(who: 'ada' | 'cy', look: Parameters<typeof device>[0] = {})
   await page.goto(at.wica.url)
   expect(await endSetup(page)).toBe(200)
   return {
-    at,
+    at: { ...at, issuer: url },
     sso,
     page,
     close: async () => {
@@ -599,16 +599,76 @@ test('after a move to an SSO, every page asks to come in through it once, and st
   try {
     for (const path of ['/', '/settings/appearance', '/trash']) {
       await page.goto(`${at.wica.url}${path}`)
-      await page.getByText('Sign in once through').waitFor()
+      await page.getByText('Try it first').waitFor()
     }
+    await picture(page, 'moved-first')
     await page.goto(`${at.wica.url}/settings/wica/accounts`)
     await page.getByText('2 people have not signed in').waitFor()
-    await page.getByText('may not find the account of Cy').waitFor()
+    await page.getByText('cannot find the account of Cy').waitFor()
+    await picture(page, 'moved-accounts')
     await press(page.getByRole('link', { name: 'Sign in there' }))
     await page.waitForURL(`${at.wica.url}/**`)
     await page.goto(`${at.wica.url}/settings/wica/accounts`)
-    await page.getByText('Cy has not signed in').waitFor()
-    expect(await page.getByText('Sign in once through').count()).toBe(0)
+    await page.getByText(/Cy has not signed in .* and has until/u).waitFor()
+    expect(await page.getByRole('link', { name: 'Sign in there' }).count()).toBe(0)
+  } finally {
+    await close()
+  }
+})
+
+test('an administrator whom the SSO refuses reads why, then gives a link that ties an account', async () => {
+  const { at, sso, page, close } = await moved('ada')
+  const other = await device()
+  try {
+    sso.does.refusesClient = true
+    await press(page.getByRole('link', { name: 'Sign in there' }))
+    await page.getByText('the sign-in failed').waitFor()
+    await picture(page, 'sso-refused')
+    await press(page.getByRole('link', { name: 'See what is wrong' }))
+    await page.getByText('WICA_SSO_CLIENT_SECRET').waitFor()
+    await picture(page, 'sso-trouble')
+    sso.does.refusesClient = false
+    await press(button(page, 'Try again'))
+    await page.getByText('WICA_SSO_CLIENT_SECRET').waitFor({ state: 'detached' })
+    await page.goto(`${at.wica.url}/settings/wica/accounts`)
+    await press(button(page, 'Link to the SSO').last())
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText('For Cy').waitFor()
+    await press(dialog.getByRole('button', { name: 'Make the link' }))
+    await dialog.getByText('will not show it again').waitFor()
+    await picture(page, 'tie-made')
+    const link = /https?:\/\/\S+#\S+/u.exec(await dialog.innerText())![0]
+    // Cy comes in at the SSO, whose account there has no address.
+    sso.people.ada = { sub: 'sub-cy', name: 'Cy' }
+    const theirs = other.page
+    await theirs.goto(`${at.wica.url}/sign-in`)
+    await press(theirs.getByRole('link', { name: /^Continue to/u }))
+    // Only invited addresses make an account here, and Cy has one.
+    await theirs.getByText('your account is still there').waitFor()
+    await picture(theirs, 'not-invited')
+    await theirs.goto(link)
+    await heading(theirs, 'Welcome back, Cy').waitFor()
+    await picture(theirs, 'tie')
+    await press(theirs.getByRole('button', { name: /^Continue to/u }))
+    await theirs.waitForURL((to) => !/enter|sign-in/u.test(to.pathname))
+    const who = await theirs.evaluate(async () => (await fetch('/auth/session')).json())
+    expect(JSON.stringify(who)).toContain('cy')
+    await theirs.goto(link)
+    await heading(theirs, 'This link no longer works').waitFor()
+  } finally {
+    await other.context.close()
+    await close()
+  }
+})
+
+test('someone the SSO cannot find by an address is told to ask for a link', async () => {
+  const { at, page, close } = await moved('cy')
+  try {
+    expect(await page.getByRole('link', { name: 'Sign in there' }).count()).toBe(0)
+    await at.wica.auth.people.link('ada', { provider: at.issuer, subject: 'sub-ada' }, new Date())
+    await page.goto(`${at.wica.url}/trash`)
+    await page.getByText('Ask an administrator for a link').waitFor()
+    await picture(page, 'moved-link')
   } finally {
     await close()
   }
@@ -720,21 +780,45 @@ for (const theme of ['light', 'dark'] as const)
       }
     })
 
-    test('what a move to an SSO asks fits, on a page and in the accounts', async () => {
+    test('what a move to an SSO asks fits, on every page that says it', async () => {
       const wrong: string[] = []
       for (const who of ['ada', 'cy'] as const) {
-        const { at, page, close } = await moved(who, { width, theme })
+        const { at, sso, page, close } = await moved(who, { width, theme })
+        const look = async (name: string) => {
+          wrong.push(...(await wrongs(page)).map((it) => `${name}: ${it}`))
+          await picture(page, `moved-${name}-${width}-${theme}`)
+        }
+        const line = async (name: string) => {
+          const words = await page.locator('.wica-reach-words').boundingBox()
+          if (words === null || words.width < 220) wrong.push(`${name}: words in a thin column`)
+        }
         try {
-          for (const path of who === 'ada' ? ['/', '/settings/wica/accounts'] : ['/']) {
-            await page.goto(`${at.wica.url}${path}`)
-            await page
-              .getByText(who === 'ada' ? 'Sign in once through' : 'lets people in')
-              .waitFor()
-            const name = `moved-${who}${path.replaceAll('/', '-')}`
-            wrong.push(...(await wrongs(page)).map((it) => `${name}: ${it}`))
-            const words = await page.locator('.wica-reach-words').boundingBox()
-            if (words === null || words.width < 220) wrong.push(`${name}: words in a thin column`)
-            await picture(page, `${name}-${width}-${theme}`)
+          if (who === 'ada') {
+            await page.goto(at.wica.url)
+            await page.getByText('Try it first').waitFor()
+            await line('home')
+            await look('home')
+            await page.goto(`${at.wica.url}/settings/wica/accounts`)
+            await page.getByText('2 people have not signed in').waitFor()
+            await look('accounts')
+            sso.does.refusesClient = true
+            await page.goto(`${at.wica.url}/settings/wica/sign-in`)
+            await page.getByText('WICA_SSO_CLIENT_SECRET').waitFor()
+            await look('trouble')
+            await page.goto(`${at.wica.url}/sign-in?error=ProofRefused`)
+            await page.getByRole('link', { name: 'See what is wrong' }).waitFor()
+            await look('refused')
+          } else {
+            const { people } = at.wica.auth
+            await people.link('ada', { provider: at.issuer, subject: 'sub-ada' }, new Date())
+            await page.goto(at.wica.url)
+            await page.getByText('Ask an administrator for a link').waitFor()
+            await line('ask')
+            await look('ask')
+            await page.goto(`${at.wica.url}/sign-in?error=NoAccountFound`)
+            await heading(page, 'Are you new here?').waitFor()
+            await page.getByRole('link', { name: 'Go back to Wica' }).waitFor()
+            await look('new')
           }
         } finally {
           await close()

@@ -82,6 +82,8 @@ if (command !== undefined) {
               interfaceAddress: config.interfaceAddress,
               email: () => null,
               directory: () => null,
+              orgs: ports.orgs,
+              settings: createInstanceSettings({ store: ports.settings, secrets, now }),
             }),
           )
         : command === 'settings' && action === 'remove' && what

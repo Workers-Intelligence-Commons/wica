@@ -91,6 +91,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       administrator && options.signIn?.turnedAway ? await options.signIn.turnedAway() : null
     if (turned?.ok === false) return null
     const late = awaited?.value.people.some((it) => it.id === person) === true
+    const { until = null, byAddress = false } = awaited?.value ?? {}
     const organizations: { id: string; name: string; role: RoleName }[] = []
     for (const [id, role] of viewer.value.organizations) {
       const organization = await orgs.organization(id)
@@ -103,7 +104,14 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       administrator,
       awaitsAdministrator: !administrator && admins.value.length === 0,
       email: found.value?.email ?? null,
-      signInBefore: late ? (awaited?.value.until.toISOString() ?? null) : null,
+      // Nothing is asked of anyone before an administrator showed that people can come in.
+      move:
+        late && (until !== null || administrator)
+          ? {
+              until: until?.toISOString() ?? null,
+              byAddress: byAddress && found.value?.email != null,
+            }
+          : null,
       turnedAwaySince: turned?.value?.toISOString() ?? null,
       signedInAt:
         principal.kind === 'person' ? (principal.signedInAt?.toISOString() ?? null) : null,

@@ -1,24 +1,35 @@
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
+import type {
+  ApiError,
+  ApiErrorTag,
+  LinkView,
+  TieView,
+} from '@workers-intelligence-commons/wica-client/api'
+import { API_ERROR_STATUS } from '@workers-intelligence-commons/wica-client/api'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { SecretRef, Secrets } from '../../../secrets/port.ts'
 import { SESSION_TTL_MS } from '../../authenticator.ts'
 import { clearCookie, readCookie, setCookie } from '../../cookies.ts'
 import {
   type AuthStores,
-  type Person,
   type ScimSetting,
   type Identity,
   type SignIn,
   type SignInContext,
+  type SsoNote,
+  type SsoNotes,
+  type Awaited,
   type StorageFailure,
   SUBJECT_CLAIM,
 } from '../../port.ts'
-import { base64Url } from '../../tokens.ts'
+import { base64Url, hashToken } from '../../tokens.ts'
+import { GIVEN_LINK_MS, makeLink } from '../../links.ts'
 import {
   type Flow,
   type Proved,
   ssoProvider,
   type SsoSettings,
+  SsoRefusesWica,
   SsoUnclear,
   SsoUnreachable,
 } from './provider.ts'
@@ -39,6 +50,11 @@ export type SsoSignInOptions = {
   readonly fetch: typeof fetch
   /** What an administrator set of the directory of the SSO; `null` when Wica takes none. */
   readonly directory: () => ScimSetting | null
+  /** Who administers this Wica. */
+  readonly administrators: () => Promise<Result<readonly string[], { readonly _tag: string }>>
+  readonly notes: SsoNotes
+  /** Where the interface is, to which its links lead. */
+  readonly interfaceAddress: string
 }
 
 const COOKIE = 'wica_sso'
@@ -74,10 +90,18 @@ export const ssoSecret = (personId: string): SecretRef => ({
 
 const random = () => base64Url(crypto.getRandomValues(new Uint8Array(32)))
 
-const flowIn = (cookie: string | undefined): Flow | null => {
+/** What the browser keeps of a sign-in: also what the person wants when the SSO opens no account. */
+type Asked = Flow & {
+  /** Makes them a new account, once they were told that they may have one already. */
+  readonly create?: true
+  /** The token of a link that ties an account to them. */
+  readonly tie?: string
+}
+
+const flowIn = (cookie: string | undefined): Asked | null => {
   try {
-    const flow = JSON.parse(cookie ?? '') as Partial<Flow>
-    return flow.state && flow.nonce && flow.verifier ? (flow as Flow) : null
+    const flow = JSON.parse(cookie ?? '') as Partial<Asked>
+    return flow.state && flow.nonce && flow.verifier ? (flow as Asked) : null
   } catch {
     return null
   }
@@ -86,26 +110,73 @@ const flowIn = (cookie: string | undefined): Flow | null => {
 /** What the log says of a failure: its message, since the rest may hold what a token says of someone. */
 const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : 'unknown')
 
+const refuse = (c: Context, error: ApiErrorTag) =>
+  c.json({ error } satisfies ApiError, API_ERROR_STATUS[error] as 400)
+
 export function ssoSignIn(options: SsoSignInOptions): SignIn {
-  const { stores, secrets, now, directory } = options
+  const { stores, secrets, now, directory, interfaceAddress } = options
   const { people } = stores
   const issuer = options.settings.url.replace(/\/+$/u, '')
   const provider = ssoProvider(options.settings, { fetch: options.fetch, now })
   const redirectUri = `${new URL(options.wicaUrl).origin}${PATH}/callback`
   const after = (ms: number) => new Date(now().getTime() + ms)
 
+  const none: SsoNote = { issuer, cameIn: null, confirms: null, problem: null }
+  /** What is known of this SSO; nothing that was seen of another one. */
+  const noted = async (): Promise<SsoNote> => {
+    const last = await options.notes.read()
+    return last?.issuer === issuer ? last : none
+  }
+  /** Notes what was seen. It is lost when it cannot be kept, and seen again later. */
+  async function note(seen: Partial<SsoNote>): Promise<void> {
+    const same = (it: SsoNote) =>
+      Object.entries(seen).every(([name, value]) => it[name as keyof SsoNote] === value)
+    if (same(await noted())) return
+    const kept = await options.notes.write((last) => {
+      const before = last?.issuer === issuer ? last : none
+      return same(before) ? undefined : { ...before, ...seen }
+    })
+    if (!kept.ok) console.error('could not note what the SSO did', kept.failure._tag)
+  }
+
+  /** Why nobody comes in, and what to do about it, for an administrator. */
+  const troubleOf = (cause: unknown): string => {
+    const why = reasonOf(cause)
+    if (cause instanceof SsoRefusesWica)
+      return `The SSO refuses this Wica itself, so nobody can come in through it (${why}). The client identifier or its secret is not the one the SSO has. Whoever runs the server copies both from the page of this client at the SSO into WICA_SSO_CLIENT_ID and WICA_SSO_CLIENT_SECRET, then starts Wica again.`
+    if (cause instanceof SsoUnreachable)
+      return `This Wica cannot reach the SSO at ${issuer}, so nobody can come in through it (${why}). Look whether it runs, and whether WICA_SSO_URL is the address it gives itself.`
+    return `The SSO sent someone back, and this Wica could not believe its answer (${why}). Look at the settings of the client at the SSO: it uses the authorization code flow, and its return address is ${redirectUri}.`
+  }
+
+  /** Whether people can come in now; what to do when they cannot. */
+  async function trouble(): Promise<string | null> {
+    try {
+      await provider.ready(redirectUri)
+      return null
+    } catch (cause) {
+      return troubleOf(cause)
+    }
+  }
+
   /**
    * The account of whom the SSO proved: the one it already opened, the one its directory made, or
    * the one that confirmed the same address and that this SSO never opened. Anyone else is new, and
    * gets an account by the rule of the administrators (ADR 0036): an SSO may be open to the world.
    * Someone whom the directory seems to know under another identifier gets none: the directory
-   * would not take care of it, so it would stay when they leave.
+   * would not take care of it, so it would stay when they leave. While accounts from before are not
+   * tied to this SSO, someone new is told so first, unless `create`: one of them may be theirs.
    */
   async function personOf(
     proved: Proved,
     context: SignInContext,
+    create: boolean,
   ): Promise<
-    Result<string, StorageFailure | { _tag: 'IdentityTaken' | 'SignUpClosed' | 'NotInDirectory' }>
+    Result<
+      string,
+      | StorageFailure
+      | { _tag: 'IdentityTaken' | 'SignUpClosed' | 'NotInDirectory' | 'NoAccountFound' }
+    >
   > {
     const identity: Identity = { provider: issuer, subject: proved.subject }
     const owner = await people.owner(identity)
@@ -142,6 +213,13 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     if (!admitted.ok) return admitted
     // The same answer as above: it does not say whether the directory knows an address.
     if (!admitted.value) return fail({ _tag: setting === null ? 'SignUpClosed' : 'NotInDirectory' })
+    if (!create) {
+      const before = await stores.wayIn.since(issuer, now())
+      if (!before.ok) return before
+      const others = await people.unknownTo(issuer, before.value, true)
+      if (!others.ok) return others
+      if (others.value.length > 0) return fail({ _tag: 'NoAccountFound' })
+    }
     const id = crypto.randomUUID()
     const created = await people.createWithIdentity(
       {
@@ -159,6 +237,41 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     return created.failure._tag === 'StorageUnavailable'
       ? fail(created.failure)
       : fail({ _tag: 'IdentityTaken' })
+  }
+
+  /**
+   * The account of the link `token`, tied from now on to whom the SSO proved. Someone the SSO or its
+   * directory already gives another account keeps that one: they would otherwise lose it, and the
+   * directory would take care of the wrong one.
+   */
+  async function tied(
+    token: string,
+    proved: Proved,
+  ): Promise<Result<string, StorageFailure | { _tag: 'LinkEnded' | 'OtherAccount' }>> {
+    const hash = await hashToken(token)
+    const link = await stores.proofs.read(hash, ['tie'], now())
+    if (!link.ok) return link
+    const personId = link.value?.personId ?? null
+    if (personId === null) return fail({ _tag: 'LinkEnded' })
+    const { inDirectory, subject } = proved
+    if (directory() !== null && inDirectory !== null) {
+      const listed = await stores.scimUsers.byExternalId(inDirectory)
+      if (!listed.ok) return listed
+      if (listed.value !== null && listed.value.personId !== personId)
+        return fail({ _tag: 'OtherAccount' })
+    }
+    // Whoever came in by themselves since then keeps their account to themselves.
+    const known = await people.identities(personId)
+    if (!known.ok) return known
+    const tie = known.value.find((it) => it.provider === issuer)
+    if (tie !== undefined)
+      return tie.subject === subject ? ok(personId) : fail({ _tag: 'LinkEnded' })
+    const made = await people.tie(personId, { provider: issuer, subject }, { hash, now: now() })
+    if (!made.ok)
+      return made.failure._tag === 'IdentityTaken'
+        ? fail({ _tag: 'OtherAccount' })
+        : fail(made.failure)
+    return made.value ? ok(personId) : fail({ _tag: 'LinkEnded' })
   }
 
   /** Whether the directory has someone under a name the SSO gives this person unconfirmed. */
@@ -209,19 +322,46 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
   }
 
   /**
-   * Those who had an account when this SSO took over, and that it never let in: nobody it could say
-   * left. Those of a directory count too, since it may never name someone it had before.
+   * When an administrator was first seen to have come in through this SSO; `null` while none did.
+   * One who is made an administrator later counts from then, and one who came before `since`, when
+   * this Wica moved to this SSO again, from now.
    */
-  async function awaited(): Promise<
-    Result<{ readonly people: readonly Person[]; readonly until: Date }, StorageFailure>
-  > {
+  async function cameIn(since: Date): Promise<Result<Date | null, StorageFailure>> {
+    const { cameIn: before } = await noted()
+    if (before !== null && new Date(before) >= since) return ok(new Date(before))
+    const admins = await options.administrators()
+    if (!admins.ok) return fail({ _tag: 'StorageUnavailable', cause: admins.failure })
+    for (const id of admins.value) {
+      const [person, known] = [await people.get(id), await people.identities(id)]
+      if (!person.ok) return person
+      if (!known.ok) return known
+      if (person.value?.deactivatedAt !== null) continue
+      if (!known.value.some((it) => it.provider === issuer)) continue
+      const at = now()
+      await note({ cameIn: at.toISOString() })
+      return ok(at)
+    }
+    return ok(null)
+  }
+
+  /**
+   * Those who had an account when this SSO took over, and that it never let in: nobody it could say
+   * left. Those of a directory count too, since it may never name someone it had before. They have
+   * their time from the moment an administrator came in, which shows that people can.
+   */
+  async function awaited(): Promise<Result<Awaited, StorageFailure>> {
     const since = await stores.wayIn.since(issuer, now())
     if (!since.ok) return since
-    const unknown = await people.unknownTo(issuer, since.value)
+    const unknown = await people.unknownTo(issuer, since.value, true)
     if (!unknown.ok) return unknown
+    const came = await cameIn(since.value)
+    if (!came.ok) return came
+    const { confirms } = await noted()
     return ok({
-      people: unknown.value,
-      until: new Date(since.value.getTime() + FIRST_SIGN_IN_MS),
+      people: unknown.value.filter((person) => person.deactivatedAt === null),
+      cut: unknown.value.filter((person) => person.deactivatedAt !== null),
+      until: came.value && new Date(came.value.getTime() + FIRST_SIGN_IN_MS),
+      byAddress: confirms !== false,
     })
   }
 
@@ -233,14 +373,13 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     return stores.sessions.closeAll(personId)
   }
 
-  /** Cuts those who had all the time they were given to come in through the SSO, once it answers. */
+  /** Cuts those who had all the time they were given to come in, while people can come in. */
   async function cutAwaited(): Promise<Result<void, StorageFailure>> {
     const found = await awaited()
     if (!found.ok) return found
     const { until, people: late } = found.value
-    if (now() < until || late.length === 0) return ok(undefined)
-    // While it does not answer, nobody could come in.
-    if (!(await provider.answers())) return ok(undefined)
+    if (until === null || now() < until || late.length === 0) return ok(undefined)
+    if ((await trouble()) !== null) return ok(undefined)
     for (const person of late) {
       const out = await cut(person.id)
       if (!out.ok) return out
@@ -295,10 +434,54 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     return said === 'yes' ? true : said === 'no' ? false : null
   }
 
+  /** Where to send the browser to come in, which keeps what `wants` says; `null` when it cannot. */
+  const begin = async (c: Context, wants: Pick<Asked, 'create' | 'tie'> = {}) => {
+    const flow: Asked = { state: random(), nonce: random(), verifier: random(), ...wants }
+    try {
+      const to = await provider.start(flow, redirectUri)
+      const kept = { maxAgeSeconds: FLOW_SECONDS, path: PATH }
+      c.header('set-cookie', setCookie(c.req.raw, COOKIE, JSON.stringify(flow), kept))
+      return to
+    } catch (cause) {
+      console.error('could not start a sign-in through the SSO', reasonOf(cause))
+      return null
+    }
+  }
+
+  /** The link whose token the body holds, which no page of another site can send. */
+  const linkIn = async (c: Context) => {
+    if (!/^application\/json\b/iu.test(c.req.header('content-type') ?? '')) return null
+    const body = (await c.req.json().catch(() => null)) as { token?: unknown } | null
+    const token = typeof body?.token === 'string' ? body.token : ''
+    const found = await stores.proofs.read(await hashToken(token), ['tie'], now())
+    if (!found.ok) return found
+    const person = await people.get(found.value?.personId ?? '')
+    return person.ok ? ok(person.value && { token, person: person.value }) : person
+  }
+
   return {
     way: 'sso',
     view: () => ({ way: 'sso', name: new URL(issuer).host }),
     awaited,
+    ties: true,
+    async trouble() {
+      const wrong = await trouble()
+      if (wrong !== null) return wrong
+      const { cameIn: came, problem, confirms } = await noted()
+      // Once an administrator came in, what failed for one person is about that person.
+      if (came === null && problem !== null) return problem
+      return confirms === false
+        ? 'The SSO lets people in without saying that it confirmed their address (email_verified), so this Wica cannot find the account they had by it. Have the SSO send that claim as true for the addresses it confirmed, or give people a link under Accounts, which ties their account to the SSO.'
+        : null
+    },
+    linkFor: (personId, { lastsMs = GIVEN_LINK_MS, from } = {}) =>
+      makeLink(
+        stores.proofs,
+        interfaceAddress,
+        { kind: 'tie', personId, email: null, lastsMs },
+        now(),
+        from,
+      ),
     sso: { url: issuer, clientId: options.settings.clientId, returnAddress: redirectUri },
     routes(context: SignInContext) {
       const app = new Hono()
@@ -310,21 +493,29 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
       })
 
       app.get('/start', async (c) => {
-        const flow: Flow = { state: random(), nonce: random(), verifier: random() }
-        try {
-          const to = await provider.start(flow, redirectUri)
-          c.header(
-            'set-cookie',
-            setCookie(c.req.raw, COOKIE, JSON.stringify(flow), {
-              maxAgeSeconds: FLOW_SECONDS,
-              path: PATH,
-            }),
-          )
-          return c.redirect(to, 302)
-        } catch (cause) {
-          console.error('could not start a sign-in through the SSO', reasonOf(cause))
-          return c.redirect(`${context.pages.signIn}?error=SsoUnreachable`, 303)
-        }
+        const to = await begin(c, c.req.query('new') === undefined ? {} : { create: true })
+        return to === null
+          ? c.redirect(`${context.pages.signIn}?error=SsoUnreachable`, 303)
+          : c.redirect(to, 302)
+      })
+
+      // Reading a link leaves it as it is, so that a mail server that opens links uses none up.
+      app.post('/link/read', async (c) => {
+        const link = await linkIn(c)
+        if (link === null) return refuse(c, 'InvalidRequest')
+        if (!link.ok) return refuse(c, 'StorageUnavailable')
+        if (link.value === null) return refuse(c, 'LinkEnded')
+        const { name } = link.value.person
+        return c.json({ kind: 'tie', email: null, name } satisfies LinkView)
+      })
+
+      app.post('/link', async (c) => {
+        const link = await linkIn(c)
+        if (link === null) return refuse(c, 'InvalidRequest')
+        if (!link.ok) return refuse(c, 'StorageUnavailable')
+        if (link.value === null) return refuse(c, 'LinkEnded')
+        const to = await begin(c, { tie: link.value.token })
+        return to === null ? refuse(c, 'SsoUnreachable') : c.json({ to } satisfies TieView)
       })
 
       app.get('/callback', async (c) => {
@@ -345,9 +536,23 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
           proved = await provider.finish(answer, flow, redirectUri, claim)
         } catch (cause) {
           console.error('a sign-in through the SSO failed', reasonOf(cause))
+          // What Wica can ask the SSO itself is asked anew each time, so it is not kept.
+          if (!(cause instanceof SsoUnreachable || cause instanceof SsoRefusesWica))
+            await note({ problem: troubleOf(cause) })
           return refused(cause instanceof SsoUnreachable ? 'SsoUnreachable' : 'ProofRefused')
         }
-        const person = await personOf(proved, context)
+        await note({
+          problem: null,
+          ...(proved.email !== null
+            ? { confirms: true }
+            : (await noted()).confirms === null
+              ? { confirms: false }
+              : {}),
+        })
+        const person =
+          flow.tie === undefined
+            ? await personOf(proved, context, flow.create === true)
+            : await tied(flow.tie, proved)
         if (!person.ok)
           return refused(
             person.failure._tag === 'IdentityTaken' ? 'ProofRefused' : person.failure._tag,

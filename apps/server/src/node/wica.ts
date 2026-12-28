@@ -137,6 +137,8 @@ export async function nodeWica(
       return setting && email.sender(setting)
     },
     directory: () => settings.current().scim,
+    orgs: ports.orgs,
+    settings,
   })
   const instance = instanceAt(publicUrl)
   const senderOf = senders({

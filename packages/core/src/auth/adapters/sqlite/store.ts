@@ -278,6 +278,54 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
         return ok(updated.length > 0)
       }),
     owner: (identity) => attempt(async () => ok(await owner(identity))),
+    tie: (personId, identity, link) =>
+      attempt(async () => {
+        const [linked = []] = await together(db, (tx) => [
+          insertIf(
+            tx,
+            identities,
+            { ...identity, personId, linkedAt: link.now },
+            exists(
+              tx
+                .select({ id: signInProofs.hash })
+                .from(signInProofs)
+                .where(
+                  and(
+                    stillServes(link.hash, ['tie'], link.now),
+                    eq(signInProofs.personId, personId),
+                  ),
+                ),
+            ),
+          )
+            .onConflictDoNothing()
+            .returning({ id: identities.personId }),
+          tx
+            .delete(signInProofs)
+            .where(
+              and(
+                eq(signInProofs.kind, 'tie'),
+                eq(signInProofs.personId, personId),
+                exists(
+                  tx
+                    .select({ id: identities.personId })
+                    .from(identities)
+                    .where(and(identityIs(identity), eq(identities.personId, personId))),
+                ),
+              ),
+            )
+            .returning({ id: signInProofs.hash }),
+        ])
+        if (linked.length > 0) return ok(true)
+        const [serves] = await db
+          .select({ id: signInProofs.hash })
+          .from(signInProofs)
+          .where(
+            and(stillServes(link.hash, ['tie'], link.now), eq(signInProofs.personId, personId)),
+          )
+        return serves === undefined
+          ? ok(false)
+          : fail({ _tag: 'IdentityTaken', personId: (await owner(identity)) ?? '' })
+      }),
     link: (personId, identity, at) =>
       attempt(async () => {
         const linked = await db
@@ -324,7 +372,7 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
             .limit(limit),
         ),
       ),
-    unknownTo: (provider, before) =>
+    unknownTo: (provider, before, cut = false) =>
       attempt(async () => {
         const known = db
           .select({ id: identities.personId })
@@ -336,7 +384,7 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
           .where(
             and(
               lt(people.createdAt, before),
-              isNull(people.deactivatedAt),
+              or(isNull(people.deactivatedAt), cut ? eq(people.deactivatedBy, 'sso') : undefined),
               notInArray(people.id, known),
               notLike(people.id, 'guest:%'),
             ),

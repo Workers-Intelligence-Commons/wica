@@ -16,6 +16,7 @@ import {
   createSecrets,
   environmentMasterKey,
 } from '@workers-intelligence-commons/wica-core/platform/secrets'
+import { createInstanceSettings } from '@workers-intelligence-commons/wica-core/platform/settings'
 import { chosenSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
 import { sqlitePorts } from '@workers-intelligence-commons/wica-core/platform/sqlite'
 import type { D1Database } from '@cloudflare/workers-types'
@@ -71,7 +72,7 @@ export async function rescue(
         who,
         await chosenSignIn(
           vars.WICA_SIGN_IN === 'sso'
-            ? { way: 'sso', url: '', clientId: '', clientSecret: '' }
+            ? { way: 'sso', url: String(vars.WICA_SSO_URL ?? ''), clientId: '', clientSecret: '' }
             : { way: 'wica' },
           {
             stores: ports.auth,
@@ -86,6 +87,8 @@ export async function rescue(
             interfaceAddress: String(vars.WICA_INTERFACE_URL ?? ''),
             email: () => null,
             directory: () => null,
+            orgs: ports.orgs,
+            settings: createInstanceSettings({ store: ports.settings, now }),
           },
         ),
       )

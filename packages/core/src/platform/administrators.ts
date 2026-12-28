@@ -101,30 +101,40 @@ export async function grantAdministrator(stores: Accounts, who: string): Promise
 /**
  * Gives a link that lets the account `who` names in, once and soon, from a command run on the server
  * and without any email (ADR 0081): whoever runs Wica can always let someone in. Someone who had no
- * access any more has it again. With an SSO, Wica lets nobody in itself, so the answer says where
- * they come in and what to do while the SSO is gone.
+ * access any more has it again. With an SSO, the link ties an account from before to whom the SSO
+ * says they are; for someone it knows already, the answer says where they come in.
  */
 export async function giveSignInLink(
   stores: Accounts,
   who: string,
-  signIn: Pick<SignIn, 'linkFor'>,
+  signIn: Pick<SignIn, 'linkFor' | 'ties' | 'awaited'>,
 ): Promise<Said> {
-  if (signIn.linkFor === undefined)
-    return {
-      ok: false,
-      line: 'People come in to this Wica through its SSO, so Wica has no link to give: let that person in there. If the SSO is gone for good, set WICA_SIGN_IN to wica, remove the three WICA_SSO_ variables, start Wica again, then run this command again.',
-    }
+  if (signIn.linkFor === undefined) return { ok: false, line: 'This Wica gives no link.' }
   const person = await accountOf(stores, who.trim())
   if ('line' in person) return person
+  if (signIn.ties) {
+    const awaited = await signIn.awaited?.()
+    if (!awaited?.ok) return unread
+    if (![...awaited.value.people, ...awaited.value.cut].some((it) => it.id === person.id))
+      return {
+        ok: false,
+        line: `${person.name} comes in to this Wica through its SSO, which knows this account, so there is no link to give: let that person in there. If the SSO is gone for good, set WICA_SIGN_IN to wica, remove the three WICA_SSO_ variables, start Wica again, then run this command again.`,
+      }
+  }
   const link = await signIn.linkFor(person.id, { lastsMs: EMAILED_LINK_MS })
   if (!link.ok || link.value === null) return { ok: false, line: 'Wica could not keep the link.' }
   let back = ''
-  if (person.deactivatedAt !== null) {
+  if (person.deactivatedAt !== null && !signIn.ties) {
     const again = await stores.people.setDeactivated(person.id, null)
     if (!again.ok) return { ok: false, line: 'Wica could not give that person their access back.' }
     back = ' They had no access any more, and have it again.'
   }
   const minutes = EMAILED_LINK_MS / 60_000
+  if (signIn.ties)
+    return {
+      ok: true,
+      line: `Whoever opens this link and comes in through the SSO has the account of ${person.name} from then on. It works once, within ${minutes} minutes, so give it to nobody else.\n${link.value.url}`,
+    }
   return {
     ok: true,
     line: `This link lets ${person.name} in, once, within ${minutes} minutes.${back} Whoever opens it is in as them, so give it to nobody else.\n${link.value.url}`,

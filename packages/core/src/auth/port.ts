@@ -234,6 +234,16 @@ export interface PeopleStore {
     identity: Identity,
     at: Date,
   ): Promise<Result<void, StorageFailure | IdentityTaken>>
+  /**
+   * Adds `identity` to the person with a link that ties it, which this uses up with every other link
+   * that ties one to them, in one step. False,
+   * changing nothing, when the link no longer serves; it still does after `IdentityTaken`.
+   */
+  tie(
+    personId: string,
+    identity: Identity,
+    link: { readonly hash: string; readonly now: Date },
+  ): Promise<Result<boolean, StorageFailure | IdentityTaken>>
   /** The person's identities, oldest first. */
   identities(
     personId: string,
@@ -246,9 +256,13 @@ export interface PeopleStore {
   ): Promise<Result<readonly (Identity & { readonly personId: string })[], StorageFailure>>
   /**
    * The people with an account and access, made before `before`, who are not known at `provider`,
-   * oldest first.
+   * oldest first; with `cut`, those an SSO took the access of too.
    */
-  unknownTo(provider: string, before: Date): Promise<Result<readonly Person[], StorageFailure>>
+  unknownTo(
+    provider: string,
+    before: Date,
+    cut?: boolean,
+  ): Promise<Result<readonly Person[], StorageFailure>>
   /** Says when the provider is to be asked about the identity again. */
   askAgain(identity: Identity, at: Date): Promise<Result<void, StorageFailure>>
   /**
@@ -359,7 +373,7 @@ export interface PasskeyStore {
  */
 export type SignInProof = {
   readonly hash: string
-  readonly kind: 'enter' | 'confirm' | 'add-passkey' | 'use-passkey'
+  readonly kind: 'enter' | 'confirm' | 'tie' | 'add-passkey' | 'use-passkey'
   /** Whom it serves; `null` when that is not known yet. */
   readonly personId: string | null
   /** The address it was sent to; `null` when it was not sent. */
@@ -808,6 +822,37 @@ export type WayIn = WayInView extends infer View
   : never
 
 /** The one way people enter this Wica, which whoever hosts it chose (ADR 0081). */
+/** Those who had an account when people began to come in through the SSO and did not do it yet. */
+export type Awaited = {
+  readonly people: readonly Person[]
+  /** Those of them who lost their access for it, and may have it back in the same way. */
+  readonly cut: readonly Person[]
+  /**
+   * When they lose their access until they do; `null` while no administrator came in through the SSO,
+   * since nothing shows yet that anyone can.
+   */
+  readonly until: Date | null
+  /** False once the SSO let someone in without confirming their address, by which it finds people. */
+  readonly byAddress: boolean
+}
+
+/** What this Wica saw of its SSO, by which it knows whether people can come in. */
+export type SsoNote = {
+  readonly issuer: string
+  /** When an administrator was first seen to have come in through it, as an ISO 8601 date. */
+  readonly cameIn: string | null
+  /** Whether it says that it confirmed the addresses; `null` until it said something of one. */
+  readonly confirms: boolean | null
+  /** Why the last sign-in it began did not end, for an administrator; `null` when it did. */
+  readonly problem: string | null
+}
+
+/** Where the note is kept, which every server of this Wica reads. */
+export interface SsoNotes {
+  read(): Promise<SsoNote | null>
+  write(change: (now: SsoNote | null) => SsoNote | undefined): Promise<Result<void, StorageFailure>>
+}
+
 export interface SignIn {
   readonly way: WayIn['way']
   view(): WayIn
@@ -823,15 +868,14 @@ export interface SignIn {
       readonly from?: { readonly of: string; readonly basis: Basis }
     },
   ) => Promise<Result<{ readonly url: string; readonly until: Date } | null, StorageFailure>>
+  /** Whether `linkFor` ties an account to the SSO, instead of letting its person in at once. */
+  readonly ties?: true
   /** The SSO as the administrators see it, whose variables set it. */
   readonly sso?: { readonly url: string; readonly clientId: string; readonly returnAddress: string }
-  /**
-   * Those who had an account when people began to come in through the SSO and did not do it yet, with
-   * the moment when they lose their access until they do; absent where Wica lets people in itself.
-   */
-  readonly awaited?: () => Promise<
-    Result<{ readonly people: readonly Person[]; readonly until: Date }, StorageFailure>
-  >
+  /** Whether people can come in now, and what an administrator does when they cannot; `null` if so. */
+  readonly trouble?: () => Promise<string | null>
+  /** Who did not come in through the SSO yet; absent where Wica lets people in itself. */
+  readonly awaited?: () => Promise<Result<Awaited, StorageFailure>>
   /**
    * Since when, within the last day, emails that let new people in did not leave because too many
    * were asked for; `null` when all of them did. Absent where Wica sends none.
