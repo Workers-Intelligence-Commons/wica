@@ -3,6 +3,7 @@
 // and has other things, which Bob has it call for, whatever they are.
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { appsServers, CALENDAR_URL } from './connectors/apps-server.ts'
 import { arrive } from './fixtures/signed-in.ts'
 import {
   type Answer,
@@ -24,10 +25,12 @@ const keeps = (path: string) => `CALL save_note ${JSON.stringify({ path, text: '
 for (const [composition, compose] of Object.entries(everywhere))
   describe(composition, () => {
     let t: World
+    let servers: ReturnType<typeof appsServers>
     let headers: Record<Person, Record<string, string>>
 
     beforeEach(async () => {
-      t = await compose(obedient)
+      servers = appsServers()
+      t = await compose(obedient, servers.fetch as typeof fetch)
       headers = {
         ada: await arrive(t.ports.auth, 'ada'),
         bob: await arrive(t.ports.auth, 'bob'),
@@ -105,6 +108,46 @@ for (const [composition, compose] of Object.entries(everywhere))
           `/api/notes/note?path=${encodeURIComponent(`agent/${t.agent}/${path}`)}`,
         )
       ).status === 200
+
+    /** Connects Ada's calendar and gives it to a Wicamarade of hers. */
+    const calendar = async (id = t.agent) => {
+      const connector = { name: 'calendar', url: CALENDAR_URL }
+      const { id: connectorId } = await does('ada', 'POST', '/api/connectors', connector)
+      await does('ada', 'PUT', `/api/agents/${id}/grants`, { connectors: [connectorId] })
+      return connectorId as string
+    }
+
+    describe('a page of a Connector it showed', () => {
+      test('acts for whoever may agree to what it asks, and for nobody else', async () => {
+        await calendar()
+        await yolo(t.ports, 'ada', 'show_week')
+        await calls('ada', 'calendar__show_week', { week: 1 })
+        const { items } = (await does(
+          'ada',
+          'GET',
+          `/api/conversations/${t.agent}/messages`,
+        )) as unknown as { items: { kind: string; callId?: string }[] }
+        const callId = items.find(({ kind }) => kind === 'tool_call')?.callId
+        const path = `/api/conversations/${t.agent}/pages/${callId}/requests`
+        const add = {
+          request: {
+            method: 'tools/call',
+            params: { name: 'add_event', arguments: { title: 'S' } },
+          },
+        }
+        const refused = { refused: expect.stringContaining('Only the owner') }
+        await share('use')
+        for (const agreed of [false, true])
+          expect(await does('bob', 'POST', path, { ...add, agreed })).toEqual(refused)
+        expect(servers.calls('calendar')).toEqual(['show_week'])
+        await share('manage')
+        expect(await does('bob', 'POST', path, add)).toMatchObject({
+          ask: { input: { title: 'S' } },
+        })
+        await does('bob', 'POST', path, { ...add, agreed: true })
+        expect(servers.calls('calendar')).toEqual(['show_week', 'add_event'])
+      })
+    })
 
     describe('at « use », Bob', () => {
       beforeEach(() => share('use'))

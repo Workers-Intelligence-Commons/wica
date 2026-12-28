@@ -119,6 +119,10 @@ function pageRequestOf(value: unknown): PageRequest | null {
   }
 }
 
+/** What the page is told when nobody in front of it may agree to its request. */
+const ONLY_ITS_OWNER =
+  'Only the owner of this Wicamarade agrees to this, or someone who manages it.'
+
 const CONVERSATION = text('The id of the conversation the page is shown in.')
 const CALL = text('The id of the call that brought the page.')
 
@@ -229,8 +233,13 @@ export function pageServices(options: PageServicesOptions): readonly Service[] {
           })
           if (answer === null) return new Refusal('StorageUnavailable')
           if (answer.answer === 'deny') return { refused: answer.reason }
-          if (answer.answer !== 'allow' && input.agreed !== true)
-            return { ask: { tool, input: asked } }
+          if (answer.answer !== 'allow') {
+            // Whoever agrees outside the page is one who may agree to what the agent asks (ADR 0082).
+            const agrees = await conversationOf(call, input.conversation, 'conversation.approve')
+            if (agrees instanceof Refusal)
+              return agrees.error === 'Forbidden' ? { refused: ONLY_ITS_OWNER } : agrees
+            if (input.agreed !== true) return { ask: { tool, input: asked } }
+          }
         }
         const result = await apps.forward(request, call.request?.signal)
         return isMcpAppFailure(result) ? { failure: result } : { result }

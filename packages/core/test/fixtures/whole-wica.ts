@@ -56,6 +56,8 @@ const storages = {
  */
 export async function whole(
   options: {
+    /** Answers the Connectors, in place of nothing. */
+    readonly connectorFetch?: typeof fetch
     /** Answers the providers of models, in place of nothing. */
     readonly modelFetch?: typeof fetch
     /** What the agents' model replies; `Done.` when absent. */
@@ -124,7 +126,7 @@ export async function whole(
         kind: 'official',
         texts: [text('terms')],
       }),
-      connectors: { fetch: nowhere },
+      connectors: { fetch: options.connectorFetch ?? nowhere },
       machines: {
         links,
         routes: {

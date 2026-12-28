@@ -42,8 +42,13 @@ async function withDirectory({ settings: store }: WicaPorts) {
 
 const oneServer =
   (on: 'sqlite' | 'postgres') =>
-  async (script: Script = () => reply('Noted.')): Promise<World> => {
-    const t = await whole({ script, signIn: directory, on })
+  async (script: Script = () => reply('Noted.'), reach?: typeof fetch): Promise<World> => {
+    const t = await whole({
+      script,
+      signIn: directory,
+      on,
+      ...(reach ? { connectorFetch: reach } : {}),
+    })
     await withDirectory(t.ports)
     return {
       ...t,
@@ -56,10 +61,15 @@ const oneServer =
     }
   }
 
-/** The two ways a Wica holds them, with what its agents' model says. */
-export const composed: Readonly<Record<string, (script?: Script) => Promise<World>>> = {
+/** The two ways a Wica holds them, with what its agents' model says and what answers Connectors. */
+export const composed: Readonly<
+  Record<string, (script?: Script, reach?: typeof fetch) => Promise<World>>
+> = {
   'one server': oneServer('sqlite'),
-  async 'each person apart, as on Cloudflare'(script = () => reply('Noted.')) {
+  async 'each person apart, as on Cloudflare'(script = () => reply('Noted.'), reach) {
+    // There the Connectors are reached by the `fetch` of the platform itself.
+    const platform = globalThis.fetch
+    if (reach) globalThis.fetch = reach
     const wica = await cloudflareLikeWica({ kind: 'sign-in', signIn: directory }, script, (db) =>
       withDirectory(sqlitePorts(db)),
     )
@@ -82,6 +92,10 @@ export const composed: Readonly<Record<string, (script?: Script) => Promise<Worl
     const { id: agent } = (await made.json()) as { id: string }
     return {
       ...wica,
+      async close() {
+        globalThis.fetch = platform
+        await wica.close()
+      },
       fetch: (request) => wica.front.fetch(request),
       ports,
       agent,
