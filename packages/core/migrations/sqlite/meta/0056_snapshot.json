@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5752b476-2095-4f86-97ea-bf9e2b0a113e",
+  "id": "fe41ba74-5cf5-4d23-86a2-1c2a2e10ffbe",
   "prevId": "db80ccd5-049d-482a-a8f5-af0939e5d283",
   "tables": {
     "agent_access": {
@@ -56,13 +56,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
-        },
-        "link_id": {
-          "name": "link_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -72,8 +65,7 @@
             "\"agent_id\"",
             "coalesce(\"person_id\", '')",
             "coalesce(\"organization_id\", '')",
-            "given_by",
-            "coalesce(\"link_id\", '')"
+            "given_by"
           ],
           "isUnique": true
         },
@@ -143,19 +135,6 @@
             "id"
           ],
           "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "agent_access_link_id_links_id_fk": {
-          "name": "agent_access_link_id_links_id_fk",
-          "tableFrom": "agent_access",
-          "tableTo": "links",
-          "columnsFrom": [
-            "link_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -898,13 +877,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
-        },
-        "link_id": {
-          "name": "link_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -914,8 +886,7 @@
             "\"channel_id\"",
             "coalesce(\"person_id\", '')",
             "coalesce(\"organization_id\", '')",
-            "given_by",
-            "coalesce(\"link_id\", '')"
+            "given_by"
           ],
           "isUnique": true
         },
@@ -986,19 +957,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-        },
-        "channel_access_link_id_links_id_fk": {
-          "name": "channel_access_link_id_links_id_fk",
-          "tableFrom": "channel_access",
-          "tableTo": "links",
-          "columnsFrom": [
-            "link_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1037,6 +995,13 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "host": {
+          "name": "host",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -1046,6 +1011,14 @@
             "agent_id"
           ],
           "isUnique": false
+        },
+        "channel_members_host": {
+          "name": "channel_members_host",
+          "columns": [
+            "channel_id"
+          ],
+          "isUnique": true,
+          "where": "\"host\""
         }
       },
       "foreignKeys": {
@@ -1414,122 +1387,6 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "links": {
-      "name": "links",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "token": {
-          "name": "token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "room_id": {
-          "name": "room_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "level": {
-          "name": "level",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "made_by": {
-          "name": "made_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "from_access": {
-          "name": "from_access",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "links_token_unique": {
-          "name": "links_token_unique",
-          "columns": [
-            "token"
-          ],
-          "isUnique": true
-        },
-        "links_room": {
-          "name": "links_room",
-          "columns": [
-            "room_id"
-          ],
-          "isUnique": false
-        },
-        "links_made_by": {
-          "name": "links_made_by",
-          "columns": [
-            "made_by"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "links_room_id_rooms_id_fk": {
-          "name": "links_room_id_rooms_id_fk",
-          "tableFrom": "links",
-          "tableTo": "rooms",
-          "columnsFrom": [
-            "room_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "links_made_by_people_id_fk": {
-          "name": "links_made_by_people_id_fk",
-          "tableFrom": "links",
-          "tableTo": "people",
-          "columnsFrom": [
-            "made_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3379,431 +3236,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "blocks": {
-      "name": "blocks",
-      "columns": {
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "blocked_id": {
-          "name": "blocked_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "since": {
-          "name": "since",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "blocks_blocked": {
-          "name": "blocks_blocked",
-          "columns": [
-            "blocked_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "blocks_person_id_people_id_fk": {
-          "name": "blocks_person_id_people_id_fk",
-          "tableFrom": "blocks",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "blocks_blocked_id_people_id_fk": {
-          "name": "blocks_blocked_id_people_id_fk",
-          "tableFrom": "blocks",
-          "tableTo": "people",
-          "columnsFrom": [
-            "blocked_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "blocks_person_id_blocked_id_pk": {
-          "columns": [
-            "person_id",
-            "blocked_id"
-          ],
-          "name": "blocks_person_id_blocked_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "contact_request_shares": {
-      "name": "contact_request_shares",
-      "columns": {
-        "from_id": {
-          "name": "from_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "to_id": {
-          "name": "to_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "room_id": {
-          "name": "room_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "level": {
-          "name": "level",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "contact_request_shares_room": {
-          "name": "contact_request_shares_room",
-          "columns": [
-            "room_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "contact_request_shares_room_id_rooms_id_fk": {
-          "name": "contact_request_shares_room_id_rooms_id_fk",
-          "tableFrom": "contact_request_shares",
-          "tableTo": "rooms",
-          "columnsFrom": [
-            "room_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "contact_request_shares_request": {
-          "name": "contact_request_shares_request",
-          "tableFrom": "contact_request_shares",
-          "tableTo": "contact_requests",
-          "columnsFrom": [
-            "from_id",
-            "to_id"
-          ],
-          "columnsTo": [
-            "from_id",
-            "to_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "contact_request_shares_from_id_to_id_room_id_pk": {
-          "columns": [
-            "from_id",
-            "to_id",
-            "room_id"
-          ],
-          "name": "contact_request_shares_from_id_to_id_room_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "contact_requests": {
-      "name": "contact_requests",
-      "columns": {
-        "from_id": {
-          "name": "from_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "to_id": {
-          "name": "to_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "asked_at": {
-          "name": "asked_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "refused_at": {
-          "name": "refused_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "withdrawn_at": {
-          "name": "withdrawn_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "contact_requests_to": {
-          "name": "contact_requests_to",
-          "columns": [
-            "to_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "contact_requests_from_id_people_id_fk": {
-          "name": "contact_requests_from_id_people_id_fk",
-          "tableFrom": "contact_requests",
-          "tableTo": "people",
-          "columnsFrom": [
-            "from_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "contact_requests_to_id_people_id_fk": {
-          "name": "contact_requests_to_id_people_id_fk",
-          "tableFrom": "contact_requests",
-          "tableTo": "people",
-          "columnsFrom": [
-            "to_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "contact_requests_from_id_to_id_pk": {
-          "columns": [
-            "from_id",
-            "to_id"
-          ],
-          "name": "contact_requests_from_id_to_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "contacts": {
-      "name": "contacts",
-      "columns": {
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "other_id": {
-          "name": "other_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "since": {
-          "name": "since",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "contacts_other": {
-          "name": "contacts_other",
-          "columns": [
-            "other_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "contacts_person_id_people_id_fk": {
-          "name": "contacts_person_id_people_id_fk",
-          "tableFrom": "contacts",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "contacts_other_id_people_id_fk": {
-          "name": "contacts_other_id_people_id_fk",
-          "tableFrom": "contacts",
-          "tableTo": "people",
-          "columnsFrom": [
-            "other_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "contacts_person_id_other_id_pk": {
-          "columns": [
-            "person_id",
-            "other_id"
-          ],
-          "name": "contacts_person_id_other_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "people_here": {
-      "name": "people_here",
-      "columns": {
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "at": {
-          "name": "at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "people_here_person_id_people_id_fk": {
-          "name": "people_here_person_id_people_id_fk",
-          "tableFrom": "people_here",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "usernames": {
-      "name": "usernames",
-      "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "username": {
-          "name": "username",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "taken_at": {
-          "name": "taken_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "usernames_username_unique": {
-          "name": "usernames_username_unique",
-          "columns": [
-            "username"
-          ],
-          "isUnique": true
-        },
-        "usernames_person": {
-          "name": "usernames_person",
-          "columns": [
-            "person_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "usernames_person_id_people_id_fk": {
-          "name": "usernames_person_id_people_id_fk",
-          "tableFrom": "usernames",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "files": {
       "name": "files",
       "columns": {
@@ -4484,6 +3916,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "asked_by": {
+          "name": "asked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "owner": {
           "name": "owner",
           "type": "text",
@@ -4840,6 +4279,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "asked_by": {
+          "name": "asked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "boot_id": {
@@ -5813,6 +5259,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "asked_by": {
+          "name": "asked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "version": {
@@ -7065,7 +6518,7 @@
           "name": "room_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "journal": {
@@ -7186,6 +6639,13 @@
         },
         "rights": {
           "name": "rights",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "asked_by": {
+          "name": "asked_by",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -7697,6 +7157,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "asked_by": {
+          "name": "asked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "excerpt": {
@@ -8304,9 +7771,6 @@
           },
           "coalesce(\"organization_id\", '')": {
             "isExpression": true
-          },
-          "coalesce(\"link_id\", '')": {
-            "isExpression": true
           }
         }
       },
@@ -8319,9 +7783,6 @@
             "isExpression": true
           },
           "coalesce(\"organization_id\", '')": {
-            "isExpression": true
-          },
-          "coalesce(\"link_id\", '')": {
             "isExpression": true
           }
         }

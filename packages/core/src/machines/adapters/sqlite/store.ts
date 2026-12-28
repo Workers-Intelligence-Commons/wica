@@ -11,6 +11,7 @@ import {
   type MachineRow,
   toMachine,
   toPairing,
+  taskRow,
   toTask,
 } from '../rows.ts'
 import {
@@ -255,7 +256,7 @@ export function sqliteMachineStore(db: SqliteDatabase): MachineStore {
     },
     async recordTask(task) {
       try {
-        await db.insert(machineTasks).values(task).onConflictDoNothing()
+        await db.insert(machineTasks).values(taskRow(task)).onConflictDoNothing()
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
@@ -269,6 +270,27 @@ export function sqliteMachineStore(db: SqliteDatabase): MachineStore {
           .where(eq(machineTasks.machineId, machineId))
           .orderBy(asc(machineTasks.createdAt), asc(machineTasks.taskId))
         return ok(rows.map(toTask))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async startedTasks() {
+      try {
+        const rows = await db
+          .select()
+          .from(machineTasks)
+          .orderBy(asc(machineTasks.createdAt), asc(machineTasks.taskId))
+        return ok(rows.map(toTask))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async removeTask(machineId, taskId) {
+      try {
+        await db
+          .delete(machineTasks)
+          .where(and(eq(machineTasks.machineId, machineId), eq(machineTasks.taskId, taskId)))
+        return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
       }

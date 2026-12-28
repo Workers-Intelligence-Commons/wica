@@ -138,6 +138,7 @@ test('a background call is kept with its deadline, waits for the machine, then w
     ok([
       {
         conversationId: 'agent1',
+        askedBy: [],
         callId: 'c2',
         owner: 'ada',
         tool: 'run_command',

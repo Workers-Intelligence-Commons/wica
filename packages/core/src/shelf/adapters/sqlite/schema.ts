@@ -31,6 +31,7 @@ export const shelfThings = sqliteTable(
     revision: integer('revision').notNull(),
     version: integer('version').notNull(),
     by: text('by').$type<Writer>().notNull(),
+    askedBy: text('asked_by', { mode: 'json' }).$type<readonly string[]>(),
     excerpt: text('excerpt').notNull(),
     body: text('body'),
     data: text('data'),

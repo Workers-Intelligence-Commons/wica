@@ -76,6 +76,7 @@ beforeEach(async () => {
     newId: () => crypto.randomUUID(),
     rights: { denyOwn: async () => null },
     approves: async () => false,
+    manage: async () => false,
     placementOf: async () => ({ ok: true, value: null }),
     callerOf: async ({ caller: from, callId }) => (from === 'agent:a1' ? caller(callId) : null),
     permissions: deciding({ store: { reaching: async () => ok(set) } }),

@@ -22,6 +22,7 @@ import {
   type CallWay,
   CUT_SHORT,
   type JointChange,
+  type ManagersSettle,
   Ran,
   Refusal,
   type SecretField,
@@ -53,6 +54,10 @@ export type ServicesDeps = {
   readonly callerOf: (record: CallRecord) => Promise<Caller | null>
   /** Whether the person agrees to what this agent of someone else asks (ADR 0082). */
   readonly approves: (principal: Principal, record: CallRecord) => Promise<boolean>
+  /** Whether each of these people manages the agent `agentId` (ADR 0082). */
+  readonly manage: (agentId: string, people: readonly string[]) => Promise<boolean>
+  /** What `managersSettle` is for the tools an agent holds beside the services, by name. */
+  readonly ofTools?: Readonly<Record<string, ManagersSettle>>
   /** Where the resource `id` is now: its owner and who it is shared with; `null` for none. */
   readonly placementOf: (
     kind: ManagedKind,
@@ -120,21 +125,6 @@ const askedToo = (caller: Caller, person: string): Caller =>
       }
     : caller
 
-/**
- * The caller a call goes as: one the owner must settle themself goes with the owner's own rights,
- * whoever asked for it, since it runs only once they agree (ADR 0082).
- */
-function settled(caller: Caller, service: Service, input: Input) {
-  const { principal } = caller
-  const byOwner =
-    principal.kind === 'agent' &&
-    askersIn(principal).length > 0 &&
-    service.ownerSettles?.(input) === true
-  return byOwner
-    ? { caller: { ...caller, principal: { ...principal, askedBy: [] } }, byOwner }
-    : { caller, byOwner: false }
-}
-
 /** A call of an agent or a program, as its service sees it. */
 const callOf = (
   { principal, callId, asked }: Caller,
@@ -144,6 +134,7 @@ const callOf = (
   principal,
   person: principal.personId,
   trust: asked.trust,
+  askedBy: askersIn(principal),
   ...origin,
   ...(way ? { from: { conversationId: asked.conversationId, callId, way } } : {}),
 })
@@ -256,12 +247,47 @@ export function createServices({
   closed,
   callerOf,
   approves,
+  manage,
+  ofTools = {},
   placementOf,
   now,
   newId,
 }: ServicesDeps): Services {
   const all = new Map(services.map((service) => [service.name, service]))
   if (all.size !== services.length) throw new Error('two services have the same name')
+
+  /** Who must agree to a call in a turn someone else asked for, whatever the answers say (ADR 0082). */
+  async function settledBy(
+    { principal }: Caller,
+    service: Service,
+    call: ServiceCall,
+    input: Input,
+  ): Promise<'owner' | 'managers' | null> {
+    const askers = askersIn(principal)
+    if (principal.kind !== 'agent' || askers.length === 0) return null
+    if (service.ownerSettles?.(input) === true) return 'owner'
+    const settles =
+      service.managersSettle ?? (all.has(service.name) ? undefined : ofTools[service.name])
+    if (settles === undefined || !(await settles(call, input))) return null
+    return (await manage(principal.agentId, askers)) ? null : 'managers'
+  }
+
+  /**
+   * A call as its service sees it, and who must agree to it. One that waits so goes with the owner's
+   * own rights, whoever asked for it, since it runs only once they agree.
+   */
+  async function settled(
+    caller: Caller,
+    service: Service,
+    input: Input,
+    way?: CallWay,
+    origin?: CallOrigin,
+  ) {
+    const call = callOf(caller, way, origin)
+    const by = await settledBy(caller, service, call, input)
+    if (by === null || call.principal.kind !== 'agent') return { call, by }
+    return { call: { ...call, principal: { ...call.principal, askedBy: [] } }, by }
+  }
 
   /** `null` when the caller has the right the service needs, or the refusal. */
   const unfit = async (service: Service, call: ServiceCall, input: Input) => {
@@ -281,16 +307,15 @@ export function createServices({
 
   /** What the permissions and the kind of the service say of a call, before the person is asked. */
   async function ruled(
-    from: Caller,
+    caller: Caller,
     service: Service,
     input: Input,
     way?: CallWay,
     also: readonly Permission[] = [],
   ): Promise<PermissionAnswer | Refusal> {
-    const { caller, byOwner } = settled(from, service, input)
     const refusedAlways = never(service.kind)
     if (refusedAlways !== null) return { answer: 'deny', reason: refusedAlways, decidedBy: 'wica' }
-    const call = callOf(caller, way)
+    const { call, by } = await settled(caller, service, input, way)
     const refusal = await unfit(service, call, input)
     if (refusal) return refusal
     const gives = (await service.gives?.(call, input)) ?? null
@@ -303,7 +328,7 @@ export function createServices({
       service.kind === 'own' ||
       (service.kind === 'change' && (await service.own?.(call, input)) === true)
     const decided = await permissions.decide(
-      askerOf(caller.principal, caller.asked.organizationId),
+      askerOf(call.principal, caller.asked.organizationId),
       { tool: service.name, input, meta: { ...SERVICE_META, ...service.ruled?.meta } },
       goesAhead ? 'yolo' : 'ask',
       also,
@@ -312,7 +337,7 @@ export function createServices({
     const answer = harnessAnswer(decided.value)
     // What erases for ever asks whatever was answered, and so does the making of a new agent.
     return answer.answer === 'allow' &&
-      (byOwner || service.kind === 'erases' || (await service.asks?.(call)))
+      (by !== null || service.kind === 'erases' || (await service.asks?.(call)))
       ? { answer: 'pending', decidedBy: 'wica' }
       : answer
   }
@@ -351,6 +376,8 @@ export function createServices({
     const { personId } = caller.principal
     // A program has its own answers, which its key or its settings show.
     if (caller.principal.kind !== 'agent') return null
+    // What someone else asked for is agreed to one call at a time (ADR 0082).
+    if (askersIn(caller.principal).length > 0) return null
     const on = await permissions.targetOf(personId, {
       tool: service.name,
       input: given,
@@ -380,6 +407,7 @@ export function createServices({
       callId: caller.callId,
       person: caller.principal.personId,
       rights: caller.principal.kind === 'person' ? caller.principal.rights : null,
+      askedBy: askersIn(caller.principal),
       service: service.name,
       input: given,
       status,
@@ -421,7 +449,7 @@ export function createServices({
 
   /** Runs a call already kept as running, and keeps how it ended, but for the secret it made. */
   async function run(
-    from: Caller,
+    caller: Caller,
     service: Service,
     sent: Input,
     {
@@ -439,11 +467,11 @@ export function createServices({
     },
   ): Promise<{ readonly outcome: CallOutcome; readonly secret?: unknown }> {
     const given = amended(service, sent, state)
-    const { caller } = settled(from, service, given)
+    const { call } = await settled(caller, service, given, way, origin)
     const done = await perform(
       service,
       {
-        ...callOf(caller, way, origin),
+        ...call,
         ...(state === null || state === undefined ? {} : { state }),
         ...(secrets ? { secrets } : {}),
       },
@@ -590,10 +618,11 @@ export function createServices({
       service.administers !== true &&
       service.agrees === undefined &&
       !byThemself(service) &&
-      caller !== null &&
-      !settled(askedToo(caller, person), service, input).byOwner &&
-      (await unfit(service, callOf(askedToo(caller, person), undefined), input)) === null
-    return one ? null : new Refusal('Forbidden', 'Only its owner answers this one.')
+      caller !== null
+    const ownersAlone = new Refusal('Forbidden', 'Only its owner answers this one.')
+    if (!one) return ownersAlone
+    const { call, by } = await settled(askedToo(caller, person), service, input)
+    return by === 'owner' || (await unfit(service, call, input)) !== null ? ownersAlone : null
   }
 
   /** The waiting call of the person of `principal`, whom no program answers for. */
@@ -628,6 +657,12 @@ export function createServices({
         typeof given[field] === 'string' ? [[field, given[field]]] : [],
       ),
     ) as Record<string, string>
+    const said = Object.fromEntries(
+      Object.entries(given).filter(([key]) => !fields.some((field) => field.name === key)),
+    )
+    // A field misspelt in what is allowed, or for whom, would let through more than was meant.
+    const unknown = service.kind === 'permission' ? unknownField(service.input, said) : null
+    if (unknown !== null) return new Refusal('InvalidRequest', `There is no field ${unknown} here.`)
     return perform(
       service,
       {
@@ -636,9 +671,7 @@ export function createServices({
         ...from,
         ...(Object.keys(secrets).length > 0 ? { secrets } : {}),
       },
-      Object.fromEntries(
-        Object.entries(given).filter(([key]) => !fields.some((field) => field.name === key)),
-      ),
+      said,
     )
   }
 
@@ -768,7 +801,7 @@ export function createServices({
       if (
         passed !== false &&
         joint === null &&
-        !settled(caller, service, given).byOwner &&
+        (await settled(caller, service, given)).by === null &&
         !byThemself(service, given) &&
         service.agrees === undefined &&
         service.atOnce !== true

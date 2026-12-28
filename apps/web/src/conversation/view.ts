@@ -501,7 +501,12 @@ function entryOf(
           text: textOf(item.parts),
           files: item.parts.filter((p) => p.type === 'file'),
         }
-      return { type: 'agent', key, from: item.agent, ...fromAnother(textOf(item.parts)) }
+      return {
+        type: 'agent',
+        key,
+        from: item.agent,
+        ...fromAnother(textOf(item.parts)),
+      }
     }
     case 'context': {
       // A rewrite opens its new journal with a note for the model alone; its note of the tool

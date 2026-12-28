@@ -42,14 +42,29 @@ export const toLocalServer = (row: {
   args: JSON.parse(row.args) as string[],
 })
 
-export const toTask = (row: MachineTask): MachineTask => ({ ...row })
+const askedByRow = (askedBy: readonly string[] | null) =>
+  askedBy === null ? null : JSON.stringify(askedBy)
+const toAskedBy = (askedBy: string | null) =>
+  askedBy === null ? null : (JSON.parse(askedBy) as readonly string[])
 
-type BackgroundCallRow = Omit<BackgroundCall, 'input'> & { input: string }
+type TaskRow = Omit<MachineTask, 'askedBy'> & { askedBy: string | null }
+export const toTask = (row: TaskRow): MachineTask => ({ ...row, askedBy: toAskedBy(row.askedBy) })
+export const taskRow = (task: MachineTask): TaskRow => ({
+  ...task,
+  askedBy: askedByRow(task.askedBy),
+})
+
+type BackgroundCallRow = Omit<BackgroundCall, 'input' | 'askedBy'> & {
+  input: string
+  askedBy: string | null
+}
 export const toBackgroundCall = (row: BackgroundCallRow): BackgroundCall => ({
   ...row,
   input: JSON.parse(row.input) as Record<string, unknown>,
+  askedBy: toAskedBy(row.askedBy),
 })
 export const backgroundCallRow = (call: BackgroundCall): BackgroundCallRow => ({
   ...call,
   input: JSON.stringify(call.input),
+  askedBy: askedByRow(call.askedBy),
 })

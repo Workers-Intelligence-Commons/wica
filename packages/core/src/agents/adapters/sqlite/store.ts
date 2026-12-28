@@ -169,10 +169,15 @@ const conversationRow = (tx: Tx, id: string) =>
   tx.select(rowColumns).from(conversations).where(eq(conversations.id, id)).get()
 
 /** Writes who is in the channel; nothing for any other conversation. */
-function putMembers(tx: Tx, channelId: string, place: Place | null | undefined) {
+function putMembers(
+  tx: Tx,
+  channelId: string,
+  place: Place | null | undefined,
+  away: readonly string[],
+) {
   if (place?.kind !== 'channel') return
   tx.delete(channelMembers).where(eq(channelMembers.channelId, channelId)).run()
-  const members = membersOf(channelId, place)
+  const members = membersOf(channelId, place, away)
   if (members.length > 0) tx.insert(channelMembers).values(members).run()
 }
 
@@ -240,13 +245,26 @@ const leaveQueue = (tx: Tx, agentId: string, place: number | null) => {
 /**
  * The conversations' storage on SQLite with a synchronous driver, which Durable Objects and bun:sqlite
  * give. A change to a conversation and its change to the index stream run in one transaction.
- * `changed` wakes the readers of the streams a transaction changed, once it committed.
+ * `changed` wakes the readers of the streams a transaction changed, once it committed. `apart` says
+ * that other databases keep the agents of other people, so a channel may hold one this one lacks.
  */
 export function sqliteAgentStore(
   db: SqliteSyncDatabase,
   logOn: SyncLogOn<SqliteSyncDatabase>,
   changed: (stream: string) => Promise<void> = async () => {},
+  apart = false,
 ): AgentStore {
+  /** The agents of the channel that another database keeps. */
+  const awayFrom = (tx: Tx, place: Place | null | undefined): readonly string[] => {
+    if (!apart || place?.kind !== 'channel' || place.members.length === 0) return []
+    const here = tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(inArray(conversations.id, [...place.members]))
+      .all()
+    return place.members.filter((id) => !here.some((it) => it.id === id))
+  }
+
   /**
    * Runs `work` in one synchronous transaction. The log's appends inside it write before their
    * promises settle; a failed one is known only once the transaction committed, so `undo` then
@@ -363,8 +381,9 @@ export function sqliteAgentStore(
             .values({ id: conversation.id, personId: conversation.owner })
             .onConflictDoNothing()
             .run()
-          tx.insert(conversations).values(newConversationRow(conversation)).run()
-          putMembers(tx, conversation.id, conversation.place)
+          const away = awayFrom(tx, conversation.place)
+          tx.insert(conversations).values(newConversationRow(conversation, away)).run()
+          putMembers(tx, conversation.id, conversation.place, away)
           if (first) enqueueIn(tx, conversation.id, first, conversation.createdAt)
           for (const entry of indexChanges(conversation)) index(entry.stream, entry.change)
           return conversation
@@ -447,22 +466,24 @@ export function sqliteAgentStore(
           const row = conversationRow(tx, id)
           if (row === undefined) return null
           before = toConversation(row)
-          const columns = changedColumns(change)
+          const away = awayFrom(tx, change.place)
+          const columns = changedColumns(change, away)
           if (Object.keys(columns).length > 0) {
             tx.update(conversations).set(columns).where(eq(conversations.id, id)).run()
           }
-          putMembers(tx, id, change.place)
+          putMembers(tx, id, change.place, away)
           const after = changedConversation(before, change)
           for (const entry of indexChanges(after)) index(entry.stream, entry.change)
           return after
         },
         () => {
           if (!before) return
+          const away = awayFrom(db, before.place)
           db.update(conversations)
-            .set(conversationColumns(before))
+            .set(conversationColumns(before, away))
             .where(eq(conversations.id, id))
             .run()
-          putMembers(db, id, before.place)
+          putMembers(db, id, before.place, away)
         },
       )
       if (!result.ok) return result

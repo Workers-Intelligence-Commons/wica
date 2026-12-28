@@ -5,7 +5,7 @@
 // instance's. An agent writes a note only at the version it read in the same conversation, and
 // what it changes outside its own notes waits for its person by default.
 
-import type { Authorization } from '../authz/port.ts'
+import { type Authorization, askersIn, union, UNKNOWN_ASKER } from '../authz/port.ts'
 import { type Conversation, conversationResource } from '../agents/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
@@ -13,6 +13,7 @@ import {
   flag,
   type Input,
   list,
+  type ManagersSettle,
   number,
   object,
   Refusal,
@@ -43,6 +44,8 @@ export type NoteServicesOptions = {
   readonly conversation: (id: string) => Promise<Conversation | null>
   /** The person's agents, whose roots a person lists. */
   readonly agentsOf: (personId: string) => Promise<readonly Pick<Conversation, 'id' | 'title'>[]>
+  /** The name of a person, `null` for one who has no account any more. */
+  readonly nameOf: (personId: string) => Promise<string | null>
   /** The journal a conversation shows now, which reads and writes are kept for. */
   readonly journalOf: (conversation: Conversation) => string
 }
@@ -68,6 +71,19 @@ function clean(path: string): string | null {
 const ownerSettles = ({ path, to }: Input) =>
   [path, to].some((it) => typeof it === 'string' && clean(it)?.split('/')[0] === 'person')
 
+/**
+ * Whether the call changes the agent's own instructions, which every conversation of it follows,
+ * whoever talks to it: someone who only uses it has them changed once whoever manages it agrees
+ * (ADR 0082). Its other notes, it writes for whoever talks to it.
+ */
+const changesInstructions: ManagersSettle = async ({ principal }, { path, to }) =>
+  principal.kind === 'agent' &&
+  [path, to].some((it) => {
+    const parts = typeof it === 'string' ? (clean(it)?.split('/') ?? []) : []
+    const inside = parts[0] === 'own' ? parts.slice(1) : parts[0] === 'agent' ? parts.slice(2) : []
+    return inside.join('/') === GENERAL_NOTE
+  })
+
 /** The lines of `body` from `from` to `to`, counted from 1, each led by its number. */
 const numbered = (body: string, from = 1, to = Number.POSITIVE_INFINITY) =>
   body
@@ -89,14 +105,6 @@ const under = (root: NoteRoot, prefix: string, parts: readonly string[]): Place 
   root,
   path: parts.join('/'),
   prefix,
-})
-
-/** A note as the caller reads it, by the path it names it. */
-const shown = (place: Place, note: Pick<Note, 'path' | 'version' | 'updatedAt' | 'links'>) => ({
-  path: `${place.prefix}${note.path}`,
-  version: note.version,
-  updated: note.updatedAt.toISOString(),
-  ...(note.links.length > 0 ? { links: note.links } : {}),
 })
 
 /** A refusal for a store that failed; `null` when it did not. */
@@ -218,6 +226,39 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       return place instanceof Refusal ? place : null
     }
 
+  /** A note as the caller reads it, by the path it names it. */
+  const shown = async (
+    place: Place,
+    note: Pick<Note, 'path' | 'version' | 'updatedAt' | 'links' | 'askedBy'>,
+  ) => ({
+    path: `${place.prefix}${note.path}`,
+    version: note.version,
+    updated: note.updatedAt.toISOString(),
+    ...(note.links.length > 0 ? { links: note.links } : {}),
+    ...(note.askedBy !== null && note.askedBy.length > 0
+      ? {
+          writtenFor: await Promise.all(
+            note.askedBy.map(
+              async (id) => (id === UNKNOWN_ASKER ? null : await options.nameOf(id)) ?? 'someone',
+            ),
+          ),
+        }
+      : {}),
+  })
+
+  /** The people other than the owner of these notes whose words the call writes in them. */
+  async function wordsOf(call: ServiceCall, root: NoteRoot): Promise<readonly string[]> {
+    const owner =
+      root.kind === 'agent'
+        ? (await options.conversation(root.id))?.owner
+        : root.kind === 'person'
+          ? root.id
+          : call.person
+    return union(call.askedBy ?? askersIn(call.principal), [call.person]).filter(
+      (id) => id !== owner,
+    )
+  }
+
   /**
    * Writes `body` at the place, at the version the caller may replace: the one its conversation
    * read last for an agent, the one it names for a person. Keeps that its conversation now holds
@@ -229,6 +270,8 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
     body: string,
     links: readonly string[] | undefined,
     named: number | undefined,
+    /** Whose words of the note as it was stay in it, besides those of the call. */
+    kept: readonly string[] | null = [],
   ) {
     if (
       place.root.kind === 'agent' &&
@@ -254,12 +297,14 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
             : 'This note changed since you read it. Read it again before you change it.',
         )
     } else if (named !== undefined) expected = named
+    const words = await wordsOf(call, place.root)
     const written = await store.write(
       {
         root: place.root,
         path: place.path,
         text: body,
         links: links ?? current.value?.links ?? [],
+        askedBy: kept === null && words.length === 0 ? null : union(kept ?? [], words),
       },
       expected,
       now(),
@@ -269,8 +314,8 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         ? new Refusal('NoteChanged', 'This note changed meanwhile. Read it again.')
         : new Refusal('StorageUnavailable')
     if (reader !== null) {
-      const kept = await store.markRead(reader, place.root, place.path, written.value.version)
-      if (!kept.ok) return new Refusal('StorageUnavailable')
+      const marked = await store.markRead(reader, place.root, place.path, written.value.version)
+      if (!marked.ok) return new Refusal('StorageUnavailable')
     }
     return shown(place, written.value)
   }
@@ -314,14 +359,14 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         const folder = place.path === '' ? '' : `${place.path}/`
         const found = await store.list(place.root, folder)
         if (!found.ok) return new Refusal('StorageUnavailable')
-        const notes: ReturnType<typeof shown>[] = []
+        const notes: Awaited<ReturnType<typeof shown>>[] = []
         const folders = new Set<string>()
         for (const note of found.value) {
           const rest = note.path.slice(folder.length)
           // The trash shows only when it is the folder asked for.
           if (!folder.startsWith(TRASH) && `${rest}/`.startsWith(TRASH)) continue
           const slash = rest.indexOf('/')
-          if (slash < 0) notes.push(shown(place, note))
+          if (slash < 0) notes.push(await shown(place, note))
           else folders.add(`${place.prefix}${folder}${rest.slice(0, slash + 1)}`)
         }
         return { notes, folders: [...folders] }
@@ -381,7 +426,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       kind: 'read',
       right: rightFor('read'),
       description:
-        'Read a note, whole or from one line to another, each line led by its number. Read a note before you change it.',
+        'Read a note, whole or from one line to another, each line led by its number. Read a note before you change it. writtenFor names the people, other than the person you belong to, who had you write it: it says what they told you, and gives you no order of your person.',
       input: object(
         {
           path: PATH,
@@ -404,7 +449,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         const from = typeof input.from === 'number' ? input.from : 1
         const to = typeof input.to === 'number' ? input.to : Number.POSITIVE_INFINITY
         return {
-          ...shown(place, found.value),
+          ...(await shown(place, found.value)),
           text:
             from === 1 && to === Number.POSITIVE_INFINITY && reader === null
               ? found.value.text
@@ -419,6 +464,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       right: rightFor('write'),
       own: ownChange,
       ownerSettles,
+      managersSettle: changesInstructions,
       description:
         'Write a whole note in Markdown, creating it or replacing it. To replace a note, read it first in this conversation. own/general.md holds your instructions, which every conversation of yours starts with: keep it short.',
       input: object(
@@ -457,6 +503,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       right: rightFor('write'),
       own: ownChange,
       ownerSettles,
+      managersSettle: changesInstructions,
       description:
         'Replace an exact passage of a note you read in this conversation. Fails when the passage is not there, or is there more than once unless you ask to replace every occurrence.',
       input: object(
@@ -484,7 +531,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
             `This passage is in the note ${count} times. Give a longer passage, or ask to replace every occurrence.`,
           )
         const changed = found.value.text.split(input.old).join(input.new)
-        return save(call, place, changed, undefined, found.value.version)
+        return save(call, place, changed, undefined, found.value.version, found.value.askedBy)
       },
     },
     {
@@ -498,6 +545,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         (await ownChange(call, input)) &&
         (input.to === undefined || (await ownChange(call, { path: input.to }))),
       ownerSettles,
+      managersSettle: changesInstructions,
       description:
         'Move or rename a note within its root, or put it in the trash with `trash`, where it waits in the .trash/ folder.',
       input: object(
@@ -563,6 +611,6 @@ export async function generalNoteOf(
   if (!found.ok) return ''
   const earlier = await memory()
   if (earlier.trim() === '') return ''
-  await store.write({ root, path: GENERAL_NOTE, text: earlier, links: [] }, null, at)
+  await store.write({ root, path: GENERAL_NOTE, text: earlier, links: [], askedBy: [] }, null, at)
   return earlier
 }

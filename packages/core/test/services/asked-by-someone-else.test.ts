@@ -166,6 +166,10 @@ async function cameOf(
  * waits for nobody, or names no agent.
  */
 const COMES: Readonly<Record<string, readonly string[]>> = {
+  // A reminder is not theirs alone to end, so it waits for whoever manages the agent.
+  'unseen waits, unseen done, refused done': ['cancel_agent_timer'],
+  // The same, for one that is cancelled already here, or is not.
+  'unseen waits, unseen refused, refused done': ['postpone_agent_timer', 'restore_agent_timer'],
   // What was given to it, and the notes it reads: the rest of the lists stays out.
   'done -, done -, done -': ['list_connectors', 'list_known_services', 'list_notes'],
   // Never an agent's own to do, or a change of permission, which only its owner is proposed.
@@ -390,7 +394,6 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
   // Its settings, for whoever manages it.
   'unseen refused, unseen done, refused done': [
     'arrange_conversation',
-    'cancel_agent_timer',
     'change_agent',
     'change_conversation',
     'put_away_agent',
@@ -407,11 +410,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
   // What erases for good is its owner's alone.
   'unseen refused, unseen refused, - refused': ['erase_from_shelf'],
   // Refused for what it names, which this scene does not hold.
-  'unseen refused, unseen refused, refused done': [
-    'postpone_agent_timer',
-    'restore_agent_timer',
-    'write_to_agent',
-  ],
+  'unseen refused, unseen refused, refused done': ['write_to_agent'],
   // What erases for good, or makes an agent, is its owner's alone.
   'unseen refused, unseen refused, refused refused': [
     'erase_conversation',
@@ -486,12 +485,8 @@ const HELD: Readonly<Record<string, readonly string[]>> = {
     'ask_user',
   ],
   'tells its owner': ['notify'],
-  'what it does later, for whoever asked, until their access ends': [
-    'set_timer',
-    'set_check',
-    'list_timers',
-    'cancel_timer',
-  ],
+  'what it does later, for whoever asked, until their access ends': ['set_timer', 'list_timers'],
+  "the same, and what ends another's waits for whoever manages it": ['set_check', 'cancel_timer'],
   "nothing: the questions of its owner's own": ['search_conversations', 'read_conversation'],
   'the services, classified above': ['find_wica_tools', 'use_wica_tool'],
   'the skills it was given': ['load_skill'],

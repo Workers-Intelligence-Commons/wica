@@ -39,3 +39,9 @@ export function answerState(items: readonly Item[], after: number): AnswerState 
   const answer = since.flatMap((item) => (item.kind === 'text' ? [item.text] : [])).join('\n\n')
   return { status: 'completed', answer }
 }
+
+/** The calls of a journal that wait for the permission of a person. */
+export const waitingCalls = (items: readonly Item[]) =>
+  replay(items).calls.filter(
+    (call) => call.permission === 'pending' && call.result !== 'final' && !call.outcome,
+  )

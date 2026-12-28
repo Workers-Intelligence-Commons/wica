@@ -11,6 +11,9 @@ import { databases } from './storage.ts'
 /** The names of columns that hold the identifier of something else. */
 const NAMES = /(_id|_by|^by|^owner|^reader|^person|^agent|^room|^key|^stream|^journal|^place|_of)$/u
 
+/** Several people may have asked, and one who is gone has no right left to lend. */
+const WHO_ASKED = 'who asked for it, as a JSON list'
+
 const WITHOUT_KEY: Readonly<Record<string, string>> = {
   'agent_embeddings.conversation_id': 'the name of a journal; room_id references its room',
   'agent_embeddings.item_id': 'an item inside the journal, which the harness stores as text',
@@ -27,15 +30,19 @@ const WITHOUT_KEY: Readonly<Record<string, string>> = {
   'conversations.stop_by': 'who asked for the stop, as JSON text',
   'files.place': 'a word: where the bytes are kept',
   'guest_counts.key': 'a fingerprint of where guests come from',
+  'machine_background_calls.asked_by': WHO_ASKED,
   'machine_background_calls.call_id': 'given by the model that called',
+  'machine_tasks.asked_by': WHO_ASKED,
   'machine_tasks.boot_id': 'given by the machine',
   'machine_tasks.task_id': 'given by the machine',
   'machines.boot_id': 'given by the machine',
   'model_installation.key': 'its own, the one row there is',
+  'notes.asked_by': WHO_ASKED,
   'people.deactivated_by': 'a word: what closed the account',
   'scim_users.external_id': 'given by the directory',
   'secrets.master_key_id': 'the master keys are in the environment',
   'seen_marks.journal': 'the name of a journal; room_id references its room',
+  'service_calls.asked_by': WHO_ASKED,
   'service_calls.call_id': 'given by the model that called',
   'service_calls.check_id': 'on Cloudflare the calls and the checks are in two databases',
   'shelf_things.by': 'who wrote last, a person, an agent or nobody any more, as text',
@@ -48,6 +55,12 @@ const WITHOUT_KEY: Readonly<Record<string, string>> = {
   'sync_entries.stream': 'the name of a stream, such as the index of a person',
   'sync_streams.stream': 'the name of a stream, such as the index of a person',
   'usernames.key': 'the username as it is compared, so that two that look alike are one',
+}
+
+/** Those that are text on one database only. */
+const TEXT_ONLY_ON = {
+  sqlite: { 'shelf_things.asked_by': WHO_ASKED },
+  postgres: {},
 }
 
 const columns = {
@@ -87,5 +100,7 @@ for (const [dialect, read] of Object.entries(columns))
     const without = (await read())
       .filter(({ name, keyed }) => !keyed && NAMES.test(name.slice(name.indexOf('.') + 1)))
       .map(({ name }) => name)
-    expect(without.toSorted()).toEqual(Object.keys(WITHOUT_KEY).toSorted())
+    expect(without.toSorted()).toEqual(
+      Object.keys({ ...WITHOUT_KEY, ...TEXT_ONLY_ON[dialect as keyof typeof columns] }).toSorted(),
+    )
   })

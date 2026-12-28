@@ -41,6 +41,7 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
             organizationId: notes.organizationId,
             path: notes.path,
             links: notes.links,
+            askedBy: notes.askedBy,
             version: notes.version,
             updatedAt: notes.updatedAt,
             size: sql<number>`length(${notes.text})`,
@@ -62,6 +63,7 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
     async write(note, expected, when) {
       const key = rootColumns(note.root)
       const links = JSON.stringify(note.links)
+      const askedBy = note.askedBy === null ? null : JSON.stringify(note.askedBy)
       try {
         const rows =
           expected === null
@@ -72,6 +74,7 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
                   path: note.path,
                   text: note.text,
                   links,
+                  askedBy,
                   version: 1,
                   updatedAt: when,
                 })
@@ -79,7 +82,7 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
                 .returning()
             : await db
                 .update(notes)
-                .set({ text: note.text, links, version: expected + 1, updatedAt: when })
+                .set({ text: note.text, links, askedBy, version: expected + 1, updatedAt: when })
                 .where(and(at(key, note.path), eq(notes.version, expected)))
                 .returning()
         const [written] = rows

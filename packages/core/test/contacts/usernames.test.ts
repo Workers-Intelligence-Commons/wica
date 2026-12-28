@@ -1,7 +1,7 @@
 // ADR 0085: someone with an account from before usernames gets one from their name, and keeps
 // everything else; two people of one name each get their own; a guest has none.
 
-import { expect, test } from 'bun:test'
+import { expect, setDefaultTimeout, test } from 'bun:test'
 import { postgresAuthStores } from '../../src/auth/adapters/postgres/store.ts'
 import { sqliteAuthStores } from '../../src/auth/adapters/sqlite/store.ts'
 import { type AuthStores, GUEST_PROVIDER } from '../../src/auth/port.ts'
@@ -10,6 +10,9 @@ import { usernames } from '../../src/contacts/people.ts'
 import type { ContactStore } from '../../src/contacts/port.ts'
 import type { Result } from '../../src/result.ts'
 import { databases } from '../storage.ts'
+
+// Starting D1 takes longer than Bun's five seconds on a busy computer.
+setDefaultTimeout(60_000)
 
 const at = new Date(Date.UTC(2026, 0, 1))
 

@@ -19,6 +19,7 @@ export type NoteRow = RootColumns & {
   readonly path: string
   readonly text: string
   readonly links: string
+  readonly askedBy: string | null
   readonly version: number
   readonly updatedAt: Date
 }
@@ -36,6 +37,7 @@ export const toNote = (row: NoteRow): Note => ({
   path: row.path,
   text: row.text,
   links: JSON.parse(row.links) as string[],
+  askedBy: row.askedBy === null ? null : (JSON.parse(row.askedBy) as string[]),
   version: row.version,
   updatedAt: row.updatedAt,
 })
@@ -44,6 +46,7 @@ export const toHead = (row: Omit<NoteRow, 'text'> & { readonly size: number }): 
   root: rootOf(row),
   path: row.path,
   links: JSON.parse(row.links) as string[],
+  askedBy: row.askedBy === null ? null : (JSON.parse(row.askedBy) as string[]),
   version: row.version,
   updatedAt: row.updatedAt,
   size: Number(row.size),

@@ -17,8 +17,10 @@ import {
   UPDATE_PAGE,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
-import { AGENT_TOOL_META } from '../services/port.ts'
+import { union } from '../authz/port.ts'
+import { AGENT_TOOL_META, type ManagersSettle } from '../services/port.ts'
 import {
+  type Agents,
   type AgentStore,
   type Check,
   type Conversation,
@@ -34,7 +36,7 @@ import { toldNotice } from './notices.ts'
 import type { Notifier } from './notifier.ts'
 import { turnStart } from './silence.ts'
 import type { Shelf } from '../shelf/port.ts'
-import { keptSince, ONE_ASKER, plan } from './timers.ts'
+import { askerOfLater, keptSince, plan } from './timers.ts'
 
 export const SEARCH_HISTORY = 'search_history'
 export const READ_HISTORY = 'read_history'
@@ -328,6 +330,33 @@ const num = (input: Input, key: string): number | undefined =>
   typeof input[key] === 'number' ? (input[key] as number) : undefined
 
 /**
+ * Whether the call of one of these tools ends a timer or a check that someone other than those who
+ * asked for the turn set, or had set: it then waits for whoever manages the agent (ADR 0082).
+ */
+export function toolsOfOthers(
+  agents: Pick<Agents, 'find' | 'timers' | 'checks'>,
+): Readonly<Record<string, ManagersSettle>> {
+  const ofOthers =
+    (field: string): ManagersSettle =>
+    async ({ principal, askedBy = [] }, input) => {
+      const id = input[field]
+      if (principal.kind !== 'agent' || typeof id !== 'string') return false
+      const conversation = await agents.find(principal.conversationId ?? principal.agentId)
+      if (!conversation.ok) return true
+      if (conversation.value === null) return false
+      const { owner, id: of } = conversation.value
+      const [timers, checks] = await Promise.all([
+        agents.timers(owner, of),
+        agents.checks(owner, of),
+      ])
+      if (!timers.ok || !checks.ok) return true
+      const named = [...timers.value, ...checks.value].find((it) => it.id === id)
+      return named !== undefined && askedBy.some((asker) => asker !== named.askedBy)
+    }
+  return { [CANCEL_TIMER]: ofOthers('id'), [SET_CHECK]: ofOthers('replaces') }
+}
+
+/**
  * Wica's tools for `agent`. `compact_conversation` answers `running`: Wica compacts once the
  * turn waits, and delivers the outcome.
  */
@@ -447,15 +476,15 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           new Date(request.at),
         )
         if ('error' in planned) return done(`The timer was not set: ${planned.error}.`, true)
-        const [askedBy = null, another] = agent.askedBy ?? []
-        if (another !== undefined) return done(`The timer was not set: ${ONE_ASKER}`, true)
+        const asker = askerOfLater(agent.askedBy)
+        if ('error' in asker) return done(`The timer was not set: ${asker.error}`, true)
         // The call identifier names the timer, so a call run twice sets one timer.
         const id = `timer-${request.callId}`
         const set = await deps.store.setTimer({
           id,
           agentId: agent.id,
           setBy: 'agent',
-          askedBy,
+          askedBy: asker.askedBy,
           note: str(input, 'note') ?? '',
           nextAt: planned.nextAt,
           everyMs: planned.everyMs,
@@ -574,6 +603,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           page,
           `agent:${seat?.agent ?? agent.id}`,
           input.data,
+          union(agent.askedBy ?? [], [agent.owner]),
         )
         if (kept?.ok === false)
           return done('The page could not take its new data: try again.', true)

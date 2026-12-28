@@ -2,6 +2,7 @@
 // each person's agents, here on a second SQLite database in place of their Durable Object.
 
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
+import { holding } from './holds.ts'
 import type { AuthMode } from '../../src/auth/routes.ts'
 import { cloudflareFront, personAgents } from '../../src/platform/cloudflare.ts'
 import { createInstanceSettings } from '../../src/platform/settings.ts'
@@ -23,6 +24,8 @@ type Script = Parameters<typeof scriptedModel>[0]
 export const settingsOn = (db: SqliteDatabase) =>
   createInstanceSettings({ store: sqlitePorts(db).settings, now: () => new Date() })
 
+const noneFails = () => undefined
+
 /** `mode` is how people come in, one person alone when absent; `before` writes what it starts with. */
 export async function cloudflareLikeWica(
   mode: AuthMode = ALONE,
@@ -41,6 +44,15 @@ export async function cloudflareLikeWica(
   /** The last alarm each object set. */
   const lastAlarm = new Map<string, Date | null>()
   const forwarded: string[] = []
+  /** How one request between two objects fails: `lost` on its way, or `unanswered` once it was done. */
+  let failing: (path: string) => 'lost' | 'unanswered' | undefined = noneFails
+  const between = async (otherId: string, request: Request) => {
+    const how = failing(new URL(request.url).pathname)
+    if (how === 'lost') throw new Error('the object did not answer')
+    const answer = await (await objectOf(otherId)).fetch(request)
+    if (how === 'unanswered') throw new Error('the object stopped before it answered')
+    return answer
+  }
   const objects = new Map<string, ReturnType<typeof personAgents>>()
   // Each person's and each guest's agents live in their own database, as in their own object.
   const objectOf = async (personId: string) => {
@@ -54,7 +66,7 @@ export async function cloudflareLikeWica(
       files: store,
       personId,
       auth: mode,
-      model: { id: 'scripted', port: scriptedModel(script) },
+      model: { id: 'scripted', port: holding(scriptedModel(script)) },
       now: () => new Date(Date.now() + ahead),
       scripts: scriptsHere(),
       masterKey: MASTER_KEY,
@@ -62,8 +74,11 @@ export async function cloudflareLikeWica(
       setAlarm: async (at) => {
         alarms.push(at)
         lastAlarm.set(personId, at)
+        // One whose moment came rings by itself, after what set it.
+        if (at !== null && at.getTime() <= Date.now() + ahead)
+          pending.push(Promise.resolve().then(async () => (await objectOf(personId)).alarm()))
       },
-      forward: async (otherId, request) => (await objectOf(otherId)).fetch(request),
+      forward: between,
     })
     objects.set(personId, made)
     return made
@@ -86,6 +101,8 @@ export async function cloudflareLikeWica(
     store,
     /** Moves the clock of the people's objects. */
     later: (ms: number) => void (ahead += ms),
+    /** Has the requests between two objects fail as `how` says, from now on. */
+    failing: (how: typeof failing) => void (failing = how),
     /** Rings the alarm of someone's object. */
     alarm: async (personId: string) => (await objectOf(personId)).alarm(),
     cookie,

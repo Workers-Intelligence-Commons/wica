@@ -69,16 +69,28 @@ export type ConversationRow = {
 /** The place of a row, with the Wicamarades of a channel, which are in their own table. */
 function placeOf(place: string | null, members: string | null): Place | null {
   if (place === null) return null
-  const kept = JSON.parse(place) as Place
+  const { away, ...kept } = JSON.parse(place) as Place & { readonly away?: Away }
   if (kept.kind !== 'channel') return kept
-  return { ...kept, members: members === null ? [] : (JSON.parse(members) as string[]) }
+  const here = members === null ? [] : (JSON.parse(members) as string[])
+  if (away === undefined) return { ...kept, members: here }
+  const there = (id: string) => away.ids.includes(id) || here.includes(id)
+  return { ...kept, members: away.order.filter(there) }
 }
 
-/** The place as its column keeps it. */
-function placeColumn(place: Place | null): string | null {
+/**
+ * The Wicamarades of a channel that another database keeps, which the table of those of this one
+ * cannot name (ADR 0082), with the order of all of them.
+ */
+type Away = {
+  readonly ids: readonly string[]
+  readonly order: readonly string[]
+}
+
+/** The place as its column keeps it; `away` are the Wicamarades of a channel kept elsewhere. */
+function placeColumn(place: Place | null, away: readonly string[]): string | null {
   if (place?.kind !== 'channel') return place === null ? null : JSON.stringify(place)
-  const { members: _members, ...kept } = place
-  return JSON.stringify(kept)
+  const { members: order, ...kept } = place
+  return JSON.stringify(away.length === 0 ? kept : { ...kept, away: { ids: away, order } })
 }
 
 /**
@@ -103,13 +115,15 @@ export const changedConversation = (before: Conversation, change: ConversationCh
   }) as Conversation
 
 /** The rows of the Wicamarades of a channel; none for any other conversation. */
-export const membersOf = (channelId: string, place: Place | null | undefined) =>
+export const membersOf = (
+  channelId: string,
+  place: Place | null | undefined,
+  away: readonly string[] = [],
+) =>
   place?.kind === 'channel'
-    ? place.members.map((agentId, position) => ({
-        channelId,
-        agentId,
-        position,
-      }))
+    ? place.members
+        .map((agentId, position) => ({ channelId, agentId, position }))
+        .filter(({ agentId }) => !away.includes(agentId))
     : []
 
 export const toConversation = ({
@@ -134,15 +148,12 @@ export const toConversation = ({
 const listOrNull = (list: readonly unknown[]) => (list.length === 0 ? null : JSON.stringify(list))
 
 /** The columns of a conversation's row that hold the conversation itself. */
-export const conversationColumns = ({
-  grants: _grants,
-  branches,
-  earlier,
-  place,
-  ...conversation
-}: Conversation): Omit<ConversationRow, 'members'> => ({
+export const conversationColumns = (
+  { grants: _grants, branches, earlier, place, ...conversation }: Conversation,
+  away: readonly string[] = [],
+): Omit<ConversationRow, 'members'> => ({
   ...conversation,
-  place: placeColumn(place),
+  place: placeColumn(place, away),
   branches: listOrNull(branches),
   earlier: listOrNull(earlier),
 })
@@ -177,8 +188,8 @@ export const EMPTIED = {
 } as const
 
 /** The columns a new conversation's row starts with, beyond the conversation itself. */
-export const newConversationRow = (conversation: Conversation) => ({
-  ...conversationColumns(conversation),
+export const newConversationRow = (conversation: Conversation, away: readonly string[] = []) => ({
+  ...conversationColumns(conversation, away),
   ...EMPTIED,
   memory: '',
   queueSeq: 0,
@@ -189,17 +200,14 @@ export const newConversationRow = (conversation: Conversation) => ({
 })
 
 /** The columns `change` sets; absent fields stay as they are. */
-export const changedColumns = ({
-  grants: _grants,
-  branches,
-  earlier,
-  place,
-  ...change
-}: ConversationChange): Partial<Omit<ConversationRow, 'members'>> =>
+export const changedColumns = (
+  { grants: _grants, branches, earlier, place, ...change }: ConversationChange,
+  away: readonly string[] = [],
+): Partial<Omit<ConversationRow, 'members'>> =>
   Object.fromEntries(
     Object.entries({
       ...change,
-      ...(place === undefined ? {} : { place: placeColumn(place) }),
+      ...(place === undefined ? {} : { place: placeColumn(place, away) }),
       ...(branches === undefined ? {} : { branches: listOrNull(branches) }),
       ...(earlier === undefined ? {} : { earlier: listOrNull(earlier) }),
     }).filter(([, v]) => v !== undefined),

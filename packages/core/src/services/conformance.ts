@@ -15,6 +15,7 @@ const call = (callId: string, changes: Partial<CallRecord> = {}): CallRecord => 
   callId,
   person: 'ada',
   rights: null,
+  askedBy: ['bob'],
   service: 'connect_service',
   input: { service: 'notion', labels: ['home', null] },
   status: 'waiting',

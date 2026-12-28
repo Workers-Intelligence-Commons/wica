@@ -49,6 +49,8 @@ const insert = (table: string, row: Row, mark: (i: number) => string) =>
 const FIRST = [
   'people',
   'organizations',
+  'rooms',
+  'conversations',
   'oauth_clients',
   'directory_groups',
   'connectors',
@@ -58,18 +60,21 @@ const FIRST = [
 const place = (table: string) => (FIRST.includes(table) ? FIRST.indexOf(table) : FIRST.length)
 const ordered = (rows: Rows) => Object.entries(rows).toSorted(([a], [b]) => place(a) - place(b))
 
-/** Each opens a database of that code with `rows`, then runs every migration that came after. */
+/**
+ * Each opens a database of that code, or of the one whose last migration is `last`, with `rows`,
+ * then runs every migration that came after.
+ */
 export const upgraded: Readonly<
-  Record<'sqlite' | 'd1' | 'postgres', (rows?: Rows) => Promise<Upgraded>>
+  Record<'sqlite' | 'd1' | 'postgres', (rows?: Rows, last?: number) => Promise<Upgraded>>
 > = {
-  async sqlite(rows = OLDER) {
+  async sqlite(rows = OLDER, last = LAST) {
     const client = new Database(':memory:')
-    for (const statement of statements('sqlite', 0, LAST)) client.run(statement)
+    for (const statement of statements('sqlite', 0, last)) client.run(statement)
     for (const [table, held] of ordered(rows))
       for (const row of held)
         client.query(insert(table, row, () => '?')).run(...(Object.values(row) as never[]))
     client.run('BEGIN')
-    for (const statement of statements('sqlite', LAST + 1, Infinity)) client.run(statement)
+    for (const statement of statements('sqlite', last + 1, Infinity)) client.run(statement)
     client.run('COMMIT')
     client.run('PRAGMA foreign_keys = ON')
     return {
@@ -78,7 +83,7 @@ export const upgraded: Readonly<
       close: async () => client.close(),
     }
   },
-  async d1(rows = OLDER) {
+  async d1(rows = OLDER, last = LAST) {
     const id = crypto.randomUUID()
     const miniflare = startMiniflare({
       workers: [
@@ -101,23 +106,23 @@ export const upgraded: Readonly<
       ],
     })
     const d1 = (await miniflare.getD1Database('DB')) as unknown as Parameters<typeof drizzleD1>[0]
-    await d1.batch(statements('sqlite', 0, LAST).map((statement) => d1.prepare(statement)))
+    await d1.batch(statements('sqlite', 0, last).map((statement) => d1.prepare(statement)))
     for (const [table, held] of ordered(rows))
       if (held.length > 0)
         await d1.batch(
           held.map((row) => d1.prepare(insert(table, row, () => '?')).bind(...Object.values(row))),
         )
     // As Wrangler and Drizzle do, one migration is one batch.
-    await d1.batch(statements('sqlite', LAST + 1, Infinity).map((it) => d1.prepare(it)))
+    await d1.batch(statements('sqlite', last + 1, Infinity).map((it) => d1.prepare(it)))
     return {
       db: drizzleD1(d1),
       query: async (sql) => (await d1.prepare(sql).all<Row>()).results,
       close: () => miniflare.dispose(),
     }
   },
-  async postgres(rows = OLDER) {
+  async postgres(rows = OLDER, last = LAST) {
     const client = new PGlite()
-    for (const statement of statements('postgres', 0, LAST)) await client.exec(statement)
+    for (const statement of statements('postgres', 0, last)) await client.exec(statement)
     const types = await client.query<{
       table_name: string
       column_name: string
@@ -148,7 +153,7 @@ export const upgraded: Readonly<
         )
       }
     await client.exec('BEGIN')
-    for (const statement of statements('postgres', LAST + 1, Infinity)) await client.exec(statement)
+    for (const statement of statements('postgres', last + 1, Infinity)) await client.exec(statement)
     await client.exec('COMMIT')
     return {
       db: drizzlePglite(client),

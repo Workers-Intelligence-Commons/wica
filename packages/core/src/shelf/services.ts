@@ -14,7 +14,7 @@ import { changesBetween } from '@workers-intelligence-commons/wica-client/merge'
 import { readPlace } from '@workers-intelligence-commons/wica-client/passage'
 import { seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { type Conversation, journalsOf } from '../agents/port.ts'
-import { type Action, askersFor, type Authorization } from '../authz/port.ts'
+import { type Action, askersIn, type Authorization, union, UNKNOWN_ASKER } from '../authz/port.ts'
 import type { Files, StoredFile } from '../files/port.ts'
 import {
   flag,
@@ -65,9 +65,17 @@ export type ShelfServicesOptions = {
     page: { readonly callId: string; readonly name: string },
     text: string,
     key: string,
-    /** Who acted in it, when it was not the room's owner. */
+    /** Who acted in it. */
     by: readonly string[],
+    /** Whose words it holds; `undefined` when the call that showed it says so. */
+    from: readonly string[] | undefined,
   ) => Promise<boolean>
+  /** Whose words the page a call showed holds, among the items of its journal. */
+  readonly askedForPage: (
+    items: readonly Item[],
+    owner: string,
+    callId: string,
+  ) => readonly string[] | null
   /** Whether a Wicamarade may read what is said in the conversation. */
   readonly readableBy: (agentId: string, conversation: Conversation) => boolean
   /** The files that items of a journal name. */
@@ -197,6 +205,9 @@ const placeOf = ({ principal }: ServiceCall) =>
 
 const writer = ({ principal }: ServiceCall): Writer =>
   principal.kind === 'agent' ? `agent:${principal.agentId}` : `person:${principal.personId}`
+
+/** Everyone whose words the call carries, whoever the shelf belongs to. */
+const wordsIn = ({ principal }: ServiceCall) => union(askersIn(principal), [principal.personId])
 
 /** Whether the shelf of the conversation is the Wicamarade's own: its room's, or its channel's. */
 const isOwn = (agentId: string, { id, place }: Conversation) =>
@@ -652,7 +663,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
         const found = await thingOf(call, input.thing, talk)
         if (found instanceof Refusal) return found
         if (idOf(input.name).trim() === '') return new Refusal('InvalidRequest', 'Give it a name.')
-        return settled(shelf.rename(found.thing.id, idOf(input.name)))
+        return settled(shelf.rename(found.thing.id, idOf(input.name), wordsIn(call)))
       },
     },
     {
@@ -688,6 +699,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
             by: `agent:${shownIn.place?.kind === 'seat' ? shownIn.place.agent : shownIn.id}`,
             name: idOf(input.name) || titleOf(page.html) || 'Page',
             call: callId,
+            askedBy: options.askedForPage(items, shownIn.owner, callId) ?? [UNKNOWN_ASKER],
             ...page,
           })
           return kept.ok ? listed(call, kept.value) : refusalOf(kept.failure)
@@ -729,6 +741,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
         const changed = await shelf.changePage(found.thing.id, found.thing.by, {
           ...(html === undefined ? {} : { html }),
           ...(data === undefined ? {} : { data }),
+          askedBy: wordsIn(call),
         })
         return changed.ok ? listed(call, changed.value) : refusalOf(changed.failure)
       },
@@ -882,7 +895,10 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
           { callId: (thing.source ?? '').replace(/^call:/u, ''), name: thing.name },
           body,
           key,
-          askersFor(call.principal, room.owner),
+          wordsIn(call),
+          // One kept before Wica wrote it down is as its call showed it, unless it changed since.
+          thing.askedBy ??
+            (thing.updatedAt.getTime() === thing.createdAt.getTime() ? undefined : [UNKNOWN_ASKER]),
         )
         return sent ? null : unavailable()
       },

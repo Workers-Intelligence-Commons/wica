@@ -1,5 +1,6 @@
 // The channels that carry notifications to people, the same on every platform.
 
+import { platformFetch } from './fetch.ts'
 import { emailChannel } from '../agents/adapters/email/channel.ts'
 import { ntfyChannel } from '../agents/adapters/ntfy/channel.ts'
 import { webPushChannel } from '../agents/adapters/web-push/channel.ts'
@@ -27,7 +28,7 @@ export function notificationChannels(options: {
   readonly address?: string | undefined
   readonly outward?: typeof fetch
 }): NotificationChannel[] {
-  const { now, email, secrets, address, outward = fetch } = options
+  const { now, email, secrets, address, outward = platformFetch } = options
   return [
     ntfyChannel({ fetch: outward }),
     ...(email ? [emailChannel({ sender: email })] : []),

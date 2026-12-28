@@ -1,6 +1,7 @@
 // The way in that the variables of a server choose (ADR 0081), for the composition roots. Only the
 // adapter chosen is loaded.
 
+import { platformFetch } from './fetch.ts'
 import { wicaBlind } from '../auth/blind.ts'
 import { fail, ok } from '../result.ts'
 import type { AuthStores, ScimSetting, SignIn, SsoNotes } from '../auth/port.ts'
@@ -64,7 +65,7 @@ export async function chosenSignIn(
       now,
       wicaUrl,
       interfaceAddress,
-      fetch,
+      fetch: platformFetch,
       directory,
       administrators: () => options.orgs.instanceAdmins(),
       notes: ssoNotes(options.settings),

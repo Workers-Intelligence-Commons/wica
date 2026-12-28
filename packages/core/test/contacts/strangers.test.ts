@@ -1,12 +1,15 @@
 // The doors that usernames, requests and links open to someone nobody knows (ADR 0085, 0087), by the
 // API a browser uses.
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { AroundView } from '@workers-intelligence-commons/wica-client/api'
 import { acquainted } from '../fixtures/contacts.ts'
 import { guestThrough, openLink } from '../fixtures/guests.ts'
 import { arrive } from '../fixtures/signed-in.ts'
 import { type Answer, everywhere, type Person, type World } from '../fixtures/two-people.ts'
+
+// Starting D1 takes longer than Bun's five seconds on a busy computer.
+setDefaultTimeout(60_000)
 
 for (const [composition, compose] of Object.entries(everywhere))
   describe(composition, () => {

@@ -51,6 +51,32 @@ export type UnknownConversation = {
 export type AgentKind = 'agent' | 'channel' | 'seat'
 
 /**
+ * What a channel has still to hand to its agents: a message of its journal, or its welcome to one
+ * that joins. It is kept before it goes and until every place took it, so a stop loses none.
+ */
+export type Handing =
+  | {
+      readonly kind: 'message'
+      readonly id: string
+      readonly wake: readonly string[]
+      readonly told: readonly string[]
+      /** The limit held it, and it wakes anew. */
+      readonly again?: boolean
+      /** Where each agent's journal is rewritten first. */
+      readonly rewrites?: Readonly<Record<string, SeatRewrite>>
+    }
+  | {
+      readonly kind: 'welcome'
+      /** The agent that joins. */
+      readonly id: string
+      /** How much the channel held then. */
+      readonly at: number
+    }
+
+/** Where a seat's journal is rewritten: before which of its items, and from how many rewrites. */
+export type SeatRewrite = { readonly before: string; readonly from: number }
+
+/**
  * Where a channel or a seat stands (ADR 0057). A conversation between two agents is a channel of
  * two, `between`, whose first agent began it. `house` is the conversation without agent
  * in which Wica's house crab sets Wica up with its person, one per person (`house.ts`). `newcomer`
@@ -72,6 +98,8 @@ export type Place =
        * then, so that showing a branch of the channel shows the agents' own (ADR 0033, 0061).
        */
       readonly seatBranches?: Readonly<Record<string, Readonly<Record<string, number>>>>
+      /** What is still to hand to agents, where some are kept in another place (ADR 0082). */
+      readonly handing?: readonly Handing[]
     }
   | {
       readonly kind: 'seat'
@@ -79,6 +107,8 @@ export type Place =
       readonly channel: string
       /** The agent whose journal of the channel it is. */
       readonly agent: string
+      /** Since when it may owe the channel a reply, where some are kept in another place. */
+      readonly owes?: string
     }
   | { readonly kind: 'house' }
   | {
@@ -1309,6 +1339,16 @@ export interface Agents {
   /** The agents of the channel whose request there waits for a person. */
   waitingIn(channel: Conversation): Promise<readonly string[]>
   /**
+   * Has the sentence of `writer` answer what the seat `conversationId`, which another place keeps,
+   * asks (ADR 0063, 0082).
+   */
+  answerAway(conversationId: string, writer: string): Promise<Result<void, AgentFailure>>
+  /**
+   * The conversation as `find` gives it, also for one that another place keeps (ADR 0082), whose journals and settings are only
+   * there: for writing to its agent.
+   */
+  look(conversationId: string): Promise<Result<Conversation | null, AgentFailure>>
+  /**
    * Gives the conversation a new title, which is its agent's name when it has one; fails with
    * `NameTaken` when another agent of the person has that name (ADR 0034).
    */
@@ -1456,7 +1496,7 @@ export interface Agents {
     conversationId: string,
     parts: readonly Part[],
     writer: string,
-  ): Promise<Result<Conversation[], AgentFailure>>
+  ): Promise<Result<readonly string[], AgentFailure>>
   /**
    * What a call that waits for the person's permission would send, whole, so that they can judge
    * it, and the tool it calls as the journal names it; `null` when the call does not wait for it.
@@ -1469,13 +1509,19 @@ export interface Agents {
   /**
    * What a YOLO of the person would be on to let the next call like one that waits for their
    * permission pass without asking anyone. `null` when none of theirs would, such as when the
-   * instance asks, or when the call does not wait for their permission.
+   * instance asks, or when the call does not wait for their permission. `askedBy`: those, besides
+   * the owner, who asked for the call.
    */
   lastingPermission(
     personId: string,
     conversationId: string,
     callId: string,
-  ): Promise<Result<PermissionTarget | null, AgentFailure>>
+  ): Promise<
+    Result<
+      { readonly on: PermissionTarget | null; readonly askedBy: readonly string[] },
+      AgentFailure
+    >
+  >
   /**
    * The person's decision on a call that waits for their permission. `inWords`: the decision is
    * a sentence the person sent instead of pressing a button, which the journal records as such,
@@ -1507,6 +1553,11 @@ export interface Agents {
     answer: unknown,
     from?: Sender,
   ): Promise<Result<void, AgentFailure>>
+  /**
+   * Whether each of those who ask for something may still talk to the conversation (ADR 0082); one
+   * that is gone, or is kept elsewhere, answers for nobody.
+   */
+  mayAsk(conversationId: string, askers: readonly string[]): Promise<Result<boolean, AgentFailure>>
   /**
    * Who may talk in the conversation changed: work under way for someone who may not any more stops
    * at once here, and within seconds in another process (ADR 0082).
@@ -1608,15 +1659,19 @@ export interface Agents {
   /**
    * A message of a page the agent showed with the call `callId`, sent as the person acted in it
    * (ADR 0059); `key` names it, so a message sent again reaches the agent once. `kept` is the name
-   * the page has on the shelf, for one kept there (ADR 0073), and `by` who acted in it, when it was
-   * not the owner.
+   * the page has on the shelf, for one kept there (ADR 0073), `by` who acted in it, when it was not
+   * the owner, and `from` whose words the page holds, when the journal is not what says it.
    */
   pageMessage(
     agentId: string,
     callId: string,
     text: string,
     key: string,
-    about?: { readonly kept?: string | undefined; readonly by?: readonly string[] },
+    about?: {
+      readonly kept?: string | undefined
+      readonly by?: readonly string[]
+      readonly from?: readonly string[]
+    },
   ): Promise<Result<void, AgentFailure>>
   /** The end of a background call the agent made, such as one on a machine. */
   backgroundOutcome(

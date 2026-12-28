@@ -198,7 +198,7 @@ for (const background of [false, true])
     await soon(() => stopped, 'the command stops')
     await soon(async () => {
       const { body } = await t.as('bob', 'GET', `/api/conversations/${agent}/messages`)
-      return JSON.stringify(body).includes('taken away while the call ran')
+      return JSON.stringify(body).includes('may no longer use this machine')
     }, 'the Wicamarade learns why')
   })
 

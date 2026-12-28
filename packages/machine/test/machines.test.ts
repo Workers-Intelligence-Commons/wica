@@ -249,6 +249,7 @@ describe('tools', () => {
         input,
         mode: { kind: 'awaited' },
         conversationId: 'c1',
+        askedBy: [],
       })
     const refusal = async (tool: string, input: Record<string, unknown>) => {
       const result = await call(tool, input)
@@ -266,6 +267,7 @@ describe('tools', () => {
       input: { path: 'x' },
       mode: { kind: 'awaited' },
       conversationId: 'c2',
+      askedBy: [],
     })
     expect(other.ok ? 'ran' : other.failure._tag).toBe('UnknownMachine')
   })
@@ -283,6 +285,7 @@ describe('processes', () => {
         input,
         mode: { kind: 'awaited' },
         conversationId: 'c1',
+        askedBy: [],
       })
       if (!result.ok) throw new Error(result.failure._tag)
       return JSON.parse(textOf(result.value)) as Record<string, unknown>
@@ -315,6 +318,7 @@ describe('processes', () => {
       input: { task_id: taskId },
       mode: { kind: 'awaited' },
       conversationId: 'c1',
+      askedBy: [],
     })
     expect(stale.ok ? failureOf(stale.value) : stale.failure._tag).toBe('NotFound')
   })
@@ -332,6 +336,7 @@ describe('offline machines', () => {
         input: { command: 'echo back' },
         mode,
         conversationId: 'c1',
+        askedBy: [],
       })
     const started = Date.now()
     const awaited = await call({ kind: 'awaited' })
@@ -452,6 +457,7 @@ describe('Local servers', () => {
         input,
         mode: { kind: 'awaited' },
         conversationId: 'c1',
+        askedBy: [],
       })
       if (!result.ok) throw new Error(result.failure._tag)
       return result.value

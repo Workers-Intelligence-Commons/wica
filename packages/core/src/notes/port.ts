@@ -22,6 +22,11 @@ export type Note = {
   readonly text: string
   /** What the note is linked to, such as `conversation:<id>`: a hint, never a right. */
   readonly links: readonly string[]
+  /**
+   * The people other than the owner of its agent whose words the text comes from, because they wrote
+   * it or had the agent write it; `null` for a note from before Wica kept it (ADR 0082).
+   */
+  readonly askedBy: readonly string[] | null
   /** 1 when written first, one more at each change. */
   readonly version: number
   readonly updatedAt: Date
@@ -51,7 +56,7 @@ export interface NoteStore {
    * otherwise.
    */
   write(
-    note: Pick<Note, 'root' | 'path' | 'text' | 'links'>,
+    note: Pick<Note, 'root' | 'path' | 'text' | 'links' | 'askedBy'>,
     expected: number | null,
     at: Date,
   ): Promise<Result<Note, StorageUnavailable | Stale>>

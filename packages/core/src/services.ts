@@ -10,7 +10,7 @@ import { accountServices } from './account/services.ts'
 import { grantable } from './agents/grantable.ts'
 import { filesIn } from './agents/files.ts'
 import { reachAgentOf, readableBy, reachOf } from './agents/reach.ts'
-import { AGENT_TOOLS, PAGE_MAX } from './agents/tools.ts'
+import { AGENT_TOOLS, PAGE_MAX, toolsOfOthers } from './agents/tools.ts'
 import { agentServices } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
 import { shownBytes } from './files/shown.ts'
@@ -23,7 +23,7 @@ import { permissionServices } from './permissions/services.ts'
 import { consentServices } from './consent/services.ts'
 import { modelServices } from './models/services.ts'
 import { createQuotas } from './quotas/quotas.ts'
-import { askedForCall } from './agents/asked.ts'
+import { asAsked, askedForPage } from './agents/asked.ts'
 import {
   type Check,
   type Conversation,
@@ -32,12 +32,13 @@ import {
 } from './agents/port.ts'
 import {
   asAgent,
+  askersIn,
   asPerson,
   endWhatNoLongerHolds,
   LINKED_KINDS,
   type Principal,
   rightsOf,
-  union,
+  UNKNOWN_ASKER,
 } from './authz/port.ts'
 import { conversationView } from './agents/views.ts'
 import { aroundServices } from './around/services.ts'
@@ -151,13 +152,7 @@ export const asIn = async (
   journal: JournalReader,
   agent: Conversation,
   callId: string,
-): Promise<Conversation> => ({
-  ...agent,
-  askedBy: union(
-    agent.askedBy ?? [],
-    askedForCall(await journal.read(currentJournal(agent)), agent.owner, callId),
-  ),
-})
+): Promise<Conversation> => asAsked(agent, await journal.read(currentJournal(agent)), callId)
 
 /** A conversation's agent as it calls a service, with the trust of what woke it. */
 export const callerOfAgent = (
@@ -451,7 +446,10 @@ export function wicaServices(options: WicaOptions): Services {
     if (named.kind === 'agent') {
       const found = await agents?.agents.find(named.agentId)
       if (!agents || !found?.ok || found.value?.owner !== person) return null
-      const agent = await asIn(journalIn(agents), found.value, callId)
+      const agent =
+        record.askedBy === null
+          ? await asIn(journalIn(agents), found.value, callId)
+          : { ...found.value, askedBy: record.askedBy }
       return callerOfAgent(agent, callId, async () => 'known')
     }
     if (named.kind === 'check') {
@@ -534,6 +532,17 @@ export function wicaServices(options: WicaOptions): Services {
     now,
   }
   const sharingServices = accessServices(sharingOptions)
+  const personName = async (personId: string) => {
+    const found = await ports.auth.people.get(personId)
+    return (found.ok && found.value?.name) || null
+  }
+  /** Those who asked an agent for something, as whoever answers for it reads them. */
+  const askerNames = (askers: readonly string[]) =>
+    Promise.all(
+      askers.map(
+        async (id) => (id === UNKNOWN_ASKER ? null : await personName(id)) ?? 'someone else',
+      ),
+    )
 
   const all: Service[] = [
     ...adminServices({
@@ -633,6 +642,7 @@ export function wicaServices(options: WicaOptions): Services {
           const found = await agents.agents.list(personId)
           return found.ok ? found.value.filter((a) => a.agent !== null && a.deletedAt === null) : []
         },
+        nameOf: personName,
         journalOf: currentJournal,
       }),
       ...connectorServices({
@@ -725,11 +735,12 @@ export function wicaServices(options: WicaOptions): Services {
           return (await rights.deny(call.principal, action, resource)) ?? found.value
         },
         itemsOf: itemsIn(agents),
-        async message(conversationId, { callId, name }, text, key, by) {
-          const about = { kept: name, by }
+        async message(conversationId, { callId, name }, text, key, by, from) {
+          const about = { kept: name, by, ...(from === undefined ? {} : { from }) }
           const sent = await agents.agents.pageMessage(conversationId, callId, text, key, about)
           return sent.ok
         },
+        askedForPage,
         readableBy,
         filesIn,
         pageMax: PAGE_MAX,
@@ -782,6 +793,7 @@ export function wicaServices(options: WicaOptions): Services {
           if (!found.ok) return new Refusal('StorageUnavailable')
           return found.value?.name || 'Someone'
         },
+        askerNames,
         programName: (person, program) => programName(person, programNamed(program)),
         async decided(principal, conversationId, callId, decision, origin) {
           const key = { caller: callerText({ kind: 'agent', agentId: conversationId }), callId }
@@ -853,6 +865,10 @@ export function wicaServices(options: WicaOptions): Services {
             ? null
             : { conversation: named.agentId, agent: agent.value.title, note: check.note }
         },
+        async askedBy(call) {
+          const caller = await callerOf(call)
+          return caller === null ? [] : askerNames(askersIn(caller.principal))
+        },
         knownTo: known,
       }),
     )
@@ -873,6 +889,19 @@ export function wicaServices(options: WicaOptions): Services {
       )
       return may.ok && may.value
     },
+    async manage(agentId, askers) {
+      const found = await agents?.agents.find(agentId)
+      if (!found?.ok || found.value === null) return false
+      const resource = conversationResource(found.value)
+      for (const person of askers) {
+        const may =
+          person !== UNKNOWN_ASKER &&
+          (await rights.may(asPerson(person), 'conversation.manage', resource))
+        if (may !== true) return false
+      }
+      return true
+    },
+    ...(agents ? { ofTools: toolsOfOthers(agents.agents) } : {}),
     async placementOf(kind, id) {
       if (kind !== 'machine') {
         const found = await (kind === 'skill' ? ports.skills : ports.connectors).get(id)

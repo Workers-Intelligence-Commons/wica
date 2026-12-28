@@ -20,6 +20,8 @@ export const notes = pgTable(
     text: text('text').notNull(),
     /** A JSON list of what the note is linked to. */
     links: text('links').notNull(),
+    /** A JSON list of the people, other than its owner, the text comes from (ADR 0082). */
+    askedBy: text('asked_by'),
     version: integer('version').notNull(),
     updatedAt: at('updated_at').notNull(),
   },

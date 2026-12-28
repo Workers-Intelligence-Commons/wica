@@ -56,7 +56,11 @@ When someone uses an agent that is not theirs, a person agrees to the calls that
 
 ### "Always allow" gives yolo to exactly what was asked
 
-A person who answers a request with "Always allow" sets yolo for all their agents, on that action of that service or that machine, and nothing around it.
+A person who answers a request with "Always allow" sets yolo for all their agents, on that action of that service or that machine, and nothing around it. It is not offered when someone else asked for the call: the person agrees to that one call, because a lasting answer would go to whoever asks next.
+
+### A change that is not understood whole is refused
+
+Wica refuses a change of an answer or of an access that holds something it does not know, and changes nothing. Otherwise a misspelled word would leave a permission wider than the person believes.
 
 ## Consequences
 

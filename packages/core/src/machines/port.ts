@@ -78,6 +78,11 @@ export type MachineTask = {
   readonly machineId: string
   readonly taskId: string
   readonly conversationId: string
+  /**
+   * The people other than the agent's owner who asked for it (ADR 0082); `null` for one that does
+   * not say it, from before Wica kept it.
+   */
+  readonly askedBy: readonly string[] | null
   readonly bootId: string
   readonly createdAt: Date
 }
@@ -91,6 +96,8 @@ export type BackgroundCall = {
   readonly conversationId: string
   /** The harness's call identifier, unique within the conversation. */
   readonly callId: string
+  /** The people other than the agent's owner who asked for it, as for `MachineTask`. */
+  readonly askedBy: readonly string[] | null
   /** The person whose machines the call reaches. */
   readonly owner: string
   /** The Machines MCP tool, such as `run_command`. */
@@ -190,6 +197,10 @@ export interface MachineStore {
   recordTask(task: MachineTask): Promise<Result<void, StorageUnavailable>>
   /** The tasks of the machine's current start. */
   tasks(machineId: string): Promise<Result<MachineTask[], StorageUnavailable>>
+  /** The tasks of the current start of every machine. */
+  startedTasks(): Promise<Result<MachineTask[], StorageUnavailable>>
+  /** Forgets a task its machine stopped; forgetting one not kept succeeds. */
+  removeTask(machineId: string, taskId: string): Promise<Result<void, StorageUnavailable>>
 
   /** Records an MCP server a person registered at an address, which Wica reaches as a machine. */
   putEndpoint(endpoint: MachineEndpoint): Promise<Result<void, StorageUnavailable>>
@@ -280,6 +291,8 @@ export type MachineCall = {
   readonly mode: CallMode
   /** The conversation the call is made for; a process it starts belongs to it. */
   readonly conversationId: string
+  /** The people other than the agent's owner who asked for it, whom that process is for too. */
+  readonly askedBy: readonly string[]
   readonly signal?: AbortSignal
   /**
    * Runs once the machine is connected, just before the call goes to it. `refused`: the call fails

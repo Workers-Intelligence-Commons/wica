@@ -1,6 +1,7 @@
 // When timers fire. Pure: the time comes in with each call.
 
 import { type PostponeTimerBody, regularAfter } from '@workers-intelligence-commons/wica-client/api'
+import { UNKNOWN_ASKER } from '../authz/port.ts'
 import type { AgentFailure, Timer } from './port.ts'
 
 /** The shortest period of a repeating timer, so an agent cannot wake itself in a tight loop. */
@@ -36,9 +37,26 @@ export function firing(
   }
 }
 
-/** What sets a timer or a check is asked by one person, with whose access it ends (ADR 0082). */
-export const ONE_ASKER =
-  'several people asked for this turn, and what goes on later is asked by one of them. Whoever wants it asks you for it in a message of their own.'
+/**
+ * The one person, besides the agent's owner, for whom a timer or a check that these people ask for
+ * goes on later, and with whose access it ends (ADR 0082); `null` for the owner's own.
+ */
+export function askerOfLater(
+  askers: readonly string[] = [],
+): { readonly askedBy: string | null } | { readonly error: string } {
+  const [askedBy = null, another] = askers
+  if (another !== undefined)
+    return {
+      error:
+        'several people asked for this turn, and what goes on later is asked by one of them. Whoever wants it asks you for it in a message of their own.',
+    }
+  if (askedBy === UNKNOWN_ASKER)
+    return {
+      error:
+        'nothing says who asked for it. Whoever wants it asks you for it in a message of their own.',
+    }
+  return { askedBy }
+}
 
 export type TimerRequest = {
   /** An ISO 8601 date. */

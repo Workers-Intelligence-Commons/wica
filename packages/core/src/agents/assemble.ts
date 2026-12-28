@@ -47,6 +47,7 @@ import {
 import { HOUSE_INSTRUCTIONS } from './house.ts'
 import type { CheckCall, Checks, KeptCalls } from './checks.ts'
 import { NEWCOMER_INSTRUCTIONS } from './newcomer.ts'
+import { asAsked } from './asked.ts'
 import { agentTools } from './tools.ts'
 import type { Shelf } from '../shelf/port.ts'
 import { wicamaradeInstructions } from './wicamarade.ts'
@@ -55,6 +56,12 @@ import { wicamaradeInstructions } from './wicamarade.ts'
 export type UsedModel =
   | { readonly model: string; readonly reasoning: ReasoningLevel | null }
   | { readonly unavailable: string }
+
+/** The tools of an agent from outside its conversation, with who asked for each of its calls. */
+export type ToolSources = (
+  agent: Conversation,
+  askersOf: (callId: string) => Promise<readonly string[]>,
+) => readonly ToolsPort[]
 
 export type AssembleDeps = {
   readonly store: AgentStore
@@ -72,7 +79,7 @@ export type AssembleDeps = {
    */
   readonly chosen?: (agent: Conversation) => Promise<UsedModel>
   /** The other tools of an agent, such as the Machines MCP and the person's Connectors. */
-  readonly toolSources: (agent: Conversation) => readonly ToolsPort[]
+  readonly toolSources: ToolSources
   /**
    * The skills an agent may use, read before each step: their list joins the instructions when
    * the conversation opens, and their tools join the agent's. Absent, agents have no skills.
@@ -230,6 +237,8 @@ export async function lastingPermission(
   request: PermissionRequest,
 ): Promise<PermissionTarget | null> {
   if (isOwnTool(request)) return deps.services ? deps.services.lasting(agent, request) : null
+  // What someone else asked for is agreed to one call at a time (ADR 0082).
+  if ((agent.askedBy ?? []).length > 0) return null
   const { owner: personId } = agent
   const on = await deps.permissions.targetOf(personId, request)
   if (!on.ok) return null
@@ -256,13 +265,14 @@ function permissionsOf(
       Effect.flatMap(
         Effect.promise(async () => {
           const items = await read(request.conversationId)
-          return isNewcomer(agent)
+          const pass = isNewcomer(agent)
             ? (agreedInWords(items, request) ?? false)
             : passes(items, request)
+          return { pass, asked: asAsked(agent, items, request.callId) }
         }),
-        (pass) =>
+        ({ pass, asked }) =>
           isOwnTool(request) && services
-            ? Effect.promise(() => services.check(agent, request, pass))
+            ? Effect.promise(() => services.check(asked, request, pass))
             : Effect.map(answered.check(request), (answer) =>
                 pass !== false && answer.answer === 'pending'
                   ? ({ answer: 'allow', decidedBy: 'person' } as const)
@@ -343,8 +353,9 @@ export function assemble(deps: AssembleDeps): {
     const trust = async (): Promise<Check['trust']> =>
       check?.trust ??
       (replay(await readJournal(agent.id)).trust === 'untrusted' ? 'untrusted' : 'known')
-    const own = toolsFromPromise(
-      agentTools(agent, {
+    /** The agent's own tools, for those who asked for one call, which may not be the turn's. */
+    const ownFor = (asked: Conversation) =>
+      agentTools(asked, {
         store: deps.store,
         readJournal,
         ...(deps.journals ? { readJournalAt: (id: string) => deps.journals!.read(id) } : {}),
@@ -354,13 +365,22 @@ export function assemble(deps: AssembleDeps): {
         ...(checks
           ? {
               checks: {
-                ...checks.forAgent(agent, trust, check !== undefined),
+                ...checks.forAgent(asked, trust, check !== undefined),
                 cancel: (id: string) => checks.cancel(agent.id, id),
               },
             }
           : {}),
-      }),
-    )
+      })
+    const own = toolsFromPromise({
+      ...ownFor(agent),
+      async run(request, signal) {
+        const items = await readJournal(agent.id)
+        return ownFor(asAsked(agent, items, request.callId)).run(request, signal)
+      },
+    })
+    /** Who asked for a call of the agent, for the sources that keep what it leaves running. */
+    const askersOf = async (callId: string) =>
+      asAsked(agent, await readJournal(agent.id), callId).askedBy ?? []
     const gate = (action: Action, resource: Resource, port: ToolsPort) =>
       toolsFor(deps.authorization, agent, action, resource, port)
     const itself = conversationResource(agent)
@@ -373,7 +393,7 @@ export function assemble(deps: AssembleDeps): {
     // Without the name, the tools fail to list, so the conversation opens later rather than now
     // for an agent without one.
     if (name === null) ownTools.push(unnamed)
-    return combineTools(...ownTools, ...(newcomer ? [] : deps.toolSources(agent)))
+    return combineTools(...ownTools, ...(newcomer ? [] : deps.toolSources(agent, askersOf)))
   }
 
   return {

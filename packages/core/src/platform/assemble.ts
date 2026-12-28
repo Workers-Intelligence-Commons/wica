@@ -12,6 +12,7 @@ import {
 } from '@workers-intelligence-commons/harness'
 import { Effect, Result as Outcome } from 'effect'
 import type { Hono } from 'hono'
+import { platformFetch } from './fetch.ts'
 import { isPublic } from './public-fetch.ts'
 import type { UpgradeWebSocket } from 'hono/ws'
 import {
@@ -20,6 +21,7 @@ import {
   isNewcomer,
   type NotificationChannel,
 } from '../agents/port.ts'
+import { ANSWERED_IN_WORDS } from '../agents/services.ts'
 import { NEWCOMER_SERVICES } from '../agents/newcomer.ts'
 import { createModelAccess } from '../models/access.ts'
 import { WICA_VERSION } from '../version.ts'
@@ -53,15 +55,16 @@ import type { Scripts } from '../scripts/port.ts'
 import type { Services } from '../services/port.ts'
 import { checkedTools, servicePermission, serviceTools, lastingFor } from '../services/tools.ts'
 import { backgroundMachineCalls } from '../machines/background.ts'
+import { LOOK_AGAIN_MS, startedPrograms } from '../machines/programs.ts'
 import { machineCalls } from '../machines/calls.ts'
 import { forwardingMachine, machineFetch } from '../machines/forwarding.ts'
 import type { LinkHost, MachineLinks, MachineTask } from '../machines/port.ts'
 import type { MachineSockets } from '../machines/routes.ts'
 import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
 import { machineResource } from '../machines/port.ts'
-import { answeredPermissions, toolsFor } from '../agents/assemble.ts'
+import { answeredPermissions, type ToolSources, toolsFor } from '../agents/assemble.ts'
 import type { AccessServicesOptions } from '../authz/access-services.ts'
-import { asAgent, endingShares, whileAllowed } from '../authz/port.ts'
+import { asAgent, asPerson, endingShares, THINGS_RIGHTS, whileAllowed } from '../authz/port.ts'
 import { type TellRights, tellRights, toldPorts, toldStorage } from './told.ts'
 import { withGrants } from '../grants/given.ts'
 import { agentSkills } from '../skills/tools.ts'
@@ -70,6 +73,7 @@ import { generalNoteOf } from '../notes/services.ts'
 import { quotaModel, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
 import { createQuotas } from '../quotas/quotas.ts'
+import type { Elsewhere, Neighbour } from '../agents/elsewhere.ts'
 import { type AgentsRuntimeOptions, agentsRuntime } from '../runtime.ts'
 import type { EmailSender } from '../email/port.ts'
 import type { SecretRef, Secrets } from '../secrets/port.ts'
@@ -110,10 +114,18 @@ export type AssembleWicaOptions = {
   /** The agents' storage on the platform's database, and the wake of their streams' readers. */
   readonly agentsStorage: AgentsRuntimeOptions['storage']
   readonly wake: Wake
+  /**
+   * The one place that ever runs these agents, by a name it keeps when it starts again: it then goes
+   * on at once with those it was running, instead of waiting until another process may take them.
+   * Absent where several processes may run them.
+   */
+  readonly place?: string
   /** Tells people whose agents live apart from these that their rights may have changed. */
   readonly tellElsewhere?: TellRights
   /** Finds a room or a folder that lives with another person's agents, apart from these. */
   readonly sharedElsewhere?: WicaOptions['sharedElsewhere']
+  /** The agents of other people, where they live apart from these. */
+  readonly elsewhere?: Elsewhere
   /** Where the files are kept, without which Wica does not start (ADR 0072). */
   readonly files: FilesOptions
   /** The platform's WebSocket upgrade, for the streams and the machines. */
@@ -218,6 +230,8 @@ export type AssembledWica = {
   readonly services: Services
   /** The thing of this kind and identifier that can be shared, as this server alone knows it. */
   readonly sharedThing: AccessServicesOptions['thingOf']
+  /** What these agents do for those of others that live apart. */
+  readonly neighbour: Neighbour
   /** Closes the connections the agents hold to their Connectors. */
   readonly close: () => Promise<void>
 }
@@ -263,7 +277,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     },
     records: ports.files,
     now,
-    fetch: options.modelFetch ?? fetch,
+    fetch: options.modelFetch ?? platformFetch,
     background,
   })
   const files = createFiles({
@@ -285,6 +299,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     agents?: Agents
     store?: Parameters<typeof budgetPath>[0]
     services?: Services
+    startedProgram?: () => void
   } = {}
   const servicesOf = (): Services => {
     if (!late.services) throw new Error('the services are not built yet')
@@ -297,6 +312,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         store: ports.machines,
         links: machines.links,
         now,
+        started: () => late.startedProgram?.(),
         // A person reaches the machines shared with their organizations.
         organizationsOf: async (personId) => {
           const viewer = await ports.orgs.viewer(personId)
@@ -408,13 +424,25 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           holder,
           whileAllowed: allowedWhile,
           // A background call asks the authorization for its conversation's agent as it is now.
-          mayUse: (conversationId) => async (machine) => {
-            if (!late.store) throw new Error('the agents are not built yet')
-            const agent = await late.store.conversation(conversationId)
-            if (!agent.ok) return agent
-            if (agent.value === null) return { ok: true, value: false }
-            return authorization.may(asAgent(agent.value), 'machine.use', machineResource(machine))
-          },
+          mayUse:
+            ({ conversationId, askedBy }) =>
+            async (machine) => {
+              if (!late.store || !late.agents) throw new Error('the agents are not built yet')
+              // One that does not say who asked for it, from an earlier Wica, may be anyone's.
+              if (askedBy === null) return { ok: true, value: false }
+              const asks = await late.agents.mayAsk(conversationId, askedBy)
+              if (!asks.ok)
+                return { ok: false, failure: { _tag: 'StorageUnavailable', cause: asks.failure } }
+              if (!asks.value) return asks
+              const agent = await late.store.conversation(conversationId)
+              if (!agent.ok) return agent
+              if (agent.value === null) return { ok: true, value: false }
+              return authorization.may(
+                asAgent(agent.value),
+                'machine.use',
+                machineResource(machine),
+              )
+            },
           outcome: async (conversationId, callId, output, isError) => {
             const delivered = await late.agents?.backgroundOutcome(
               conversationId,
@@ -429,6 +457,27 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           },
         })
       : null
+  const programs = machines
+    ? startedPrograms({
+        store: ports.machines,
+        links: machines.links,
+        now,
+        async mayUse(conversationId, machineId) {
+          const agent = await late.store?.conversation(conversationId)
+          const machine = await ports.machines.machine(machineId)
+          // A conversation this Wica does not hold is looked at where it is kept.
+          if (!agent?.ok || agent.value === null || !machine.ok || machine.value === null)
+            return null
+          const used = machineResource(machine.value)
+          const may = await authorization.may(asAgent(agent.value), 'machine.use', used)
+          return may.ok ? may.value : null
+        },
+        async mayAsk(conversationId, askedBy) {
+          const may = await late.agents?.mayAsk(conversationId, askedBy)
+          return may?.ok ? may.value : null
+        },
+      })
+    : null
   // One MCP client per Connector and agent, each Connector gated on its own placement; a server's
   // notification wakes the agent.
   const connectors = connectorTools({
@@ -449,7 +498,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     whileAllowed: allowedWhile,
     current,
   })
-  const toolSources = (agent: Conversation): readonly ToolsPort[] => {
+  const toolSources: ToolSources = (agent, askersOf) => {
     const space = { kind: 'person', id: agent.owner } as const
     const others = [
       connectors.forAgent(agent),
@@ -480,6 +529,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         },
         whileAllowed: allowedWhile,
       },
+      askersOf,
     )
     return [toolsFor(authorization, agent, 'machine.use', space, tools), ...others]
   }
@@ -495,13 +545,15 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const decides = decidingOf(ports)
   const names = usernames({ store: ports.contacts, people: ports.auth.people, now })
   const runtime = agentsRuntime({
+    ...(options.elsewhere ? { elsewhere: options.elsewhere } : {}),
     files,
     knownTo: knownOf(options),
     storage: (changed) => {
-      const storage = toldStorage(options.agentsStorage(changed), tell)
-      const store = withGrants(storage.store, ports.grants)
-      late.store = store
-      return { ...storage, store }
+      const storage = options.agentsStorage(changed)
+      // Told outside of what keeps the grants, which is where a change of them is seen.
+      const told = toldStorage({ ...storage, store: withGrants(storage.store, ports.grants) }, tell)
+      late.store = told.store
+      return told
     },
     wake: options.wake,
     model,
@@ -638,7 +690,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     now,
     newId,
     newToken: options.newToken ?? (() => newId().replaceAll('-', '')),
-    holder,
+    holder: options.place ?? holder,
     background,
     embeddings: live.embeddings,
   })
@@ -682,7 +734,10 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(machines?.routes ? { machines: machinesOptions(machines.routes) } : {}),
     agents: {
       agents: runtime.agents,
-      accessChanged: runtime.accessChanged,
+      async accessChanged(conversationId) {
+        await runtime.accessChanged(conversationId)
+        lookAtPrograms(conversationId)
+      },
       newId,
       files,
       shelf: runtime.shelf,
@@ -717,19 +772,56 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
     ...(options.sharedElsewhere ? { sharedElsewhere: options.sharedElsewhere } : {}),
   }
+  /** Looks at the programs left running on machines, whose right may have ended. */
+  const lookAtPrograms = (changed?: string) =>
+    background((programs?.look(changed) ?? Promise.resolve(null)).then(() => undefined))
+  late.startedProgram = lookAtPrograms
+  const unlisten = programs
+    ? options.wake.listen(THINGS_RIGHTS, (event) => {
+        if (event.kind === 'rights') lookAtPrograms()
+      })
+    : null
+  let lookAgain: { readonly from: number; readonly due: Date | null } | null = null
+  /** When to look at those programs again, for what ends without a word, such as at a date. */
+  const lookInTime = async (): Promise<Date | null> => {
+    if (programs === null) return null
+    if (lookAgain === null || now().getTime() >= lookAgain.from) {
+      const due = await programs.look()
+      lookAgain = { from: due?.getTime() ?? now().getTime() + LOOK_AGAIN_MS, due }
+    }
+    return lookAgain.due
+  }
   const services = wicaServices(wica)
   late.services = services
+  /** Has what someone wrote in a channel of another place answer what the seat kept here asks. */
+  const answerInWords: Neighbour['answer'] = async (id, writer) => {
+    const doing = await runtime.agents.neighbour.doing(id)
+    if (!doing.ok) return doing
+    const decision = { answer: 'deny', reason: ANSWERED_IN_WORDS }
+    for (const callId of doing.value.asks) {
+      const kept = { caller: callerText({ kind: 'agent', agentId: id }), callId }
+      if (!(await services.answerableInWords(kept))) continue
+      const given = { conversation: id, callId, decision }
+      await services.byPerson(asPerson(writer), 'decide_call', given)
+    }
+    return { ok: true, value: undefined }
+  }
   const app = createWica({ ...wica, services })
   const { sharedElsewhere: _elsewhere, ...here } = wica
   return {
     app,
     sharedThing: sharedThings(here),
+    neighbour: { ...runtime.agents.neighbour, answer: answerInWords },
     services,
     agents: {
       ...runtime.agents,
       async tick() {
         await settings.refresh()
-        return runtime.agents.tick()
+        const ticked = await runtime.agents.tick()
+        const again = await lookInTime()
+        return ticked.ok && again !== null && (ticked.value === null || again < ticked.value)
+          ? { ok: true, value: again }
+          : ticked
       },
     },
     forgetIdleGuests: () =>
@@ -749,6 +841,9 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       const cleared = await files.clear()
       return settled.ok ? cleared : settled
     },
-    close: () => connectors.close(),
+    close: async () => {
+      unlisten?.()
+      await connectors.close()
+    },
   }
 }

@@ -3,8 +3,17 @@
 
 import { expect, test } from 'bun:test'
 import type { Input, Item } from '@workers-intelligence-commons/harness'
-import { askedForCall, askedNext, askersOf, isUnderWay } from '../../src/agents/asked.ts'
-import type { WakeSource } from '../../src/agents/port.ts'
+import {
+  allOf,
+  asAsked,
+  askedForCall,
+  askedForPage,
+  askedNext,
+  askersOf,
+  isUnderWay,
+} from '../../src/agents/asked.ts'
+import type { Conversation, WakeSource } from '../../src/agents/port.ts'
+import { UNKNOWN_ASKER } from '../../src/authz/port.ts'
 import { WAKE_META } from '../../src/agents/wakes.ts'
 
 let n = 0
@@ -30,7 +39,7 @@ const message: Input = { type: 'message', parts: [...parts], at }
 const allowed = (callId: string) =>
   ({ type: 'permission', callId, decision: { answer: 'allow' }, at }) as unknown as Input
 const next = (items: Item[], input: Input, who?: string) =>
-  [...askedNext(items, 'ada', input, who === undefined ? undefined : from(who))].toSorted()
+  [...allOf(askedNext(items, 'ada', input, who === undefined ? undefined : from(who)))].toSorted()
 
 test('each turn is asked by whoever wrote what began it', () => {
   const items = [wrote('bob'), said()]
@@ -52,6 +61,56 @@ test('a call that waited stays asked by whoever had it made, whatever was said s
   expect(askedForCall(items, 'ada', 'c1')).toEqual(['bob'])
   // What follows it follows its asker's words, not the last message's.
   expect(next([...items, got('c1')], { type: 'resume', at })).toEqual(['bob'])
+})
+
+test('what others say while a call waits changes nothing of who asked for it', () => {
+  const items = [wrote('ada'), called('c1'), wrote('bob')]
+  // Bob's words are still unanswered, so what the agent does next is for him too, the call aside.
+  expect(next(items, allowed('c1'))).toEqual(['bob'])
+  const agent = { id: 'a', owner: 'ada', askedBy: ['bob'] } as unknown as Conversation
+  expect(asAsked(agent, items, 'c1').askedBy).toEqual([])
+})
+
+const cuts: readonly (readonly [string, Record<string, unknown>])[] = [
+  ['interrupted before a word', { kind: 'interrupted' }],
+  ['failed', { kind: 'model_failed' }],
+  // The harness marks the last thing that had come, and writes nothing after it.
+  ['stopped while it was written', { kind: 'text', text: 'Her sal', stopped: true }],
+  ['stopped while it was thought', { kind: 'reasoning', text: 'Bob wants', stopped: true }],
+]
+test.each(cuts)(
+  'a request left without an answer, %s, stays with the next turn until it is answered',
+  (_, cut) => {
+    const items = [wrote('bob'), item(cut)]
+    expect(next(items, message, 'ada')).toEqual(['bob'])
+    expect(next(items, { type: 'resume', at })).toEqual(['bob'])
+    const again = [...items, wrote('ada'), called('c1'), got('c1')]
+    expect(next(again, { type: 'resume', at })).toEqual(['bob'])
+    expect(askedForCall(again, 'ada', 'c1')).toEqual(['bob'])
+    expect(next([...again, item(cut), wrote('ada')], message, 'ada')).toEqual(['bob'])
+    expect(next([...again, said()], message, 'ada')).toEqual([])
+    // A text cut short by the interruption answered nothing.
+    expect(next([wrote('bob'), said(), item(cut)], message, 'ada')).toEqual(['bob'])
+  },
+)
+
+test('nobody is taken for who asked for what the journal does not hold', () => {
+  const items = [wrote('bob'), said()]
+  const agent = { id: 'a', owner: 'ada' } as unknown as Conversation
+  expect(askedForCall(items, 'ada', 'gone')).toBeNull()
+  expect(askedForPage(items, 'ada', 'gone')).toBeNull()
+  expect(asAsked(agent, items, 'gone').askedBy).toEqual([UNKNOWN_ASKER])
+})
+
+test('a page holds the words of whoever had it shown and of whoever had it changed', () => {
+  const update = item({
+    kind: 'tool_result',
+    callId: 'c2',
+    output: parts,
+    display: { type: 'wica_page_data', page: 'c1', data: {} },
+  })
+  const items = [wrote('ada'), called('c1'), got('c1'), said(), wrote('bob'), called('c2'), update]
+  expect(askedForPage(items, 'ada', 'c1')).toEqual(['bob'])
 })
 
 test('someone who answers a question of the agent joins those who asked', () => {

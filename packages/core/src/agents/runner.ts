@@ -14,6 +14,7 @@ import {
   reachedTool,
   type SendFailure,
 } from '@workers-intelligence-commons/harness'
+import { union, UNKNOWN_ASKER } from '../authz/port.ts'
 import { askedNext, askersOf, isUnderWay, refusedCall } from './asked.ts'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import {
@@ -357,10 +358,21 @@ export function createRunner(deps: RunnerDeps): Runner {
 
   /** Whether those who ask may still talk to the agent; `null` when that cannot be known. */
   async function mayAsk(agentId: string, askers: readonly string[]): Promise<boolean | null> {
-    if (deps.mayAsk === undefined || askers.length === 0) return true
-    const may = await deps.mayAsk(agentId, askers).catch(() => null)
+    // Whoever is not known has no access to lose: what they may reach is nothing already.
+    const known = askers.filter((id) => id !== UNKNOWN_ASKER)
+    if (deps.mayAsk === undefined || known.length === 0) return true
+    const may = await deps.mayAsk(agentId, known).catch(() => null)
     return may?.ok ? may.value : null
   }
+
+  /**
+   * Those whose earlier request is still unanswered, for the turn someone else begins: one who may
+   * no longer talk to the agent does not stop it, and their words get nothing done in it.
+   */
+  const leftBy = (agentId: string, askers: readonly string[]) =>
+    Promise.all(
+      askers.map(async (id) => ((await mayAsk(agentId, [id])) === false ? UNKNOWN_ASKER : id)),
+    )
 
   const lease = () => new Date(deps.now().getTime() + leaseMs)
 
@@ -579,9 +591,9 @@ export function createRunner(deps: RunnerDeps): Runner {
     for (let steps = 0; ;) {
       const before = await deps.journal.read(agent.id).catch(() => null)
       if (before === null) return false
-      const askedBy = askedNext(before, agent.owner, input, current?.source)
+      const { by, left } = askedNext(before, agent.owner, input, current?.source)
       // Nothing more is done for someone who may not talk to the agent any more.
-      if ((await mayAsk(agent.id, askedBy)) === false) {
+      if ((await mayAsk(agent.id, by)) === false) {
         if (isUnderWay(before, agent.owner)) {
           if (!(await interruptTurn(agent))) return false
           // The turn they had is over, and what comes now is asked anew.
@@ -595,7 +607,7 @@ export function createRunner(deps: RunnerDeps): Runner {
         }
         input = refused
       }
-      agent = { ...agent, askedBy }
+      agent = { ...agent, askedBy: union(by, await leftBy(agent.id, left)) }
       const result = await step(agent, input, current)
       if (result.kind === 'failed') {
         // Someone wrote in between: the input is sent again, and its key makes it write once.

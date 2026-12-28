@@ -2,12 +2,7 @@
 // 0040, 0056). A conversation, with an agent or none, takes the same calls. What an agent is given is
 // a permission, so another agent only proposes to change it.
 
-import {
-  type Item,
-  type Part,
-  REASONING_LEVELS,
-  replay,
-} from '@workers-intelligence-commons/harness'
+import { type Item, type Part, REASONING_LEVELS } from '@workers-intelligence-commons/harness'
 import {
   type AgentResourcesView,
   type ChannelNowView,
@@ -65,7 +60,7 @@ import {
 } from '../services/port.ts'
 import { waitingSeenBy } from '../services/port.ts'
 import type { SyncLog } from '../sync/port.ts'
-import { answerState } from './answer.ts'
+import { answerState, waitingCalls } from './answer.ts'
 import {
   readAnswer,
   readCap,
@@ -97,6 +92,7 @@ import {
   type Sender,
   conversationResource,
   type GivenNotificationSettings,
+  type Timer,
 } from './port.ts'
 import { unshown, wroteToSheet } from './newcomer.ts'
 import { agentRefusal, readableBy, reachAgentOf, reachOf } from './reach.ts'
@@ -173,6 +169,8 @@ export type AgentServicesOptions = {
   ) => Promise<boolean>
   /** The name of a person, as those they share with read it. */
   readonly nameOf: (personId: string) => Promise<string | Refusal>
+  /** Those who asked an agent for something, by the names its owner reads (ADR 0082). */
+  readonly askerNames: (askers: readonly string[]) => Promise<readonly string[]>
   /** The name a program of the person was connected under; `null` when Wica no longer knows it. */
   readonly programName: (person: string, program: string) => Promise<string | null | Refusal>
   /** The path of the agents' webhook addresses, joined to Wica's address with the token. */
@@ -184,7 +182,7 @@ export type AgentServicesOptions = {
 const NOT_THEIRS = 'The person may not use this, so they cannot give it: see list_what_to_give.'
 
 /** What the agent reads in place of a button when the person answers its request in words. */
-const ANSWERED_IN_WORDS =
+export const ANSWERED_IN_WORDS =
   'The person did not press a button: they answered this request with the message that follows. ' +
   'Read it. If they agree, make the same call again, the same tool with the same input, and it ' +
   'goes once without asking. If they do not, or say something else, do not make it, and answer ' +
@@ -328,6 +326,10 @@ const nameOf = (items: readonly GrantableView[], id: string) =>
 
 export function agentServices(options: AgentServicesOptions): readonly Service[] {
   const { agents, authorization, log } = options
+  /** The name of who asked for a timer or a check, when that is not the owner of the agent. */
+  const askerOf = async ({ askedBy }: { readonly askedBy: string | null }) =>
+    askedBy === null ? null : ((await options.askerNames([askedBy]))[0] ?? null)
+  const timerSeen = async (timer: Timer) => timerView(timer, await askerOf(timer))
   const webhookPath = options.webhookPath ?? ((token) => `/agents/hooks/${token}`)
   const { denyOwn, may } = rightsOf(authorization, options.orgs)
   const { stillHolds } = options
@@ -368,6 +370,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   }
   const reach = reachOf(agents, { may })
   const reachAgent = reachAgentOf(reach)
+  /** The same for an agent to write to, which another place may keep (ADR 0082). */
+  const reachWritten = reachAgentOf(reachOf({ find: agents.look }, { may }))
 
   /** The right of a service on the conversation, or the agent, that its call names. */
   const on = (action: Action) => async (call: ServiceCall, input: Input) => {
@@ -551,7 +555,12 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         call.person,
       )
       if (!seats.ok) return
-      for (const seat of seats.value) if (await approves(call, seat)) await answerIn(call, seat)
+      for (const id of seats.value) {
+        const seat = await agents.find(id)
+        if (!seat.ok) continue
+        if (seat.value === null) await agents.answerAway(id, call.person)
+        else if (await approves(call, seat.value)) await answerIn(call, seat.value)
+      }
       return
     }
     if (await approves(call, conversation)) await answerIn(call, conversation, answers)
@@ -602,11 +611,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   ) => {
     const entries = await entriesOf(conversation)
     if (entries === null) return
-    const { calls } = replay(entries.map(({ item }) => item))
-    const waiting = calls.filter(
-      (it) => it.permission === 'pending' && it.result !== 'final' && !it.outcome,
-    )
-    for (const { callId } of waiting) {
+    for (const { callId } of waitingCalls(entries.map(({ item }) => item))) {
       if (!(await options.answerableInWords(conversation.id, callId))) continue
       const saw = isNewcomer(conversation) ? await sawOf(conversation, callId, answers) : null
       const reason = !isNewcomer(conversation)
@@ -1331,7 +1336,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'write_to_agent',
       kind: 'change',
-      right: onAgent('conversation.talk'),
+      async right({ principal }, input) {
+        const found = await reachWritten(principal, input.agent, 'conversation.talk')
+        return found instanceof Refusal ? found : null
+      },
       // Agents write to one another under the default rules; a rule on tool calls can restrict it.
       own: async ({ principal }) => principal.kind === 'agent',
       description:
@@ -1343,7 +1351,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         },
         ['agent', 'text'],
       ),
-      run: withAgent('conversation.talk', async (agent, { principal, trust }, input) => {
+      async run({ principal, trust }, input) {
+        const agent = await reachWritten(principal, input.agent, 'conversation.talk')
+        if (agent instanceof Refusal) return agent
         if (principal.kind !== 'agent')
           return new Refusal(
             'Forbidden',
@@ -1362,7 +1372,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           ),
           (channel) => ({ conversation: channel.id }),
         )
-      }),
+      },
     },
     {
       name: 'create_channel',
@@ -1682,12 +1692,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (typeof input.callId !== 'string') return invalid()
         const warned = await options.warned(call.person)
         if (!warned.ok) return unavailable()
-        // Whoever manages it for its owner sets none of their answers.
-        if (it.owner !== call.person) return { on: null, warned: warned.value }
         const found = await agents.lastingPermission(it.owner, it.id, input.callId)
         if (!found.ok) return agentRefusal(found.failure)
+        const { on: yolo, askedBy } = found.value
         return {
-          on: found.value === null ? null : placeOf(found.value),
+          // Whoever manages it for its owner sets none of their answers.
+          on: yolo === null || it.owner !== call.person ? null : placeOf(yolo),
+          askedBy: await options.askerNames(askedBy),
           warned: warned.value,
         } satisfies LastingView
       }),
@@ -1760,10 +1771,16 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         // A failure repeats what a call gave back, which may hold a secret Wica hides elsewhere.
         const sight = await options.sight(agent)
         if (!sight.ok) return unavailable()
-        return given(agents.timers(agent.owner, agent.id), (found) => ({
-          timers: found.map(timerView),
-          checks: sight.value.known.value(checks.value.map(checkView)),
-        }))
+        const timers = await agents.timers(agent.owner, agent.id)
+        if (!timers.ok) return agentRefusal(timers.failure)
+        return {
+          timers: await Promise.all(timers.value.map(timerSeen)),
+          checks: sight.value.known.value(
+            await Promise.all(
+              checks.value.map(async (check) => checkView(check, await askerOf(check))),
+            ),
+          ),
+        }
       }),
     },
     {
@@ -1797,7 +1814,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
                 setBy,
                 askersFor(principal, agent.owner),
               ),
-              timerView,
+              timerSeen,
             )
       }),
     },
@@ -1806,6 +1823,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'change',
       right: onAgent('agent.manage'),
       own: itself('agent'),
+      managersSettle: itself('agent'),
       description: 'Cancel a timer or a check of an agent.',
       input: object({ agent: AGENT, timer: text('Its id, from list_agent_timers.') }, ['timer']),
       run: withAgent('agent.manage', async (agent, _call, input) => {
@@ -1824,6 +1842,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'change',
       right: onAgent('agent.manage'),
       own: itself('agent'),
+      managersSettle: itself('agent'),
       description:
         'Put back a timer or a check of an agent cancelled less than a day ago, as it was. One whose time passed meanwhile fires at once.',
       input: object({ agent: AGENT, timer: text('The id it had.') }, ['timer']),
@@ -1834,7 +1853,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           ? given(Promise.resolve(timer), timerMoment)
           : given(agents.restoreCheck(agent.owner, agent.id, id), (check) => ({
               id,
-              nextAt: checkView(check).nextAt,
+              nextAt: checkView(check, null).nextAt,
             }))
       }),
     },
@@ -1843,6 +1862,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'change',
       right: onAgent('agent.manage'),
       own: itself('agent'),
+      managersSettle: itself('agent'),
       description:
         'Move the next time of a timer of an agent to another moment. Of a timer that repeats, only that time moves, no later than the one after it, and the others keep their hours. It is refused when the timer fired or was moved since you read its next time.',
       input: object(

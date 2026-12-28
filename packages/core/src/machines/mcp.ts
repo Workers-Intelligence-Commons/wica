@@ -113,6 +113,8 @@ export type MachinesMcpContext = {
   readonly owner: string
   /** The conversation whose agent uses this server; the processes it starts belong to it. */
   readonly conversationId: string
+  /** The people other than the agent's owner who asked for its calls (ADR 0082). */
+  readonly askedBy?: readonly string[]
   /**
    * Whether the conversation may use the machine or endpoint, as the authorization decides;
    * absent, it uses every machine and endpoint of `owner`. One it may not use looks unknown.
@@ -160,9 +162,9 @@ export async function useRefused(
   return target.ok ? null : failed(target.failure)
 }
 
-/** What the agent reads of a call that its person's access ended. */
+/** What the agent reads of a call whose right ended while it ran. */
 const NO_LONGER =
-  'This machine was taken away while the call ran, so Wica stopped it; the machine may have acted.'
+  'Whoever this was for may no longer use this machine, so Wica stopped the call; the machine may have acted.'
 
 /** Whether the Machines MCP's tool `name` acts on a machine, so a call may wait for it. */
 export const forwardsToMachine = (name: string): boolean => FORWARDED.some((t) => t.name === name)
@@ -248,6 +250,7 @@ export async function callMachinesTool(
       input: rest,
       mode: call.mode,
       conversationId: context.conversationId,
+      askedBy: context.askedBy ?? [],
       ...(running ? { signal: running } : {}),
       ...(beforeSend ? { beforeSend } : {}),
     })

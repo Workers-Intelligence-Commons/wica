@@ -5,7 +5,7 @@
 // into the channel, hands each seat what it reads, and holds the agents back at a limit until the
 // person lets them go on.
 
-import { type Item, type Part, replay, type Trust } from '@workers-intelligence-commons/harness'
+import type { Item, Part, Trust } from '@workers-intelligence-commons/harness'
 import {
   type Mentionable,
   mentionedIn,
@@ -15,22 +15,35 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
 import { journalId, seatId } from '@workers-intelligence-commons/wica-client/protocol'
-import { union } from '../authz/port.ts'
+import { union, UNKNOWN_ASKER } from '../authz/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
   type AgentFailure,
   type AgentStore,
   type Conversation,
+  type ConversationChange,
   currentJournal,
   type EditedMessage,
+  type Handing,
   type HeldMessage,
   type Place,
+  type SeatRewrite,
   type Wake,
   type Someone,
 } from './port.ts'
+import {
+  type Elsewhere,
+  isPassing,
+  type Joining,
+  OWED_MS,
+  type SaidByAgent,
+  type SeatDoing,
+  type SeatState,
+} from './elsewhere.ts'
+import { waitingCalls } from './answer.ts'
 import { GENERAL_NOTE_HEAD } from './rewrite.ts'
 import { choseSilence, turnStart } from './silence.ts'
-import { askedAtEnd, askersOf } from './asked.ts'
+import { askedAtEnd, askersOf, cutsTurn, isUnderWay } from './asked.ts'
 import { isSent, mayEdit, WAKE_META, wakeSourceOf } from './wakes.ts'
 
 /** How many replies agents give one another in a channel before the person must let them go on. */
@@ -38,7 +51,7 @@ export const REPLY_LIMIT = 10
 
 export { seatId }
 
-type ChannelPlace = Extract<Place, { kind: 'channel' }>
+export type ChannelPlace = Extract<Place, { kind: 'channel' }>
 
 /** The channel's place, or `null` for any other conversation. */
 export const channelPlace = (conversation: Pick<Conversation, 'place'>): ChannelPlace | null =>
@@ -154,6 +167,17 @@ export type ChannelsDeps = {
   readonly apart: (one: string, other: string) => Promise<boolean>
   /** Whether the person may talk to the agent (ADR 0082). */
   readonly mayTalk: (personId: string, agent: Conversation) => Promise<boolean>
+  /** The conversation `id`, also when another place keeps it. */
+  readonly look: (id: string) => Promise<Result<Conversation | null, AgentFailure>>
+  /** The agents other places keep; absent where all are together. */
+  readonly elsewhere?: Elsewhere
+  /** Called when something is left to do in a moment, for a platform that sets an alarm. */
+  readonly scheduled?: () => void
+  /** Whether each of those who ask may talk to the agent of the seat there (ADR 0082). */
+  readonly mayAsk: (
+    seat: Conversation,
+    askers: readonly string[],
+  ) => Promise<Result<boolean, AgentFailure>>
   /** Queues `wake` for the seat and runs its queue in the background. */
   readonly wake: (seat: Conversation, wake: Wake) => Promise<Result<void, AgentFailure>>
   /** Counts nothing as seen of a seat that has just been made (ADR 0075). */
@@ -186,11 +210,100 @@ export type ChannelAuthor =
       readonly askedBy: readonly string[]
     }
 
+const IDLE: SeatDoing = { works: false, asks: [] }
+
 const storage = (cause: unknown): Result<never, AgentFailure> =>
   fail({ _tag: 'StorageUnavailable', cause })
 
 export function createChannels(deps: ChannelsDeps) {
-  const { store } = deps
+  const { store, elsewhere } = deps
+  /** The last change under way of each channel's place, which the next one waits for. */
+  const changing = new Map<string, Promise<unknown>>()
+  /** How many times this process is handing something of each channel on. */
+  const handingNow = new Map<string, number>()
+
+  /** Changes the place of the channel from what it is now, one change after the other. */
+  function change(
+    channel: Conversation,
+    alter: (place: ChannelPlace) => ChannelPlace,
+    more: ConversationChange = {},
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const { id } = channel
+    const run = async (): Promise<Result<Conversation, AgentFailure>> => {
+      const found = await store.conversation(id)
+      if (!found.ok) return found
+      const place = found.value === null ? null : channelPlace(found.value)
+      if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: id })
+      return store.updateConversation(id, { ...more, place: alter(place) })
+    }
+    const changed = (changing.get(id) ?? Promise.resolve()).then(run, run)
+    changing.set(id, changed)
+    void changed.finally(() => {
+      if (changing.get(id) === changed) changing.delete(id)
+    })
+    return changed
+  }
+
+  /** The place with `handing` to hand on, which is kept only where it may be cut short. */
+  const toHand = (place: ChannelPlace, handing: Handing): ChannelPlace =>
+    elsewhere === undefined
+      ? place
+      : { ...place, handing: [...without(place.handing, handing.id), handing] }
+
+  /** Runs `work` while this process answers for what the channel hands on. */
+  async function handingOf<A>(channel: Conversation, work: () => Promise<A>): Promise<A> {
+    const { id } = channel
+    handingNow.set(id, (handingNow.get(id) ?? 0) + 1)
+    try {
+      return await work()
+    } finally {
+      const left = (handingNow.get(id) ?? 1) - 1
+      if (left > 0) handingNow.set(id, left)
+      else handingNow.delete(id)
+    }
+  }
+
+  /** Keeps that `handing` was handed on, but to the agents of `missed`. */
+  async function handed(channel: Conversation, handing: Handing, missed: readonly string[]) {
+    if (elsewhere === undefined) return
+    const left: readonly Handing[] =
+      missed.length === 0
+        ? []
+        : [
+            handing.kind === 'welcome'
+              ? handing
+              : {
+                  ...handing,
+                  wake: handing.wake.filter((id) => missed.includes(id)),
+                  told: handing.told.filter((id) => missed.includes(id)),
+                },
+          ]
+    await change(channel, ({ handing: all, ...place }) => {
+      const next = (all ?? []).flatMap((it) => (it.id === handing.id ? left : [it]))
+      return next.length === 0 ? place : { ...place, handing: next }
+    })
+    if (missed.length > 0) deps.scheduled?.()
+  }
+
+  /** Hands a message of the channel on, and keeps what no place took. */
+  async function handOn(
+    channel: Conversation,
+    message: Item,
+    author: ChannelAuthor,
+    handing: Extract<Handing, { kind: 'message' }>,
+  ): Promise<void> {
+    await handed(channel, handing, await deliver(channel, message, author, handing))
+  }
+
+  /** The neighbour that keeps the agent or the channel `id`; `null` when it is here or nowhere. */
+  async function keeperOf(id: string) {
+    if (elsewhere === undefined) return ok(null)
+    const owner = await elsewhere.ownerOf(id)
+    if (!owner.ok) return owner
+    return ok(
+      owner.value === null || owner.value === elsewhere.person ? null : elsewhere.of(owner.value),
+    )
+  }
 
   async function read(id: string): Promise<Result<readonly Item[], AgentFailure>> {
     return deps.journals.read(id).then(
@@ -218,7 +331,7 @@ export function createChannels(deps: ChannelsDeps) {
   const names = async (ids: readonly string[]) => {
     const found = new Map<string, string>()
     for (const id of ids) {
-      const agent = await store.conversation(id)
+      const agent = await deps.look(id)
       if (agent.ok && agent.value !== null) found.set(id, agent.value.title)
     }
     return found
@@ -226,7 +339,7 @@ export function createChannels(deps: ChannelsDeps) {
 
   /** The seat of `agentId` in the channel, made the first time the agent is there. */
   async function seatOf(
-    channel: Conversation,
+    channel: Pick<Conversation, 'id'>,
     agentId: string,
   ): Promise<Result<Conversation, AgentFailure>> {
     const id = seatId(channel.id, agentId)
@@ -266,17 +379,62 @@ export function createChannels(deps: ChannelsDeps) {
   }
 
   /**
+   * The seat of the agent in the channel, wherever it is kept, made here the first time the agent is
+   * there: one of another place is what its owner's agent is, and is made as it is first handed
+   * something.
+   */
+  async function readerOf(
+    channel: Conversation,
+    agentId: string,
+  ): Promise<Result<{ readonly seat: Conversation; readonly here: boolean }, AgentFailure>> {
+    const agent = elsewhere === undefined ? null : await store.conversation(agentId)
+    if (agent !== null && !agent.ok) return agent
+    if (agent === null || agent.value !== null) {
+      const seat = await seatOf(channel, agentId)
+      return seat.ok ? ok({ seat: seat.value, here: true }) : seat
+    }
+    const far = await deps.look(agentId)
+    if (!far.ok) return far
+    if (far.value === null) return fail({ _tag: 'UnknownConversation', conversationId: agentId })
+    const place = { kind: 'seat', channel: channel.id, agent: agentId } as const
+    const id = seatId(channel.id, agentId)
+    return ok({ seat: { ...far.value, id, agent: 'seat', place }, here: false })
+  }
+
+  /** Queues `wake` for the seat of the agent, where that seat is kept. */
+  async function handTo(
+    channel: Conversation,
+    agentId: string,
+    { seat, here }: { readonly seat: Conversation; readonly here: boolean },
+    wake: Wake,
+  ): Promise<Result<void, AgentFailure>> {
+    if (here || elsewhere === undefined) return deps.wake(seat, wake)
+    return elsewhere.of(seat.owner).hand(namedChannel(channel), agentId, wake)
+  }
+
+  /** Keeps that the seat may owe the channel a reply for `wake`, before its turn can be cut short. */
+  async function owing(seat: Conversation, wake: Wake): Promise<Result<void, AgentFailure>> {
+    if (elsewhere === undefined || seat.place?.kind !== 'seat' || wake.input.type === 'context')
+      return ok(undefined)
+    const place = { ...seat.place, owes: deps.now().toISOString() }
+    const kept = await store.updateConversation(seat.id, { place })
+    deps.scheduled?.()
+    return kept.ok ? ok(undefined) : kept
+  }
+
+  /**
    * Tells the agent where it now is: the channel, who is there, how a message reaches it, and
    * what was said before it came.
    */
   async function welcome(
     channel: Conversation,
     agentId: string,
+    at?: number,
   ): Promise<Result<void, AgentFailure>> {
     const place = channelPlace(channel)
     if (place === null) return ok(undefined)
-    const seat = await seatOf(channel, agentId)
-    if (!seat.ok) return seat
+    const reader = await readerOf(channel, agentId)
+    if (!reader.ok) return reader
     const items = await read(currentJournal(channel))
     if (!items.ok) return items
     const known = await names(place.members)
@@ -286,30 +444,50 @@ export function createChannels(deps: ChannelsDeps) {
       const member = members.find((it) => it.id === id)
       return member === undefined ? id : mentionOf(member, members)
     }
-    const others = place.members.filter((id) => id !== agentId)
-    const past = pastOf(items.value, nameOf)
+    const { owner, id } = reader.value.seat
+    const joining: Joining = {
+      channel: namedChannel(channel),
+      agentId,
+      called: callOf(agentId),
+      others: place.members
+        .filter((member) => member !== agentId)
+        .map(place.between ? nameOf : callOf),
+      whose: owner === channel.owner ? '' : await deps.personName(channel.owner),
+      past: pastOf(items.value, nameOf),
+      key: `joined:${id}:${at ?? items.value.length}`,
+    }
+    return reader.value.here || elsewhere === undefined
+      ? greet(joining)
+      : elsewhere.of(owner).welcome(joining)
+  }
+
+  /** Gives the agent, which this place keeps, its seat in the channel and its welcome there. */
+  async function greet(joining: Joining): Promise<Result<void, AgentFailure>> {
+    const { channel, agentId, called, others, past, key } = joining
+    const seat = await seatOf(channel, agentId)
+    if (!seat.ok) return seat
     const own = (await deps.instructionsOf(agentId)).trim()
     // In the channel of someone else, "the person" would read as its own.
     const isGuest = seat.value.owner !== channel.owner
-    const whose = isGuest ? await deps.personName(channel.owner) : 'the person'
+    const whose = isGuest ? joining.whose : 'the person'
     const text = [
-      place.between
-        ? `This is your conversation with the agent ${others.map(nameOf).join(', ')}, which ${whose} can read and write in. What you write here is read by both.`
-        : `You are in the channel "${channel.title}" with ${whose} and the agents ${others.map(callOf).join(', ') || '(none yet)'}. Everyone there reads what you write.`,
+      channel.between
+        ? `This is your conversation with the agent ${others.join(', ')}, which ${whose} can read and write in. What you write here is read by both.`
+        : `You are in the channel "${channel.title}" with ${whose} and the agents ${others.join(', ') || '(none yet)'}. Everyone there reads what you write.`,
       ...(isGuest
         ? [
             `${whose} is not your owner: your owner lets them talk to you. When what is asked here needs something of your owner's that is refused to you, say so and go on with the rest.`,
           ]
         : []),
-      place.between
+      channel.between
         ? 'Each message the other one writes is for you to answer, and so is one of a person that calls you.'
-        : `A message that calls you, ${callOf(agentId)}, is for you to answer. When you need an answer from another agent, write its name with the @ in your reply, as above: without the @, it reads you and does not answer. Write no @ when you only speak about an agent, because each one starts its work.`,
+        : `A message that calls you, ${called}, is for you to answer. When you need an answer from another agent, write its name with the @ in your reply, as above: without the @, it reads you and does not answer. Write no @ when you only speak about an agent, because each one starts its work.`,
       'You read what the others write, never their reasoning or their tools.',
       `You may leave a message of another agent unanswered, for example a thanks or a goodbye: call ${STAY_SILENT}. Nothing of yours is then posted, and the exchange ends there without the person having to step in.`,
       ...(own === '' ? [] : [`${GENERAL_NOTE_HEAD}\n${own}`]),
       ...(past === '' ? [] : [`What was said before you came:\n\n${past}`]),
     ].join('\n\n')
-    const told = await deps.wake(seat.value, {
+    return deps.wake(seat.value, {
       source: { kind: 'wica' },
       input: {
         type: 'context',
@@ -318,9 +496,8 @@ export function createChannels(deps: ChannelsDeps) {
         defer: true,
         parts: [{ type: 'text', text }],
       },
-      key: `joined:${seat.value.id}:${items.value.length}`,
+      key,
     })
-    return told
   }
 
   /**
@@ -348,43 +525,60 @@ export function createChannels(deps: ChannelsDeps) {
   ): Promise<Trust> {
     if (agent === null || agent.owner === seat.owner || seat.place?.kind !== 'seat')
       return author.trust
-    const reader = await store.conversation(seat.place.agent)
+    const reader = await deps.look(seat.place.agent)
     const talks =
       reader.ok && reader.value !== null && (await deps.mayTalk(agent.owner, reader.value))
     return talks ? author.trust : 'untrusted'
   }
 
-  /** Hands a message of the channel to the seats it wakes, and to the others to read. */
+  /**
+   * Hands a message of the channel to the seats it wakes, and to the others to read. Returns the
+   * agents it could not reach and may later.
+   */
   async function deliver(
     channel: Conversation,
     message: Item,
     author: ChannelAuthor,
-    to: { readonly wake: readonly string[]; readonly told: readonly string[] },
-    rewrites?: ReadonlyMap<string, { readonly before: string; readonly from: number }>,
-    again = false,
-  ): Promise<void> {
+    to: Omit<Extract<Handing, { kind: 'message' }>, 'kind' | 'id'>,
+  ): Promise<readonly string[]> {
+    const { rewrites, again = false } = to
+    const missed: string[] = []
     const parts =
       message.kind === 'message' || message.kind === 'agent_message' ? message.parts : []
     // A message held at the limit was read already: when the person lets it go, it wakes anew.
     const key = `channel:${message.id}${again ? ':again' : ''}`
-    const writer = author.kind === 'agent' ? await store.conversation(author.agentId) : null
-    const agent = writer?.ok ? writer.value : null
+    const writer = author.kind === 'agent' ? await deps.look(author.agentId) : null
+    // Without whose agent it is, nothing would say that they ask for it too.
+    if (writer !== null && !writer.ok) return [...to.wake, ...to.told]
+    const agent = writer?.value ?? null
     const writes =
       author.kind === 'agent' ? agent?.owner : (author.someone?.personId ?? channel.owner)
     for (const agentId of [...to.wake, ...to.told]) {
-      const seat = await seatOf(channel, agentId)
-      if (!seat.ok) continue
-      const { owner } = seat.value
+      const reader = await readerOf(channel, agentId)
+      if (!reader.ok) {
+        if (isPassing(reader.failure)) missed.push(agentId)
+        continue
+      }
+      const { seat } = reader.value
+      const { owner } = seat
       if (writes !== undefined && writes !== owner && (await deps.apart(writes, owner))) continue
       const someone = author.kind === 'person' ? await writerFor(channel, author, owner) : undefined
       const authorName =
         author.kind === 'agent' ? (agent?.title ?? author.agentId) : (someone?.name ?? 'The person')
-      const trust = author.kind === 'agent' ? await trustOf(author, agent, seat.value) : 'known'
+      const trust = author.kind === 'agent' ? await trustOf(author, agent, seat) : 'known'
       const askedBy = askersIn(author, agent, channel, owner, rewrites !== undefined)
       const asked = askedBy.length > 0 ? { askedBy } : {}
-      const rewrite = rewrites?.get(agentId)
+      const rewrite = rewrites?.[agentId]
       const woken = to.wake.includes(agentId)
       const said = message.id
+      if (woken) {
+        const askers = union(askedBy, someone === undefined ? [] : [someone.personId])
+        const may = await deps.mayAsk(seat, askers)
+        if (may.ok && !may.value) {
+          await post(channel, notForThem(message, agentId, seat.title, askers.length > 1))
+          continue
+        }
+      }
       const wake: Wake = woken
         ? author.kind === 'person'
           ? someone === undefined
@@ -431,7 +625,27 @@ export function createChannels(deps: ChannelsDeps) {
             },
             key,
           }
-      await deps.wake(seat.value, rewrite === undefined ? wake : { ...wake, rewrite })
+      const whole = rewrite === undefined ? wake : { ...wake, rewrite }
+      const taken = await handTo(channel, agentId, reader.value, whole)
+      if (!taken.ok && isPassing(taken.failure)) missed.push(agentId)
+    }
+    return missed
+  }
+
+  /**
+   * What the channel says when the agent a message is for does not answer who wrote it: without it,
+   * they would wait for an answer that never comes.
+   */
+  function notForThem(message: Item, agentId: string, name: string, several: boolean): Item {
+    const text = `${name} does not answer this message: its owner has not let ${several ? 'everyone who asks for this' : 'whoever wrote it'} talk to it. They can share it from its settings.`
+    return {
+      id: `unanswered:${message.id}:${agentId}`,
+      at: deps.now().toISOString(),
+      kind: 'context',
+      role: 'user',
+      trust: 'known',
+      parts: [{ type: 'text', text }],
+      meta: { [WAKE_META]: { kind: 'wica' } },
     }
   }
 
@@ -439,7 +653,7 @@ export function createChannels(deps: ChannelsDeps) {
   async function membersOf(place: ChannelPlace): Promise<readonly Mentionable[]> {
     const members: { id: string; name: string; owner: string }[] = []
     for (const id of place.members) {
-      const agent = await store.conversation(id)
+      const agent = await deps.look(id)
       const { title: name = '', owner = '' } = (agent.ok && agent.value) || {}
       members.push({ id, name, owner })
     }
@@ -451,20 +665,34 @@ export function createChannels(deps: ChannelsDeps) {
   const calledIn = async (place: ChannelPlace, parts: readonly Part[], writer: string) =>
     mentionedIn(ownWords(parts), await membersOf(place), writer)
 
-  /** The members of the channel whose seat holds a call that waits for the person's permission. */
-  async function askingIn(channel: Conversation, place: ChannelPlace): Promise<string[]> {
-    const asking: string[] = []
-    for (const agentId of place.members) {
-      const seat = await store.conversation(seatId(channel.id, agentId))
-      if (!seat.ok || seat.value === null) continue
-      const items = await read(currentJournal(seat.value))
-      if (!items.ok) continue
-      const waits = replay(items.value).calls.some(
-        (call) => call.permission === 'pending' && call.result !== 'final' && !call.outcome,
-      )
-      if (waits) asking.push(agentId)
-    }
-    return asking
+  /** What the seat of an agent does now, which this place keeps. */
+  async function doingOf(id: string): Promise<Result<SeatDoing, AgentFailure>> {
+    const seat = await store.conversation(id)
+    if (!seat.ok) return seat
+    if (seat.value === null) return ok(IDLE)
+    const running = await store.running([id], deps.now())
+    if (!running.ok) return running
+    const items = await read(currentJournal(seat.value))
+    if (!items.ok) return items
+    const asks = waitingCalls(items.value).map(({ callId }) => callId)
+    return ok({ works: running.value.length > 0, asks })
+  }
+
+  /** What each agent of the channel does there now, wherever it is kept. */
+  async function doingIn(channel: Conversation, place: ChannelPlace) {
+    return Promise.all(
+      place.members.map(async (agentId) => {
+        const id = seatId(channel.id, agentId)
+        const agent = await deps.look(agentId)
+        const owner = (agent.ok && agent.value?.owner) || ''
+        const keeper = elsewhere === undefined ? ok(null) : await keeperOf(agentId)
+        const doing = !keeper.ok
+          ? keeper
+          : await (keeper.value === null ? doingOf(id) : keeper.value.doing(id))
+        // One whose place does not answer is shown as doing nothing.
+        return { agentId, owner, ...(doing.ok ? doing.value : IDLE) }
+      }),
+    )
   }
 
   /** Whom a message of a person in the channel is for, and whose request it answers. */
@@ -476,9 +704,11 @@ export function createChannels(deps: ChannelsDeps) {
   ) {
     // What someone writes answers only what waits for them: the request of an agent of another person
     // is answered by that person (ADR 0086). In an organization, the role of each one says it.
-    const asking: string[] = []
-    for (const id of await askingIn(channel, place))
-      if (channel.organizationId !== null || (await ownerOf(id)) === writer) asking.push(id)
+    const asking = (await doingIn(channel, place))
+      .filter(
+        (it) => it.asks.length > 0 && (channel.organizationId !== null || it.owner === writer),
+      )
+      .map(({ agentId }) => agentId)
     const named = await calledIn(place, parts, writer)
     const to = recipients(place, null, named, asking)
     // A sentence answers the request of the one it calls, or of the only one that asks; when several
@@ -493,7 +723,7 @@ export function createChannels(deps: ChannelsDeps) {
   }
 
   const ownerOf = async (agentId: string) => {
-    const agent = await store.conversation(agentId)
+    const agent = await deps.look(agentId)
     return (agent.ok && agent.value?.owner) || ''
   }
 
@@ -531,11 +761,18 @@ export function createChannels(deps: ChannelsDeps) {
   }
 
   /** The author as the channel keeps them: what an agent of someone else says is asked by its owner. */
-  async function askedIn(channel: Conversation, author: ChannelAuthor): Promise<ChannelAuthor> {
-    if (author.kind === 'person') return author
-    const agent = await store.conversation(author.agentId)
-    if (!agent.ok || agent.value === null) return author
-    return { ...author, askedBy: askersIn(author, agent.value, channel, channel.owner, false) }
+  async function askedIn(
+    channel: Conversation,
+    author: ChannelAuthor,
+  ): Promise<Result<ChannelAuthor, AgentFailure>> {
+    if (author.kind === 'person') return ok(author)
+    const agent = await deps.look(author.agentId)
+    if (!agent.ok) return agent
+    const askedBy =
+      agent.value === null
+        ? union(author.askedBy, [UNKNOWN_ASKER])
+        : askersIn(author, agent.value, channel, channel.owner, false)
+    return ok({ ...author, askedBy })
   }
 
   /**
@@ -551,133 +788,268 @@ export function createChannels(deps: ChannelsDeps) {
   ): Promise<Result<Conversation, AgentFailure>> {
     const place = channelPlace(channel)
     if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channel.id })
-    const item = itemOf(parts, await askedIn(channel, author), id)
-    const posted = await post(channel, item)
-    if (!posted.ok) return posted
+    const asked = await askedIn(channel, author)
+    if (!asked.ok) return asked
+    const item = itemOf(parts, asked.value, id)
     const from = author.kind === 'person' ? null : author.agentId
     const to =
       author.kind === 'person'
         ? (await audience(channel, place, parts, author.someone?.personId)).to
         : recipients(place, from, await calledIn(place, parts, await ownerOf(author.agentId)))
-    if (author.kind === 'person') {
-      const changed = await store.updateConversation(channel.id, {
-        place: { ...place, replies: 0, held: null },
+    return handingOf(channel, async () => {
+      let handing = { kind: 'message', id: item.id, ...to } as const
+      let before = place
+      let holds = false
+      // What it hands on is kept before the message is written: a message nobody was handed would
+      // wait for an answer for ever, and one that was not written is said again by its author.
+      const changed = await change(channel, (now) => {
+        before = now
+        if (author.kind === 'person') return toHand({ ...now, replies: 0, held: null }, handing)
+        // Said again after a stop, it was counted already.
+        if (now.handing?.some((it) => it.id === item.id)) return now
+        const held = {
+          from: author.agentId,
+          message: item.id,
+          text: textOf(parts),
+          to: to.wake,
+        }
+        const next = afterReply(now, held)
+        holds = next.holds
+        if (holds) handing = { ...handing, wake: [], told: [...to.told, ...to.wake] }
+        return toHand(next.place, handing)
       })
       if (!changed.ok) return changed
-      if (place.held !== null) deps.freed(channel)
-      await deliver(changed.value, item, author, to)
+      const posted = await post(channel, item)
+      if (!posted.ok) return posted
+      if (author.kind === 'person' && before.held !== null) deps.freed(channel)
+      await handOn(changed.value, item, asked.value, handing)
+      // Another reply may come while they wait already, and tells nothing new.
+      if (holds && before.held === null) {
+        const members = (await membersOf(place)).flatMap(({ name }) => (name === '' ? [] : [name]))
+        await deps.held(changed.value, members, item.id)
+      }
       return changed
+    })
+  }
+
+  /** What an agent says in the channel, wherever the agent is kept; said once by its identifier. */
+  async function sayAs(
+    channel: Conversation,
+    said: SaidByAgent,
+  ): Promise<Result<void, AgentFailure>> {
+    const present = await read(currentJournal(channel))
+    if (!present.ok) return present
+    if (present.value.some((item) => item.id === said.id)) return ok(undefined)
+    const { id, parts, agentId, trust, askedBy } = said
+    const done = await say(channel, parts, { kind: 'agent', agentId, trust, askedBy }, id)
+    return done.ok ? ok(undefined) : done
+  }
+
+  /** Hands on what a stop left in the channel; whether something is still left. */
+  async function goThrough(channel: Conversation): Promise<boolean> {
+    // This process is at it: what it could not hand is kept as it ends.
+    if (handingNow.has(channel.id)) return true
+    const place = channelPlace(channel)
+    if (place?.handing === undefined || channel.deletedAt !== null) return false
+    const items = await read(currentJournal(channel))
+    if (!items.ok) return true
+    const { handing } = place
+    await handingOf(channel, async () => {
+      for (const it of handing) {
+        if (it.kind === 'welcome') {
+          const welcomed = await welcome(channel, it.id, it.at)
+          await handed(channel, it, !welcomed.ok && isPassing(welcomed.failure) ? [it.id] : [])
+          continue
+        }
+        const message = items.value.find((item) => item.id === it.id)
+        // Its author was told it was not said.
+        if (message === undefined) await handed(channel, it, [])
+        else await handOn(channel, message, authorOf(channel, message), it)
+      }
+    })
+    const now = await store.conversation(channel.id)
+    return !now.ok || channelPlace(now.value ?? channel)?.handing !== undefined
+  }
+
+  /** Keeps that the seat owes nothing, unless something else waits in its queue. */
+  async function settled(seat: Conversation): Promise<void> {
+    if (seat.place?.kind !== 'seat' || elsewhere === undefined) return
+    const queue = await store.queued(seat.id)
+    if (!queue.ok || queue.value.length > 0) return
+    const { kind, channel, agent } = seat.place
+    await store.updateConversation(seat.id, { place: { kind, channel, agent } })
+  }
+
+  /** Posts the reply a stop kept from the channel; whether it is still to look at. */
+  async function payOff(seat: Conversation): Promise<boolean> {
+    if (seat.place?.kind !== 'seat' || seat.place.owes === undefined) return false
+    const isRecent = deps.now().getTime() - Date.parse(seat.place.owes) < OWED_MS
+    const queue = await store.queued(seat.id)
+    if (!queue.ok || queue.value.length > 0) return isRecent
+    const items = await read(currentJournal(seat))
+    if (!items.ok) return true
+    if (isUnderWay(items.value, seat.owner)) return isRecent
+    // A reply someone stopped is not posted, as when nothing cuts this place.
+    const end = items.value.findLast((item) => item.kind === 'text' || cutsTurn(item))
+    if (end !== undefined && !cutsTurn(end)) return !(await replied(seat)).ok
+    await settled(seat)
+    return false
+  }
+
+  /** Posts the reply a seat's agent just finished into its channel, once. */
+  async function replied(seat: Conversation): Promise<Result<void, AgentFailure>> {
+    if (seat.place?.kind !== 'seat') return ok(undefined)
+    const { channel: channelId, agent: agentId } = seat.place
+    const channel = await store.conversation(channelId)
+    if (!channel.ok) return channel
+    const keeper = channel.value === null ? await keeperOf(channelId) : ok(null)
+    if (!keeper.ok) return keeper
+    const items = await read(currentJournal(seat))
+    if (!items.ok) return items
+    const reply = replyOf(items.value)
+    const place = channel.value === null ? null : channelPlace(channel.value)
+    const isIn =
+      keeper.value !== null ||
+      (channel.value?.deletedAt === null && place?.members.includes(agentId) === true)
+    if (reply === null || !isIn) {
+      await settled(seat)
+      return ok(undefined)
     }
-    const held: HeldMessage = {
-      from: author.agentId,
-      message: item.id,
-      text: textOf(parts),
-      to: to.wake,
+    const said: SaidByAgent = {
+      id: `said:${seat.id}:${reply.id}`,
+      agentId,
+      parts: [{ type: 'text', text: reply.text }],
+      trust: 'known',
+      askedBy: askedAtEnd(items.value, seat.owner),
     }
-    const next = afterReply(place, held)
-    const changed = await store.updateConversation(channel.id, { place: next.place })
-    if (!changed.ok) return changed
-    await deliver(
-      changed.value,
-      item,
-      author,
-      next.holds ? { wake: [], told: [...to.told, ...to.wake] } : to,
-    )
-    // Another reply may come while they wait already, and tells nothing new.
-    if (next.holds && place.held === null) {
-      const members = (await membersOf(place)).flatMap(({ name }) => (name === '' ? [] : [name]))
-      await deps.held(changed.value, members, item.id)
+    const done =
+      keeper.value !== null
+        ? await keeper.value.say(channelId, said)
+        : await sayAs(channel.value as Conversation, said)
+    if (!done.ok && isPassing(done.failure)) {
+      if (elsewhere !== undefined) deps.scheduled?.()
+      return done
     }
-    return changed
+    await settled(seat)
+    return ok(undefined)
+  }
+
+  /** Where the seat of an agent stands, which this place keeps. */
+  async function stateOf(
+    id: string,
+    said: string,
+  ): Promise<Result<SeatState | null, AgentFailure>> {
+    const seat = await store.conversation(id)
+    if (!seat.ok) return seat
+    if (seat.value === null) return ok(null)
+    const { branch, rewrites } = seat.value
+    const journal = await read(currentJournal(seat.value))
+    if (!journal.ok) return journal
+    const before = journal.value.find((item) => saidOf(item) === said)?.id
+    return ok({ branch, rewrites, ...(before === undefined ? {} : { before }) })
   }
 
   return {
     seatOf,
     welcome,
-    askingIn,
     say,
     membersOf,
 
     /**
-     * The seats of the channel whose request waits for the person and that a sentence of theirs
-     * is for, named or the only one that waits (ADR 0063): the sentence answers each request.
+     * The seats of the channel whose request waits for `writer` and that a sentence of theirs is for,
+     * called or the only one that waits (ADR 0063): the sentence answers each request.
      */
     async answeredBy(
       channel: Conversation,
       parts: readonly Part[],
       writer: string,
-    ): Promise<Result<Conversation[], AgentFailure>> {
+    ): Promise<Result<readonly string[], AgentFailure>> {
       const place = channelPlace(channel)
       if (place === null) return ok([])
       const { answers } = await audience(channel, place, parts, writer)
-      const seats: Conversation[] = []
-      for (const agentId of answers) {
-        const seat = await store.conversation(seatId(channel.id, agentId))
-        if (!seat.ok) return seat
-        if (seat.value !== null) seats.push(seat.value)
-      }
-      return ok(seats)
+      return ok(answers.map((agentId) => seatId(channel.id, agentId)))
     },
-    deliver,
-    read,
-    post,
+    doingIn,
+    doingOf,
+    change,
+    greet,
+    owing,
+    sayAs,
+    stateOf,
+    replied,
+    keeperOf,
 
-    /** Posts the reply a seat's agent just finished into its channel, once. */
-    async replied(seat: Conversation): Promise<Result<void, AgentFailure>> {
-      if (seat.place?.kind !== 'seat') return ok(undefined)
-      const { channel: channelId, agent: agentId } = seat.place
-      const channel = await store.conversation(channelId)
-      if (!channel.ok) return channel
-      const place = channel.value === null ? null : channelPlace(channel.value)
-      if (channel.value === null || place === null || channel.value.deletedAt !== null)
-        return ok(undefined)
-      if (!place.members.includes(agentId)) return ok(undefined)
-      const items = await read(currentJournal(seat))
+    /**
+     * Welcomes the agents that join, once the channel keeps that it has to: `change` puts them in
+     * its place.
+     */
+    async join(
+      channel: Conversation,
+      agents: readonly string[],
+      alter: (place: ChannelPlace) => ChannelPlace,
+      more?: ConversationChange,
+    ): Promise<Result<Conversation, AgentFailure>> {
+      const items = await read(currentJournal(channel))
       if (!items.ok) return items
-      const reply = replyOf(items.value)
-      if (reply === null) return ok(undefined)
-      const id = `said:${seat.id}:${reply.id}`
-      const present = await read(currentJournal(channel.value))
-      if (!present.ok) return present
-      if (present.value.some((item) => item.id === id)) return ok(undefined)
-      const trust: Trust = 'known'
-      const said = await say(
-        channel.value,
-        [{ type: 'text', text: reply.text }],
-        { kind: 'agent', agentId, trust, askedBy: askedAtEnd(items.value, seat.owner) },
-        id,
-      )
-      return said.ok ? ok(undefined) : said
+      const at = items.value.length
+      return handingOf(channel, async () => {
+        const welcomes = agents.map((id) => ({ kind: 'welcome', id, at }) as const)
+        const changed = await change(channel, (now) => welcomes.reduce(toHand, alter(now)), more)
+        if (!changed.ok) return changed
+        for (const it of welcomes) {
+          const welcomed = await welcome(changed.value, it.id, at)
+          const isMissed = !welcomed.ok && isPassing(welcomed.failure)
+          await handed(changed.value, it, isMissed ? [it.id] : [])
+          if (!welcomed.ok && !(isMissed && elsewhere !== undefined)) return welcomed
+        }
+        return changed
+      })
+    },
+
+    /** Goes on with what a stop cut short between two places; whether something is left. */
+    async takeUp(personId: string): Promise<Result<boolean, AgentFailure>> {
+      let isLeft = false
+      const all = await store.agentsOf(personId, 'channel')
+      if (!all.ok) return all
+      for (const channel of all.value) if (await goThrough(channel)) isLeft = true
+      const seats = await store.agentsOf(personId, 'seat')
+      if (!seats.ok) return seats
+      for (const { id, place } of seats.value) {
+        if (place?.kind !== 'seat' || place.owes === undefined) continue
+        const seat = await store.conversation(id)
+        if (!seat.ok || (seat.value !== null && (await payOff(seat.value)))) isLeft = true
+      }
+      return ok(isLeft)
     },
 
     /** Wakes the agents a held message would have woken, and starts the count again. */
     async goOn(channel: Conversation): Promise<Result<Conversation, AgentFailure>> {
       const place = channelPlace(channel)
       if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channel.id })
-      const changed = await store.updateConversation(channel.id, {
-        place: { ...place, replies: 0, held: null },
-      })
-      if (!changed.ok || place.held === null) return changed
-      deps.freed(channel)
       const { held } = place
-      const items = await read(currentJournal(channel))
-      if (!items.ok) return items
-      const message = items.value.find((item) => item.id === held.message)
-      if (message === undefined) return changed
-      await deliver(
-        changed.value,
-        message,
-        {
-          kind: 'agent',
-          agentId: held.from,
-          trust: 'known',
-          askedBy: askersOf(wakeSourceOf(message), channel.owner),
-        },
-        { wake: held.to, told: [] },
-        undefined,
-        true,
-      )
-      return changed
+      if (held === null) return change(channel, (now) => ({ ...now, replies: 0, held: null }))
+      const handing = {
+        kind: 'message',
+        id: held.message,
+        wake: held.to,
+        told: [],
+        again: true,
+      } as const
+      return handingOf(channel, async () => {
+        const changed = await change(channel, (now) =>
+          toHand({ ...now, replies: 0, held: null }, handing),
+        )
+        if (!changed.ok) return changed
+        deps.freed(channel)
+        const items = await read(currentJournal(channel))
+        if (!items.ok) return items
+        const message = items.value.find((item) => item.id === held.message)
+        if (message === undefined) return changed
+        const askedBy = askersOf(wakeSourceOf(message), channel.owner)
+        const author = { kind: 'agent', agentId: held.from, trust: 'known', askedBy } as const
+        await handOn(changed.value, message, author, handing)
+        return changed
+      })
     },
 
     /**
@@ -716,45 +1088,56 @@ export function createChannels(deps: ChannelsDeps) {
         if (copied !== null) return storage(copied)
       }
       // Each agent's journal is rewritten before the message it read at that point.
-      const seatRewrites = new Map<string, { before: string; from: number }>()
+      const seatRewrites: Record<string, SeatRewrite> = {}
       const seatsNow: Record<string, number> = {}
       const seatsNext: Record<string, number> = {}
       for (const agentId of place.members) {
-        const seat = await store.conversation(seatId(channel.id, agentId))
+        const id = seatId(channel.id, agentId)
+        const agent = elsewhere === undefined ? null : await store.conversation(agentId)
+        if (agent !== null && !agent.ok) return agent
+        const keeper = agent === null || agent.value !== null ? ok(null) : await keeperOf(agentId)
+        if (!keeper.ok) return keeper
+        const seat = await (keeper.value === null
+          ? stateOf(id, original.id)
+          : keeper.value.seat(id, original.id))
         if (!seat.ok) return seat
         if (seat.value === null) continue
-        seatsNow[agentId] = seat.value.branch
-        const journal = await read(currentJournal(seat.value))
-        if (!journal.ok) return journal
-        const before = journal.value.find((item) => saidOf(item) === original.id)?.id
+        const { branch, rewrites: from, before } = seat.value
+        seatsNow[agentId] = branch
         if (before === undefined) continue
-        seatRewrites.set(agentId, { before, from: seat.value.rewrites })
-        seatsNext[agentId] = seat.value.rewrites + 1
+        seatRewrites[agentId] = { before, from }
+        seatsNext[agentId] = from + 1
       }
       const sent = kept.filter((item) => item.kind === 'message' || item.kind === 'agent_message')
       const branches = { ...place.seatBranches }
       branches[String(channel.branch)] = { ...seatsNow, ...branches[String(channel.branch)] }
       branches[String(rewrites)] = { ...seatsNow, ...seatsNext }
-      const changed = await store.updateConversation(channel.id, {
-        rewrites,
-        branch: rewrites,
-        branches: [
-          ...channel.branches,
-          { journal: rewrites, parent: channel.branch, at: sent.length },
-        ],
-        place: { ...place, replies: 0, held: null, seatBranches: branches },
-      })
-      if (!changed.ok) return changed
-      if (place.held !== null) deps.freed(channel)
       const author = editorOf(original, edit)
       const words = parts ?? original.parts
       const message = itemOf(words, { ...author, actionId })
-      const posted = await post(changed.value, message)
-      if (!posted.ok) return posted
       const writer = author.someone?.personId ?? channel.owner
       const to = recipients(place, null, await calledIn(place, words, writer))
-      await deliver(changed.value, message, author, to, seatRewrites)
-      return changed
+      const handing = { kind: 'message', id: message.id, ...to, rewrites: seatRewrites } as const
+      return handingOf(channel, async () => {
+        const changed = await change(
+          channel,
+          (now) => toHand({ ...now, replies: 0, held: null, seatBranches: branches }, handing),
+          {
+            rewrites,
+            branch: rewrites,
+            branches: [
+              ...channel.branches,
+              { journal: rewrites, parent: channel.branch, at: sent.length },
+            ],
+          },
+        )
+        if (!changed.ok) return changed
+        if (place.held !== null) deps.freed(channel)
+        const posted = await post(changed.value, message)
+        if (!posted.ok) return posted
+        await handOn(changed.value, message, author, handing)
+        return changed
+      })
     },
   }
 }
@@ -782,6 +1165,31 @@ const askersIn = (
       : [],
   ).filter((id) => id !== owner)
 
+/** The author of a message of the channel, as its journal keeps them. */
+function authorOf(channel: Conversation, item: Item): ChannelAuthor {
+  const source = wakeSourceOf(item)
+  if (source?.kind === 'agent')
+    return {
+      kind: 'agent',
+      agentId: source.agentId,
+      trust: item.kind === 'agent_message' ? item.trust : 'known',
+      askedBy: askersOf(source, channel.owner),
+    }
+  const { someone, askedBy } = source?.kind === 'person' ? source : {}
+  return { kind: 'person', someone, askedBy }
+}
+
+/** What a seat needs to know of its channel. */
+const namedChannel = (channel: Conversation) => ({
+  id: channel.id,
+  owner: channel.owner,
+  title: channel.title,
+  between: channelPlace(channel)?.between === true,
+})
+
+const without = (all: readonly Handing[] | undefined, id: string) =>
+  (all ?? []).filter((it) => it.id !== id)
+
 /** Whether a person wrote the item, its owner or someone the channel is shared with. */
 const byPerson = (item: Item) => isSent(item) && (wakeSourceOf(item)?.kind ?? 'person') === 'person'
 const isSaid = (item: Item): item is Extract<Item, { kind: 'message' | 'agent_message' }> =>
@@ -805,7 +1213,7 @@ function editorOf(
 }
 
 /** What a seat keeps of its own: its journals and where it is; the rest is its agent's. */
-const SEAT_OWN = ['rewrites', 'branch', 'branches', 'earlier', 'toolsChanged'] as const
+const SEAT_OWN = ['place', 'rewrites', 'branch', 'branches', 'earlier', 'toolsChanged'] as const
 
 /**
  * The store that shows a seat as its agent in that channel: the agent's settings, model, rights
@@ -830,8 +1238,10 @@ export function seated(store: AgentStore): AgentStore {
       earlier: seat.earlier,
       toolsChanged: seat.toolsChanged,
       webhookToken: null,
-      // An agent hidden, or the channel hidden, tells the person nothing of it there.
-      hidden: agent.value.hidden || channel.value?.hidden === true,
+      // An agent hidden, or the channel hidden, tells the person nothing of it there. How someone
+      // else arranged their own channel changes nothing for them.
+      hidden:
+        agent.value.hidden || (channel.value?.owner === agent.value.owner && channel.value.hidden),
       createdAt: seat.createdAt,
       deletedAt: seat.deletedAt ?? agent.value.deletedAt,
     })

@@ -26,7 +26,8 @@ const linkCall = (call: MachineCall, wait: Date | null): LinkCall => ({
   tool: call.tool,
   input: call.input,
   wait,
-  ...(call.signal ? { signal: call.signal } : {}),
+  // A program starts at once, and one whose start was cut short would run with nothing to say so.
+  ...(call.signal && call.tool !== 'start_process' ? { signal: call.signal } : {}),
 })
 
 const pause = (ms: number, signal?: AbortSignal) =>
@@ -110,6 +111,8 @@ export function machineCalls(
   deps: MachineNamesOptions & {
     readonly links: MachineLinks
     readonly now: () => Date
+    /** Told once a program that was started is kept, whose right may have ended meanwhile. */
+    readonly started?: () => void
   },
 ): MachineCalls {
   const { store, links, now } = deps
@@ -188,9 +191,11 @@ export function machineCalls(
           machineId: id,
           taskId,
           conversationId: call.conversationId,
+          askedBy: call.askedBy,
           bootId: current.value.bootId,
           createdAt: now(),
         })
+        deps.started?.()
       }
       return ok(result.value)
     },
