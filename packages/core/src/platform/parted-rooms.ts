@@ -74,6 +74,18 @@ export function partedRooms(common: SqliteDatabase, own: SqliteSyncDatabase, per
       const known = await attempt(() => organization(change.organizationId))
       return known.ok ? agents.updateConversation(id, change) : known
     },
+    async setTimer(timer) {
+      const known = await attempt(() =>
+        timer.askedBy === null ? undefined : person(timer.askedBy),
+      )
+      return known.ok ? agents.setTimer(timer) : known
+    },
+    async addCheck(check, most) {
+      const known = await attempt(() =>
+        check.askedBy === null ? undefined : person(check.askedBy),
+      )
+      return known.ok ? agents.addCheck(check, most) : known
+    },
     async erase(ids) {
       const erased = await agents.erase(ids)
       if (!erased.ok) return erased

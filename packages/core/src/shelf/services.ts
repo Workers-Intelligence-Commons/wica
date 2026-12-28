@@ -14,7 +14,7 @@ import { changesBetween } from '@workers-intelligence-commons/wica-client/merge'
 import { readPlace } from '@workers-intelligence-commons/wica-client/passage'
 import { seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { type Conversation, journalsOf } from '../agents/port.ts'
-import type { Action, Authorization } from '../authz/port.ts'
+import { type Action, askersFor, type Authorization } from '../authz/port.ts'
 import type { Files, StoredFile } from '../files/port.ts'
 import {
   flag,
@@ -65,6 +65,8 @@ export type ShelfServicesOptions = {
     page: { readonly callId: string; readonly name: string },
     text: string,
     key: string,
+    /** Who acted in it, when it was not the room's owner. */
+    by: readonly string[],
   ) => Promise<boolean>
   /** Whether a Wicamarade may read what is said in the conversation. */
   readonly readableBy: (agentId: string, conversation: Conversation) => boolean
@@ -880,6 +882,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
           { callId: (thing.source ?? '').replace(/^call:/u, ''), name: thing.name },
           body,
           key,
+          askersFor(call.principal, room.owner),
         )
         return sent ? null : unavailable()
       },

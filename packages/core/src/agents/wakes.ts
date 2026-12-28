@@ -15,6 +15,12 @@ import type {
   WakeSource,
 } from './port.ts'
 
+/** What a source keeps of who asked for it, when it was not the owner (ADR 0082). */
+const askedBy = (people: readonly (string | null)[] | undefined) => {
+  const known = (people ?? []).filter((id) => id !== null)
+  return known.length === 0 ? {} : { askedBy: known }
+}
+
 const text = (value: string): Part[] => [{ type: 'text', text: value }]
 
 /** The trust of what `from` writes: only the person's own words are the owner's. */
@@ -25,7 +31,7 @@ export const trustOf = (from: Sender): Trust =>
 export function sourceOf(from: Sender | undefined): WakeSource {
   switch (from?.kind) {
     case 'agent':
-      return { kind: 'agent', agentId: from.agentId }
+      return { kind: 'agent', agentId: from.agentId, ...askedBy(from.askedBy) }
     case 'program':
       return { kind: 'program', name: from.name }
     case 'editor':
@@ -128,6 +134,7 @@ export function sentAgain(item: Item, options: Omit<SendOptions, 'from'>): Wake 
       kind: 'agent',
       agentId: item.agent,
       trust: item.trust === 'untrusted' ? 'untrusted' : 'known',
+      ...askedBy(source?.askedBy),
     },
   })
 }
@@ -155,12 +162,13 @@ export function timerWake(timer: Timer, due: Date, missed: number): Wake {
       due: due.toISOString(),
       missed,
       ...(timer.everyMs === null ? { once: timer.note } : {}),
+      ...askedBy([timer.askedBy]),
     },
-    // A timer an agent or a program set carries its own words, never the person's.
+    // A timer an agent, a program or someone else set carries their words, never the owner's.
     input: {
       type: 'context',
       role: 'user',
-      trust: timer.setBy === 'person' ? 'owner' : 'known',
+      trust: timer.setBy === 'person' && timer.askedBy === null ? 'owner' : 'known',
       parts: text(`Timer ${timer.id} fired: ${timer.note}.${late}`),
     },
     key: `timer:${timer.id}:${due.toISOString()}`,
@@ -184,7 +192,7 @@ export function checkWake(
       ? ''
       : `Your check ${id} (${note}) was cut short while it called ${unknown.join(', ')}, and the call was not made again. Nobody knows whether it acted: look, and make it yourself only if it did not.\n\n`
   return {
-    source: { kind: 'check', checkId: id, answer },
+    source: { kind: 'check', checkId: id, answer, ...askedBy([check.askedBy]) },
     input: {
       type: 'context',
       role: 'user',
@@ -248,10 +256,15 @@ export const mcpWake = (server: string, body: string, notificationId: string): W
 /**
  * A message of a page the agent showed (ADR 0059). Wica did not write the page, so its words are
  * not the person's, even though the person acted in it to send them. `kept` is the name of a page
- * kept on a shelf (ADR 0073).
+ * kept on a shelf (ADR 0073), and `by` who acted in it, when it was not the owner.
  */
-export const pageWake = (callId: string, body: string, key: string, kept?: string): Wake => ({
-  source: { kind: 'page', callId },
+export const pageWake = (
+  callId: string,
+  body: string,
+  key: string,
+  { kept, by }: { readonly kept?: string | undefined; readonly by?: readonly string[] } = {},
+): Wake => ({
+  source: { kind: 'page', callId, ...askedBy(by) },
   input: {
     type: 'context',
     role: 'user',

@@ -104,7 +104,8 @@ async function callers(): Promise<Readonly<Record<string, (id: string) => Promis
   return {
     'the one held back': (id) => t.caller(t.agent, id),
     'another that goes ahead': (id) => t.caller(t.other, id),
-    'a script of the other': async (id) => callerOfCheck(other, 'check', id, 'known'),
+    'a script of the other': async (id) =>
+      callerOfCheck(other, { id: 'check', trust: 'known', askedBy: null }, id),
     'a program that goes ahead': async (id) => callerOfProgram(PROGRAM, id),
   }
 }

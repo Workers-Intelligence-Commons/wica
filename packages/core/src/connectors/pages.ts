@@ -15,7 +15,7 @@ import {
 } from '@workers-intelligence-commons/harness/mcp'
 import type { PageAnswer } from '@workers-intelligence-commons/wica-client/api'
 import { type Conversation, currentJournal } from '../agents/port.ts'
-import type { Action } from '../authz/port.ts'
+import { type Action, askersFor } from '../authz/port.ts'
 import {
   flag,
   idOf,
@@ -61,6 +61,8 @@ export type PageServicesOptions = {
     callId: string,
     text: string,
     key: string,
+    /** Who acted in it, when it was not the conversation's owner. */
+    by: readonly string[],
   ) => Promise<boolean>
   readonly now: () => Date
 }
@@ -269,7 +271,13 @@ export function pageServices(options: PageServicesOptions): readonly Service[] {
         const display = displayIn(items, callId) as { type?: unknown } | undefined
         if (!PAGE_DISPLAYS.has(display?.type))
           return new Refusal('InvalidRequest', 'No page came with that call.')
-        const sent = await options.message(conversation, callId, body, key)
+        const sent = await options.message(
+          conversation,
+          callId,
+          body,
+          key,
+          askersFor(call.principal, conversation.owner),
+        )
         return sent ? null : new Refusal('StorageUnavailable')
       },
     },

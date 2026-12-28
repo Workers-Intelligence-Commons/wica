@@ -78,11 +78,15 @@ export const narrower = (a: Grants, b: Grants): Grants => ({
  */
 export const AGENT_ACTIONS: readonly Action[] = ACTIONS
 
-/** A conversation as its agent's principal acts: what makes up its identity and its grants. */
+/**
+ * A conversation as its agent's principal acts: what makes up its identity, its grants and who asked
+ * for its turn.
+ */
 export type AgentConversation = {
   readonly id: string
   readonly owner: string
   readonly grants: Grants
+  readonly askedBy?: readonly string[]
   /** For the seat of an agent in a channel, that agent, whose identity it acts under (ADR 0057). */
   readonly place:
     | { readonly kind: 'seat'; readonly agent: string }
@@ -104,6 +108,9 @@ export function asAgent(agent: AgentConversation): Principal & { readonly kind: 
     agentId: seat?.agent ?? agent.id,
     personId: agent.owner,
     ...(seat === null ? {} : { conversationId: agent.id }),
+    ...(agent.askedBy === undefined || agent.askedBy.length === 0
+      ? {}
+      : { askedBy: agent.askedBy }),
     rights: AGENT_ACTIONS,
     grants: agent.grants,
   }
@@ -124,6 +131,7 @@ export const modelAccessId = (owner: Owner, provider: string): string =>
   `${ownerKey(owner)}/${provider}`
 
 export * from './access.ts'
+export * from './askers.ts'
 export * from './http.ts'
 export * from './rights.ts'
 export * from './shared-further.ts'

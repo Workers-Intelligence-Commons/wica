@@ -127,6 +127,7 @@ const timer = (overrides: Partial<Timer> = {}): Timer => ({
   id: 't1',
   agentId: 'a1',
   setBy: 'agent',
+  askedBy: null,
   note: 'check the mail',
   nextAt: at(30),
   everyMs: null,
@@ -155,6 +156,7 @@ const check = (overrides: Partial<Check> = {}): Check => ({
   everyMs: 300_000,
   nextAt: at(10),
   trust: 'known',
+  askedBy: null,
   remembered: null,
   failures: 0,
   last: null,
@@ -654,6 +656,22 @@ export function agentStoreConformance(
         expect(value(await store.queued('a1')).map((w) => w.key ?? null)).toEqual(['f1', null])
         expect(value(await store.cancelTimer('a1', 't2', at(40), at(0)))).toBe(true)
         expect(value(await store.cancelTimer('a1', 't2', at(41), at(0)))).toBe(false)
+        await close()
+      })
+
+      test('finds what goes on for someone who asked an agent of someone else', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
+        value(await store.setTimer(timer({ askedBy: 'bob' })))
+        value(await store.setTimer(timer({ id: 'hers' })))
+        value(await store.addCheck(check({ askedBy: 'bob' }), 10))
+        value(await store.addCheck(check({ id: 'k2' }), 10))
+        const asked = value(await store.askedBy('bob'))
+        expect(asked.timers).toEqual([timer({ askedBy: 'bob' })])
+        expect(asked.checks).toEqual([check({ askedBy: 'bob' })])
+        value(await store.cancelTimer('a1', 't1', at(5), at(0)))
+        value(await store.cancelCheck('a1', 'k1', at(5)))
+        expect(value(await store.askedBy('bob'))).toEqual({ timers: [], checks: [] })
         await close()
       })
 

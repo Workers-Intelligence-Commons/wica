@@ -22,7 +22,8 @@ import {
 } from './port.ts'
 import { GENERAL_NOTE_HEAD } from './rewrite.ts'
 import { choseSilence, turnStart } from './silence.ts'
-import { WAKE_META } from './wakes.ts'
+import { askedAtEnd, askersOf } from './asked.ts'
+import { WAKE_META, wakeSourceOf } from './wakes.ts'
 
 /** How many replies agents give one another in a channel before the person must let them go on. */
 export const REPLY_LIMIT = 10
@@ -182,7 +183,13 @@ export type ChannelAuthor =
       /** Who, when it is not the owner but someone the channel is shared with (ADR 0082). */
       readonly someone?: Someone
     }
-  | { readonly kind: 'agent'; readonly agentId: string; readonly trust: Trust }
+  | {
+      readonly kind: 'agent'
+      readonly agentId: string
+      readonly trust: Trust
+      /** Who asked for what it says, when it was not the owner (ADR 0082). */
+      readonly askedBy: readonly string[]
+    }
 
 const storage = (cause: unknown): Result<never, AgentFailure> =>
   fail({ _tag: 'StorageUnavailable', cause })
@@ -347,7 +354,7 @@ export function createChannels(deps: ChannelsDeps) {
                 key,
               }
           : {
-              source: { kind: 'agent', agentId: author.agentId, said },
+              source: { kind: 'agent', agentId: author.agentId, said, askedBy: author.askedBy },
               input: {
                 type: 'agent_message',
                 agent: author.agentId,
@@ -444,7 +451,7 @@ export function createChannels(deps: ChannelsDeps) {
               ...(author.actionId ? { actionId: author.actionId } : {}),
               ...(author.someone ? { someone: author.someone } : {}),
             }
-          : { kind: 'agent', agentId: author.agentId },
+          : { kind: 'agent', agentId: author.agentId, askedBy: author.askedBy },
     }
     const item: Item =
       author.kind === 'person' && author.someone === undefined
@@ -548,7 +555,7 @@ export function createChannels(deps: ChannelsDeps) {
       const said = await say(
         channel.value,
         [{ type: 'text', text: reply.text }],
-        { kind: 'agent', agentId, trust },
+        { kind: 'agent', agentId, trust, askedBy: askedAtEnd(items.value, seat.owner) },
         id,
       )
       return said.ok ? ok(undefined) : said
@@ -571,7 +578,12 @@ export function createChannels(deps: ChannelsDeps) {
       await deliver(
         changed.value,
         message,
-        { kind: 'agent', agentId: held.from, trust: 'known' },
+        {
+          kind: 'agent',
+          agentId: held.from,
+          trust: 'known',
+          askedBy: askersOf(wakeSourceOf(message), channel.owner),
+        },
         { wake: held.to, told: [] },
         undefined,
         true,

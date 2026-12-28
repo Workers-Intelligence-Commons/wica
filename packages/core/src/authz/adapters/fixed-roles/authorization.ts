@@ -13,6 +13,8 @@ import { fail, ok, type Result } from '../../../result.ts'
 import {
   ACTIONS,
   type AccessStore,
+  asPerson,
+  askersIn,
   type Action,
   type Authorization,
   type AuthorizationFailure,
@@ -292,6 +294,46 @@ const sharedAs = (resource: Resource): { kind: SharedKind; id: string } | null =
 /** What a guest may do with a room shared with them: read it and talk, never settle anything. */
 const GUEST_SHARED: ReadonlySet<Action> = new Set(['conversation.see', 'conversation.talk'])
 
+/** What an agent does in its own conversation, whoever asked: anyone who may talk to it has that. */
+const WITH_ITSELF: ReadonlySet<Action> = new Set([
+  'conversation.see',
+  'conversation.talk',
+  'agent.tools',
+])
+
+/**
+ * The one place that says what comes with an agent for anyone who may use it (ADR 0082), whatever
+ * they may reach by themself: its own conversation, what its person gave it, and the notes all the
+ * agents of its person read. Everything else its person has, such as their other agents, their
+ * settings and what they administer, is asked of whoever asked for the turn.
+ */
+function comesWithIt(
+  { agentId, conversationId, personId }: Extract<Principal, { readonly kind: 'agent' }>,
+  action: Action,
+  resource: Resource,
+): boolean {
+  switch (resource.kind) {
+    case 'conversation':
+      return WITH_ITSELF.has(action) && (resource.id === agentId || resource.id === conversationId)
+    case 'connector':
+    case 'machine':
+    case 'skill':
+    case 'model':
+      // Its own rights were asked first, which hold only for what it was given.
+      return action === `${resource.kind}.see` || action === `${resource.kind}.use`
+    case 'secret':
+      return action === 'secret.use'
+    case 'person':
+      // What is asked on the person is about what it was given as a whole.
+      return (
+        resource.id === personId &&
+        (action === 'note.read' || action === 'machine.use' || action === 'connector.use')
+      )
+    default:
+      return false
+  }
+}
+
 export type FixedRolesOptions = {
   /** Who each thing is shared with. */
   readonly access: Pick<AccessStore, 'reaching'>
@@ -376,31 +418,44 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
     )
   }
 
+  /** Whether the principal's own rights let it, whoever asked. */
+  const byItself: Authorization['may'] = async (principal, action, resource) => {
+    // A principal holds no more than its own rights: a credential's, or an agent's.
+    if (!rightsAllow(principal.rights, action)) return ok(false)
+    // An agent uses only the resources its person gave it.
+    if (principal.kind === 'agent') {
+      const kind = grantOf(action, resource)
+      if (kind !== null && !grantsGive(principal.grants, kind, (resource as { id: string }).id))
+        return ok(false)
+      // What is asked on the person is about their machines as a whole.
+      const onMachines = action === 'machine.use' || action === 'machine.manage'
+      if (onMachines && resource.kind === 'person' && !givesAny(principal.grants, 'machine'))
+        return ok(false)
+    }
+    const { personId } = principal
+    const gone = await options.deactivated(personId)
+    if (!gone.ok) return unavailable(gone.failure.cause)
+    if (gone.value) return ok(false)
+    const guest = await isGuest(personId)
+    if (!guest.ok) return guest
+    if (!guest.value) return personMay(personId, action, resource)
+    if (guestMay(personId, action, resource)) return ok(true)
+    return GUEST_SHARED.has(action)
+      ? sharedMay({ personId, organizations: new Map() }, action, resource)
+      : ok(false)
+  }
+
   return {
-    async may(principal: Principal, action, resource) {
-      // A principal holds no more than its own rights: a credential's, or an agent's.
-      if (!rightsAllow(principal.rights, action)) return ok(false)
-      // An agent uses only the resources its person gave it.
-      if (principal.kind === 'agent') {
-        const kind = grantOf(action, resource)
-        if (kind !== null && !grantsGive(principal.grants, kind, (resource as { id: string }).id))
-          return ok(false)
-        // What is asked on the person is about their machines as a whole.
-        const onMachines = action === 'machine.use' || action === 'machine.manage'
-        if (onMachines && resource.kind === 'person' && !givesAny(principal.grants, 'machine'))
-          return ok(false)
+    async may(principal, action, resource) {
+      const itself = await byItself(principal, action, resource)
+      if (!itself.ok || !itself.value || principal.kind !== 'agent') return itself
+      if (comesWithIt(principal, action, resource)) return itself
+      // The turn follows the words of others than its person: each may reach this by themself.
+      for (const asker of askersIn(principal)) {
+        const they = await byItself(asPerson(asker), action, resource)
+        if (!they.ok || !they.value) return they
       }
-      const { personId } = principal
-      const gone = await options.deactivated(personId)
-      if (!gone.ok) return unavailable(gone.failure.cause)
-      if (gone.value) return ok(false)
-      const guest = await isGuest(personId)
-      if (!guest.ok) return guest
-      if (!guest.value) return personMay(personId, action, resource)
-      if (guestMay(personId, action, resource)) return ok(true)
-      return GUEST_SHARED.has(action)
-        ? sharedMay({ personId, organizations: new Map() }, action, resource)
-        : ok(false)
+      return itself
     },
     async limits(principal) {
       const guest = await isGuest(principal.personId)

@@ -14,6 +14,7 @@ import {
   reachedTool,
   type SendFailure,
 } from '@workers-intelligence-commons/harness'
+import { askedNext, askersOf, isUnderWay, refusedCall } from './asked.ts'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import {
   MODEL_CALL_META,
@@ -105,12 +106,13 @@ export type RunnerDeps = {
    */
   readonly mayWork?: (agentId: string) => Promise<Result<boolean, { readonly _tag: string }>>
   /**
-   * Whether who sent this may still talk to the agent (ADR 0082): what they sent leaves the queue
-   * once they may not, and the turn it started stops. Without it, everyone may.
+   * Whether each of these people, none of them the owner, may still talk to the agent (ADR 0082):
+   * what they sent leaves the queue once they may not, and the turn they asked for stops. Without
+   * it, everyone may.
    */
   readonly mayAsk?: (
     agentId: string,
-    source: WakeSource,
+    askers: readonly string[],
   ) => Promise<Result<boolean, { readonly _tag: string }>>
   readonly accessWatchMs?: number
   /** Called once a timer moved, for a platform that sets an alarm for its moment. */
@@ -353,10 +355,10 @@ export function createRunner(deps: RunnerDeps): Runner {
     return may?.ok ? may.value : null
   }
 
-  /** Whether who sent `source` may still talk to the agent; `null` when that cannot be known. */
-  async function mayAsk(agentId: string, source: WakeSource | undefined): Promise<boolean | null> {
-    if (deps.mayAsk === undefined || source === undefined) return true
-    const may = await deps.mayAsk(agentId, source).catch(() => null)
+  /** Whether those who ask may still talk to the agent; `null` when that cannot be known. */
+  async function mayAsk(agentId: string, askers: readonly string[]): Promise<boolean | null> {
+    if (deps.mayAsk === undefined || askers.length === 0) return true
+    const may = await deps.mayAsk(agentId, askers).catch(() => null)
     return may?.ok ? may.value : null
   }
 
@@ -382,11 +384,10 @@ export function createRunner(deps: RunnerDeps): Runner {
    * harness ends the call and keeps what the reply had written (ADR 0060).
    */
   async function step(
+    /** With who asked for the turn, which everything it does carries. */
     agent: Conversation,
     input: Input,
     wake: Wake | undefined,
-    /** What the turn it belongs to began with. */
-    asked: WakeSource | undefined = wake?.source,
   ): Promise<StepResult> {
     const clock = callClock(agent.model, deps.now)
     let stoppedBy: Stopper | undefined
@@ -404,7 +405,10 @@ export function createRunner(deps: RunnerDeps): Runner {
     running.set(agent.id, stopHere)
     const watching = watchStop(deps.store, agent.id, deps.stopWatchMs ?? 500, stopHere)
     const look = async () => {
-      if ((await mayWork(agent.id)) === false || (await mayAsk(agent.id, asked)) === false)
+      if (
+        (await mayWork(agent.id)) === false ||
+        (await mayAsk(agent.id, agent.askedBy ?? [])) === false
+      )
         stopHere({ kind: 'access' })
     }
     looking.set(agent.id, look)
@@ -536,16 +540,29 @@ export function createRunner(deps: RunnerDeps): Runner {
   }
 
   /** The next message of the person or of a program, which enters at the next model call. */
-  async function nextMessage(agentId: string): Promise<QueuedWake | undefined> {
+  async function nextMessage({
+    id: agentId,
+    owner,
+  }: Conversation): Promise<QueuedWake | undefined> {
     const queue = await deps.store.queued(agentId)
     if (!queue.ok) return undefined
     // A message that rewrites the conversation waits for its own turn.
     for (const wake of queue.value.filter((w) => isOutsideMessage(w) && w.rewrite === undefined)) {
-      if ((await mayAsk(agentId, wake.source)) !== false) return wake
+      if ((await mayAsk(agentId, askersOf(wake.source, owner))) !== false) return wake
       // What someone wrote before they lost the access is dropped, and the turn goes on without it.
       await deps.store.dequeue(agentId, wake.seq)
     }
     return undefined
+  }
+
+  /** Ends the turn under way; `false` when the conversation could not be written. */
+  async function interruptTurn(agent: Conversation): Promise<boolean> {
+    const interrupted = await step(
+      agent,
+      { type: 'interrupt', at: deps.now().toISOString() },
+      { source: { kind: 'person' }, input: { type: 'interrupt' } },
+    )
+    return interrupted.kind !== 'failed'
   }
 
   /**
@@ -559,15 +576,27 @@ export function createRunner(deps: RunnerDeps): Runner {
     let current: Wake | undefined = wake
     let pending: number | undefined = wake.seq
     let conflicts = 0
-    /** Who the turn works for: whoever sent the last message it took. */
-    let asked = wake.source
     for (let steps = 0; ;) {
+      const before = await deps.journal.read(agent.id).catch(() => null)
+      if (before === null) return false
+      const askedBy = askedNext(before, agent.owner, input, current?.source)
       // Nothing more is done for someone who may not talk to the agent any more.
-      if ((await mayAsk(agent.id, asked)) === false) {
-        if (pending !== undefined) await deps.store.dequeue(agent.id, pending)
-        return true
+      if ((await mayAsk(agent.id, askedBy)) === false) {
+        if (isUnderWay(before, agent.owner)) {
+          if (!(await interruptTurn(agent))) return false
+          // The turn they had is over, and what comes now is asked anew.
+          if (pending !== undefined) continue
+          return true
+        }
+        const refused = refusedCall(input)
+        if (refused === null) {
+          if (pending !== undefined) await deps.store.dequeue(agent.id, pending)
+          return true
+        }
+        input = refused
       }
-      const result = await step(agent, input, current, asked)
+      agent = { ...agent, askedBy }
+      const result = await step(agent, input, current)
       if (result.kind === 'failed') {
         // Someone wrote in between: the input is sent again, and its key makes it write once.
         if (result.failure._tag === 'JournalConflict' && conflicts++ < 3) continue
@@ -593,10 +622,7 @@ export function createRunner(deps: RunnerDeps): Runner {
       // steps, or after the last one, gets it now.
       if (result.stoppedBy !== undefined) return true
       if (stopAsked.ok && stopAsked.value !== null) {
-        input = { type: 'interrupt', at: deps.now().toISOString() }
-        current = { source: { kind: 'person' }, input: { type: 'interrupt' } }
-        const interrupted = await step(agent, input, current)
-        return interrupted.kind !== 'failed'
+        return interruptTurn(agent)
       }
       await deps.store.claim(agent.id, deps.holder, deps.now(), lease())
       const { final, last } = result
@@ -614,12 +640,11 @@ export function createRunner(deps: RunnerDeps): Runner {
             )
             return true
           }
-          const message = await nextMessage(agent.id)
+          const message = await nextMessage(agent)
           if (message !== undefined) {
             agent = await withChosenModel(agent, message)
             input = inputOf(message, deps.now())
             current = message
-            asked = message.source
             pending = message.seq
           } else {
             input = { type: 'resume', at: deps.now().toISOString() }
@@ -659,6 +684,7 @@ export function createRunner(deps: RunnerDeps): Runner {
               id: DEADLINE_TIMER,
               agentId: agent.id,
               setBy: 'agent',
+              askedBy: null,
               note: 'deadline of a call that waits',
               nextAt: new Date(final.at),
               everyMs: null,
@@ -716,6 +742,7 @@ export function createRunner(deps: RunnerDeps): Runner {
     const timers = await deps.store.timersOf(agentId)
     if (!timers.ok) return false
     const { timerId: id, setBy, once: note } = source
+    const [askedBy = null] = source.askedBy ?? []
     const timer = timers.value.find((it) => it.id === id)
     // Its other times go on counting from where they are.
     if (timer !== undefined && timer.everyMs !== null)
@@ -726,7 +753,8 @@ export function createRunner(deps: RunnerDeps): Runner {
         })
       ).ok
     if (timer !== undefined || note === undefined) return true
-    const kept = { id, agentId, setBy, note, nextAt: until, everyMs: null, movedFrom: null }
+    const plan = { nextAt: until, everyMs: null, movedFrom: null }
+    const kept = { id, agentId, setBy, askedBy, note, ...plan }
     return (await deps.store.setTimer(kept)).ok
   }
 

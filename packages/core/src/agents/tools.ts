@@ -34,7 +34,7 @@ import { toldNotice } from './notices.ts'
 import type { Notifier } from './notifier.ts'
 import { turnStart } from './silence.ts'
 import type { Shelf } from '../shelf/port.ts'
-import { keptSince, plan } from './timers.ts'
+import { keptSince, ONE_ASKER, plan } from './timers.ts'
 
 export const SEARCH_HISTORY = 'search_history'
 export const READ_HISTORY = 'read_history'
@@ -316,6 +316,9 @@ export type AgentToolsDeps = {
   }
 }
 
+const NOT_OWNERS =
+  'The person who wrote to you is not your owner, so you read none of the conversations your owner had outside you. Answer with what they tell you and what you know.'
+
 type Input = Record<string, unknown>
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -330,6 +333,8 @@ const num = (input: Input, key: string): number | undefined =>
  */
 export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTools {
   const names = agentToolNames(agent, deps.checks !== undefined)
+  // The questions without an agent are the owner's alone, whoever else asks for the turn (ADR 0082).
+  const isOwners = (agent.askedBy ?? []).length === 0
   const specs = names.flatMap((n) => (SPECS[n] ? [SPECS[n]] : []))
 
   /**
@@ -442,12 +447,15 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           new Date(request.at),
         )
         if ('error' in planned) return done(`The timer was not set: ${planned.error}.`, true)
+        const [askedBy = null, another] = agent.askedBy ?? []
+        if (another !== undefined) return done(`The timer was not set: ${ONE_ASKER}`, true)
         // The call identifier names the timer, so a call run twice sets one timer.
         const id = `timer-${request.callId}`
         const set = await deps.store.setTimer({
           id,
           agentId: agent.id,
           setBy: 'agent',
+          askedBy,
           note: str(input, 'note') ?? '',
           nextAt: planned.nextAt,
           everyMs: planned.everyMs,
@@ -513,6 +521,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       }
       case SEARCH_CONVERSATIONS:
       case SEARCH_THREADS: {
+        if (!isOwners) return done(NOT_OWNERS, true)
         const found = await deps.store.searchConversations(
           agent.owner,
           str(input, 'query') ?? '',
@@ -528,6 +537,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       }
       case READ_CONVERSATION:
       case READ_THREAD: {
+        if (!isOwners) return done(NOT_OWNERS, true)
         const id = str(input, 'id') ?? ''
         const found = await deps.store.conversation(id)
         if (!found.ok) return failed('read the conversation')

@@ -470,6 +470,21 @@ export function postgresAgentStore(
           await index(stream, change)
       })
     },
+    async askedBy(personId) {
+      try {
+        const timers = await db
+          .select()
+          .from(agentTimers)
+          .where(and(eq(agentTimers.askedBy, personId), planned))
+        const checks = await db
+          .select()
+          .from(agentChecks)
+          .where(and(eq(agentChecks.askedBy, personId), goesOn))
+        return ok({ timers: timers.map(toTimer), checks: checks.map(toCheck) })
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
     async forgetPerson(personId) {
       try {
         await db.transaction(async (tx) => {
@@ -631,14 +646,14 @@ export function postgresAgentStore(
     },
 
     async setTimer(timer) {
-      const { setBy, note, nextAt, everyMs, movedFrom } = timer
+      const { setBy, askedBy, note, nextAt, everyMs, movedFrom } = timer
       return withTimers(timer.agentId, async (tx, entry) => {
         await tx
           .insert(agentTimers)
           .values(timer)
           .onConflictDoUpdate({
             target: [agentTimers.agentId, agentTimers.id],
-            set: { setBy, note, nextAt, everyMs, movedFrom, cancelledAt: null },
+            set: { setBy, askedBy, note, nextAt, everyMs, movedFrom, cancelledAt: null },
           })
         await entry(timer, true)
       })

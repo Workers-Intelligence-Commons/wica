@@ -38,6 +38,7 @@ describe('timers', () => {
     setBy: 'agent' as const,
     note: '',
     everyMs: null,
+    askedBy: null,
     movedFrom: null,
   }
 

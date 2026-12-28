@@ -54,6 +54,8 @@ const agentOf = (
   rights,
   grants,
 })
+/** An agent of Bob in a turn that these people asked for. */
+const askedOfBobs = (...askedBy: string[]) => ({ ...agentOf('bob'), agentId: 'agent', askedBy })
 const GUESTS = ['g1', 'g2']
 
 /** A guest: a person created without an account yet, signed in by its key (ADR 0040). */
@@ -336,6 +338,36 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         const own = placed('conversation', byPerson('bob'), privately)
         expect(await may(narrow, 'conversation.see', own)).toBe(true)
         expect(await may(narrow, 'conversation.talk', own)).toBe(false)
+        await close()
+      })
+
+      test('an agent someone else asks keeps itself and what it was given, and reaches the rest as they do', async () => {
+        const { may, close } = await world(open)
+        const own = { ...placed('conversation', byPerson('bob'), privately), id: 'agent' } as const
+        const other = placed('conversation', byPerson('bob'), privately)
+        const machine = placed('machine', byPerson('bob'), privately)
+        const acme = { kind: 'organization', id: 'acme' } as const
+        const space = { kind: 'person', id: 'bob' } as const
+        for (const [action, resource, mine, eves, adas] of [
+          ['conversation.see', own, true, true, true],
+          ['conversation.talk', own, true, true, true],
+          ['agent.manage', own, true, false, false],
+          ['conversation.see', other, true, false, false],
+          ['machine.use', machine, true, true, true],
+          ['machine.manage', machine, true, false, false],
+          ['note.read', space, true, true, true],
+          ['note.write', space, true, false, false],
+          ['settings.manage', space, true, false, false],
+          ['agent.create', acme, true, false, true],
+        ] as const) {
+          const got = [
+            await may(askedOfBobs(), action, resource),
+            await may(askedOfBobs('eve'), action, resource),
+            await may(askedOfBobs('ada'), action, resource),
+            await may(askedOfBobs('ada', 'eve'), action, resource),
+          ]
+          expect([action, ...got]).toEqual([action, mine, eves, adas, eves && adas])
+        }
         await close()
       })
 

@@ -61,6 +61,13 @@ function clean(path: string): string | null {
   return parts.join('/')
 }
 
+/**
+ * The notes all the agents of a person read are there for whoever talks to one of them, and only
+ * that person has them changed (ADR 0082).
+ */
+const ownerSettles = ({ path, to }: Input) =>
+  [path, to].some((it) => typeof it === 'string' && clean(it)?.split('/')[0] === 'person')
+
 /** The lines of `body` from `from` to `to`, counted from 1, each led by its number. */
 const numbered = (body: string, from = 1, to = Number.POSITIVE_INFINITY) =>
   body
@@ -272,7 +279,10 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
   async function roots(call: ServiceCall) {
     const agent = await callingAgent(call)
     const viewer = await options.orgs.viewer(call.person)
-    const organizations = viewer.ok ? [...viewer.value.organizations.keys()] : []
+    const organizations: string[] = []
+    for (const id of viewer.ok ? viewer.value.organizations.keys() : [])
+      if (!((await placeOf(call, `organization/${id}/`, 'read')) instanceof Refusal))
+        organizations.push(id)
     const agents = agent === null ? await options.agentsOf(call.person) : []
     return [
       ...(agent === null ? [] : [{ folder: 'own/', what: 'your own notes' }]),
@@ -408,6 +418,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       kind: 'change',
       right: rightFor('write'),
       own: ownChange,
+      ownerSettles,
       description:
         'Write a whole note in Markdown, creating it or replacing it. To replace a note, read it first in this conversation. own/general.md holds your instructions, which every conversation of yours starts with: keep it short.',
       input: object(
@@ -445,6 +456,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       kind: 'change',
       right: rightFor('write'),
       own: ownChange,
+      ownerSettles,
       description:
         'Replace an exact passage of a note you read in this conversation. Fails when the passage is not there, or is there more than once unless you ask to replace every occurrence.',
       input: object(
@@ -485,6 +497,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       own: async (call, input) =>
         (await ownChange(call, input)) &&
         (input.to === undefined || (await ownChange(call, { path: input.to }))),
+      ownerSettles,
       description:
         'Move or rename a note within its root, or put it in the trash with `trash`, where it waits in the .trash/ folder.',
       input: object(

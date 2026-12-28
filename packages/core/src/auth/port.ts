@@ -63,6 +63,12 @@ export type Principal =
        * seat in a channel (ADR 0057).
        */
       readonly conversationId?: string
+      /**
+       * The people other than its person whose words the turn follows (ADR 0082): it then reaches
+       * itself, what it was given, and beyond that only what each of them may reach. Absent, its
+       * person asked for the turn.
+       */
+      readonly askedBy?: readonly string[]
       readonly rights: readonly Right[]
       readonly grants: Grants
     }

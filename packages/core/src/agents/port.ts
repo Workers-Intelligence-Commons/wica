@@ -144,6 +144,11 @@ export type Conversation = {
   readonly id: string
   /** The person the conversation, and its agent, work for. */
   readonly owner: string
+  /**
+   * The people other than its owner who asked for the turn under way (ADR 0082), which the runner
+   * says as the turn goes; the storage keeps none of it.
+   */
+  readonly askedBy?: readonly string[]
   /** The organization the conversation spends for, when it does. */
   readonly organizationId: string | null
   /** The kind of agent whose conversation this is; `null` for a conversation without agent. */
@@ -313,6 +318,8 @@ export type Timer = {
   readonly id: string
   readonly agentId: string
   readonly setBy: TimerSetter
+  /** Who asked for it, when it was not the agent's owner: it goes with their access (ADR 0082). */
+  readonly askedBy: string | null
   /** What the timer is for, as its setter wrote it; the agent reads it when the timer fires. */
   readonly note: string
   readonly nextAt: Date
@@ -371,6 +378,8 @@ export type Check = {
   readonly nextAt: Date | null
   /** The trust of the turn that wrote it, never the person's own. */
   readonly trust: 'known' | 'untrusted'
+  /** Who asked for it, when it was not the agent's owner: it goes with their access (ADR 0082). */
+  readonly askedBy: string | null
   /** What its last run kept for the next, as JSON; `null` when none did. */
   readonly remembered: string | null
   /** The runs that failed in a row. */
@@ -397,7 +406,13 @@ export type Saw = Agreement & { readonly changes?: Readonly<Record<string, unkno
 /** Someone the conversation is shared with, whose words are never its owner's (ADR 0082). */
 export type Someone = { readonly personId: string; readonly name: string }
 
-export type WakeSource =
+/**
+ * Where a wake-up comes from, with the people other than the owner who asked for it (ADR 0082), such
+ * as whoever had the agent that writes write. Someone who writes themself is named by `someone`.
+ */
+export type WakeSource = WakeOrigin & { readonly askedBy?: readonly string[] }
+
+export type WakeOrigin =
   /**
    * The person; `actionId` names the action the person's client sent, so the client confirms the
    * item it showed at once when the item comes back through the stream.
@@ -760,6 +775,15 @@ export interface AgentStore {
    * erase. An identifier no conversation has changes nothing.
    */
   erase(ids: readonly string[]): Promise<Result<void, StorageUnavailable>>
+  /** The timers that wait and the checks that go on which this person asked agents of others for. */
+  askedBy(
+    personId: string,
+  ): Promise<
+    Result<
+      { readonly timers: readonly Timer[]; readonly checks: readonly Check[] },
+      StorageUnavailable
+    >
+  >
   /** Forgets the person's notification settings and held notifications. */
   forgetPerson(personId: string): Promise<Result<void, StorageUnavailable>>
 
@@ -1058,7 +1082,13 @@ export type AgentFailure =
  */
 export type Sender =
   | { readonly kind: 'editor' }
-  | { readonly kind: 'agent'; readonly agentId: string; readonly trust: 'known' | 'untrusted' }
+  | {
+      readonly kind: 'agent'
+      readonly agentId: string
+      readonly trust: 'known' | 'untrusted'
+      /** Who asked it to, when it was not the owner of the conversation (ADR 0082). */
+      readonly askedBy?: readonly string[]
+    }
   | { readonly kind: 'program'; readonly name: string | null }
   | ({ readonly kind: 'someone' } & Someone)
 
@@ -1218,6 +1248,8 @@ export interface Agents {
     toAgentId: string,
     parts: readonly Part[],
     trust: 'known' | 'untrusted',
+    /** The people other than the owner who had it write (ADR 0082). */
+    askedBy?: readonly string[],
   ): Promise<Result<Conversation, AgentFailure>>
   /**
    * Adds `marks` to what the person has seen of their conversations (ADR 0075). A mark of a
@@ -1518,6 +1550,8 @@ export interface Agents {
     agentId: string,
     timer: TimerRequest,
     setBy?: TimerSetter,
+    /** The people other than the owner who ask for it (ADR 0082). */
+    askers?: readonly string[],
   ): Promise<Result<Timer, AgentFailure>>
   cancelTimer(
     personId: string,
@@ -1594,14 +1628,15 @@ export interface Agents {
   /**
    * A message of a page the agent showed with the call `callId`, sent as the person acted in it
    * (ADR 0059); `key` names it, so a message sent again reaches the agent once. `kept` is the name
-   * the page has on the shelf, for one kept there (ADR 0073).
+   * the page has on the shelf, for one kept there (ADR 0073), and `by` who acted in it, when it was
+   * not the owner.
    */
   pageMessage(
     agentId: string,
     callId: string,
     text: string,
     key: string,
-    kept?: string,
+    about?: { readonly kept?: string | undefined; readonly by?: readonly string[] },
   ): Promise<Result<void, AgentFailure>>
   /** The end of a background call the agent made, such as one on a machine. */
   backgroundOutcome(

@@ -570,6 +570,23 @@ export function sqliteAgentStore(
         () => {},
       )
     },
+    async askedBy(personId) {
+      try {
+        const timers = db
+          .select()
+          .from(agentTimers)
+          .where(and(eq(agentTimers.askedBy, personId), planned))
+          .all()
+        const checks = db
+          .select()
+          .from(agentChecks)
+          .where(and(eq(agentChecks.askedBy, personId), goesOn))
+          .all()
+        return ok({ timers: timers.map(toTimer), checks: checks.map(toCheck) })
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
     async forgetPerson(personId) {
       try {
         db.transaction((tx) => {
@@ -730,13 +747,13 @@ export function sqliteAgentStore(
     },
 
     async setTimer(timer) {
-      const { setBy, note, nextAt, everyMs, movedFrom } = timer
+      const { setBy, askedBy, note, nextAt, everyMs, movedFrom } = timer
       return withTimers(timer.agentId, (tx, entry) => {
         tx.insert(agentTimers)
           .values(timer)
           .onConflictDoUpdate({
             target: [agentTimers.agentId, agentTimers.id],
-            set: { setBy, note, nextAt, everyMs, movedFrom, cancelledAt: null },
+            set: { setBy, askedBy, note, nextAt, everyMs, movedFrom, cancelledAt: null },
           })
           .run()
         entry(timer, true)

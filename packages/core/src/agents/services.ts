@@ -32,6 +32,7 @@ import {
   type Grants,
   grantsGive,
   rightsOf,
+  askersFor,
 } from '../authz/port.ts'
 import type { ModelAccess } from '../models/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
@@ -345,6 +346,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           kind: 'agent',
           agentId: principal.agentId,
           trust: (await trust?.()) === 'untrusted' ? 'untrusted' : 'known',
+          askedBy: askersFor(principal, conversation.owner),
         },
       }
     // What someone else says is never taken for the words of the conversation's owner.
@@ -1297,7 +1299,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'write_to_agent',
       kind: 'change',
-      right: onAgent('conversation.see'),
+      right: onAgent('conversation.talk'),
       // Agents write to one another under the default rules; a rule on tool calls can restrict it.
       own: async ({ principal }) => principal.kind === 'agent',
       description:
@@ -1309,7 +1311,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         },
         ['agent', 'text'],
       ),
-      run: withAgent('conversation.see', async (agent, { principal, trust }, input) => {
+      run: withAgent('conversation.talk', async (agent, { principal, trust }, input) => {
         if (principal.kind !== 'agent')
           return new Refusal(
             'Forbidden',
@@ -1324,6 +1326,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             agent.id,
             [{ type: 'text', text: input.text }],
             (await trust?.()) === 'untrusted' ? 'untrusted' : 'known',
+            askersFor(principal, agent.owner),
           ),
           (channel) => ({ conversation: channel.id }),
         )
@@ -1758,7 +1761,16 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           principal.kind === 'agent' ? 'agent' : isInterface(principal) ? 'person' : 'program'
         return timer === null
           ? invalid()
-          : given(agents.setTimer(agent.owner, agent.id, timer, setBy), timerView)
+          : given(
+              agents.setTimer(
+                agent.owner,
+                agent.id,
+                timer,
+                setBy,
+                askersFor(principal, agent.owner),
+              ),
+              timerView,
+            )
       }),
     },
     {

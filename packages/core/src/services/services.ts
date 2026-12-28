@@ -4,7 +4,7 @@
 
 import type { PermissionAnswer, ToolRun } from '@workers-intelligence-commons/harness'
 import { isEditor, isInterface, type Principal } from '../auth/port.ts'
-import { asPerson, type Rights } from '../authz/port.ts'
+import { asPerson, askersIn, type Rights, union } from '../authz/port.ts'
 import type { Placement } from '../orgs/port.ts'
 import { askerOf, type Deciding, harnessAnswer } from '../permissions/port.ts'
 import type { Permission, PermissionTarget } from '../permissions/port.ts'
@@ -106,6 +106,34 @@ const deny = ({ error, reason }: Refusal): PermissionAnswer => ({
   reason: reason ?? error,
   decidedBy: 'wica',
 })
+
+/** What an agent reads when whoever asked for its turn may not reach what it called for. */
+const NOT_THEIRS =
+  'The person who wrote to you is not your owner, and may not reach this themself. In this turn you use your own conversation, your notes, your shelf and the tools your owner gave you. Do what you can with these, and tell them to ask your owner for the rest.'
+
+/** The caller, asked by `person` as well as by whoever asked it. */
+const askedToo = (caller: Caller, person: string): Caller =>
+  caller.principal.kind === 'agent'
+    ? {
+        ...caller,
+        principal: { ...caller.principal, askedBy: union(askersIn(caller.principal), [person]) },
+      }
+    : caller
+
+/**
+ * The caller a call goes as: one the owner must settle themself goes with the owner's own rights,
+ * whoever asked for it, since it runs only once they agree (ADR 0082).
+ */
+function settled(caller: Caller, service: Service, input: Input) {
+  const { principal } = caller
+  const byOwner =
+    principal.kind === 'agent' &&
+    askersIn(principal).length > 0 &&
+    service.ownerSettles?.(input) === true
+  return byOwner
+    ? { caller: { ...caller, principal: { ...principal, askedBy: [] } }, byOwner }
+    : { caller, byOwner: false }
+}
 
 /** A call of an agent or a program, as its service sees it. */
 const callOf = (
@@ -236,10 +264,16 @@ export function createServices({
   if (all.size !== services.length) throw new Error('two services have the same name')
 
   /** `null` when the caller has the right the service needs, or the refusal. */
-  const unfit = (service: Service, call: ServiceCall, input: Input) =>
-    typeof service.right === 'function'
-      ? service.right(call, input)
-      : rights.denyOwn(call.principal, service.right)
+  const unfit = async (service: Service, call: ServiceCall, input: Input) => {
+    const refusal =
+      typeof service.right === 'function'
+        ? await service.right(call, input)
+        : await rights.denyOwn(call.principal, service.right)
+    const bare = refusal?.error === 'Forbidden' && refusal.reason === undefined
+    return bare && askersIn(call.principal).length > 0
+      ? new Refusal('Forbidden', NOT_THEIRS)
+      : refusal
+  }
 
   /** Does what the service does, for a caller who has the right it needs. */
   const perform = async (service: Service, call: ServiceCall, input: Input): Promise<unknown> =>
@@ -247,12 +281,13 @@ export function createServices({
 
   /** What the permissions and the kind of the service say of a call, before the person is asked. */
   async function ruled(
-    caller: Caller,
+    from: Caller,
     service: Service,
     input: Input,
     way?: CallWay,
     also: readonly Permission[] = [],
   ): Promise<PermissionAnswer | Refusal> {
+    const { caller, byOwner } = settled(from, service, input)
     const refusedAlways = never(service.kind)
     if (refusedAlways !== null) return { answer: 'deny', reason: refusedAlways, decidedBy: 'wica' }
     const call = callOf(caller, way)
@@ -276,7 +311,8 @@ export function createServices({
     if (!decided.ok) return unavailable()
     const answer = harnessAnswer(decided.value)
     // What erases for ever asks whatever was answered, and so does the making of a new agent.
-    return answer.answer === 'allow' && (service.kind === 'erases' || (await service.asks?.(call)))
+    return answer.answer === 'allow' &&
+      (byOwner || service.kind === 'erases' || (await service.asks?.(call)))
       ? { answer: 'pending', decidedBy: 'wica' }
       : answer
   }
@@ -385,7 +421,7 @@ export function createServices({
 
   /** Runs a call already kept as running, and keeps how it ended, but for the secret it made. */
   async function run(
-    caller: Caller,
+    from: Caller,
     service: Service,
     sent: Input,
     {
@@ -403,6 +439,7 @@ export function createServices({
     },
   ): Promise<{ readonly outcome: CallOutcome; readonly secret?: unknown }> {
     const given = amended(service, sent, state)
+    const { caller } = settled(from, service, given)
     const done = await perform(
       service,
       {
@@ -538,17 +575,24 @@ export function createServices({
 
   /**
    * Why someone who manages an agent cannot answer this for its owner (ADR 0082): they agree to one
-   * call, and what gives a permission, takes a secret or always asks is the owner's alone.
+   * call, which touches that agent alone or what they could do by themself. What gives a permission,
+   * takes a secret or always asks is the owner's alone.
    */
-  function onlyOwners({ wait, service: name }: CallRecord): Refusal | null {
+  async function onlyOwners(record: CallRecord, person: string): Promise<Refusal | null> {
+    const { wait, service: name } = record
     const service = all.get(name)
+    const input = isRecord(record.input) ? record.input : {}
+    const caller = await callerOf(record)
     const one =
       wait?.for === 'agreement' &&
       wait.joint === undefined &&
       service !== undefined &&
       service.administers !== true &&
       service.agrees === undefined &&
-      !byThemself(service)
+      !byThemself(service) &&
+      caller !== null &&
+      !settled(askedToo(caller, person), service, input).byOwner &&
+      (await unfit(service, callOf(askedToo(caller, person), undefined), input)) === null
     return one ? null : new Refusal('Forbidden', 'Only its owner answers this one.')
   }
 
@@ -561,7 +605,7 @@ export function createServices({
     if (found.value === null) return new Refusal('UnknownRequest')
     if (found.value.person !== principal.personId) {
       if (!(await approves(principal, found.value))) return new Refusal('UnknownRequest')
-      const own = onlyOwners(found.value)
+      const own = await onlyOwners(found.value, principal.personId)
       if (own) return own
     }
     return (isEditor(principal) ? await beyondEditor(found.value) : null) ?? found.value
@@ -724,6 +768,7 @@ export function createServices({
       if (
         passed !== false &&
         joint === null &&
+        !settled(caller, service, given).byOwner &&
         !byThemself(service, given) &&
         service.agrees === undefined &&
         service.atOnce !== true

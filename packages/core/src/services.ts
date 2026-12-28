@@ -25,8 +25,14 @@ import { permissionServices } from './permissions/services.ts'
 import { consentServices } from './consent/services.ts'
 import { modelServices } from './models/services.ts'
 import { createQuotas } from './quotas/quotas.ts'
-import { type Conversation, conversationResource, currentJournal } from './agents/port.ts'
-import { asAgent, type Principal, rightsOf } from './authz/port.ts'
+import { askedForCall } from './agents/asked.ts'
+import {
+  type Check,
+  type Conversation,
+  conversationResource,
+  currentJournal,
+} from './agents/port.ts'
+import { asAgent, type Principal, rightsOf, union } from './authz/port.ts'
 import { connectorResource } from './connectors/port.ts'
 import { machineResource } from './machines/port.ts'
 import { modelResource } from './models/access.ts'
@@ -96,12 +102,26 @@ export function decidingOf({
 /** The script of a check as it calls a service: its agent, whose rights and answers are its own. */
 export const callerOfCheck = (
   agent: Conversation,
-  checkId: string,
+  { id: checkId, trust, askedBy: asker }: Pick<Check, 'id' | 'trust' | 'askedBy'>,
   callId: string,
-  trust: 'known' | 'untrusted',
 ): Caller => ({
-  ...callerOfAgent(agent, callId, async () => trust),
+  ...callerOfAgent({ ...agent, askedBy: asker === null ? [] : [asker] }, callId, async () => trust),
   caller: callerText({ kind: 'check', agentId: agent.id, checkId }),
+})
+
+type JournalReader = { readonly read: (id: string) => Promise<Parameters<typeof replay>[0]> }
+
+/** The agent as it made the call, for those who asked for the turn of that call (ADR 0082). */
+export const asIn = async (
+  journal: JournalReader,
+  agent: Conversation,
+  callId: string,
+): Promise<Conversation> => ({
+  ...agent,
+  askedBy: union(
+    agent.askedBy ?? [],
+    askedForCall(await journal.read(currentJournal(agent)), agent.owner, callId),
+  ),
 })
 
 /** A conversation's agent as it calls a service, with the trust of what woke it. */
@@ -122,10 +142,7 @@ export const callerOfAgent = (
 
 /** The trust of what triggered the turn under way, read from the conversation's journal. */
 export const trustIn =
-  (
-    journal: { readonly read: (id: string) => Promise<Parameters<typeof replay>[0]> },
-    agent: Conversation,
-  ): Caller['asked']['trust'] =>
+  (journal: JournalReader, agent: Conversation): Caller['asked']['trust'] =>
   async () =>
     replay(await journal.read(currentJournal(agent))).trust
 
@@ -220,6 +237,15 @@ const itemsIn = (agents: NonNullable<WicaOptions['agents']>) => async (journal: 
     .map(({ item }) => item)
 }
 
+/** The same, for what fails when the log does not answer. */
+const journalIn = (agents: NonNullable<WicaOptions['agents']>): JournalReader => ({
+  async read(journal) {
+    const items = await itemsIn(agents)(journal)
+    if (items === null) throw new Error('the conversation could not be read')
+    return items
+  },
+})
+
 /** The services of the pages of Connectors (ADR 0059), over the conversations' journals. */
 function pagesOf(options: WicaOptions, agents: NonNullable<WicaOptions['agents']>) {
   const rights = rightsOf(options.ports.authorization, options.ports.orgs)
@@ -229,8 +255,8 @@ function pagesOf(options: WicaOptions, agents: NonNullable<WicaOptions['agents']
       reachOf(agents.agents, rights)(call.principal, id, action),
     itemsOf: itemsIn(agents),
     own: options.interfaceAddress === undefined ? [] : [options.interfaceAddress],
-    async message(conversation, callId, text, key) {
-      const sent = await agents.agents.pageMessage(conversation.id, callId, text, key)
+    async message(conversation, callId, text, key, by) {
+      const sent = await agents.agents.pageMessage(conversation.id, callId, text, key, { by })
       return sent.ok
     },
     now: options.now,
@@ -357,16 +383,16 @@ export function wicaServices(options: WicaOptions): Services {
     if (named === null) return null
     if (named.kind === 'agent') {
       const found = await agents?.agents.find(named.agentId)
-      return found?.ok && found.value?.owner === person
-        ? callerOfAgent(found.value, callId, async () => 'known')
-        : null
+      if (!agents || !found?.ok || found.value?.owner !== person) return null
+      const agent = await asIn(journalIn(agents), found.value, callId)
+      return callerOfAgent(agent, callId, async () => 'known')
     }
     if (named.kind === 'check') {
       const found = await agents?.agents.find(named.agentId)
       const kept = await agents?.agents.checks(person, named.agentId)
       const own = kept?.ok ? kept.value.find(({ id }) => id === named.checkId) : undefined
       return found?.ok && found.value?.owner === person && own
-        ? callerOfCheck(found.value, own.id, callId, own.trust)
+        ? callerOfCheck(found.value, own, callId)
         : null
     }
     const { program } = named
@@ -568,8 +594,9 @@ export function wicaServices(options: WicaOptions): Services {
           return (await rights.deny(call.principal, action, resource)) ?? found.value
         },
         itemsOf: itemsIn(agents),
-        async message(conversationId, { callId, name }, text, key) {
-          const sent = await agents.agents.pageMessage(conversationId, callId, text, key, name)
+        async message(conversationId, { callId, name }, text, key, by) {
+          const about = { kept: name, by }
+          const sent = await agents.agents.pageMessage(conversationId, callId, text, key, about)
           return sent.ok
         },
         readableBy,
@@ -646,7 +673,8 @@ export function wicaServices(options: WicaOptions): Services {
               callId,
             )
             if (waiting !== null) {
-              const caller = callerOfAgent(found.value, callId, async () => waiting.trust)
+              const agent = await asIn(journalIn(agents), found.value, callId)
+              const caller = callerOfAgent(agent, callId, async () => waiting.trust)
               await servicePermission(services, caller, waiting)
               kept = await ports.calls.get(key)
             }

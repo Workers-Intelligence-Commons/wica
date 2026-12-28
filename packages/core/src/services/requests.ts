@@ -3,7 +3,7 @@
 
 import type { RequestView } from '@workers-intelligence-commons/wica-client/api'
 import type { Principal } from '../auth/port.ts'
-import { asPerson } from '../authz/port.ts'
+import { asPerson, askersIn } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 import type { Known } from '../secrets/port.ts'
 import type { CallKey, CallRecord, Decision, Service, Services } from './contract.ts'
@@ -125,7 +125,15 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
       description:
         "Propose to the person a change of permission, which no agent makes itself: a rule on tool calls, what an agent may use, the role of a person, or a program's access such as an API key. Wica shows them in plain words what would change, for whom and for how long, and you learn whether they accepted.",
       kind: 'own',
-      right: async () => null,
+      // What it would change is said to the person in the names of their things, where whoever asked
+      // for the turn reads it too (ADR 0082).
+      right: async ({ principal }) =>
+        askersIn(principal).length === 0
+          ? null
+          : new Refusal(
+              'Forbidden',
+              'You propose a change only when your owner asks for something. Tell the person who wrote to you to ask your owner for it.',
+            ),
       input: object(
         {
           tool: text('The change, as find_wica_tools names it.'),

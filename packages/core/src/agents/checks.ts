@@ -26,7 +26,7 @@ import type {
   Wake,
 } from './port.ts'
 import { heldRun } from './runs.ts'
-import { keptSince, MIN_PERIOD_MS } from './timers.ts'
+import { keptSince, MIN_PERIOD_MS, ONE_ASKER } from './timers.ts'
 import { type AgentChecks, COMPACT } from './tools.ts'
 import { checkWake } from './wakes.ts'
 
@@ -199,6 +199,11 @@ export type ChecksDeps = CheckOptions & {
   readonly keptOf: (check: CheckKey) => KeptCalls
   /** Whether the agent's person may talk to it now. */
   readonly mayWake: (agentId: string) => Promise<Result<boolean, { readonly _tag: string }>>
+  /** Whether those who asked may still talk to the agent (ADR 0082). */
+  readonly mayAsk: (
+    agentId: string,
+    askers: readonly string[],
+  ) => Promise<Result<boolean, { readonly _tag: string }>>
   /** Runs the queue of an agent a check just woke. */
   readonly drain: (agentId: string) => void
   /** Tells the agent's person something, unless they hid the agent. */
@@ -246,6 +251,15 @@ export function createChecks(deps: ChecksDeps) {
     if (found.value.stopped || found.value.deletedAt !== null) return null
     const allowed = await deps.mayWake(agentId)
     return allowed.ok && allowed.value ? found.value : null
+  }
+
+  /** The same for this check, which ends with the access of whoever asked for it (ADR 0082). */
+  async function mayRun(check: Check): Promise<Conversation | null | 'ended'> {
+    const agent = await awake(check.agentId)
+    if (agent === null || check.askedBy === null) return agent
+    const allowed = await deps.mayAsk(check.agentId, [check.askedBy])
+    if (!allowed.ok) return null
+    return allowed.value ? agent : 'ended'
   }
 
   /** Changes the check whatever changed meanwhile, as long as `change` still wants to. */
@@ -372,7 +386,9 @@ export function createChecks(deps: ChecksDeps) {
     /** Whether the run is still this one's, of an agent that is awake. */
     const goesOn = async () => {
       const found = await store.check(claimed.agentId, claimed.id)
-      return found.ok && isSame(found.value) && (await awake(claimed.agentId)) !== null
+      if (!found.ok || !isSame(found.value)) return false
+      const may = await mayRun(claimed)
+      return may !== null && may !== 'ended'
     }
 
     const end = async (verdict: Verdict): Promise<Outcome> => {
@@ -654,7 +670,12 @@ export function createChecks(deps: ChecksDeps) {
       if (due.value.length === 0) return ok(waiting)
       for (const check of due.value) {
         if (waiting.has(check.agentId)) continue
-        const agent = await awake(check.agentId)
+        const agent = await mayRun(check)
+        if (agent === 'ended') {
+          const ended = await checks.cancel(check.agentId, check.id)
+          if (!ended.ok) return ended
+          continue
+        }
         const alone = wasCut(check)
         if (agent === null || !takePlace(agent.owner, alone)) {
           waiting.add(check.agentId)
@@ -698,6 +719,8 @@ export function createChecks(deps: ChecksDeps) {
         if (replaces !== undefined && !others.value.some(({ id }) => id === replaces))
           return notSet(`you have no check ${replaces}; list_timers gives them.`)
         const setBy = await trust()
+        const [asker, another] = agent.askedBy ?? []
+        if (another !== undefined) return notSet(ONE_ASKER)
         const at = now()
         const check: Check = {
           id: `check-${deps.newId()}`,
@@ -708,6 +731,7 @@ export function createChecks(deps: ChecksDeps) {
           // Its first run is taken already, so that no one else starts it.
           nextAt: inScript ? at : leaseFrom(at),
           trust: setBy,
+          askedBy: asker ?? null,
           remembered: null,
           failures: 0,
           last: null,

@@ -36,6 +36,10 @@ export function firing(
   }
 }
 
+/** What sets a timer or a check is asked by one person, with whose access it ends (ADR 0082). */
+export const ONE_ASKER =
+  'several people asked for this turn, and what goes on later is asked by one of them. Whoever wants it asks you for it in a message of their own.'
+
 export type TimerRequest = {
   /** An ISO 8601 date. */
   readonly at?: string

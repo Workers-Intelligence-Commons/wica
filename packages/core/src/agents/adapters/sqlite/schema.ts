@@ -140,6 +140,8 @@ export const agentTimers = sqliteTable(
       .references(() => conversations.id, { onDelete: 'cascade' }),
     id: text('id').notNull(),
     setBy: text('set_by').notNull(),
+    /** Who asked for it, when it was not the agent's owner (ADR 0082). */
+    askedBy: text('asked_by').references(() => people.id, { onDelete: 'cascade' }),
     note: text('note').notNull(),
     nextAt: at('next_at').notNull(),
     everyMs: integer('every_ms'),
@@ -148,7 +150,11 @@ export const agentTimers = sqliteTable(
     /** When it was cancelled; it is kept a while so that it can be put back. */
     cancelledAt: at('cancelled_at'),
   },
-  (t) => [primaryKey({ columns: [t.agentId, t.id] }), index('agent_timers_next').on(t.nextAt)],
+  (t) => [
+    primaryKey({ columns: [t.agentId, t.id] }),
+    index('agent_timers_next').on(t.nextAt),
+    index('agent_timers_asked').on(t.askedBy),
+  ],
 )
 
 /** The checks of the agents (ADR 0076). */
@@ -164,6 +170,8 @@ export const agentChecks = sqliteTable(
     everyMs: integer('every_ms').notNull(),
     nextAt: at('next_at'),
     trust: text('trust').notNull(),
+    /** Who asked for it, when it was not the agent's owner (ADR 0082). */
+    askedBy: text('asked_by').references(() => people.id, { onDelete: 'cascade' }),
     /** What a run kept for the next, as JSON text. */
     remembered: text('remembered'),
     failures: integer('failures').notNull(),
@@ -176,7 +184,11 @@ export const agentChecks = sqliteTable(
     /** When it was stopped; it is kept a while so that it can be put back. */
     cancelledAt: at('cancelled_at'),
   },
-  (t) => [primaryKey({ columns: [t.agentId, t.id] }), index('agent_checks_next').on(t.nextAt)],
+  (t) => [
+    primaryKey({ columns: [t.agentId, t.id] }),
+    index('agent_checks_next').on(t.nextAt),
+    index('agent_checks_asked').on(t.askedBy),
+  ],
 )
 
 /** Each person's notification settings and permission rules, as JSON text. */

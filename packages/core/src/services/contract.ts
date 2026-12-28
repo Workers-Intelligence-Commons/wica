@@ -150,6 +150,12 @@ export type Service = {
    */
   readonly personal?: true | ((input: Readonly<Record<string, unknown>>) => boolean)
   /**
+   * Whether this call, in a turn someone else asked for, acts on what is the owner's alone and may
+   * still be made once the owner agrees with a button, whatever the answers say; it then runs with
+   * the owner's own rights (ADR 0082). Without it, such a call is refused.
+   */
+  readonly ownerSettles?: (input: Readonly<Record<string, unknown>>) => boolean
+  /**
    * Whether this call of an agent waits for the person whatever the answers say, as one of kind
    * `erases` does, while their sentence may still answer it (ADR 0074).
    */

@@ -290,6 +290,7 @@ export const toTimer = (row: {
   agentId: string
   id: string
   setBy: string
+  askedBy: string | null
   note: string
   nextAt: Date
   everyMs: number | null
@@ -298,6 +299,7 @@ export const toTimer = (row: {
   agentId: row.agentId,
   id: row.id,
   setBy: row.setBy as Timer['setBy'],
+  askedBy: row.askedBy,
   note: row.note,
   nextAt: row.nextAt,
   everyMs: row.everyMs,
@@ -368,6 +370,7 @@ export const toCheck = (row: CheckRow): Check => ({
   everyMs: row.everyMs,
   nextAt: row.nextAt,
   trust: row.trust === 'untrusted' ? 'untrusted' : 'known',
+  askedBy: row.askedBy,
   remembered: row.remembered,
   failures: row.failures,
   last: dated(row.last) as CheckAnswer | null,

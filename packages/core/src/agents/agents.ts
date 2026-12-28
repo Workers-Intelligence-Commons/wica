@@ -20,14 +20,7 @@ import {
 } from '@workers-intelligence-commons/wica-client/protocol'
 import type { SeenMark, SeenStore } from '../seen/port.ts'
 import { rootOf, sameConversation } from '@workers-intelligence-commons/wica-client/api'
-import {
-  asAgent,
-  asPerson,
-  type Authorization,
-  EVERY_GRANT,
-  type Grants,
-  type Principal,
-} from '../authz/port.ts'
+import { asPerson, type Authorization, EVERY_GRANT, type Grants, union } from '../authz/port.ts'
 import type { Deciding } from '../permissions/port.ts'
 import type { Permission, PermissionStore } from '../permissions/port.ts'
 import { programNamed } from '../services/port.ts'
@@ -45,6 +38,7 @@ import { HOUSE_TITLE, openHouse } from './house.ts'
 import type { LedDeps } from './led.ts'
 import { NEWCOMER_TITLE, newcomerLanguage, openNewcomer } from './newcomer.ts'
 import { readableBy } from './reach.ts'
+import { askedForCall } from './asked.ts'
 import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
 import { checkNotice, heldNotice, stillWaits } from './notices.ts'
 import { createNotifier, type Later } from './notifier.ts'
@@ -76,7 +70,6 @@ import {
   type StillHolds,
   type Rewrite,
   type Stopper,
-  type WakeSource,
   type Wake,
 } from './port.ts'
 import {
@@ -94,7 +87,7 @@ import { Known } from '../secrets/port.ts'
 import { type Limits, handedOn, withinMaker } from './starting.ts'
 import { budgetPath, createRunner, type LiveText } from './runner.ts'
 import { pendingCall } from '../services/port.ts'
-import { firing, keptSince, plan, postponed } from './timers.ts'
+import { firing, keptSince, ONE_ASKER, plan, postponed } from './timers.ts'
 import {
   backgroundOutcomeWake,
   birthWake,
@@ -452,7 +445,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     notifier,
     ...(deps.scheduled ? { scheduled: deps.scheduled } : {}),
     mayWork: (agentId) => mayWake(agentId),
-    mayAsk: (agentId, source) => mayAsk(agentId, source),
+    mayAsk: (agentId, askers) => mayAsk(agentId, askers),
     quotas: deps.quotas,
     streamOf: deps.streamOf,
     now: deps.now,
@@ -470,9 +463,17 @@ export function createAgents(deps: AgentsDeps): Agents & {
           ...deps.checks,
           store,
           keptOf: services.ofCheck,
-          callOf: async (agent, check) =>
-            services.scripted(agent, check, await assembled.toolsInCheck(agent, journal, check)),
+          async callOf(agent, check) {
+            // It runs for whoever asked for the check, as the turn that set it did.
+            const asked = { ...agent, askedBy: check.askedBy === null ? [] : [check.askedBy] }
+            return services.scripted(
+              asked,
+              check,
+              await assembled.toolsInCheck(asked, journal, check),
+            )
+          },
           mayWake: (agentId) => mayWake(agentId),
+          mayAsk: (agentId, askers) => mayAsk(agentId, askers),
           drain: (agentId) => background(runner.drain(agentId)),
           async notify(agent, { checkId, calls, text }) {
             const notice = checkNotice(agent, checkId, calls, { does: 'waits for you', text })
@@ -1210,43 +1211,53 @@ export function createAgents(deps: AgentsDeps): Agents & {
   }
 
   /**
-   * Whether who sent this may still talk to the conversation, or to the channel it is a seat of: the
-   * owner always may here, and someone it is shared with while it is (ADR 0082).
+   * Whether each of those who ask may still talk to the conversation (ADR 0082). In a seat, who may
+   * talk to its channel or to the agent itself may.
    */
   async function mayAsk(
     agentId: string,
-    source: WakeSource,
+    askers: readonly string[],
   ): Promise<Result<boolean, AgentFailure>> {
-    const sender =
-      source.kind === 'person' && source.someone !== undefined
-        ? asPerson(source.someone.personId)
-        : null
-    if (sender === null && source.kind !== 'agent') return ok(true)
     const found = await store.conversation(agentId)
     if (!found.ok) return found
-    let room = found.value
-    if (room?.place?.kind === 'seat') {
-      const channel = await store.conversation(room.place.channel)
-      if (!channel.ok) return channel
-      room = channel.value
+    if (found.value === null) return ok(true)
+    const { place } = found.value
+    const rooms: Conversation[] = []
+    for (const id of place?.kind === 'seat' ? [place.channel, place.agent] : []) {
+      const room = await store.conversation(id)
+      if (!room.ok) return room
+      if (room.value !== null) rooms.push(room.value)
     }
-    if (room === null) return ok(true)
-    let asks: Principal | null = sender
-    if (source.kind === 'agent') {
-      const from = await store.conversation(source.agentId)
-      if (!from.ok) return from
-      // What an agent that is gone, or one of the same owner, sent is not someone else's.
-      asks = from.value === null || from.value.owner === room.owner ? null : asAgent(from.value)
+    if (place?.kind !== 'seat') rooms.push(found.value)
+    for (const asker of askers) {
+      const allowed = await Promise.all(
+        rooms.map((room) =>
+          deps.authorization.may(asPerson(asker), 'conversation.talk', conversationResource(room)),
+        ),
+      )
+      const failed = allowed.find((it) => !it.ok)
+      if (failed?.ok === false)
+        return fail({ _tag: 'StorageUnavailable', cause: failed.failure.cause })
+      if (!allowed.some((it) => it.ok && it.value)) return ok(false)
     }
-    if (asks === null) return ok(true)
-    const allowed = await deps.authorization.may(
-      asks,
-      'conversation.talk',
-      conversationResource(room),
-    )
-    return allowed.ok
-      ? ok(allowed.value)
-      : fail({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
+    return ok(true)
+  }
+
+  /** Ends the timers and checks of the agent whose asker may no longer talk to it (ADR 0082). */
+  async function endAskedFor(agentId: string): Promise<void> {
+    const [timers, watching] = [await store.timersOf(agentId), await store.checksOf(agentId)]
+    if (!timers.ok || !watching.ok) return
+    const gone = async (askedBy: string | null) => {
+      const may = askedBy === null ? ok(true) : await mayAsk(agentId, [askedBy])
+      return may.ok && !may.value
+    }
+    for (const { id, askedBy } of timers.value) if (await gone(askedBy)) await endTimer(agentId, id)
+    for (const { id, askedBy } of watching.value)
+      if (await gone(askedBy)) await checks?.cancel(agentId, id)
+  }
+  const endTimer = (agentId: string, id: string) => {
+    const at = deps.now()
+    return store.cancelTimer(agentId, id, at, keptSince(at))
   }
 
   /**
@@ -1269,6 +1280,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
           waiting.add(timer.agentId)
           held = true
           continue
+        }
+        if (timer.askedBy !== null) {
+          const asks = await mayAsk(timer.agentId, [timer.askedBy])
+          if (!asks.ok) return asks
+          if (!asks.value) {
+            const ended = await endTimer(timer.agentId, timer.id)
+            if (!ended.ok) return ended
+            held = true
+            continue
+          }
         }
         const fired = firing(timer, now)
         if (fired === null) continue
@@ -1491,6 +1512,17 @@ export function createAgents(deps: AgentsDeps): Agents & {
         }
         const erased = await eraseTree(conversation)
         if (!erased.ok) return erased
+      }
+      // What they asked agents of others for goes with them.
+      const asked = await store.askedBy(ownerId)
+      if (!asked.ok) return asked
+      for (const { agentId, id } of asked.value.timers) {
+        const ended = await endTimer(agentId, id)
+        if (!ended.ok) return ended
+      }
+      for (const { agentId, id } of asked.value.checks) {
+        const ended = checks ? await checks.cancel(agentId, id) : ok(true)
+        if (!ended.ok) return ended
       }
       const forgotten = await store.forgetPerson(ownerId)
       if (!forgotten.ok) return forgotten
@@ -1805,7 +1837,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const channel = await liveChannel(personId, channelId)
       return channel.ok ? channels.goOn(channel.value) : channel
     },
-    async writeToAgent(personId, fromAgentId, toAgentId, parts, trust) {
+    async writeToAgent(personId, fromAgentId, toAgentId, parts, trust, askedBy = []) {
       if (fromAgentId === toAgentId) return fail({ _tag: 'NotAnAgent', conversationId: toAgentId })
       const all = await store.agentsOf(personId, 'channel')
       if (!all.ok) return all
@@ -1835,7 +1867,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         if (!opened.ok) return opened
         channel = opened.value
       }
-      return channels.say(channel, parts, { kind: 'agent', agentId: fromAgentId, trust })
+      return channels.say(channel, parts, { kind: 'agent', agentId: fromAgentId, trust, askedBy })
     },
     async arrange(personId, conversationId, arrangement) {
       const found = await owned(personId, conversationId)
@@ -1883,7 +1915,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
           agent.value,
           parts,
           from?.kind === 'agent'
-            ? { kind: 'agent', agentId: from.agentId, trust: from.trust }
+            ? {
+                kind: 'agent',
+                agentId: from.agentId,
+                trust: from.trust,
+                askedBy: from.askedBy ?? [],
+              }
             : {
                 kind: 'person',
                 actionId: options?.actionId,
@@ -1930,7 +1967,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
             permissions: deps.permissions,
             ...(deps.services ? { services: deps.services } : {}),
           },
-          found.value,
+          { ...found.value, askedBy: askedForCall(items.value, found.value.owner, callId) },
           { ...request, at: deps.now().toISOString() },
         ),
       )
@@ -1966,7 +2003,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const found = await store.conversation(conversationId)
       if (!found.ok || found.value === null) return
       const seats = channelPlace(found.value)?.members.map((it) => seatId(conversationId, it)) ?? []
-      await Promise.all([conversationId, ...seats].map((id) => runner.accessChanged(id)))
+      await Promise.all(
+        [conversationId, ...seats].map((id) =>
+          Promise.all([runner.accessChanged(id), endAskedFor(id)]),
+        ),
+      )
     },
     async interrupt(personId, agentId, by = { kind: 'person' }) {
       const agent = await owned(personId, agentId)
@@ -1985,15 +2026,18 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return wakeAgent(agent.value, { source: { kind: 'person' }, input: { type: 'resume' } })
     },
 
-    async setTimer(personId, agentId, request, setBy = 'person') {
+    async setTimer(personId, agentId, request, setBy = 'person', askers = []) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
       const planned = plan(request, deps.now())
       if ('error' in planned) return fail({ _tag: 'InvalidTimer', reason: planned.error })
+      const [askedBy = null, another] = askers
+      if (another !== undefined) return fail({ _tag: 'InvalidTimer', reason: ONE_ASKER })
       const timer = {
         id: `timer-${deps.newId()}`,
         agentId,
         setBy,
+        askedBy,
         note: request.note,
         nextAt: planned.nextAt,
         everyMs: planned.everyMs,
@@ -2092,12 +2136,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
         return fail({ _tag: 'UnknownConversation', conversationId: agentId })
       return wakeAgent(agent.value, mcpWake(server, body, notificationId))
     },
-    async pageMessage(agentId, callId, body, key, kept) {
+    async pageMessage(agentId, callId, body, key, about) {
       const agent = await store.conversation(agentId)
       if (!agent.ok) return agent
       if (agent.value === null)
         return fail({ _tag: 'UnknownConversation', conversationId: agentId })
-      return wakeAgent(agent.value, pageWake(callId, body, key, kept))
+      const items = await journalOf(agentId)
+      if (!items.ok) return items
+      // What the page says was written for whoever asked for the page, whoever acts in it.
+      const by = union(about?.by ?? [], askedForCall(items.value, agent.value.owner, callId))
+      return wakeAgent(agent.value, pageWake(callId, body, key, { ...about, by }))
     },
     async backgroundOutcome(agentId, callId, output, isError) {
       const agent = await store.conversation(agentId)

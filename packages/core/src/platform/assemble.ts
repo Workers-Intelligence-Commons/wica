@@ -38,6 +38,7 @@ import {
   type WicaOptions,
 } from '../wica.ts'
 import {
+  asIn,
   callerOfAgent,
   callerOfCheck,
   knownOf,
@@ -388,11 +389,14 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   }
 
   /** The conversation as it is now, with what it was given: a call may outlive the one it began with. */
-  const current = async ({ id }: Pick<Conversation, 'id'>): Promise<Conversation | null> => {
+  const current = async ({
+    id,
+    askedBy,
+  }: Pick<Conversation, 'id' | 'askedBy'>): Promise<Conversation | null> => {
     if (!late.store) throw new Error('the agents are not built yet')
     const found = await late.store.conversation(id)
     if (!found.ok) throw new Error('the agent could not be read')
-    return found.value
+    return found.value && { ...found.value, ...(askedBy ? { askedBy } : {}) }
   }
   const allowedWhile = whileAllowed(options.wake)
   /** Names this process when it holds an agent or a background call. */
@@ -539,7 +543,8 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       checked: (agent, journal, tools) =>
         checkedTools(tools, {
           services: servicesOf,
-          callerOf: async (callId) => callerOfAgent(agent, callId, trustIn(journal, agent)),
+          callerOf: async (callId) =>
+            callerOfAgent(await asIn(journal, agent, callId), callId, trustIn(journal, agent)),
         }),
       tools: (agent, journal) =>
         toolsFromPromise(
@@ -552,7 +557,8 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
               const opened = (await journal.read(id)).find(({ kind }) => kind === 'opened')
               return opened?.kind === 'opened' ? opened.tools.map(({ name }) => name) : []
             },
-            callerOf: async (callId) => callerOfAgent(agent, callId, trustIn(journal, agent)),
+            callerOf: async (callId) =>
+              callerOfAgent(await asIn(journal, agent, callId), callId, trustIn(journal, agent)),
           }),
         ),
       check: (agent, request, passed) =>
@@ -580,7 +586,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           services: servicesOf,
           tools,
           conversationId: agent.id,
-          callerOf: (callId) => callerOfCheck(agent, check.id, callId, check.trust),
+          callerOf: (callId) => callerOfCheck(agent, check, callId),
           now,
         })
       },

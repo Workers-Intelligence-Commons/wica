@@ -3,75 +3,19 @@
 // once. Dora, who is nobody to either, sees nothing of it.
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { reply } from '@workers-intelligence-commons/testing'
 import {
   conversationStream,
   indexStream,
   shelfStream,
 } from '@workers-intelligence-commons/wica-client/protocol'
 import { arrive } from './fixtures/signed-in.ts'
-import { directory } from './auth/fake-sign-in.ts'
-import { whole } from './fixtures/whole-wica.ts'
-import { cloudflareLikeWica } from './fixtures/wica-apart.ts'
-import type { WicaPorts } from '../src/options.ts'
-import { hashToken } from '../src/auth/tokens.ts'
-import { createInstanceSettings } from '../src/platform/settings.ts'
-import { sqlitePorts } from '../src/platform/sqlite.ts'
-
-type Person = 'ada' | 'bob' | 'dora'
-type Level = 'see' | 'use' | 'manage'
-type Answer = { readonly status: number; readonly body: Record<string, unknown> }
-
-/** A Wica that serves the three people, whether their agents live together or apart. */
-type World = {
-  readonly fetch: (request: Request) => Response | Promise<Response>
-  readonly ports: WicaPorts
-  /** Ada's Wicamarade. */
-  readonly agent: string
-  readonly settle: () => Promise<unknown>
-  readonly close: () => Promise<void>
-}
-
-const script = () => reply('Noted.')
-
-/** A directory says who is in Acme by its group of sales, from before the server first starts. */
-async function withDirectory({ settings: store }: WicaPorts) {
-  const settings = createInstanceSettings({ store, now: () => new Date() })
-  const groups = { sales: { organization: 'acme', role: 'member' } } as const
-  const tokenHash = await hashToken('directory-token')
-  await settings.change('scim', () => ({ tokenHash, groups }))
-}
-
-const composed: Readonly<Record<string, () => Promise<World>>> = {
-  async 'one server'() {
-    const t = await whole({ script, signIn: directory })
-    await withDirectory(t.ports)
-    return { ...t, fetch: (request) => t.wica.app.fetch(request) }
-  },
-  async 'each person apart, as on Cloudflare'() {
-    const wica = await cloudflareLikeWica({ kind: 'sign-in', signIn: directory }, script, (db) =>
-      withDirectory(sqlitePorts(db)),
-    )
-    const ports = sqlitePorts(wica.db)
-    const at = new Date()
-    for (const id of ['ada', 'bob']) await ports.auth.people.create({ id, name: id, at })
-    await ports.orgs.setInstanceAdmin('ada', true)
-    await ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: at })
-    await ports.orgs.setMember('acme', { personId: 'ada', role: 'owner' })
-    await ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
-    const made = await wica.front.request('http://localhost/api/agents', {
-      method: 'POST',
-      headers: {
-        ...(await arrive(ports.auth, 'ada')),
-        'content-type': 'application/json',
-        origin: 'http://localhost',
-      },
-      body: JSON.stringify({ name: 'Vie perso' }),
-    })
-    const { id: agent } = (await made.json()) as { id: string }
-    return { ...wica, fetch: (request) => wica.front.fetch(request), ports, agent }
-  },
-}
+import {
+  type Answer,
+  composed,
+  type Level,
+  type Person,
+  type World,
+} from './fixtures/two-people.ts'
 
 for (const [composition, compose] of Object.entries(composed))
   describe(composition, () => {

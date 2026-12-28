@@ -7,8 +7,14 @@ import { cloudflareFront, HAND_OVER_PATH, personAgents } from '../../src/platfor
 import { createInstanceSettings } from '../../src/platform/settings.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import type { SqliteDatabase } from '../../src/storage.ts'
+import { environmentMasterKey } from '../../src/platform/secrets.ts'
+import { scriptsHere } from '../scripts/engine.ts'
 import { databases } from '../storage.ts'
 import { memoryFiles } from './memory-files.ts'
+
+const MASTER_KEY = environmentMasterKey({
+  current: btoa(String.fromCharCode(...new Uint8Array(32).fill(9))),
+})
 
 export const ALONE = { kind: 'single-person', launchToken: 'launch', name: 'Ada' } as const
 type Script = Parameters<typeof scriptedModel>[0]
@@ -50,6 +56,8 @@ export async function cloudflareLikeWica(
       auth: mode,
       model: { id: 'scripted', port: scriptedModel(script) },
       now: () => new Date(Date.now() + ahead),
+      scripts: scriptsHere(),
+      masterKey: MASTER_KEY,
       background: (work) => void pending.push(work),
       setAlarm: async (at) => {
         alarms.push(at)
@@ -86,6 +94,8 @@ export async function cloudflareLikeWica(
     store,
     /** Moves the clock of the people's objects. */
     later: (ms: number) => void (ahead += ms),
+    /** Rings the alarm of someone's object. */
+    alarm: async (personId: string) => (await objectOf(personId)).alarm(),
     cookie,
     forwarded,
     alarms,
@@ -94,7 +104,12 @@ export async function cloudflareLikeWica(
     forward: async (personId: string, request: Request) =>
       (await objectOf(personId)).fetch(request),
     async settle() {
-      for (let done = 0; done < pending.length; done = pending.length) await Promise.all(pending)
+      // What ends may have started more.
+      for (let done = 0; done < pending.length;) {
+        const known = pending.length
+        await Promise.all(pending)
+        done = known
+      }
     },
     async close() {
       for (const close of closing.splice(0)) await close()
