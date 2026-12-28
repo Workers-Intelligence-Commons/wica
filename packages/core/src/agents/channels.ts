@@ -167,6 +167,11 @@ export type ChannelsDeps = {
   readonly personName: (personId: string) => Promise<string>
   /** Whether the person may talk to the agent (ADR 0082). */
   readonly mayTalk: (personId: string, agent: Conversation) => Promise<boolean>
+  /** Whether each of those who ask may talk to the agent of the seat there (ADR 0082). */
+  readonly mayAsk: (
+    seatId: string,
+    askers: readonly string[],
+  ) => Promise<Result<boolean, AgentFailure>>
   /** Queues `wake` for the seat and runs its queue in the background. */
   readonly wake: (seat: Conversation, wake: Wake) => Promise<Result<void, AgentFailure>>
   /** Counts nothing as seen of a seat that has just been made (ADR 0075). */
@@ -387,6 +392,14 @@ export function createChannels(deps: ChannelsDeps) {
       const rewrite = rewrites?.get(agentId)
       const woken = to.wake.includes(agentId)
       const said = message.id
+      if (woken) {
+        const askers = union(askedBy, someone === undefined ? [] : [someone.personId])
+        const may = await deps.mayAsk(seat.value.id, askers)
+        if (may.ok && !may.value) {
+          await post(channel, notForThem(message, agentId, seat.value.title, askers.length > 1))
+          continue
+        }
+      }
       const wake: Wake = woken
         ? author.kind === 'person'
           ? someone === undefined
@@ -434,6 +447,23 @@ export function createChannels(deps: ChannelsDeps) {
             key,
           }
       await deps.wake(seat.value, rewrite === undefined ? wake : { ...wake, rewrite })
+    }
+  }
+
+  /**
+   * What the channel says when the agent a message is for does not answer who wrote it: without it,
+   * they would wait for an answer that never comes.
+   */
+  function notForThem(message: Item, agentId: string, name: string, several: boolean): Item {
+    const text = `${name} does not answer this message: its owner has not let ${several ? 'everyone who asks for this' : 'whoever wrote it'} talk to it. They can share it from its settings.`
+    return {
+      id: `unanswered:${message.id}:${agentId}`,
+      at: deps.now().toISOString(),
+      kind: 'context',
+      role: 'user',
+      trust: 'known',
+      parts: [{ type: 'text', text }],
+      meta: { [WAKE_META]: { kind: 'wica' } },
     }
   }
 

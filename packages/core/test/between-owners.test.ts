@@ -4,7 +4,13 @@
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { arrive } from './fixtures/signed-in.ts'
-import { type Answer, everywhere, obedient, type World } from './fixtures/two-people.ts'
+import {
+  type Answer,
+  everywhere,
+  obedient,
+  type Person,
+  type World,
+} from './fixtures/two-people.ts'
 
 setDefaultTimeout(60_000)
 
@@ -17,11 +23,11 @@ const note = (path: string) => `CALL save_note ${JSON.stringify({ path, text: 'I
 for (const [composition, compose] of Object.entries(everywhere))
   describe(composition, () => {
     let t: World
-    let headers: Record<'ada' | 'bob', Record<string, string>>
+    let headers: Record<Person, Record<string, string>>
     let bobs: string
 
     async function as(
-      person: 'ada' | 'bob',
+      person: Person,
       method: string,
       path: string,
       body?: unknown,
@@ -40,17 +46,17 @@ for (const [composition, compose] of Object.entries(everywhere))
       const text = await response.text()
       return { status: response.status, body: text === '' ? {} : JSON.parse(text) }
     }
-    const does = async (person: 'ada' | 'bob', method: string, path: string, body?: unknown) => {
+    const does = async (person: Person, method: string, path: string, body?: unknown) => {
       const answer = await as(person, method, path, body)
       expect(`${method} ${path} ${answer.status < 300 ? 'done' : JSON.stringify(answer)}`).toBe(
         `${method} ${path} done`,
       )
       return answer.body
     }
-    const read = async (id: string, person: 'ada' | 'bob' = 'ada') =>
+    const read = async (id: string, person: Person = 'ada') =>
       JSON.stringify(await does(person, 'GET', `/api/conversations/${id}/messages`))
     /** What the conversation says more once `person` has written `text` and everything settled. */
-    const says = async (person: 'ada' | 'bob', text: string, id = t.agent) => {
+    const says = async (person: Person, text: string, id = t.agent) => {
       const before = (await read(id, person)).length
       await does(person, 'POST', `/api/conversations/${id}/messages`, { text })
       await t.settle()
@@ -96,7 +102,11 @@ for (const [composition, compose] of Object.entries(everywhere))
 
     beforeEach(async () => {
       t = await compose(obedient)
-      headers = { ada: await arrive(t.ports.auth, 'ada'), bob: await arrive(t.ports.auth, 'bob') }
+      headers = {
+        ada: await arrive(t.ports.auth, 'ada'),
+        bob: await arrive(t.ports.auth, 'bob'),
+        dora: await arrive(t.ports.auth, 'dora'),
+      }
       bobs = (await does('bob', 'POST', '/api/agents', { name: 'Gardener' })).id as string
     })
     afterEach(async () => {
@@ -185,6 +195,17 @@ for (const [composition, compose] of Object.entries(everywhere))
         const after = await read(channel)
         expect(after).toContain('Got: ')
         expect(after).not.toContain('flamingo')
+      })
+
+      test('someone Bob did not let talk to it reads so, instead of waiting for an answer', async () => {
+        const channel = await channelOf([t.agent, bobs], t.agent)
+        const dora = { with: { kind: 'person', id: 'dora' }, level: 'use' }
+        await does('ada', 'PUT', `/api/access/channel/${channel}`, dora)
+        const said = await says('dora', `Gardener, ${note('own/ran.md')}`, channel)
+        expect(await kept('ran.md')).toBe(false)
+        expect(said).toContain('Gardener does not answer this message')
+        // Bob lets Ada talk to it, so she is answered.
+        expect(await says('ada', 'Gardener, hello.', channel)).not.toContain('does not answer')
       })
 
       test('it leaves the channel with its access, and another hosts', async () => {

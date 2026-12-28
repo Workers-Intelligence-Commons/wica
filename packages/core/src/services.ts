@@ -32,7 +32,14 @@ import {
   conversationResource,
   currentJournal,
 } from './agents/port.ts'
-import { asAgent, asPerson, type Principal, rightsOf, UNKNOWN_ASKER } from './authz/port.ts'
+import {
+  asAgent,
+  askersIn,
+  asPerson,
+  type Principal,
+  rightsOf,
+  UNKNOWN_ASKER,
+} from './authz/port.ts'
 import { connectorResource } from './connectors/port.ts'
 import { machineResource } from './machines/port.ts'
 import { modelResource } from './models/access.ts'
@@ -440,6 +447,13 @@ export function wicaServices(options: WicaOptions): Services {
     const found = await ports.auth.people.get(personId)
     return (found.ok && found.value?.name) || null
   }
+  /** Those who asked an agent for something, as whoever answers for it reads them. */
+  const askerNames = (askers: readonly string[]) =>
+    Promise.all(
+      askers.map(
+        async (id) => (id === UNKNOWN_ASKER ? null : await personName(id)) ?? 'someone else',
+      ),
+    )
 
   const all: Service[] = [
     ...adminServices({
@@ -687,6 +701,7 @@ export function wicaServices(options: WicaOptions): Services {
           if (!found.ok) return new Refusal('StorageUnavailable')
           return found.value?.name || 'Someone'
         },
+        askerNames,
         programName: (person, program) => programName(person, programNamed(program)),
         async decided(principal, conversationId, callId, decision, origin) {
           const key = { caller: callerText({ kind: 'agent', agentId: conversationId }), callId }
@@ -761,6 +776,10 @@ export function wicaServices(options: WicaOptions): Services {
           return agent.value === null || check === undefined
             ? null
             : { conversation: named.agentId, agent: agent.value.title, note: check.note }
+        },
+        async askedBy(call) {
+          const caller = await callerOf(call)
+          return caller === null ? [] : askerNames(askersIn(caller.principal))
         },
         knownTo: known,
       }),

@@ -383,6 +383,8 @@ export type TimerView = {
   readonly everyMs: number | null
   /** When it would have fired next, had this one time not been moved; `null` when it was not. */
   readonly movedFrom: string | null
+  /** The name of who asked the agent for it, besides its owner (ADR 0082); `null` for the owner's. */
+  readonly askedBy: string | null
 }
 
 /** When a timer that was moved or put back fires. */
@@ -396,6 +398,8 @@ export type CheckView = {
   readonly id: string
   /** What it watches for, in the agent's words. */
   readonly note: string
+  /** The name of who asked for it, as for a timer. */
+  readonly askedBy: string | null
   readonly script: string
   readonly everyMs: number
   /**
@@ -1710,6 +1714,11 @@ export type WaitingCallView = { readonly call: { readonly input: unknown } | nul
  */
 export type LastingView = {
   readonly on: PermissionPlace | null
+  /**
+   * The names of those, besides the owner of the Wicamarade, who asked for the call (ADR 0082); such
+   * a call is allowed one time only, so `on` is then `null`.
+   */
+  readonly askedBy: readonly string[]
   /** Whether the person was told what YOLO means, which Wica says once. */
   readonly warned: boolean
 }
@@ -1957,6 +1966,8 @@ export type RequestView = {
   readonly input: unknown
   /** The name of each thing the input gives by its identifier, when the person may see it. */
   readonly names: Readonly<Record<string, string>>
+  /** The names of those, besides the owner of the agent, who asked it for the call (ADR 0082). */
+  readonly askedBy?: readonly string[]
   readonly wait: Wait
   readonly at: string
 }

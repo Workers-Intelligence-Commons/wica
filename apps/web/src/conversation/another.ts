@@ -49,6 +49,13 @@ export function senderLabel(kind: FromAnother['kind'], sender: string | null): s
   }
 }
 
+/** Who asks the person, with those the Wicamarade asks for when they are not its owner. */
+export function asksFor(from: string, askedBy: readonly string[] = []): string {
+  const [last, ...others] = askedBy.toReversed()
+  if (last === undefined) return from
+  return `${from}, for ${others.length === 0 ? last : `${others.toReversed().join(', ')} and ${last}`}`
+}
+
 /** A Wicamarade whose answer another one waits for. */
 export type Awaited = {
   readonly callId: string

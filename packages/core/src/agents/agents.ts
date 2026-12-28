@@ -509,6 +509,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const may = await mayTalkTo([personId], agent)
       return may.ok && may.value
     },
+    mayAsk: (id, askers) => mayAsk(id, askers),
     wake: (seat, wake) => wakeAgent(seat, wake),
     nothingSeen: (seat) => nothingSeen(seat),
     held: (channel, names, message) => notifier.notify(heldNotice(channel, names, message)),
@@ -2045,17 +2046,17 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const items = await journalOf(found.value.id)
       if (!items.ok) return items
       const request = pendingCall(items.value, found.value.id, callId)
-      if (request === null) return ok(null)
-      return ok(
-        await lastingPermission(
-          {
-            permissions: deps.permissions,
-            ...(deps.services ? { services: deps.services } : {}),
-          },
-          asAsked(found.value, items.value, callId),
-          { ...request, at: deps.now().toISOString() },
-        ),
+      if (request === null) return ok({ on: null, askedBy: [] })
+      const asked = asAsked(found.value, items.value, callId)
+      const on = await lastingPermission(
+        {
+          permissions: deps.permissions,
+          ...(deps.services ? { services: deps.services } : {}),
+        },
+        asked,
+        { ...request, at: deps.now().toISOString() },
       )
+      return ok({ on, askedBy: asked.askedBy ?? [] })
     },
     async decide(personId, agentId, callId, decision, inWords) {
       const agent = await owned(personId, agentId)

@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { describe } from '../failures.ts'
 import { useNotice } from '../notices.tsx'
 import { SignInWindow } from '../settings/Models.tsx'
+import { asksFor } from './another.ts'
 import { useShowOnce } from './Once.tsx'
 import { useYoloReload } from '../rooms/yolo.tsx'
 import { YoloWarning } from '../settings/Permissions.tsx'
@@ -115,7 +116,7 @@ function KeptCall(props: {
   return (
     <FormPlace value={formPlace(call.caller, call.callId)}>
       <WaitSheet
-        from={from}
+        from={asksFor(from, props.kept?.askedBy)}
         tool={call.tool}
         input={call.input}
         names={names}
@@ -242,7 +243,7 @@ function Agreement(props: {
   return (
     <>
       <Approval
-        from={from}
+        from={asksFor(from, lasting.state === 'ready' ? lasting.value.askedBy : kept?.askedBy)}
         tool={request.tool}
         input={request.input}
         names={names}

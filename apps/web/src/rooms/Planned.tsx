@@ -3,7 +3,7 @@
 // Both follow the person's index, so they stay true while they are looked at.
 
 import { Button, Dialog, TextInput } from '@workers-intelligence-commons/components'
-import type { CheckRow, ClientFailure, TimerRow } from '@workers-intelligence-commons/wica-client'
+import type { ClientFailure, TimerRow } from '@workers-intelligence-commons/wica-client'
 import type { CheckView } from '@workers-intelligence-commons/wica-client/api'
 import { Icon } from '@workers-intelligence-commons/icons'
 import {
@@ -292,7 +292,8 @@ function PlannedWindow(
                   line.row.channelId === undefined ? null : props.placeOf(line.row.channelId)
                 }
                 before={before.get(line.key) ?? null}
-                last={looks.get(line.key)}
+                last={looks.get(line.key)?.last}
+                askedBy={looks.get(line.key)?.askedBy ?? null}
                 name={name}
                 paused={props.paused}
                 fixed={reads !== null}
@@ -374,24 +375,27 @@ function offer(
 }
 
 /**
- * What each check last answered, by the key of its line. The list the window follows leaves it out,
- * because it changes at every look, so it is read here again as the clock of the window goes on.
+ * Who asked for each line, and what each check last answered, by the key of the line. The list the
+ * window follows leaves them out, because an answer changes at every look, so they are read here
+ * again as the clock of the window goes on.
  */
-function useLooks(rows: readonly PlannedRow[], now: Date): ReadonlyMap<string, CheckView['last']> {
-  const checks: readonly CheckRow[] = rows.filter(isCheck)
-  const conversations = [...new Set(checks.map((row) => row.conversationId))].toSorted()
-  const states = checks.map((row) => `${row.id} ${row.state}`).join()
+function useLooks(rows: readonly PlannedRow[], now: Date): ReadonlyMap<string, Look> {
+  const conversations = [...new Set(rows.map((row) => row.conversationId))].toSorted()
+  const states = rows.map((row) => `${row.id} ${isCheck(row) ? row.state : ''}`).join()
   const looks = useResource(async (client) => {
     const read = await Promise.all(
       conversations.map(async (id) => ({ id, answer: await client.timers(id) })),
     )
     const refused = read.find(({ answer }) => !answer.ok)?.answer
     if (refused && !refused.ok) return refused
-    const found = new Map<string, CheckView['last']>()
+    const found = new Map<string, Look>()
     for (const { id, answer } of read)
       if (answer.ok)
-        for (const check of answer.value.checks)
-          found.set(lineKey({ conversationId: id, id: check.id }), check.last)
+        for (const one of [...answer.value.timers, ...answer.value.checks])
+          found.set(lineKey({ conversationId: id, id: one.id }), {
+            askedBy: one.askedBy,
+            ...('last' in one ? { last: one.last } : {}),
+          })
     return { ok: true as const, value: found }
   }, conversations.join())
   const { reload } = looks
@@ -402,7 +406,9 @@ function useLooks(rows: readonly PlannedRow[], now: Date): ReadonlyMap<string, C
   return looks.state === 'ready' ? looks.value : NOT_READ
 }
 
-const NOT_READ: ReadonlyMap<string, CheckView['last']> = new Map()
+type Look = { readonly askedBy: string | null; readonly last?: CheckView['last'] }
+
+const NOT_READ: ReadonlyMap<string, Look> = new Map()
 
 function PlannedLine(props: {
   readonly line: Line
@@ -412,6 +418,8 @@ function PlannedLine(props: {
   readonly before: string | null
   /** The last answer of a check, once it is read. */
   readonly last: CheckView['last'] | undefined
+  /** The name of who asked for it, when that is not the owner of the Wicamarade. */
+  readonly askedBy: string | null
   readonly name: string
   readonly paused: boolean
   /** Whether the person may only read it. */
@@ -472,6 +480,7 @@ function PlannedLine(props: {
       ? []
       : [`moved this once from ${momentWords(new Date(timer.movedFrom), props.now)}`]),
     ...(props.channel === null ? [] : [`in ${props.channel}`]),
+    ...(props.askedBy === null ? [] : [`asked by ${props.askedBy}`]),
   ]
   return (
     <WebView

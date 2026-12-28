@@ -46,6 +46,8 @@ export type Entry =
       readonly key: string
       /** The conversation of the agent that sent it. */
       readonly from: string
+      /** The name of the person who wrote it, when it is someone the Wicamarade is shared with. */
+      readonly person?: string
       readonly kind: FromAnother['kind']
       readonly text: string
     }
@@ -459,6 +461,15 @@ function doingOf(running: Entry | undefined, writing: boolean): string {
 /** The key of the thought that follows the item `after`, whether it is stored or still written. */
 const thoughtKey = (after: string | null) => `thought:${after ?? 'start'}`
 
+/** The person who wrote a message to a Wicamarade someone shares with them, by their name. */
+function personIn(item: Item): { readonly person?: string } {
+  const wake = item.meta?.['wake'] as
+    | { kind?: string; someone?: { readonly name?: string } }
+    | undefined
+  const name = wake?.kind === 'person' ? wake.someone?.name : undefined
+  return name === undefined ? {} : { person: name }
+}
+
 function entryOf(
   item: Item,
   before: string | null,
@@ -477,7 +488,13 @@ function entryOf(
         files: item.parts.filter((p) => p.type === 'file'),
       }
     case 'agent_message':
-      return { type: 'agent', key, from: item.agent, ...fromAnother(textOf(item.parts)) }
+      return {
+        type: 'agent',
+        key,
+        from: item.agent,
+        ...personIn(item),
+        ...fromAnother(textOf(item.parts)),
+      }
     case 'context': {
       // A rewrite opens its new journal with a note for the model alone; its note of the tool
       // calls that ran before the change is the person's to read too (ADR 0033).

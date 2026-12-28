@@ -22,6 +22,8 @@ export type RequestServicesOptions = {
   readonly programOf: (call: CallRecord) => Promise<string | null | Refusal>
   /** The check whose script calls, when one does and it is still there (ADR 0076). */
   readonly checkOf: (call: CallRecord) => Promise<RequestView['check'] | null | Refusal>
+  /** The names of those, besides its owner, who asked an agent for the call (ADR 0082). */
+  readonly askedBy: (call: CallRecord) => Promise<readonly string[]>
   /** The values of the secrets the person may use, which Wica hides in what waits (ADR 0060). */
   readonly knownTo: (person: string) => Promise<Result<Known, { readonly _tag: string }>>
 }
@@ -29,7 +31,15 @@ export type RequestServicesOptions = {
 /** A waiting call as a list shows it: without its secrets, which the person reads by asking. */
 const viewOf = (
   call: CallRecord,
-  { program, check }: { program: string | null; check: RequestView['check'] | null },
+  {
+    program,
+    check,
+    askedBy,
+  }: {
+    program: string | null
+    check: RequestView['check'] | null
+    askedBy: readonly string[]
+  },
   names: Readonly<Record<string, string>>,
   principal: Principal,
   known: Known,
@@ -45,6 +55,7 @@ const viewOf = (
           service: call.service,
           input: waitingSeenBy(principal, call.input, false, (it) => known.value(it)),
           names,
+          ...(askedBy.length === 0 ? {} : { askedBy }),
           wait: call.wait,
           at: call.createdAt.toISOString(),
         },
@@ -89,7 +100,7 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
           if (program instanceof Refusal) return program
           const check = await options.checkOf(call)
           if (check instanceof Refusal) return check
-          const from = { program, check }
+          const from = { program, check, askedBy: await options.askedBy(call) }
           requests.push(...viewOf(call, from, await namesOf(call.input), principal, known.value))
         }
         return { requests }

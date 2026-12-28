@@ -279,8 +279,8 @@ function inputs(w: World, service: Service): Record<string, unknown>[] {
         name,
         {
           thing: { kind: 'agent', id: t.other },
-          with: { kind: 'person', id: 'bob' },
-          level: 'manage',
+          ...(name === 'read_access' ? {} : { with: { kind: 'person', id: 'bob' } }),
+          ...(name === 'give_access' ? { level: 'manage' } : {}),
         },
       ]),
     ),

@@ -79,13 +79,15 @@ export const conversationView = (conversation: Conversation): ConversationView =
   deletedAt: conversation.deletedAt?.toISOString() ?? null,
 })
 
-export const timerView = (timer: Timer): TimerView => ({
+/** `askedBy`: the name of who asked for it, when that is not the agent's owner. */
+export const timerView = (timer: Timer, askedBy: string | null): TimerView => ({
   id: timer.id,
   setBy: timer.setBy,
   note: timer.note,
   nextAt: timer.nextAt.toISOString(),
   everyMs: timer.everyMs,
   movedFrom: timer.movedFrom?.toISOString() ?? null,
+  askedBy,
 })
 
 /** When a timer that changed fires, without its note, which may hold a secret Wica hides. */
@@ -94,13 +96,17 @@ export const timerMoment = (timer: Timer): TimerMoment => ({
   nextAt: timer.nextAt.toISOString(),
 })
 
-export const checkView = ({ id, note, script, everyMs, nextAt, run, last }: Check): CheckView => {
+export const checkView = (
+  { id, note, script, everyMs, nextAt, run, last }: Check,
+  askedBy: string | null,
+): CheckView => {
   // A run that is held goes on at the next time, as a new one would begin.
   const state =
     run !== null && run.state !== 'held' ? run.state : nextAt === null ? 'stopped' : 'scheduled'
   return {
     id,
     note,
+    askedBy,
     script,
     everyMs,
     state,

@@ -96,6 +96,7 @@ import {
   type Sender,
   conversationResource,
   type GivenNotificationSettings,
+  type Timer,
 } from './port.ts'
 import { unshown, wroteToSheet } from './newcomer.ts'
 import { agentRefusal, readableBy, reachAgentOf, reachOf } from './reach.ts'
@@ -172,6 +173,8 @@ export type AgentServicesOptions = {
   ) => Promise<boolean>
   /** The name of a person, as those they share with read it. */
   readonly nameOf: (personId: string) => Promise<string | Refusal>
+  /** Those who asked an agent for something, by the names its owner reads (ADR 0082). */
+  readonly askerNames: (askers: readonly string[]) => Promise<readonly string[]>
   /** The name a program of the person was connected under; `null` when Wica no longer knows it. */
   readonly programName: (person: string, program: string) => Promise<string | null | Refusal>
   /** The path of the agents' webhook addresses, joined to Wica's address with the token. */
@@ -327,6 +330,10 @@ const nameOf = (items: readonly GrantableView[], id: string) =>
 
 export function agentServices(options: AgentServicesOptions): readonly Service[] {
   const { agents, authorization, log } = options
+  /** The name of who asked for a timer or a check, when that is not the owner of the agent. */
+  const askerOf = async ({ askedBy }: { readonly askedBy: string | null }) =>
+    askedBy === null ? null : ((await options.askerNames([askedBy]))[0] ?? null)
+  const timerSeen = async (timer: Timer) => timerView(timer, await askerOf(timer))
   const webhookPath = options.webhookPath ?? ((token) => `/agents/hooks/${token}`)
   const { denyOwn, may } = rightsOf(authorization, options.orgs)
   const { stillHolds } = options
@@ -1669,12 +1676,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (typeof input.callId !== 'string') return invalid()
         const warned = await options.warned(call.person)
         if (!warned.ok) return unavailable()
-        // Whoever manages it for its owner sets none of their answers.
-        if (it.owner !== call.person) return { on: null, warned: warned.value }
         const found = await agents.lastingPermission(it.owner, it.id, input.callId)
         if (!found.ok) return agentRefusal(found.failure)
+        const { on: yolo, askedBy } = found.value
         return {
-          on: found.value === null ? null : placeOf(found.value),
+          // Whoever manages it for its owner sets none of their answers.
+          on: yolo === null || it.owner !== call.person ? null : placeOf(yolo),
+          askedBy: await options.askerNames(askedBy),
           warned: warned.value,
         } satisfies LastingView
       }),
@@ -1747,10 +1755,16 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         // A failure repeats what a call gave back, which may hold a secret Wica hides elsewhere.
         const sight = await options.sight(agent)
         if (!sight.ok) return unavailable()
-        return given(agents.timers(agent.owner, agent.id), (found) => ({
-          timers: found.map(timerView),
-          checks: sight.value.known.value(checks.value.map(checkView)),
-        }))
+        const timers = await agents.timers(agent.owner, agent.id)
+        if (!timers.ok) return agentRefusal(timers.failure)
+        return {
+          timers: await Promise.all(timers.value.map(timerSeen)),
+          checks: sight.value.known.value(
+            await Promise.all(
+              checks.value.map(async (check) => checkView(check, await askerOf(check))),
+            ),
+          ),
+        }
       }),
     },
     {
@@ -1784,7 +1798,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
                 setBy,
                 askersFor(principal, agent.owner),
               ),
-              timerView,
+              timerSeen,
             )
       }),
     },
@@ -1823,7 +1837,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           ? given(Promise.resolve(timer), timerMoment)
           : given(agents.restoreCheck(agent.owner, agent.id, id), (check) => ({
               id,
-              nextAt: checkView(check).nextAt,
+              nextAt: checkView(check, null).nextAt,
             }))
       }),
     },

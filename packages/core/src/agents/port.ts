@@ -1504,13 +1504,19 @@ export interface Agents {
   /**
    * What a YOLO of the person would be on to let the next call like one that waits for their
    * permission pass without asking anyone. `null` when none of theirs would, such as when the
-   * instance asks, or when the call does not wait for their permission.
+   * instance asks, or when the call does not wait for their permission. `askedBy`: those, besides
+   * the owner, who asked for the call.
    */
   lastingPermission(
     personId: string,
     conversationId: string,
     callId: string,
-  ): Promise<Result<PermissionTarget | null, AgentFailure>>
+  ): Promise<
+    Result<
+      { readonly on: PermissionTarget | null; readonly askedBy: readonly string[] },
+      AgentFailure
+    >
+  >
   /**
    * The person's decision on a call that waits for their permission. `inWords`: the decision is
    * a sentence the person sent instead of pressing a button, which the journal records as such,

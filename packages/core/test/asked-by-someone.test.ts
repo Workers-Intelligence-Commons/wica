@@ -447,6 +447,25 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect(await written()).not.toHaveProperty('writtenFor')
       })
 
+      test('says who asked for what waits, which is then allowed one time only', async () => {
+        const saved = { path: `agent/${t.agent}/general.md`, text: 'Bob.' }
+        const asked = async (person: Person) => {
+          await calls(person, 'save_note', saved)
+          const [request] = await waiting()
+          const path = `/api/conversations/${t.agent}/calls/${request?.callId}/lasting`
+          const lasting = await does('ada', 'GET', path)
+          await declines(request?.callId)
+          return { request, lasting }
+        }
+        const his = await asked('bob')
+        expect(his.request).toMatchObject({ askedBy: ['bob'] })
+        expect(his.lasting).toMatchObject({ askedBy: ['bob'], on: null })
+        await t.ports.permissions.set({ kind: 'person', personId: 'ada' }, {}, 'ask')
+        const hers = await asked('ada')
+        expect(hers.request).not.toHaveProperty('askedBy')
+        expect(hers.lasting).toMatchObject({ askedBy: [], on: { action: 'save_note' } })
+      })
+
       test("ends or moves a reminder of Ada's only once someone who manages it agrees", async () => {
         await yolo(t.ports, 'ada')
         await calls('ada', 'set_timer', { note: 'Call the notary.', in_minutes: 60 })
@@ -461,6 +480,7 @@ for (const [composition, compose] of Object.entries(everywhere))
           return [...(timers ?? []), ...(checks ?? [])]
         }
         const [timer, check] = await held()
+        expect([timer, check]).toMatchObject([{ askedBy: null }, { askedBy: null }])
         const at = new Date(Date.parse(timer?.nextAt ?? '') + 3_600_000).toISOString()
         const tries: readonly (readonly [string, object])[] = [
           ['cancel_timer', { id: timer?.id }],
@@ -483,6 +503,7 @@ for (const [composition, compose] of Object.entries(everywhere))
         // His own he ends himself.
         await calls('bob', 'set_timer', { note: 'His.', in_minutes: 60 })
         const his = (await held()).find(({ id }) => id !== timer?.id && id !== check?.id)
+        expect(his).toMatchObject({ askedBy: 'bob' })
         await calls('bob', 'cancel_timer', { id: his?.id })
         expect((await held()).map(({ id }) => id)).not.toContain(his?.id)
       })

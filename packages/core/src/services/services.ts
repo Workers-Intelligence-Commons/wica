@@ -657,6 +657,12 @@ export function createServices({
         typeof given[field] === 'string' ? [[field, given[field]]] : [],
       ),
     ) as Record<string, string>
+    const said = Object.fromEntries(
+      Object.entries(given).filter(([key]) => !fields.some((field) => field.name === key)),
+    )
+    // A field misspelt in what is allowed, or for whom, would let through more than was meant.
+    const unknown = service.kind === 'permission' ? unknownField(service.input, said) : null
+    if (unknown !== null) return new Refusal('InvalidRequest', `There is no field ${unknown} here.`)
     return perform(
       service,
       {
@@ -665,9 +671,7 @@ export function createServices({
         ...from,
         ...(Object.keys(secrets).length > 0 ? { secrets } : {}),
       },
-      Object.fromEntries(
-        Object.entries(given).filter(([key]) => !fields.some((field) => field.name === key)),
-      ),
+      said,
     )
   }
 

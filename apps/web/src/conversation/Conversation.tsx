@@ -833,7 +833,10 @@ export function EntryView(props: {
         <>
           <Message
             from="assistant"
-            label={senderLabel(entry.kind, props.senderName?.(entry.from) ?? programOf(entry.from))}
+            label={senderLabel(
+              entry.kind,
+              entry.person ?? props.senderName?.(entry.from) ?? programOf(entry.from),
+            )}
             entering={entering}
           >
             <Markdown text={entry.text} />
