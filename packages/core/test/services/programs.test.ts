@@ -1,4 +1,3 @@
-import { knowing } from '../../src/known-rows.ts'
 // The question a person answers when they give a key to a program (ADR 0056) is asked whenever the
 // key could send messages or set timers, however narrow its rights are.
 
@@ -6,6 +5,7 @@ import { expect, test } from 'bun:test'
 import { ACTIONS, asPerson, type Principal } from '../../src/authz/port.ts'
 import { callerOfProgram } from '../../src/services.ts'
 import { Refusal } from '../../src/services/port.ts'
+import { knowing } from '../../src/known-rows.ts'
 import { whole } from '../fixtures/whole-wica.ts'
 
 test('a key that may send or wake asks whether it does so alone, and no other key asks', async () => {
@@ -25,8 +25,10 @@ test('a key that may send or wake asks whether it does so alone, and no other ke
       rights: ['conversation.see', right],
       program: 'key:k',
     }
-    await t.wica.services.byPerson(asPerson('ada'), 'set_rules', {
-      rules: [{ tool: '*', answer: 'allow' }],
+    await t.wica.services.byPerson(asPerson('ada'), 'set_permission', {
+      level: 'program',
+      id: 'key:k',
+      answer: 'yolo',
     })
     const acts: boolean[] = []
     for (const [name, given] of [

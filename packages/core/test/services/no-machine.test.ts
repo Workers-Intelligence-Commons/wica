@@ -3,6 +3,7 @@
 
 import { afterEach, expect, test } from 'bun:test'
 import { asPerson } from '../../src/authz/port.ts'
+import { yolo } from '../yolo.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 
 const ada = asPerson('ada')
@@ -24,7 +25,7 @@ const INPUTS: Readonly<Record<string, object>> = {
 }
 const EVERYWHERE = ['list_local_servers', 'set_local_server', 'remove_local_server']
 
-/** Ada's laptop and desktop, and the rules that let her agents do anything without asking. */
+/** Ada's laptop and desktop, whose agents do anything without asking. */
 async function open() {
   t = await whole()
   for (const id of ['laptop', 'desktop']) {
@@ -37,9 +38,7 @@ async function open() {
     })
     expect(added.ok).toBe(true)
   }
-  expect(
-    await t.wica.services.byPerson(ada, 'set_rules', { rules: [{ tool: '*', answer: 'allow' }] }),
-  ).not.toHaveProperty('error')
+  await yolo(t.ports, 'ada')
 }
 const give = async (machines: readonly string[] | null) =>
   expect(
@@ -48,17 +47,11 @@ const give = async (machines: readonly string[] | null) =>
 let calls = 0
 const refusal = async (name: string, input: object = INPUTS[name] ?? {}) => {
   const caller = await t.caller(t.agent, `c${calls++}`)
-  let outcome = await t.wica.services.call(caller, name, input)
-  // What erases for good asks Ada whatever the rules allow, and she says yes.
-  if (outcome.type === 'waiting') {
-    expect([name, t.wica.services.all.get(name)?.kind]).toEqual([name, 'always'])
-    await t.wica.services.decide(ada, caller, { answer: 'allow' })
-    outcome = await t.wica.services.call(caller, name, input)
-  }
+  const outcome = await t.wica.services.call(caller, name, input)
   return outcome.type === 'refused' ? outcome.refusal.error : outcome.type
 }
 
-test('an agent given no machine does nothing on machines, even with a rule that allows all', async () => {
+test('an agent given no machine does nothing on machines, even with YOLO on everything', async () => {
   await open()
   // A new service about machines must come here.
   const about = [...t.wica.services.all.values()]
@@ -81,20 +74,18 @@ test('an agent given one machine reaches neither the others nor what they all st
   expect(await refusal('remove_endpoint', { endpoint: 'laptop' })).toBe('done')
 })
 
-test('a machine taken until a moment keeps what every machine starts out of reach until then', async () => {
+test('taking one machine keeps what every machine starts out of reach until all are given again', async () => {
   await open()
   await give(null)
   expect(await refusal('set_local_server')).toBe('done')
-  const until = new Date(t.now().getTime() + 3_600_000).toISOString()
   expect(
     await t.wica.services.byPerson(ada, 'take_from_agent', {
       agent: t.agent,
       kind: 'machine',
       resource: 'laptop',
-      until,
     }),
   ).not.toHaveProperty('error')
   expect(await refusal('remove_local_server')).toBe('Forbidden')
-  t.later(61)
+  await give(null)
   expect(await refusal('remove_local_server')).toBe('done')
 })

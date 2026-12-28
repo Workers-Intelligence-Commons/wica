@@ -33,7 +33,7 @@ export function YourData(props: {
         <Fold more title="What is in it">
           <P>
             Your account, your conversations with their messages and their files, your skills,
-            Connectors, rules and settings.
+            Connectors, permissions and settings.
           </P>
         </Fold>
         <Row>

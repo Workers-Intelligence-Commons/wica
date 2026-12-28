@@ -6,7 +6,6 @@ import { isLocalServers } from '../protocol/index.ts'
 import type { Suite } from '../protocol/suites/index.ts'
 import {
   type Authorization,
-  givesEvery,
   type KindRights,
   type Principal,
   readVisibility,
@@ -118,7 +117,7 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
    * every machine, since it would otherwise act on those it was not given.
    */
   const everywhere = async ({ principal }: ServiceCall) =>
-    principal.kind === 'agent' && !givesEvery(principal.grants, 'machine', now())
+    principal.kind === 'agent' && principal.grants.machine !== null
       ? new Refusal(
           'Forbidden',
           'Local servers run on every machine of the person, and you were not given every one.',
@@ -206,7 +205,8 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
     },
     {
       name: 'remove_machine',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right: 'machine.manage',
       description:
         "Remove a computer of the person's. It disconnects, and must be paired again to come back.",
@@ -278,7 +278,8 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
     },
     {
       name: 'remove_endpoint',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right: 'machine.manage',
       description: "Remove an endpoint of the person's.",
       input: object({ endpoint: text('The id of the endpoint, from list_endpoints.') }, [
@@ -337,7 +338,8 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
     },
     {
       name: 'remove_local_server',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right: everywhere,
       description: "Remove a Local server from every computer of the person's.",
       input: object({ name: text('Its name.') }, ['name']),

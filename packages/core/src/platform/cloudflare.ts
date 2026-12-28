@@ -8,6 +8,8 @@ import type { SharedKind } from '../authz/port.ts'
 import { ownerOfRoom, roomsApart } from './rooms-apart.ts'
 import { type TellRights, tellRights } from './told.ts'
 import { partedRooms } from './parted-rooms.ts'
+import { bringEarlierPermissions, once } from './earlier-permissions.ts'
+import { rightsOf } from '../authz/port.ts'
 import { defaultSuite, type Suite, webSuites } from '../protocol/suites/index.ts'
 import { Hono } from 'hono'
 import { defineWebSocketHelper, WSContext } from 'hono/ws'
@@ -294,14 +296,20 @@ export function personAgents(options: PersonAgentsOptions): {
   // the conditional rewrap lets several objects do it at once.
   if (secrets) options.background(rewrapDataKeysAtStart(secrets, (line) => console.error(line)))
   const parted = partedRooms(options.wicaDb, options.agentsDb, options.personId)
-  let met: ReturnType<typeof parted.meet> | undefined
-  /** Both databases name the person and their rooms before anything is written. */
-  const meet = async () => {
-    const done = await (met ??= parted.meet())
-    // One that failed is tried again by the next request.
-    if (!done.ok) met = undefined
-    return done
-  }
+  /**
+   * Both databases name the person and their rooms before anything is written, and what an earlier
+   * Wica kept of permissions with the conversations is in the common one before anything is read.
+   */
+  const meet = once(async () => {
+    const met = await parted.meet()
+    if (!met.ok) return met
+    return bringEarlierPermissions({
+      common: options.wicaDb,
+      own: options.agentsDb,
+      rights: rightsOf(ports.authorization, ports.orgs),
+      now,
+    })
+  })
   const wica = assembleWica({
     ports,
     agentsStorage: (changed) => parted.storage(sqliteAgentsStorage(options.agentsDb)(changed)),

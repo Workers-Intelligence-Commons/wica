@@ -14,7 +14,10 @@ import { sqliteModelAccessStore } from '../models/adapters/sqlite/store.ts'
 import { sqliteSkillStore } from '../skills/adapters/sqlite/store.ts'
 import { type AuthorizationSettings, wicaAuthorization } from './authorization.ts'
 import { sqliteCallStore } from '../services/adapters/sqlite/store.ts'
-import { sqliteRuleStore } from '../authz/adapters/sqlite/store.ts'
+import { rightsOf } from '../authz/port.ts'
+import { bringEarlierPermissions, once, readyStores } from './earlier-permissions.ts'
+import { grantStore } from '../grants/adapters/store.ts'
+import { permissionStore } from '../permissions/adapters/store.ts'
 import { sqliteOrgStore } from '../orgs/adapters/sqlite/store.ts'
 import { sqliteQuotaStore } from '../quotas/adapters/sqlite/store.ts'
 import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
@@ -30,13 +33,23 @@ export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings 
   const auth = sqliteAuthStores(db)
   const orgs = sqliteOrgStore(db, undefined, lostAccess(auth.people))
   const access = accessStore(db)
+  const authorization = wicaAuthorization(orgs, auth.people, access, settings)
+  const earlier = {
+    common: db,
+    own: db,
+    rights: rightsOf(authorization, orgs),
+    now: () => new Date(),
+  }
   return {
     health: sqliteHealthStore(db),
     auth,
     orgs,
-    authorization: wicaAuthorization(orgs, auth.people, access, settings),
+    authorization,
     access,
-    rules: sqliteRuleStore(db),
+    ...readyStores(
+      { permissions: permissionStore(db), grants: grantStore(db) },
+      once(() => bringEarlierPermissions(earlier)),
+    ),
     calls: sqliteCallStore(db),
     quotas: sqliteQuotaStore(db),
     consent: sqliteConsentStore(db),

@@ -20,6 +20,8 @@ import type { SqliteDatabase } from '../../src/storage.ts'
 import { sqliteOrgStore } from '../../src/orgs/adapters/sqlite/store.ts'
 import type { OrgStore } from '../../src/orgs/port.ts'
 import { databases } from '../storage.ts'
+import { permissionStore } from '../../src/permissions/adapters/store.ts'
+import { deciding } from '../../src/permissions/deciding.ts'
 
 export const WICA = 'https://wica.test'
 
@@ -133,12 +135,14 @@ export async function testWica(
     }),
     orgs,
   )
+  const permissions = permissionStore(db)
   const services = createServices({
     services: authServices({
       stores,
       signIn,
       rights,
       now,
+      permissions,
       ...(options.notified ? { notified: options.notified } : {}),
     }),
     calls: sqliteCallStore(db),
@@ -146,7 +150,7 @@ export async function testWica(
     callerOf: async () => null,
     approves: async () => false,
     placementOf: async () => ok(null),
-    rules: async () => ok(null),
+    permissions: deciding({ store: permissions }),
     now,
     newId: () => crypto.randomUUID(),
   })

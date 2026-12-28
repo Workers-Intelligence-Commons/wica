@@ -12,6 +12,7 @@ import { asPerson } from '../../src/authz/port.ts'
 import type { Scripts } from '../../src/scripts/port.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 import { scriptsHere } from '../scripts/engine.ts'
+import { yolo } from '../yolo.ts'
 
 setDefaultTimeout(120_000)
 const ada = asPerson('ada')
@@ -94,10 +95,7 @@ async function played(seed: number, on: 'sqlite' | 'postgres') {
   })
   const servers = [t.wica, t.started(engines[1]!.scripts)]
   const any = () => servers[under(servers.length)]!
-  await t.wica.agents.setPermissionRules(
-    'ada',
-    ['send', 'look'].map((name) => ({ tool: name, answer: 'allow' })),
-  )
+  await yolo(t.ports, 'ada', 'send', 'look')
   const asks = (name: string, input: object) => any().services.byPerson(ada, name, input)
   const listed = async () =>
     ((await asks('list_agent_timers', { agent: t.agent })) as { checks: CheckView[] }).checks

@@ -44,6 +44,7 @@ import { Blocking } from './rooms/HouseCrab.tsx'
 import { startsWorkFor } from './settings/tree.ts'
 import { Setup } from './setup/Setup.tsx'
 import { setupDue } from './setup/setup.ts'
+import { YoloProvider } from './rooms/yolo.tsx'
 import { RoomsProvider } from './rooms/watch.tsx'
 import { WordsLeft } from './rooms/WordsLeft.tsx'
 import { JUST_ME, Rail } from './shell/Rail.tsx'
@@ -223,21 +224,23 @@ function Session(props: { readonly page: ReactNode }) {
         <SetupFirst route={route}>
           <OrganizationProvider>
             <RoomsProvider currentRoom={roomOf(route)}>
-              <WordsLeft />
-              <FollowTheme client={client} />
-              <FollowNotifications person={session.session.personId} />
-              <TakeGuestConversations client={client} />
-              <ExplainProvider>
-                <OnceProvider>
-                  <SignedIn
-                    route={route}
-                    name={name}
-                    personId={session.session.personId}
-                    onSignOut={singlePerson ? null : signOut}
-                    page={props.page}
-                  />
-                </OnceProvider>
-              </ExplainProvider>
+              <YoloProvider>
+                <WordsLeft />
+                <FollowTheme client={client} />
+                <FollowNotifications person={session.session.personId} />
+                <TakeGuestConversations client={client} />
+                <ExplainProvider>
+                  <OnceProvider>
+                    <SignedIn
+                      route={route}
+                      name={name}
+                      personId={session.session.personId}
+                      onSignOut={singlePerson ? null : signOut}
+                      page={props.page}
+                    />
+                  </OnceProvider>
+                </ExplainProvider>
+              </YoloProvider>
             </RoomsProvider>
           </OrganizationProvider>
         </SetupFirst>

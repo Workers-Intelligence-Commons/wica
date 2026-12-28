@@ -5,6 +5,7 @@
 import { Crab, partsFor, PALETTES, type Pause } from '@workers-intelligence-commons/wica-crab'
 import { type Presence, PRESENCE_WORDS } from './presence.ts'
 import { useRoomState } from './watch.tsx'
+import { useYolo } from './yolo.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 
 /** The ink of a Wicamarade's door and wall: the ink of its crab's shell. */
@@ -36,7 +37,16 @@ export function LiveCrab(props: {
 }) {
   const seen = useRoomState(props.id)?.crab ?? 'rest'
   const state = props.pause !== undefined && seen === 'asleep' ? props.pause : seen
-  return <Crab seed={props.id} size={props.size} state={state} scrap={props.scrap ?? false} />
+  const yolo = useYolo(props.id)
+  return (
+    <Crab
+      seed={props.id}
+      size={props.size}
+      state={state}
+      scrap={props.scrap ?? false}
+      bandana={yolo}
+    />
+  )
 }
 
 export function Avatar(props: {

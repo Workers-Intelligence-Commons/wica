@@ -560,6 +560,18 @@ describe('the keyboard alone in the hall, before what waits is ready', () => {
   })
 })
 
+const PERMISSIONS = '/api/settings/permissions'
+const setNotes = (page: Page, path: string, answer: string) =>
+  api(page, 'PUT', path, { action: 'write_note', answer })
+
+/** Presses “Always allow”, and accepts what YOLO means where Wica had not said it yet. */
+const allowForGood = async (page: Page) => {
+  const sheet = page.locator('.wic-question')
+  const { warned } = (await api(page, 'GET', PERMISSIONS)).body as { warned: boolean }
+  await sheet.getByRole('button', { name: 'Always allow “Write note”' }).click()
+  if (!warned) await page.getByRole('button', { name: 'Turn YOLO on' }).click()
+}
+
 describe('a request of a Wicamarade', () => {
   for (const width of [1280, 360])
     test(`is whole in sight, and one click refuses it, at ${width} pixels`, async () => {
@@ -589,67 +601,62 @@ describe('a request of a Wicamarade', () => {
       await context.close()
     })
 
-  test('can be allowed for good from it, which names the rule it adds and asks no more', async () => {
+  test('can be allowed for good from it, which names what it allows and asks no more', async () => {
     const { context, page } = await open(1280)
     await newRoom(page, 'Notebook')
     await say(page, 'Use the tool')
     const sheet = page.locator('.wic-question')
-    await sheet.getByRole('button', { name: 'Always allow “Write note”' }).click()
+    await allowForGood(page)
     await sheet.waitFor({ state: 'detached' })
-    await toast(page).getByText('change it in Settings, under Tool approvals').waitFor()
+    await toast(page).getByText('change it in Settings, under Permissions').waitFor()
     await page.getByText('Done. The tool answered: Noted').first().waitFor({ timeout: 15_000 })
     await say(page, 'Use the tool once more')
     await page.getByText('Done. The tool answered: Noted').nth(1).waitFor({ timeout: 15_000 })
     expect(await sheet.count()).toBe(0)
-    // Where the toast says, the rule stays once the toast is gone, and can be removed.
+    // Where the toast says, the answer stays once the toast is gone, and can be changed.
     await page.goto(`${wica.url}/settings`)
-    await page.getByRole('link', { name: 'Tool approvals', exact: true }).first().click()
-    const kept = page.getByRole('listitem').filter({ hasText: 'Write note' })
-    await kept.getByText('Allow without asking').waitFor()
-    await kept.getByRole('button', { name: 'Remove' }).waitFor()
+    await page.getByRole('link', { name: 'Permissions', exact: true }).first().click()
+    await page.getByRole('button', { name: 'What they do in Wica, one by one' }).click()
+    const kept = page.getByRole('radiogroup', { name: 'Write note' })
+    expect(await kept.getByRole('radio', { name: 'YOLO' }).isChecked()).toBe(true)
     // The other tests of this file are asked about the tool again.
-    const { rules } = (await api(page, 'GET', '/api/settings/permissions')).body as {
-      rules: { tool?: unknown; onlyAgents?: unknown }[]
-    }
-    // It answers the Wicamarades alone, never a program the person asked to be asked about.
-    expect(rules.find((rule) => rule.tool === 'write_note')).toMatchObject({ onlyAgents: true })
-    const others = rules.filter((rule) => rule.tool !== 'write_note')
-    expect(others.length).toBe(rules.length - 1)
-    await api(page, 'PUT', '/api/settings/permissions', { rules: others })
+    await kept.getByRole('radio', { name: /^As above/u }).click()
+    await kept.waitFor({ state: 'detached' })
     await context.close()
   })
 
-  test('says in a toast the rule "Always allow" added, whose Undo takes back that rule alone', async () => {
+  test('says in a toast what "Always allow" set, whose Undo takes back that alone', async () => {
     const { context, page } = await open(1280)
-    const kept = '/api/settings/permissions'
-    const before = (await api(page, 'GET', kept)).body as { rules: unknown[] }
+    await setNotes(page, PERMISSIONS, 'ask')
+    const answers = async () =>
+      ((await api(page, 'GET', PERMISSIONS)).body as { permissions: unknown }).permissions
+    const before = await answers()
     await newRoom(page, 'Undone')
     await say(page, 'Use the tool')
     const sheet = page.locator('.wic-question')
-    await sheet.getByRole('button', { name: 'Always allow “Write note”' }).click()
+    await allowForGood(page)
     const told = toast(page)
-    await told.getByText('“Write note” is now allowed for your Wicamarades').waitFor()
+    await told.getByText('“Write note” is now on YOLO for your Wicamarades').waitFor()
     await page.getByText('Done. The tool answered: Noted').first().waitFor({ timeout: 15_000 })
     await told.getByRole('button', { name: 'Undo' }).click()
     await told.waitFor({ state: 'detached' })
-    expect((await api(page, 'GET', kept)).body).toEqual(before)
+    expect(await answers()).toEqual(before)
     // The toast stays in the room's notices, and the next call is asked about again.
     await page.getByRole('tab', { name: 'What Wica told you here' }).click()
     await page
-      .locator('.wica-step-text', { hasText: '“Write note” is now allowed for your Wicamarades' })
+      .locator('.wica-step-text', { hasText: '“Write note” is now on YOLO for your Wicamarades' })
       .waitFor()
     await say(page, 'Use the tool once more')
     await sheet.getByRole('button', { name: 'Refuse', exact: true }).click()
     await sheet.waitFor({ state: 'detached' })
+    await setNotes(page, PERMISSIONS, 'above')
     await context.close()
   })
 
-  test('offers no "Always allow" while a rule of this Wica still asks about the tool', async () => {
+  test('offers no "Always allow" while this Wica still asks about the tool', async () => {
     const { context, page } = await open(1280)
     const instance = '/api/admin/instance/permissions'
-    const before = (await api(page, 'GET', instance)).body as { rules: unknown[] }
-    const ask = { name: 'Ask for notes', tool: 'write_note', answer: 'pending' }
-    expect((await api(page, 'PUT', instance, { rules: [ask, ...before.rules] })).status).toBe(204)
+    expect((await setNotes(page, instance, 'ask')).status).toBe(200)
     try {
       await newRoom(page, 'Asked above')
       await say(page, 'Use the tool')
@@ -663,8 +670,25 @@ describe('a request of a Wicamarade', () => {
       await sheet.getByRole('button', { name: 'Refuse', exact: true }).click()
       await sheet.waitFor({ state: 'detached' })
     } finally {
-      await api(page, 'PUT', instance, { rules: before.rules })
+      await setNotes(page, instance, 'above')
     }
+    await context.close()
+  })
+
+  test('its crab wears a bandana wherever it shows, as long as it goes ahead without asking', async () => {
+    const { context, page } = await open(1280)
+    await newRoom(page, 'Daring')
+    const id = new URL(page.url()).pathname.split('/').at(-1)!
+    const worn = page.locator('.wica-crab-bandana').first()
+    const answer = (is: string) => api(page, 'PUT', `/api/agents/${id}/permissions`, { answer: is })
+    expect((await answer('yolo')).status).toBe(200)
+    await page.reload()
+    await worn.waitFor({ state: 'attached' })
+    expect((await answer('above')).status).toBe(200)
+    await page.reload()
+    await page.locator('.wica-crab').first().waitFor()
+    await page.waitForLoadState('networkidle')
+    expect(await worn.count()).toBe(0)
     await context.close()
   })
 

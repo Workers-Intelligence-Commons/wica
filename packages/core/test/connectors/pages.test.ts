@@ -1,15 +1,14 @@
 // The pages Wica did not write (ADR 0059), through the whole server: an agent's call to a Connector
 // tool brings a page, the person's interface reads it with only the addresses Wica lets it reach,
-// and what the page asks goes through the agent's rules to the account that brought it, and to no
+// and what the page asks goes through the person's permissions to the account that brought it, and to no
 // other. The servers are a fake reached only through Wica's `fetch`.
 
 import { expect, test } from 'bun:test'
 import { callTool, reply, type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import type { Item } from '@workers-intelligence-commons/harness'
-import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
+import { yolo } from '../yolo.ts'
 import { upgradeWebSocket } from 'hono/bun'
 import { sql } from 'drizzle-orm'
-import { CONNECTOR_TOOL_META } from '../../src/connectors/tools.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
@@ -47,11 +46,11 @@ async function setUp(script: Script) {
     },
   })
 
-  /** A person signed in to the interface, with `rules` on their agents' tool calls. */
-  async function person(personId: string, rules: PermissionRule[]) {
+  /** A person signed in to the interface, whose agents do `actions` without asking. */
+  async function person(personId: string, actions: readonly string[]) {
     await ports.auth.people.create({ id: personId, name: personId, at: new Date() })
     const session = await signedIn(ports.auth, personId)
-    await wica.agents.setPermissionRules(personId, rules)
+    await yolo(ports, personId, ...actions)
     return async (method: string, path: string, body?: unknown) => {
       const response = await wica.app.request(path, {
         method,
@@ -102,7 +101,7 @@ async function setUp(script: Script) {
       .map(({ item }) => item)
   }
 
-  return { wica, servers, model, person, agentWithPage, settle, journal, close }
+  return { wica, ports, servers, model, person, agentWithPage, settle, journal, close }
 }
 
 /** A model that shows the week, then answers. */
@@ -112,10 +111,9 @@ const showsWeek: Script = (request) =>
     : reply('Here is your week.')
 
 /** The person's rules: the calendar's page tool passes, the rest of the Connectors waits. */
-const weekOnly: PermissionRule[] = [{ name: 'week', tool: 'calendar__show_week', answer: 'allow' }]
-const everyConnector: PermissionRule[] = [
-  { name: 'connectors', meta: CONNECTOR_TOOL_META, answer: 'allow' },
-]
+const weekOnly = ['show_week']
+/** Everything, since nothing is named. */
+const everyConnector: readonly string[] = []
 
 const addEvent = {
   request: { method: 'tools/call', params: { name: 'add_event', arguments: { title: 'Swim' } } },
@@ -188,21 +186,20 @@ test("a page's call that the agent's rules leave to the person waits for the per
   await t.close()
 })
 
-test("a page's call follows the agent's rules: allowed, it runs at once; refused, nobody can agree to it", async () => {
+test("a page's call follows what the person answered: allowed, it runs at once; refused, nobody can agree to it", async () => {
   const t = await setUp(showsWeek)
-  const ada = await t.person('ada', [
-    ...weekOnly,
-    { name: 'no adding', tool: 'calendar__add_event', answer: 'deny', reason: 'Not this week.' },
-  ])
+  const ada = await t.person('ada', weekOnly)
+  const own = { kind: 'person', personId: 'ada' } as const
+  expect((await t.ports.permissions.set(own, { action: 'add_event' }, 'no')).ok).toBe(true)
   const agent = await t.agentWithPage('ada', ada)
   const path = `/api/conversations/${agent}/pages/week/requests`
   for (const agreed of [false, true])
     expect((await ada('POST', path, { ...addEvent, agreed })).body).toEqual({
-      refused: 'Not this week.',
+      refused: expect.stringContaining('The person does not allow this'),
     })
   expect(t.servers.calls('calendar')).toEqual(['show_week'])
 
-  await t.wica.agents.setPermissionRules('ada', everyConnector)
+  await t.ports.permissions.set(own, { action: 'add_event' }, 'yolo')
   expect((await ada('POST', path, addEvent)).body).toEqual({
     result: { content: [{ type: 'text', text: 'Added Swim.' }] },
   })
@@ -237,7 +234,7 @@ test('a page reaches only the account that brought it, and only the tools its se
 
 test('a page never asks the person about a tool its server does not offer to pages', async () => {
   const t = await setUp(showsWeek)
-  // The rules leave every other call to the person, so only the offer can refuse it first.
+  // The permissions leave every other call to the person, so only the offer can refuse it first.
   const ada = await t.person('ada', weekOnly)
   const agent = await t.agentWithPage('ada', ada)
   const path = `/api/conversations/${agent}/pages/week/requests`

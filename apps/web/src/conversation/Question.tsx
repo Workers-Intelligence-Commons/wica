@@ -70,11 +70,12 @@ export function Approval(props: {
   /** Until Wica said which ways there are, nothing is pressed: a button never changes its sense. */
   readonly unsure?: boolean
   /**
-   * Allowing it for good: the name of the rule it adds to the person's tool approvals, which its
-   * button says, and what adds it and allows the call; absent where no rule would spare the person
-   * the next call.
+   * Allowing it for good: what the person then lets go ahead, which its button names, and what sets
+   * it and allows the call; absent where no answer of theirs would spare them the next call.
    */
-  readonly always?: { readonly rule: string; readonly onAlways: () => Promise<unknown> } | undefined
+  readonly always?:
+    | { readonly named: string; readonly onAlways: () => Promise<unknown> }
+    | undefined
   readonly onDecide: (decision: CallDecision) => Promise<unknown>
 }) {
   const { joint, always } = props
@@ -127,7 +128,7 @@ export function Approval(props: {
     ...(always && !joint
       ? [
           {
-            label: `Always allow “${always.rule}”`,
+            label: `Always allow “${always.named}”`,
             busy: busy.on('always'),
             run: () => void busy.run('always', always.onAlways),
           },

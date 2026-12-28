@@ -11,7 +11,8 @@ import { Aside, Empty, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { NewKey, reachOf, RenameKey } from './ApiKeys.tsx'
-import { Confirm, Description, Loaded, useConfirm } from './frame.tsx'
+import { Confirm, Description, Fold, Loaded, useConfirm } from './frame.tsx'
+import { ProgramPermissions } from './Permissions.tsx'
 import { dateText, momentText } from './tree.ts'
 
 export function Programs() {
@@ -43,6 +44,7 @@ export function Programs() {
                   {signedIn.map((program) => (
                     <Connected
                       key={program.program}
+                      program={program.program}
                       name={program.name}
                       facts={['Signed in as you', reachOf(program.rights)]}
                     >
@@ -56,6 +58,7 @@ export function Programs() {
                   {held.map((key) => (
                     <Connected
                       key={key.id}
+                      program={`key:${key.id}`}
                       name={key.name}
                       facts={[
                         `Uses an API key created on ${dateText(key.createdAt)}`,
@@ -106,22 +109,35 @@ const endOf = (expiresAt: string) =>
 
 /** One program: its name, what is known of it, and what the person can do with it. */
 function Connected(props: {
+  /** How a permission names it. */
+  readonly program: string
   readonly name: string
   readonly facts: readonly string[]
   readonly children: ReactNode
 }) {
+  const { name } = props
   return (
     <RowItem>
-      <View style={styles.program}>
-        <WebText style={text.cue}>{props.name}</WebText>
-        {props.facts.map((fact) => (
-          <Aside key={fact}>{fact}</Aside>
-        ))}
+      <View style={styles.connected}>
+        <Row gap={space[1]}>
+          <View style={styles.program}>
+            <WebText style={text.cue}>{name}</WebText>
+            {props.facts.map((fact) => (
+              <Aside key={fact}>{fact}</Aside>
+            ))}
+          </View>
+          <Spacer />
+          {props.children}
+        </Row>
+        <Fold title={`What ${name} may do without you`} more>
+          <ProgramPermissions program={props.program} name={name} />
+        </Fold>
       </View>
-      <Spacer />
-      <Row gap={space[1]}>{props.children}</Row>
     </RowItem>
   )
 }
 
-const styles = StyleSheet.create({ program: { flexShrink: 1, gap: space[1] } })
+const styles = StyleSheet.create({
+  connected: { flex: 1, gap: space[2], minWidth: 0 },
+  program: { flexShrink: 1, gap: space[1] },
+})

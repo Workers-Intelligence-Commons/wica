@@ -10,23 +10,22 @@ import type {
   ReasoningLevel,
   ToolMode,
 } from '@workers-intelligence-commons/harness'
-import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
 import type {
   BranchRecord,
   PostponeTimerBody,
   Stopper,
-  ToolRule,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 /** Who makes a conversation, when it is not the person in Wica's interface or in their editor. */
 export type Maker =
   | { readonly kind: 'agent'; readonly conversationId: string }
-  /** `program` is its name in the rules; `grants`, what its credential may use. */
+  /** `program` is the key or the client it comes in with; `grants`, what its credential may use. */
   | { readonly kind: 'program'; readonly program: string | undefined; readonly grants: Grants }
 
 export type { AnswerState } from './answer.ts'
 import { type Grants, placed } from '../authz/port.ts'
+import type { PermissionTarget } from '../permissions/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Result } from '../result.ts'
 import type { SeenMark } from '../seen/port.ts'
@@ -204,11 +203,6 @@ export type Conversation = {
    */
   readonly grants: Grants
   /**
-   * The agent's own rules on its tool calls, after its person's (ADR 0040): they can only be
-   * stricter.
-   */
-  readonly rules: readonly PermissionRule[]
-  /**
    * The person changed the conversation's tools since its journal opened, such as its
    * Connectors: the person's next message rewrites it, so that the tools are listed again.
    */
@@ -300,7 +294,6 @@ export type ConversationChange = Partial<
     | 'branches'
     | 'earlier'
     | 'grants'
-    | 'rules'
     | 'toolsChanged'
   >
 >
@@ -767,7 +760,7 @@ export interface AgentStore {
    * erase. An identifier no conversation has changes nothing.
    */
   erase(ids: readonly string[]): Promise<Result<void, StorageUnavailable>>
-  /** Forgets the person's notification settings, permission rules and held notifications. */
+  /** Forgets the person's notification settings and held notifications. */
   forgetPerson(personId: string): Promise<Result<void, StorageUnavailable>>
 
   /**
@@ -946,13 +939,6 @@ export interface AgentStore {
   ): Promise<Result<readonly KeptNotification[], StorageUnavailable>>
   /** Forgets a notification: `false` when it was gone already. */
   releaseNotification(id: string): Promise<Result<boolean, StorageUnavailable>>
-
-  /** The person's own permission rules, applied after Wica's. */
-  permissionRules(personId: string): Promise<Result<readonly PermissionRule[], StorageUnavailable>>
-  setPermissionRules(
-    personId: string,
-    rules: readonly PermissionRule[],
-  ): Promise<Result<void, StorageUnavailable>>
 
   /** The stored vector `source` made of each item that has one, by item identifier. */
   embeddings(
@@ -1270,7 +1256,7 @@ export interface Agents {
   erase(personId: string, conversationId: string): Promise<Result<void, AgentFailure>>
   /**
    * Erases everything the owner, a person or a guest, has here: every conversation, in the trash
-   * or not, their notification settings and permission rules, and their index stream, as when
+   * or not, their notification settings, and their index stream, as when
    * a person deletes their account or a guest is forgotten. Running again after a failure goes
    * on where it stopped.
    */
@@ -1299,12 +1285,6 @@ export interface Agents {
     personId: string,
     agentId: string,
     grants: Partial<Grants>,
-  ): Promise<Result<Conversation, AgentFailure>>
-  /** Sets the agent's own rules on its tool calls (ADR 0040). */
-  setRules(
-    personId: string,
-    agentId: string,
-    rules: readonly PermissionRule[],
   ): Promise<Result<Conversation, AgentFailure>>
   /**
    * Sets the model and thinking level the conversation uses from its next model call (ADR 0065).
@@ -1469,16 +1449,15 @@ export interface Agents {
     callId: string,
   ): Promise<Result<{ readonly input: unknown; readonly tool: string } | null, AgentFailure>>
   /**
-   * The rule “Always allow” would add to the person's rules for a call that waits for their
-   * permission: the one that, first among theirs, would let the next call like it pass without
-   * asking anyone. `null` when no rule of theirs would, such as when a rule above theirs asks, or
-   * when the call does not wait for their permission.
+   * What a YOLO of the person would be on to let the next call like one that waits for their
+   * permission pass without asking anyone. `null` when none of theirs would, such as when the
+   * instance asks, or when the call does not wait for their permission.
    */
-  alwaysRule(
+  lastingPermission(
     personId: string,
     conversationId: string,
     callId: string,
-  ): Promise<Result<ToolRule | null, AgentFailure>>
+  ): Promise<Result<PermissionTarget | null, AgentFailure>>
   /**
    * The person's decision on a call that waits for their permission. `inWords`: the decision is
    * a sentence the person sent instead of pressing a button, which the journal records as such,
@@ -1678,11 +1657,6 @@ export interface Agents {
    * `UnknownConfirmation` when none waits for it.
    */
   confirmTarget(personId: string, token: string): Promise<Result<string, AgentFailure>>
-  permissionRules(personId: string): Promise<Result<readonly PermissionRule[], AgentFailure>>
-  setPermissionRules(
-    personId: string,
-    rules: readonly PermissionRule[],
-  ): Promise<Result<void, AgentFailure>>
 
   /**
    * Fires the due timers, sends the notifications whose quiet hours ended, runs the queues left

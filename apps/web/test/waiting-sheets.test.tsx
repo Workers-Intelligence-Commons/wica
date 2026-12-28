@@ -76,7 +76,7 @@ const approval = (joint?: { both: string; alone: string }) =>
         tool="write_note"
         input={{ text: 'Seeds' }}
         joint={joint}
-        always={{ rule: 'Write note', onAlways: nothing }}
+        always={{ named: 'Write note', onAlways: nothing }}
         onDecide={nothing}
       />
     </WicaProvider>,
@@ -87,7 +87,7 @@ describe('a call the person may allow for good', () => {
     // A page drawn outside a browser has the width of a phone.
     const html = approval()
     // Allow and Refuse come first, so that a tall request keeps both in sight on a phone; the
-    // browser checks name the rule in the menu, and on the button of a wider screen.
+    // browser checks name what is allowed in the menu, and on the button of a wider screen.
     expect(buttons(html)).toEqual(['Allow', 'Refuse', 'More'])
     expect(reds(html)).toBe(1)
     expect(html.match(/wic-btn-ink/gu)?.length ?? 0).toBe(1)

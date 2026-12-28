@@ -14,7 +14,7 @@ export const YOUR_TITLES: Record<YourSection, string> = {
   skills: 'Skills',
   machines: 'Machines',
   notifications: 'Notifications',
-  'tool-approvals': 'Tool approvals',
+  permissions: 'Permissions',
   programs: 'Connected programs',
   data: 'Your data',
 }
@@ -25,7 +25,7 @@ export const ORGANIZATION_TITLES: Record<OrganizationSection, string> = {
   skills: 'Skills',
   models: 'Models',
   'usage-limits': 'Usage limits',
-  'tool-approvals': 'Tool approvals',
+  permissions: 'Permissions',
 }
 
 /**
@@ -40,7 +40,7 @@ export const WICA_TITLES: Record<WicaSection, string> = {
   connectors: 'Everyone’s Connectors',
   skills: 'Everyone’s skills',
   'usage-limits': 'Usage limits',
-  'tool-approvals': 'Everyone’s tool approvals',
+  permissions: 'Everyone’s permissions',
   email: 'Email',
   search: 'Search by meaning',
   files: 'Files',
@@ -71,8 +71,8 @@ export const ROLE_TITLES: Record<RoleName, string> = {
 const ROLE_SECTIONS: Record<RoleName, readonly OrganizationSection[]> = {
   viewer: ['members'],
   member: ['members', 'connectors', 'skills'],
-  admin: ['members', 'connectors', 'skills', 'models', 'usage-limits', 'tool-approvals'],
-  owner: ['members', 'connectors', 'skills', 'models', 'usage-limits', 'tool-approvals'],
+  admin: ['members', 'connectors', 'skills', 'models', 'usage-limits', 'permissions'],
+  owner: ['members', 'connectors', 'skills', 'models', 'usage-limits', 'permissions'],
 }
 
 /** Whether a role manages the organization: changes its members, Connectors, skills and limits. */

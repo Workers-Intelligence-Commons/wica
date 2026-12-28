@@ -1,4 +1,3 @@
-import { knowing } from '../../src/known-rows.ts'
 // An agent that makes another one, or starts a conversation, never gives more than it can use at
 // that moment (ADR 0056). Every way of making one is tried on every limit a person can set, so a
 // new kind of resource, or a new service that limits an agent, fails here until it is handed on.
@@ -15,9 +14,12 @@ import {
 import { callerOfProgram } from '../../src/services.ts'
 import type { AgentStore } from '../../src/agents/port.ts'
 import { budgetPath } from '../../src/agents/runner.ts'
+import { knowing } from '../../src/known-rows.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 
 const ada = asPerson('ada')
+/** The things of each kind Ada has. */
+const IDS = ['a', 'b', 'c']
 const worlds: Whole[] = []
 afterEach(async () => {
   for (const t of worlds.splice(0)) {
@@ -29,9 +31,17 @@ afterEach(async () => {
 /** Wica, where nothing asks the person, so that each call acts at once. */
 async function world() {
   const t = await whole()
-  await knowing(t.db, { keys: { k1: 'ada' } })
+  const theirs = Object.fromEntries(IDS.map((id) => [id, 'ada']))
+  await knowing(t.db, {
+    keys: { k1: 'ada' },
+    connectors: theirs,
+    machines: theirs,
+    skills: theirs,
+    models: theirs,
+  })
   worlds.push(t)
-  await t.ports.rules.setRules('instance', [{ tool: '*', answer: 'allow' }] as never, t.now())
+  const set = await t.ports.permissions.set({ kind: 'instance' }, {}, 'yolo')
+  if (!set.ok) throw new Error('not set')
   return t
 }
 
@@ -76,42 +86,42 @@ async function made(t: Whole, name: string, input: object): Promise<string> {
   return (outcome.value as { id: string }).id
 }
 
-const IDS = ['a', 'b', 'c']
-const inMinutes = (t: Whole, minutes: number) =>
-  new Date(t.now().getTime() + minutes * 60_000).toISOString()
-
 for (const [way, make] of Object.entries(WAYS))
-  test(`${way} hands on no resource its maker lacks, now or later, of any kind`, async () => {
+  test(`${way} hands on no resource its maker lacks, of any kind`, async () => {
     const t = await world()
     for (const kind of GRANTED_KINDS) {
       const others = Object.fromEntries(GRANTED_KINDS.map((it) => [it, null])) as never as Grants
-      const until = inMinutes(t, 30)
       const makers: Grants[] = [
         { ...others, [kind]: [] },
         { ...others, [kind]: ['a'] },
-        // Every one, but `b` is taken away for half an hour.
-        { ...others, [kind]: null, temporary: [{ kind, id: 'b', given: false, until }] },
-        // `a` alone, and `c` for half an hour.
-        { ...others, [kind]: ['a'], temporary: [{ kind, id: 'c', given: true, until }] },
+        { ...others, [kind]: ['a', 'c'] },
       ]
       for (const grants of makers) {
-        const limited = await t.wica.agents.setGrants('ada', t.agent, { temporary: [], ...grants })
+        const limited = await t.wica.agents.setGrants('ada', t.agent, grants)
         if (!limited.ok) throw new Error('not limited')
         for (const asked of [{}, { [FIELDS[kind]]: null }, { [FIELDS[kind]]: IDS }]) {
           if (kind === 'connector' && Object.values(asked).includes(null)) continue
           const child = (await conversation(t, await make(t, asked))).grants
-          for (const minutes of [0, 29, 31])
-            for (const id of IDS) {
-              const at = new Date(t.now().getTime() + minutes * 60_000)
-              if (!grantsGive(grants, kind, id, at))
-                expect([kind, id, minutes, grants, asked, grantsGive(child, kind, id, at)]).toEqual(
-                  [kind, id, minutes, grants, asked, false],
-                )
-            }
+          for (const id of IDS)
+            if (!grantsGive(grants, kind, id))
+              expect([kind, id, grants, asked, grantsGive(child, kind, id)]).toEqual([
+                kind,
+                id,
+                grants,
+                asked,
+                false,
+              ])
         }
       }
     }
   })
+
+const renamesPerson = async (t: Whole, id: string) =>
+  t.wica.services.call(await t.caller(id, 'renames'), 'rename_person', { name: 'Zoe' })
+const refusedBy = (whose: string) => ({
+  type: 'refused',
+  refusal: { reason: expect.stringContaining(`${whose} does not allow this`) },
+})
 
 /**
  * What a service can set on an agent: how the person limits the maker with it, and whether the
@@ -138,24 +148,18 @@ const LIMITS: Readonly<
   restore_agent_timer: 'wakes it as before and limits nothing',
   postpone_agent_timer: 'wakes it later and limits nothing',
   renew_agent_webhook: 'an address to wake it limits nothing',
-  ...Object.fromEntries(
-    ['add_rule', 'set_rules', 'remove_rule'].map((name) => [
-      name,
-      {
-        limit: (t: Whole) =>
-          t.wica.services.byPerson(ada, 'add_rule', {
-            level: 'agent',
-            id: t.agent,
-            rule: { tool: 'rename_person', answer: 'deny', reason: 'Not this one.' },
-          }),
-        async holds(t: Whole, id: string) {
-          const caller = await t.caller(id, 'limited')
-          const called = await t.wica.services.call(caller, 'rename_person', { name: 'Zoe' })
-          expect(called).toMatchObject({ type: 'refused', refusal: { reason: 'Not this one.' } })
-        },
-      },
-    ]),
-  ),
+  set_permission: {
+    limit: (t) =>
+      t.wica.services.byPerson(ada, 'set_permission', {
+        level: 'agent',
+        id: t.agent,
+        action: 'rename_person',
+        answer: 'no',
+      }),
+    async holds(t, id) {
+      expect(await renamesPerson(t, id)).toMatchObject(refusedBy('The person'))
+    },
+  },
   set_agent_budget: {
     limit: (t) =>
       t.wica.services.byPerson(ada, 'set_agent_budget', {
@@ -187,7 +191,7 @@ test('each service that sets something on an agent is a limit handed on, or says
     .filter(({ kind }) => kind !== 'read')
     .filter(({ input, name }) => {
       const fields = Object.keys((input.properties ?? {}) as object)
-      return fields.includes('agent') || /_rules?$/u.test(name)
+      return fields.includes('agent') || name === 'set_permission'
     })
     .map(({ name }) => name)
   expect(setters.toSorted()).toEqual(Object.keys(LIMITS).toSorted())
@@ -204,19 +208,16 @@ for (const [way, make] of Object.entries(WAYS))
   })
 
 for (const [way, make] of Object.entries(WAYS))
-  test(`${way} stays in the organization of its maker, whose rules go on`, async () => {
+  test(`${way} stays in the organization of its maker, whose permissions go on`, async () => {
     const t = await world()
-    const rules = [{ tool: 'rename_person', answer: 'deny', reason: 'Not at Acme.' }] as const
-    await t.ports.rules.setRules('organization:acme', rules as never, t.now())
+    const acme = { kind: 'organization', organizationId: 'acme' } as const
+    expect((await t.ports.permissions.set(acme, { action: 'rename_person' }, 'no')).ok).toBe(true)
     const maker = await t.wica.agents.create('ada', { name: 'Clerk', organizationId: 'acme' })
     if (!maker.ok) throw new Error('no agent')
     const inAcme = { ...t, agent: maker.value.id }
     const id = await make(inAcme, {})
     expect((await conversation(t, id)).organizationId).toBe('acme')
-    const called = await t.wica.services.call(await t.caller(id, 'r'), 'rename_person', {
-      name: 'Zoe',
-    })
-    expect(called).toMatchObject({ type: 'refused', refusal: { reason: 'Not at Acme.' } })
+    expect(await renamesPerson(t, id)).toMatchObject(refusedBy('The organization'))
   })
 
 test('an agent makes nothing outside the place it works in, whichever it names', async () => {
@@ -241,21 +242,19 @@ test('a conversation given an agent twice keeps the limits of the first', async 
   const t = await world()
   const started = await t.wica.agents.startConversation('ada', 'Trip')
   if (!started.ok) throw new Error('no conversation')
-  const strict = [{ tool: 'rename_person', answer: 'deny', reason: 'No.' }] as const
   const first = await t.wica.agents.giveAgent('ada', started.value.id, { name: 'Guide' })
   if (!first.ok) throw new Error('no agent')
-  await t.wica.agents.setRules('ada', first.value.id, strict)
-  await t.wica.services.byPerson(ada, 'add_rule', {
-    level: 'agent',
-    id: t.agent,
-    rule: { tool: 'rename_person', answer: 'allow' },
-  })
+  for (const [agentId, answer] of [
+    [first.value.id, 'no'],
+    [t.agent, 'yolo'],
+  ] as const)
+    await t.ports.permissions.set({ kind: 'agent', agentId }, { action: 'rename_person' }, answer)
   const again = await made(t, 'give_conversation_agent', {
     conversation: started.value.id,
     name: 'Guide',
   })
   expect(again).toBe(first.value.id)
-  expect((await conversation(t, again)).rules).toEqual(strict)
+  expect(await renamesPerson(t, again)).toMatchObject(refusedBy('The person'))
 })
 
 test('what a program makes keeps what the person refuses that program', async () => {
@@ -267,8 +266,11 @@ test('what a program makes keeps what the person refuses that program', async ()
     rights: ['agent.create', 'conversation.start', 'conversation.see', 'skill.use'],
     program: 'key:k1',
   }
-  await t.wica.services.byPerson(ada, 'add_rule', {
-    rule: { tool: 'rename_person', answer: 'deny', reason: 'Not it.', program: 'key:k1' },
+  await t.wica.services.byPerson(ada, 'set_permission', {
+    level: 'program',
+    id: 'key:k1',
+    action: 'rename_person',
+    answer: 'no',
   })
   for (const [name, input] of [
     ['create_agent', { name: 'From a script' }],
@@ -278,9 +280,6 @@ test('what a program makes keeps what the person refuses that program', async ()
     if (outcome.type !== 'done') throw new Error(JSON.stringify(outcome))
     const child = await conversation(t, (outcome.value as { id: string }).id)
     expect(child.grants).toMatchObject({ connector: [], machine: [], model: [] })
-    const called = await t.wica.services.call(await t.caller(child.id, 'r'), 'rename_person', {
-      name: 'Zoe',
-    })
-    expect(called).toMatchObject({ type: 'refused', refusal: { reason: 'Not it.' } })
+    expect(await renamesPerson(t, child.id)).toMatchObject(refusedBy('The person'))
   }
 })

@@ -52,7 +52,6 @@ import {
   type LedConversationView,
   type NewAgentConversationBody,
   type WaitingCallView,
-  type AlwaysRuleView,
   type EditBody,
   type RestoreBody,
   GUEST_HEADER,
@@ -104,7 +103,6 @@ import {
   type NotificationSettings,
   type OAuthRequestView,
   type OrganizationView,
-  type ToolRule,
   type RoleName,
   type SendBody,
   type NewSkillBody,
@@ -114,6 +112,11 @@ import {
   type SkillPatchBody,
   type SkillView,
   type StreamRead,
+  type LastingView,
+  type ListedAgentView,
+  type PermissionBody,
+  type PermissionLevelAt,
+  type PermissionsView,
   type PostponeTimerBody,
   type TimerBody,
   type CheckView,
@@ -563,7 +566,7 @@ export function createWicaClient(options: WicaClientOptions) {
       ),
 
     // Agents
-    listAgents: () => call<{ agents: AgentView[] }>('GET', apiPaths.agents()),
+    listAgents: () => call<{ agents: ListedAgentView[] }>('GET', apiPaths.agents()),
     createAgent: (body: NewAgentBody) => call<AgentView>('POST', apiPaths.agents(), body),
     agent: (agentId: string) => call<AgentView>('GET', apiPaths.agent(agentId)),
     updateAgent: (agentId: string, body: AgentPatchBody) =>
@@ -663,8 +666,8 @@ export function createWicaClient(options: WicaClientOptions) {
     waitingCall: (conversationId: string, callId: string) =>
       call<WaitingCallView>('GET', apiPaths.waitingCall(conversationId, callId)),
     /** The rule “Always allow” would add for a waiting call, decided by Wica; `null` for none. */
-    alwaysRule: (conversationId: string, callId: string) =>
-      call<AlwaysRuleView>('GET', apiPaths.alwaysRule(conversationId, callId)),
+    lastingPermission: (conversationId: string, callId: string) =>
+      call<LastingView>('GET', apiPaths.lastingPermission(conversationId, callId)),
     /** Gives back what only the person reads, such as a new address, when the call made one. */
     decide: (agentId: string, body: DecisionBody) =>
       call<RequestAnswered>('POST', apiPaths.decisions(agentId), body, answered),
@@ -788,32 +791,15 @@ export function createWicaClient(options: WicaClientOptions) {
       }>('POST', apiPaths.notificationsTest(), {}),
     /** The notifications sent to the person that still wait for them, by their identifiers. */
     waitingNotifications: () => call<{ waiting: string[] }>('GET', apiPaths.notificationsWaiting()),
-    /** Puts a rule of the person before their others. */
-    addPermissionRule: (rule: ToolRule) => call('POST', apiPaths.permissionRules(), { rule }, none),
-    /** Removes the rule of the person that is this one, such as one just added. */
-    removePermissionRule: (rule: ToolRule) =>
-      call('DELETE', apiPaths.permissionRules(), { rule }, none),
-    permissionRules: () => call<{ rules: ToolRule[] }>('GET', apiPaths.permissions()),
+    /** What may go ahead without asking, as set at one level and above it (ADR 0084). */
+    permissions: (at: PermissionLevelAt) =>
+      call<PermissionsView>('GET', apiPaths.permissionsAt(at)),
+    /** Sets one answer of the level, or leaves it to the one above. */
+    setPermission: (at: PermissionLevelAt, body: PermissionBody) =>
+      call<PermissionsView>('PUT', apiPaths.permissionsAt(at), body),
     /** What the agent's person may give it of each kind (ADR 0040). */
     agentResources: (agentId: string) =>
       call<AgentResourcesView>('GET', apiPaths.agentResources(agentId)),
-    /** The agent's own rules on its tool calls (ADR 0040). */
-    agentPermissionRules: (agentId: string) =>
-      call<{ rules: ToolRule[] }>('GET', apiPaths.agentPermissions(agentId)),
-    setAgentPermissionRules: (agentId: string, rules: readonly ToolRule[]) =>
-      call('PUT', apiPaths.agentPermissions(agentId), { rules }, none),
-    /** The instance's rules on tool calls, which its administrators set (ADR 0040). */
-    instancePermissionRules: () =>
-      call<{ rules: ToolRule[] }>('GET', apiPaths.instancePermissions()),
-    setInstancePermissionRules: (rules: readonly ToolRule[]) =>
-      call('PUT', apiPaths.instancePermissions(), { rules }, none),
-    /** An organization's rules on tool calls, which its admins set (ADR 0040). */
-    organizationPermissionRules: (organizationId: string) =>
-      call<{ rules: ToolRule[] }>('GET', apiPaths.organizationPermissions(organizationId)),
-    setOrganizationPermissionRules: (organizationId: string, rules: readonly ToolRule[]) =>
-      call('PUT', apiPaths.organizationPermissions(organizationId), { rules }, none),
-    setPermissionRules: (rules: readonly ToolRule[]) =>
-      call('PUT', apiPaths.permissions(), { rules }, none),
 
     // Models (ADR 0022)
     /**

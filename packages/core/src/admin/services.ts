@@ -664,7 +664,8 @@ export function adminServices(options: AdminOptions): readonly Service[] {
     },
     {
       name: 'withdraw_invitation',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       administers: true,
       right: administers,
       description:
@@ -707,7 +708,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
     },
     {
       name: 'erase_account',
-      kind: 'always',
+      kind: 'erases',
       administers: true,
       right: administers,
       description:

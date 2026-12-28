@@ -6,7 +6,7 @@
 import { type SQL, sql } from 'drizzle-orm'
 import type { Audience, Visibility } from './orgs/port.ts'
 import type { PostgresDatabase, SqliteDatabase } from './storage.ts'
-import { chunks } from './storage.ts'
+import { chunks, rowsFrom } from './storage.ts'
 
 /** What someone may do with a thing shared with them, each level with what the one before it gives. */
 export const ACCESS_LEVELS = ['see', 'use', 'manage'] as const
@@ -97,10 +97,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
   const table = sql.identifier(name)
   const thing = sql.identifier(column)
   const lite = 'run' in db
-  const read = async <R>(query: SQL): Promise<readonly R[]> =>
-    'run' in db
-      ? await db.all<R & Record<string, unknown>>(query)
-      : rowsOf<R>(await db.execute(query))
+  const read = <R>(query: SQL) => rowsFrom<R>(db, query)
   /** The rows that reach the audience: theirs, their organizations' and everyone's. */
   const reaches = ({ personId, organizationIds }: Audience): SQL => {
     const theirs =
@@ -209,7 +206,3 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
     },
   }
 }
-
-/** The rows of a Postgres driver, whose drivers answer them in an object or as a list. */
-const rowsOf = <R>(result: unknown): readonly R[] =>
-  Array.isArray(result) ? (result as R[]) : (result as { rows: R[] }).rows

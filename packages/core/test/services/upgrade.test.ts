@@ -83,6 +83,15 @@ async function credentials(dialect: Dialect, sql: Sql) {
     `INSERT INTO machines (id, owner, name, suite, public_key, created_at) VALUES
        ('m1', 'ada', 'Laptop', 'ed25519', 'key', ${at})`,
   )
+  await sql(
+    `INSERT INTO connectors (id, name, url, owner_key, visibility_key, created_by, created_at, updated_at)
+       VALUES ('c1', 'notion', 'https://notion.example/mcp', 'person:ada', 'person:ada', 'ada', ${at}, ${at})`,
+  )
+  for (const id of ['s1', 's2'])
+    await sql(
+      `INSERT INTO skills (id, name, description, body, owner_key, visibility_key, created_by, created_at, updated_at)
+         VALUES ('${id}', '${id}', 'D', 'B', 'person:ada', 'person:ada', 'ada', ${at}, ${at})`,
+    )
   // One program with two connections, one of them narrower.
   for (const [hash, client, rights] of [
     ['t1', 'chat', 'conversation.see'],
@@ -309,25 +318,36 @@ for (const [name, open] of Object.entries(PLATFORMS)) {
     await t.settle()
   }, 60_000)
 
-  test(`on ${name}, the person finds these rules before theirs, and one they remove stays away`, async () => {
+  test(`on ${name}, the person finds what they had answered, and an answer they take back stays away`, async () => {
     const t = await open()
     const cookie = await signedIn(t.ports.auth, 'ada')
-    const rules = async () => {
-      const read = await t.fetch('/api/settings/permissions', { headers: cookie })
-      return ((await read.json()) as { rules: { program?: string; answer: string }[] }).rules
+    const set = async () => {
+      const found = await t.ports.permissions.ofPerson('ada')
+      return found.ok ? found.value : []
     }
-    const first = await rules()
-    expect(first.map((rule) => rule.program).toSorted()).toEqual(
-      ['client:chat', 'key:agents', 'key:all', 'key:talk', undefined].toSorted(),
-    )
-    expect(first.at(-1)).toEqual(RULE)
-    const kept = first.filter((rule) => rule.program !== 'key:all')
-    const written = await t.fetch('/api/settings/permissions', {
-      method: 'PUT',
-      ...json(cookie, { rules: kept }),
-    })
-    expect(written.ok).toBe(true)
-    expect(await rules()).toEqual(kept)
+    // Reading anything of the agents brings what was kept with them.
+    await t.fetch('/api/agents/a1', { headers: cookie })
+    const first = await set()
+    const goesOn = first.filter(({ level }) => level.kind === 'program')
+    expect(
+      goesOn.map((it) => (it.level.kind === 'program' ? it.level.program.id : '')).toSorted(),
+    ).toEqual(['agents', 'agents', 'all', 'all', 'chat', 'chat', 'talk', 'talk'])
+    expect(goesOn.every(({ answer }) => answer === 'yolo')).toBe(true)
+    const own = first.filter(({ level }) => level.kind === 'person')
+    expect(own.map(({ on }) => on.action)).toContain('machines__run_command')
+    expect(
+      own.every(({ on, answer }) => on.action?.startsWith('machines__') && answer === 'ask'),
+    ).toBe(true)
+
+    for (const action of ['send_to_conversation', 'set_agent_timer']) {
+      const written = await t.fetch('/api/settings/programs/key:all/permissions', {
+        method: 'PUT',
+        ...json(cookie, { action, answer: 'above' }),
+      })
+      expect(written.ok).toBe(true)
+    }
+    const left = (await set()).filter(({ level }) => level.kind === 'program')
+    expect(left).toHaveLength(goesOn.length - 2)
   }, 60_000)
 
   test(`on ${name}, an agent keeps what it was given, and a request that waited is answered once`, async () => {
@@ -339,7 +359,6 @@ for (const [name, open] of Object.entries(PLATFORMS)) {
       machines: ['m1'],
       skills: ['s1', 's2'],
       models: null,
-      temporary: [],
     })
     const decided = await t.fetch('/api/conversations/a1/decisions', {
       method: 'POST',

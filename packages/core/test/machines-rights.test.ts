@@ -17,6 +17,7 @@ import { sqliteSyncLog } from '../src/sync/adapters/sqlite/log.ts'
 import { peopled } from './storage.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
 import { closed } from './auth/fake-sign-in.ts'
+import { yolo } from './yolo.ts'
 
 const at = new Date('2026-12-05T10:00:00.000Z')
 const closing: (() => Promise<void>)[] = []
@@ -94,7 +95,7 @@ async function queuedByBob() {
       pending.add(tracked)
     },
   })
-  await wica.agents.setPermissionRules('bob', [{ tool: 'machines__*', answer: 'allow' }])
+  await yolo(ports, 'bob')
   const created = await wica.agents.create('bob', { name: 'Builder' })
   if (!created.ok) throw new Error('no agent')
   await wica.agents.send('bob', created.value.id, [{ type: 'text', text: 'Clean the build.' }])

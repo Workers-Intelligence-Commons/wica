@@ -18,6 +18,7 @@ import { Markdown } from '../markdown/Markdown'
 import { plainMessage } from '@workers-intelligence-commons/wica-client/passage'
 import { Spoken } from '../composer/Passages.tsx'
 import { Empty, Help, Ledger, P } from '../ui/kit.tsx'
+import { useYolo } from '../rooms/yolo.tsx'
 import { timeOf } from '../rooms/backroom.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { GIVE_TASK } from './another.ts'
@@ -117,6 +118,7 @@ export function TurnView(props: {
       }
     />
   ))
+  const yolo = useYolo(props.crab)
   const worked = workLine(turn, view, props.times, props.senderName)
   const title =
     props.readsFor !== undefined && turn.requests.length > 0
@@ -143,7 +145,7 @@ export function TurnView(props: {
         ? { figure: props.figure(props.state) }
         : props.crab === null
           ? {}
-          : { figure: <Crab seed={props.crab} size={CRAB} state={props.state} /> })}
+          : { figure: <Crab seed={props.crab} size={CRAB} state={props.state} bandana={yolo} /> })}
     >
       {inWork ? (
         <Work
@@ -274,7 +276,7 @@ function StepRow(props: {
             ]}
           />
           <WebView style={classes('wica-step-foot')}>
-            {/* The exact name, which a rule of the tool approvals holds. */}
+            {/* The exact name, as its service gives it. */}
             <Help>
               {timeOf(step.at)}, with the tool <Ledger>{step.tool}</Ledger>
             </Help>

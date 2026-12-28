@@ -42,10 +42,11 @@ import {
   connectorResource,
   credentialRef,
 } from './port.ts'
+import { CONNECTOR_TOOL_META } from '../permissions/port.ts'
 import { carriedSecrets, clientRefresh, registeredRefresh } from './registered.ts'
 
 /** Set on each Connector tool, for the permissions port: where the tool comes from. */
-export const CONNECTOR_TOOL_META = { source: 'wica-connector' } as const
+export { CONNECTOR_TOOL_META }
 
 const SEPARATOR = '__'
 /** The name an agent's tools give `tool` of the account whose prefix is `prefix` (ADR 0024). */

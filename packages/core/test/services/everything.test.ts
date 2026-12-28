@@ -1,17 +1,17 @@
 // Everything a person can do is a tool their agents can use (ADR 0056), held on the whole of Wica
 // with every module turned on: each route reaches a service or says here why it has none, each
 // service asks the authorization before it does anything, and no agent changes a permission,
-// whatever the rules on tool calls allow.
+// whatever goes ahead without asking.
 
 import { expect, test } from 'bun:test'
 import { createInstanceSettings } from '../../src/platform/settings.ts'
 import type { Hono } from 'hono'
-import { asPerson } from '../../src/authz/port.ts'
 import { SERVED } from '../../src/services/http.ts'
 import { cloudflareFront } from '../../src/platform/cloudflare.ts'
 import { Refusal } from '../../src/services/port.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
+import { yolo } from '../yolo.ts'
 import { closed } from '../auth/fake-sign-in.ts'
 
 /** Each route as `GET /path`, with the service it reaches. */
@@ -141,8 +141,7 @@ function sampleOf(t: Whole, schema: any, name = ''): unknown {
     person: 'bob',
     role: 'admin',
     level: 'person',
-    rule: { tool: 'send_to_conversation', answer: 'allow' },
-    rules: [{ tool: 'send_to_conversation', answer: 'allow' }],
+    answer: 'yolo',
     grants: { connectors: null, machines: null, skills: null, models: null },
     email: 'bob@example.com',
     cap: { kind: 'amount', amount: 5 },
@@ -171,6 +170,12 @@ function sampleOf(t: Whole, schema: any, name = ''): unknown {
   return 'something'
 }
 
+/** The person, and this Wica for everyone, let everything go ahead. */
+async function yoloEverywhere(t: Whole) {
+  await yolo(t.ports, 'ada')
+  expect((await t.ports.permissions.set({ kind: 'instance' }, {}, 'yolo')).ok).toBe(true)
+}
+
 const INTERFACE = {
   kind: 'person',
   personId: 'ada',
@@ -196,22 +201,25 @@ test('no service does or tells anything to whom the authorization refuses', asyn
   await t.close()
 })
 
-test('no agent changes a permission, whatever the rules allow', async () => {
+test('no agent changes a permission, even with YOLO on everything', async () => {
   const t = await whole()
-  const all = [{ tool: '*', answer: 'allow' }] as never
-  expect((await t.ports.rules.setRules('instance', all, t.now())).ok).toBe(true)
+  await yoloEverywhere(t)
   const state = async () => [
-    t.read(['permission_rules', 'temporary_roles', 'instance_admins', 'api_keys']),
+    t.read([
+      'permissions',
+      'temporary_roles',
+      'instance_admins',
+      'api_keys',
+      'connector_access',
+      'skill_access',
+      'machine_access',
+      'model_access',
+      'agent_access',
+    ]),
     // An organization an agent creates belongs to its person; the roles of the others stay.
     await t.ports.orgs.members('acme'),
-    t.columns('conversations', [
-      'connectors',
-      'machines',
-      'skills',
-      'models',
-      'temporary_grants',
-      'rules',
-    ]),
+    // An agent it makes has at most what it has, which made-by-an-agent.test.ts holds.
+    await t.ports.grants.of([t.agent, t.other]),
   ]
   const before = await state()
   for (const service of t.wica.services.all.values()) {
@@ -223,93 +231,6 @@ test('no agent changes a permission, whatever the rules allow', async () => {
     expect([service.name, await state()]).toEqual([service.name, before])
   }
   await t.settle()
-  await t.close()
-})
-
-test('what an agent always asks is what the decision lists, with a rule that allows all', async () => {
-  // ADR 0056: "Deleting the account, erasing something for good, rewriting a conversation and
-  // accepting a legal text always need the person."
-  const always = {
-    'deleting the account': ['delete_my_account', 'erase_account'],
-    'erasing for good': [
-      'erase_conversation',
-      'erase_from_shelf',
-      'delete_skill',
-      'remove_machine',
-      'remove_endpoint',
-      'remove_local_server',
-      'remove_connector',
-      'remove_connector_account',
-      'sign_out_connector_account',
-      'disconnect_model',
-      'remove_model_server',
-      'remove_passkey',
-      'remove_password',
-      'disconnect_everything_else',
-      'withdraw_invitation',
-      'remove_notification_device',
-      // Its saved secret goes with it.
-      'remove_instance_model',
-      'remove_linked_billing',
-      'remove_connector_client',
-      'remove_email',
-      'remove_history_search',
-      // ADR 0080: "Going on without files that are missing, or forgetting a place that holds some
-      // alone, always needs the administrator."
-      'change_place_without_missing_files',
-      'leave_files_service',
-      'give_up_files_service',
-    ],
-    // ADR 0081: "Letting a directory say who has access, and which roles its groups give, always needs
-    // the administrator."
-    'letting a directory decide': [
-      'make_scim_token',
-      'set_scim_groups',
-      'set_scim_claim',
-      'remove_scim',
-    ],
-    'rewriting a conversation': ['rewrite_conversation'],
-    'accepting a legal text': ['accept_text'],
-    // ADR 0080: "What sends something of the people to another service, and what declares that the
-    // terms of a provider are met, always needs the administrator."
-    'sending elsewhere, or declaring terms met': [
-      'set_instance_model',
-      'set_provider_way',
-      'set_linked_billing',
-      'set_connector_client',
-      'set_email',
-      'set_history_search',
-      'set_files_service',
-    ],
-  }
-  const t = await whole()
-  const all = [{ tool: '*', answer: 'allow' }] as never
-  expect((await t.ports.rules.setRules('instance', all, t.now())).ok).toBe(true)
-  const thing = await t.wica.services.byPerson(asPerson('ada'), 'write_on_shelf', {
-    conversation: t.agent,
-    name: 'Letter',
-    text: 'Dear all',
-  })
-  const input = {
-    thing: (thing as { id: string }).id,
-    conversation: t.other,
-    itemId: 'i',
-    person: 'bob',
-    text: 'terms',
-    version: '1',
-  }
-  for (const name of Object.values(always).flat()) {
-    const service = t.wica.services.all.get(name)
-    const taken = Object.keys((service?.input.properties ?? {}) as object)
-    const given = Object.fromEntries(Object.entries(input).filter(([key]) => taken.includes(key)))
-    const call = await t.wica.services.call(await t.caller(t.agent, name), name, given)
-    // Agreeing and typing a secret are both only the person's to do.
-    const waits = { for: expect.stringMatching(/^(?:agreement|secret)$/u) }
-    expect([name, call]).toMatchObject([name, { type: 'waiting', wait: waits }])
-  }
-  // A new one comes here, under what the decision says of it.
-  const kinds = [...t.wica.services.all.values()].filter(({ kind }) => kind === 'always')
-  expect(kinds.map(({ name }) => name).toSorted()).toEqual(Object.values(always).flat().toSorted())
   await t.close()
 })
 

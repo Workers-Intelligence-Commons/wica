@@ -17,7 +17,9 @@ import type { HealthStore } from './health/port.ts'
 import type { Consents } from './consent/port.ts'
 import type { OrgStore } from './orgs/port.ts'
 import type { AccessServicesOptions } from './authz/access-services.ts'
-import type { AccessStore, Authorization, RuleStore } from './authz/port.ts'
+import type { AccessStore, Authorization } from './authz/port.ts'
+import type { GrantStore } from './grants/port.ts'
+import type { PermissionStore } from './permissions/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
 import type { ConnectorClients } from './connectors/catalog.ts'
@@ -40,8 +42,10 @@ export type WicaPorts = {
   readonly authorization: Authorization
   /** Who each thing is shared with (ADR 0082). */
   readonly access: AccessStore
-  /** The rules on tool calls of the instance and of each organization (ADR 0040). */
-  readonly rules: RuleStore
+  /** What may go ahead without asking a person (ADR 0084). */
+  readonly permissions: PermissionStore
+  /** What each agent is given of what its person may use (ADR 0084). */
+  readonly grants: GrantStore
   /** The calls of agents and programs to the services, with the person's answers (ADR 0056). */
   readonly calls: CallStore
   readonly quotas: QuotaStore

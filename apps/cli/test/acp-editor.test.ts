@@ -95,11 +95,10 @@ test("an agent of Wica reaches the editor's files through this machine while the
     machineId = listed.machines.find((m) => m.online)?.id ?? ''
     if (machineId === '') await Bun.sleep(20)
   }
-  const rules = await h.client().setPermissionRules([
-    { tool: 'machines__call_machine_tool', answer: 'allow' },
-    { tool: 'machines__list_machine_tools', answer: 'allow' },
-  ])
-  expect(rules.ok).toBe(true)
+  const permitted = await h
+    .client()
+    .setPermission({ level: 'person' }, { action: 'machines__call_machine_tool', answer: 'yolo' })
+  expect(permitted.ok).toBe(true)
 
   const streams = streamPair()
   const record = memoryRecord()

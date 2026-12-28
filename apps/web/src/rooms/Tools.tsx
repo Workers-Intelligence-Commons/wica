@@ -15,7 +15,6 @@ import { describe } from '../failures.ts'
 import { Link } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import { Popover } from '@workers-intelligence-commons/components'
-import { momentText } from '../settings/tree.ts'
 import { Unread } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { LiveCrab } from './Avatar.tsx'
@@ -47,8 +46,8 @@ export function useGiveTool() {
       return false
     }
     const name = receiver.name || agent.value.name
-    const { uses, until } = usesNow(agent.value, 'connector', tool.id)
-    if (uses !== take && until === null) {
+    const uses = usesNow(agent.value, 'connector', tool.id)
+    if (uses !== take) {
       notice({ text: giftWords(take ? 'lacked' : 'had', name, tool.name) })
       return false
     }
@@ -190,9 +189,7 @@ function ToolTag(props: {
       style={classes(`wica-tool wic-focus${props.pressed ? ' wica-tool-on' : ''}`)}
     >
       <Icon name={props.pressed ? 'check' : 'plug'} size={16} />
-      <WebText style={classes('wica-tool-name')}>
-        {props.until === undefined ? props.tool.name : `${props.tool.name}, ${props.until}`}
-      </WebText>
+      <WebText style={classes('wica-tool-name')}>{props.tool.name}</WebText>
     </WebView>
   )
 }
@@ -290,7 +287,7 @@ function GiftChoice(props: {
 }) {
   const { receiver, tool } = props
   const agent = useResource((client) => client.agent(receiver.id), receiver.id)
-  const has = agent.state === 'ready' && usesNow(agent.value, 'connector', tool.id).uses
+  const has = agent.state === 'ready' && usesNow(agent.value, 'connector', tool.id)
   return (
     <Pressable
       role="button"
@@ -324,10 +321,7 @@ export function RoomTray(props: { readonly receiver: Receiver }) {
     >
       {(connectors) =>
         connectors.map((tool) => {
-          const { uses: on, until } =
-            agent.state === 'ready'
-              ? usesNow(agent.value, 'connector', tool.id)
-              : { uses: false, until: null }
+          const on = agent.state === 'ready' && usesNow(agent.value, 'connector', tool.id)
           return (
             <WebView key={tool.id} role="listitem">
               <ToolTag
@@ -336,11 +330,6 @@ export function RoomTray(props: { readonly receiver: Receiver }) {
                   on
                     ? `${tool.name}: ${receiver.name} uses it; press to take it back`
                     : `${tool.name}: press to give it to ${receiver.name}, or drag it onto the wall`
-                }
-                until={
-                  until === null
-                    ? undefined
-                    : `${on ? '' : 'taken back '}until ${momentText(until)}`
                 }
                 pressed={on}
                 onDrop={(to) => void change(to, tool, false)}

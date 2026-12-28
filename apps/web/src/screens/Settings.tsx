@@ -33,10 +33,10 @@ import { Profile } from '../settings/Profile.tsx'
 import { SignInWays } from '../settings/SignInWays.tsx'
 import { Skills } from '../settings/Skills.tsx'
 import {
-  InstanceToolApprovals,
-  OrganizationToolApprovals,
-  ToolApprovals,
-} from '../settings/ToolApprovals.tsx'
+  InstancePermissions,
+  OrganizationPermissions,
+  YourPermissions,
+} from '../settings/Permissions.tsx'
 import {
   type SettingsContext,
   type SettingsGroup,
@@ -395,8 +395,8 @@ function Section(props: {
           return <Machines account={account} />
         case 'notifications':
           return <Notifications />
-        case 'tool-approvals':
-          return <ToolApprovals />
+        case 'permissions':
+          return <YourPermissions />
         case 'programs':
           return <Programs />
         case 'data':
@@ -423,8 +423,8 @@ function Section(props: {
           )
         case 'usage-limits':
           return <UsageLimits key={scope.id} scope={scope} />
-        case 'tool-approvals':
-          return <OrganizationToolApprovals key={scope.id} organizationId={scope.id} />
+        case 'permissions':
+          return <OrganizationPermissions key={scope.id} organizationId={scope.id} />
       }
       break
     }
@@ -503,8 +503,8 @@ function Section(props: {
               ))}
             </>
           )
-        case 'tool-approvals':
-          return <InstanceToolApprovals />
+        case 'permissions':
+          return <InstancePermissions />
         case 'email':
           return set((it) => <Email {...it} />)
         case 'search':

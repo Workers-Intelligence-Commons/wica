@@ -39,7 +39,8 @@ export function consentServices(options: ConsentServicesOptions): readonly Servi
     },
     {
       name: 'accept_text',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right: 'settings.manage',
       description: "Accept one of the association's texts.",
       input: object({ text: text('Its id, from list_texts_to_accept.'), version: VERSION }, [

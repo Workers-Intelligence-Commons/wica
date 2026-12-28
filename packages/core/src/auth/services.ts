@@ -8,7 +8,6 @@ import {
   type PasskeyView,
   type ProgramView,
   type SecretField,
-  type ToolRule,
 } from '@workers-intelligence-commons/wica-client/api'
 import type { Passkey, Removal, Right, StorageFailure } from './port.ts'
 import type { Rights } from '../authz/port.ts'
@@ -33,7 +32,9 @@ import {
 import type { Agents } from '../agents/port.ts'
 import type { Clock } from './authenticator.ts'
 import { ALL_RIGHTS, type AuthStores, clientName, type SignIn, within } from './port.ts'
-import { maySendOrWake, ruleOfProgram } from './programs.ts'
+import type { PermissionStore } from '../permissions/port.ts'
+import { programNamed as programIn } from '../services/port.ts'
+import { answerProgram, maySendOrWake } from './programs.ts'
 import { hashToken, PREFIX, randomToken } from './tokens.ts'
 
 export type AuthServicesOptions = {
@@ -45,16 +46,8 @@ export type AuthServicesOptions = {
   readonly signIn: Pick<SignIn, 'way' | 'view'> | null
   readonly rights: Pick<Rights, 'denyOwn'>
   readonly now: Clock
-  /** The person's rules on tool calls; absent where no agent lives. */
-  readonly rules?: {
-    readonly permissionRules: (
-      personId: string,
-    ) => Promise<Result<readonly ToolRule[], { readonly _tag: string }>>
-    readonly setPermissionRules: (
-      personId: string,
-      rules: readonly ToolRule[],
-    ) => Promise<Result<unknown, { readonly _tag: string }>>
-  }
+  /** What each program may do without asking (ADR 0084). */
+  readonly permissions: Pick<PermissionStore, 'set' | 'forget'>
   /** Where the notifications of the person go; absent where no agent lives. */
   readonly notified?: Pick<
     Agents,
@@ -162,18 +155,12 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
           ),
         }
   }
-  /** Changes the rules of the person, where agents live. */
-  const changeRules = async (
-    person: string,
-    change: (rules: readonly ToolRule[]) => readonly ToolRule[],
-  ): Promise<Refusal | null> => {
-    if (!options.rules) return null
-    const rules = await options.rules.permissionRules(person)
-    if (!rules.ok) return unavailable()
-    const changed = change(rules.value)
-    if (changed.length === rules.value.length) return null
-    const kept = await options.rules.setPermissionRules(person, changed)
-    return kept.ok ? null : unavailable()
+  /** Forgets the answers of a program that is gone. */
+  const forgetAnswers = async (personId: string, name: string): Promise<Refusal | null> => {
+    const program = programIn(name)
+    if (program.kind === 'unknown') return null
+    const gone = await options.permissions.forget({ kind: 'program', personId, program })
+    return gone.ok ? null : unavailable()
   }
   /** What lets the person in; `null` when the storage did not answer. */
   const waysOf = async (personId: string) => {
@@ -290,7 +277,8 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
     },
     {
       name: 'remove_passkey',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right,
       description:
         'Remove a passkey of the person, which no longer lets them in; their last way in stays.',
@@ -303,7 +291,8 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
     },
     {
       name: 'remove_password',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right,
       description:
         'Remove the password of the person, which no longer lets them in; their last way in stays.',
@@ -343,7 +332,8 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
     },
     {
       name: 'disconnect_everything_else',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right,
       description:
         'End everything that has access to the account of the person: browsers signed in, passkeys, API keys, connected programs, and notifications sent elsewhere than to their confirmed address. In their settings, under Profile, they do it themself and stay signed in where they are; from here, they sign in again everywhere.',
@@ -382,11 +372,11 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
           typeof input.endpoint === 'string' ? input.endpoint : null,
         )
         if (quieted) return quieted
-        // A rule of a program that is gone answers nothing any more.
-        const gone = new Set(others.programs.map((it) => it.program))
-        return changeRules(person, (rules) =>
-          rules.filter((rule) => rule.program === undefined || !gone.has(rule.program)),
-        )
+        for (const { program } of others.programs) {
+          const forgotten = await forgetAnswers(person, program)
+          if (forgotten) return forgotten
+        }
+        return null
       },
     },
   ]
@@ -444,7 +434,7 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         if (name === null) return new Refusal('InvalidName')
         const rights = rightsIn(input)
         return rights.includes(ALL_RIGHTS)
-          ? `Create a key named ${quoted(name)} that lets a program do in Wica everything you can, under your rules.`
+          ? `Create a key named ${quoted(name)} that lets a program do in Wica everything you can, under its own permissions.`
           : `Create a key named ${quoted(name)} that lets a program act for you, only for: ${quotedList(rights)}.`
       },
       async run({ principal, person, secrets }, input) {
@@ -473,12 +463,16 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         })
         if (!created.ok) return unavailable()
         if (answer !== undefined) {
-          const rule = ruleOfProgram(`key:${key.id}`, name, answer)
-          const ruled = await changeRules(person, (rules) => [rule, ...rules])
-          if (ruled) {
+          const kept = await answerProgram(
+            options.permissions,
+            person,
+            { kind: 'key', id: key.id },
+            answer,
+          )
+          if (!kept) {
             // Nobody saw its token yet, so a key left behind opens nothing.
             await stores.apiKeys.revoke(person, key.id, now())
-            return ruled
+            return unavailable()
           }
         }
         // The token is shown once: Wica keeps only its hash.
@@ -519,9 +513,7 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         const revoked = await stores.apiKeys.revoke(person, idOf(input.key), now())
         if (!revoked.ok) return unavailable()
         if (!revoked.value) return new Refusal('NotFound')
-        // A rule of a key that is gone answers nothing any more.
-        const program = `key:${idOf(input.key)}`
-        return changeRules(person, (rules) => rules.filter((rule) => rule.program !== program))
+        return forgetAnswers(person, `key:${idOf(input.key)}`)
       },
     },
     {
@@ -562,10 +554,7 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
             : await stores.oauth.signOut(person, id)
         if (!ended.ok) return unavailable()
         if (!ended.value) return new Refusal('NotFound')
-        // A rule of a program that is gone answers nothing any more.
-        return changeRules(person, (rules) =>
-          rules.filter((rule) => rule.program !== program.program),
-        )
+        return forgetAnswers(person, program.program)
       },
     },
   ]

@@ -86,7 +86,7 @@ export function peopleRoutes(
     const personId = ownerIdOf(principal)
     const holders = (await options.holders?.(c.req.raw, personId)) ?? [personId]
     for (const holder of holders.slice(0, -1)) {
-      const answer = await options.forward(holder, c.req.raw.clone())
+      const answer = await options.forward(holder, c.req.raw.clone() as Request)
       if (answer.status !== 404) return answer
     }
     return options.forward(holders.at(-1) ?? personId, c.req.raw)

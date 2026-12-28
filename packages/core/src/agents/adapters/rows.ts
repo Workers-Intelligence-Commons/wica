@@ -12,8 +12,7 @@ import {
   type IndexTimer,
 } from '@workers-intelligence-commons/wica-client/api'
 import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
-import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
-import type { Grants } from '../../authz/port.ts'
+import { NO_GRANT } from '../../authz/port.ts'
 import type { ChangeInput, Json } from '../../sync/port.ts'
 import {
   type Branch,
@@ -56,15 +55,6 @@ export type ConversationRow = {
   /** The branches (ADR 0061) and the earlier conversations of the thread (ADR 0057), as JSON. */
   branches: string | null
   earlier: string | null
-  /** JSON lists of identifiers, or `null` (ADR 0040). */
-  connectors: string | null
-  machines: string | null
-  skills: string | null
-  models: string | null
-  /** The grants that end by themselves, as JSON text, or `null` for none (ADR 0056). */
-  temporaryGrants: string | null
-  /** The agent's own rules as JSON text, or `null` for none. */
-  rules: string | null
   toolsChanged: boolean
   folder: string | null
   favorite: boolean
@@ -73,16 +63,7 @@ export type ConversationRow = {
   deletedAt: Date | null
 }
 
-const listOf = (column: string | null): readonly string[] | null =>
-  column === null ? null : (JSON.parse(column) as string[])
-
 export const toConversation = ({
-  connectors,
-  machines,
-  skills,
-  models,
-  temporaryGrants,
-  rules,
   branches,
   earlier,
   place,
@@ -95,38 +76,16 @@ export const toConversation = ({
   agent: row.agent as Conversation['agent'],
   reasoning: row.reasoning as Conversation['reasoning'],
   toolMode: row.toolMode as Conversation['toolMode'],
-  grants: {
-    connector: listOf(connectors),
-    machine: listOf(machines),
-    skill: listOf(skills),
-    model: listOf(models),
-    ...(temporaryGrants === null
-      ? {}
-      : { temporary: JSON.parse(temporaryGrants) as Grants['temporary'] & object }),
-  },
-  rules: rules === null ? [] : (JSON.parse(rules) as PermissionRule[]),
+  // Who keeps what a Wicamarade is given says it (ADR 0084).
+  grants: NO_GRANT,
 })
 
-/** The column a list of identifiers is kept in. */
-const listColumn = (list: readonly string[] | null) => (list === null ? null : JSON.stringify(list))
-
-/** The columns of a conversation's grants and rules. */
-const grantColumns = (grants: Grants) => ({
-  connectors: listColumn(grants.connector),
-  machines: listColumn(grants.machine),
-  skills: listColumn(grants.skill),
-  models: listColumn(grants.model),
-  temporaryGrants: grants.temporary?.length ? JSON.stringify(grants.temporary) : null,
-})
-const rulesColumn = (rules: readonly PermissionRule[]) =>
-  rules.length === 0 ? null : JSON.stringify(rules)
 /** A list kept as JSON text, `null` when empty. */
 const listOrNull = (list: readonly unknown[]) => (list.length === 0 ? null : JSON.stringify(list))
 
 /** The columns of a conversation's row that hold the conversation itself. */
 export const conversationColumns = ({
-  grants,
-  rules,
+  grants: _grants,
   branches,
   earlier,
   place,
@@ -134,8 +93,6 @@ export const conversationColumns = ({
 }: Conversation): ConversationRow => ({
   ...conversation,
   place: place === null ? null : JSON.stringify(place),
-  ...grantColumns(grants),
-  rules: rulesColumn(rules),
   branches: listOrNull(branches),
   earlier: listOrNull(earlier),
 })
@@ -156,9 +113,23 @@ export const stopByColumn = (by: Stopper): string | null =>
 export const stopperOf = (stopBy: string | null): Stopper =>
   stopBy === null ? { kind: 'person' } : (JSON.parse(stopBy) as Stopper)
 
+/**
+ * What the columns of the grants and rules of before ADR 0084 hold once those are in their tables,
+ * and from the start in every newer conversation: nothing given and no rule.
+ */
+export const EMPTIED = {
+  connectors: '[]',
+  machines: '[]',
+  skills: '[]',
+  models: '[]',
+  temporaryGrants: null,
+  rules: null,
+} as const
+
 /** The columns a new conversation's row starts with, beyond the conversation itself. */
 export const newConversationRow = (conversation: Conversation) => ({
   ...conversationColumns(conversation),
+  ...EMPTIED,
   memory: '',
   queueSeq: 0,
   claimHolder: null,
@@ -169,8 +140,7 @@ export const newConversationRow = (conversation: Conversation) => ({
 
 /** The columns `change` sets; absent fields stay as they are. */
 export const changedColumns = ({
-  grants,
-  rules,
+  grants: _grants,
   branches,
   earlier,
   place,
@@ -180,8 +150,6 @@ export const changedColumns = ({
     Object.entries({
       ...change,
       ...(place === undefined ? {} : { place: place === null ? null : JSON.stringify(place) }),
-      ...(grants === undefined ? {} : grantColumns(grants)),
-      ...(rules === undefined ? {} : { rules: rulesColumn(rules) }),
       ...(branches === undefined ? {} : { branches: listOrNull(branches) }),
       ...(earlier === undefined ? {} : { earlier: listOrNull(earlier) }),
     }).filter(([, v]) => v !== undefined),
@@ -475,9 +443,6 @@ export const NO_SETTINGS: NotificationSettings = { targets: [], quietHours: null
 
 export const toSettings = (text: string | null | undefined): NotificationSettings =>
   text ? (JSON.parse(text) as NotificationSettings) : NO_SETTINGS
-
-export const toRules = (text: string | null | undefined): PermissionRule[] =>
-  text ? (JSON.parse(text) as PermissionRule[]) : []
 
 type NotificationRow = {
   id: string

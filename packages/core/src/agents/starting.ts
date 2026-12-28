@@ -2,37 +2,26 @@
 // agent it creates, one it gives a conversation and a conversation it starts, so that none is ever
 // freer than its maker. A new kind of limit comes here.
 
-import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
-import { delegate, type Grants, type TimedRule } from '../authz/port.ts'
+import { delegate, type Grants } from '../authz/port.ts'
+import type { Permission } from '../permissions/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Conversation } from './port.ts'
 
 /** Everything that limits a conversation and is kept with it. */
-export type Limits = Pick<Conversation, 'grants' | 'rules' | 'organizationId'>
+export type Limits = Pick<Conversation, 'grants' | 'organizationId'>
 
 /** What an agent may spend, and how often it may wake by itself; `null` without its own limit. */
 export type Budget = { readonly cap: Cap | null; readonly dailyWakes: number | null }
 
-/**
- * The limits of what an agent makes: its place, its rules, and what is asked within what it has.
- * What it has, or lacks, until a moment ends at that moment there too.
- */
+/** The limits of what an agent makes: its place, and what is asked within what it has. */
 export const withinMaker = (maker: Limits, asked: Grants): Limits => ({
   grants: delegate(maker, asked),
-  rules: maker.rules,
   organizationId: maker.organizationId,
 })
 
 /**
- * The person's rules that hold one program back, as the rules of what it makes. One that lets the
- * program go ahead is for that program alone, and is not handed on.
+ * What the maker's own answers become for what it makes (ADR 0084). A Wicamarade hands on every one
+ * of its own. A program hands on those that hold it back: one that lets it go ahead is for it alone.
  */
-export const rulesOfProgram = (
-  personal: readonly TimedRule[],
-  program: string | undefined,
-): readonly PermissionRule[] =>
-  personal.flatMap((rule) => {
-    if (rule.program === undefined || rule.program !== program || rule.answer === 'allow') return []
-    const { program: _program, ...own } = rule
-    return [own as PermissionRule]
-  })
+export const handedOn = (permissions: readonly Permission[]): readonly Permission[] =>
+  permissions.filter(({ level, answer }) => level.kind !== 'program' || answer !== 'yolo')

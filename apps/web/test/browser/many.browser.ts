@@ -200,7 +200,7 @@ describe('a title in cut lettering, at 360 pixels', () => {
       'skills',
       'models',
       'usage-limits',
-      'tool-approvals',
+      'permissions',
     ]
     const sections = [
       ...new Set([
@@ -210,7 +210,7 @@ describe('a title in cut lettering, at 360 pixels', () => {
         ...inOrganization.map((section) => `/settings/organizations/group-0/${section}`),
       ]),
     ].filter((path) => !/organizations\/group-(?!0\/)/u.test(path))
-    for (const path of ['/settings/programs', '/settings/wica/tool-approvals'])
+    for (const path of ['/settings/programs', '/settings/wica/permissions'])
       expect(sections).toContain(path)
     expect(sections.length).toBeGreaterThanOrEqual(24)
     const wrong: string[] = []

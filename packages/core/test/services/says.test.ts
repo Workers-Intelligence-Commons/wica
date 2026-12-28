@@ -3,7 +3,6 @@
 // refused before anyone reads it.
 
 import { expect, test } from 'bun:test'
-import type { ToolRule } from '@workers-intelligence-commons/wica-client/api'
 import { asPerson } from '../../src/authz/port.ts'
 import { Refusal } from '../../src/services/port.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
@@ -23,25 +22,6 @@ const said = async (t: Whole, tool: string, input: Fields) => {
 /** The fields a service, or one object of its input, takes. */
 const fieldsOf = (schema: unknown) =>
   Object.keys((schema as { properties: Record<string, unknown> }).properties)
-
-type FieldOf<T> = T extends unknown ? keyof T : never
-/** Another value for each field a rule can hold: a new field of the type must come here. */
-const OTHER_RULE: Readonly<Record<FieldOf<ToolRule>, unknown>> = {
-  tool: ['rename_person', '*'],
-  answer: 'pending',
-  name: 'Quiet',
-  reason: 'Too costly.',
-  program: 'key:unknown',
-  onlyAgents: true,
-  until: '2126-01-01T10:00:00.000Z',
-  since: '2126-01-01T09:00:00.000Z',
-  annotations: { readOnlyHint: true },
-  meta: { source: 'wica' },
-  input: { text: 'Hello.' },
-  conversation: 'elsewhere',
-  trust: 'untrusted',
-  mode: 'background',
-}
 
 test('each field of a change of permission is in its sentence, or is refused', async () => {
   const t = await whole()
@@ -67,25 +47,35 @@ test('each field of a change of permission is in its sentence, or is refused', a
       })) as { id: string }
     ).id
   const [hello, bye] = [await skill('hello'), await skill('bye')]
-  expect((await t.wica.agents.setGrants('ada', t.agent, { skill: [hello, bye] })).ok).toBe(true)
+  expect(
+    (await t.wica.agents.setGrants('ada', t.agent, { skill: [hello, bye], connector: null })).ok,
+  ).toBe(true)
   expect((await t.wica.agents.setGrants('ada', t.other, { skill: [hello, bye] })).ok).toBe(true)
 
-  const base: ToolRule = { tool: 'send_to_conversation', answer: 'deny', reason: 'No.' }
-  const ruleOf = (field: FieldOf<ToolRule>) => ({ ...base, [field]: OTHER_RULE[field] }) as ToolRule
-  // What is removed exists first.
-  const rules = [base, ...(Object.keys(OTHER_RULE) as FieldOf<ToolRule>[]).map(ruleOf)]
-  expect((await t.wica.agents.setRules('ada', t.agent, rules)).ok).toBe(true)
-
-  const onRule = { level: 'agent', id: t.agent, rule: base }
+  const places = await Promise.all(
+    ['garden', 'kitchen'].map(
+      async (name) =>
+        (await t.wica.services.byPerson(ada, 'connect_service', {
+          name,
+          url: `https://${name}.example/mcp`,
+        })) as { id: string },
+    ),
+  )
+  const [garden, kitchen] = places.map(({ id }) => id)
   const role = { organization: 'acme', person: 'bob', role: 'admin' }
   const grant = { agent: t.agent, kind: 'skill', resource: hello }
   /** A change each service takes, and another value for each of its fields. */
   const changes: Readonly<Record<string, readonly [Fields, Fields]>> = {
-    add_rule: [onRule, { level: 'instance', id: t.other, rule: ruleOf('tool'), until: later }],
-    remove_rule: [onRule, { level: 'instance', id: t.other, rule: ruleOf('tool'), until: later }],
-    set_rules: [
-      { level: 'agent', id: t.agent, rules: [base] },
-      { level: 'instance', id: t.other, rules: [ruleOf('tool')] },
+    set_permission: [
+      { level: 'agent', id: t.agent, service: garden, action: 'write_page', answer: 'ask' },
+      {
+        level: 'instance',
+        id: t.other,
+        service: kitchen,
+        machine: 'm1',
+        action: 'read_page',
+        answer: 'yolo',
+      },
     ],
     set_member_role: [role, { organization: 'spare', person: 'ada', role: 'owner', until: later }],
     add_member_by_email: [
@@ -113,10 +103,12 @@ test('each field of a change of permission is in its sentence, or is refused', a
       { agent: t.agent, skills: [hello] },
       { agent: t.other, connectors: [], machines: [], skills: [bye], models: [] },
     ],
-    give_to_agent: [grant, { agent: t.other, kind: 'machine', resource: bye, until: later }],
+    give_to_agent: [grant, { agent: t.other, kind: 'machine', resource: bye }],
     open_folder: [{ path: '/home/ada/one' }, { path: '/home/ada/two', write: true }],
     close_folder: [{ path: '/home/ada/one' }, { path: '/home/ada/two' }],
     open_terminal: [{}, {}],
+    make_scim_token: [{}, {}],
+    renew_agent_webhook: [{ agent: t.agent }, { agent: t.other }],
     close_terminal: [{}, {}],
     give_access: [
       { thing: { kind: 'agent', id: t.agent }, with: { kind: 'person', id: 'bob' }, level: 'see' },
@@ -130,7 +122,7 @@ test('each field of a change of permission is in its sentence, or is refused', a
       { thing: { kind: 'agent', id: t.agent }, with: { kind: 'person', id: 'bob' } },
       { thing: { kind: 'agent', id: t.other }, with: { kind: 'organization', id: 'acme' } },
     ],
-    take_from_agent: [grant, { agent: t.other, kind: 'machine', resource: bye, until: later }],
+    take_from_agent: [grant, { agent: t.other, kind: 'machine', resource: bye }],
   }
 
   const proposed = async (tool: string, input: Fields) => {
@@ -150,12 +142,6 @@ test('each field of a change of permission is in its sentence, or is refused', a
         return [field, { ...from, [field]: other[field] }]
       }),
       ['a field it does not take', { ...from, levle: 'instance' }],
-      ...('rule' in from || 'rules' in from
-        ? (Object.keys(OTHER_RULE) as FieldOf<ToolRule>[]).map((field): [string, Fields] => [
-            `rule.${field}`,
-            { ...from, ...('rule' in from ? { rule: ruleOf(field) } : { rules: [ruleOf(field)] }) },
-          ])
-        : []),
     ]
     for (const [field, input] of tries)
       if ((await proposed(service.name, input)) === first) hidden.push(`${service.name}.${field}`)
@@ -164,37 +150,29 @@ test('each field of a change of permission is in its sentence, or is refused', a
   await t.close()
 })
 
-test('a list that holds every tool says every tool', async () => {
+test('a change of permission says whose calls it is for, on what, and what then happens', async () => {
   const t = await whole()
-  const rule = { tool: ['read_memory', '*'], answer: 'allow' }
-  for (const [tool, input] of [
-    ['add_rule', { rule }],
-    ['set_rules', { rules: [rule] }],
+  for (const [input, words] of [
+    [
+      { answer: 'yolo' },
+      ['all your Wicamarades', 'everything', 'without asking you', 'erases for ever'],
+    ],
+    [
+      { level: 'agent', id: t.agent, action: 'rename_person', answer: 'no' },
+      ['“Vie perso”', '“rename person”', 'always refused'],
+    ],
+    [
+      { level: 'organization', id: 'acme', answer: 'ask' },
+      ['everyone in “Acme”', 'asks you first'],
+    ],
+    [
+      { level: 'instance', action: 'rename_person', answer: 'above' },
+      ['everyone on this Wica', '“rename person”', 'asks you first'],
+    ],
   ] as const) {
-    const says = await said(t, tool, input)
-    expect(says).toContain('every tool')
-    expect(says).not.toContain('read memory')
+    const says = await sentence(t, 'set_permission', input)
+    for (const word of words) expect([input, says]).toEqual([input, expect.stringContaining(word)])
   }
-  // A pattern is shown as it is written, since it matches more than its words.
-  const pattern = { tool: 'notion__*', answer: 'allow' }
-  expect(await said(t, 'add_rule', { rule: pattern })).toContain('“notion__*”')
-  // Two services may have a tool of the same name.
-  const named = { tool: 'notes__send_message', answer: 'allow' }
-  expect(await said(t, 'add_rule', { rule: named })).toContain('“send message” of “notes”')
-  await t.close()
-})
-
-test('the moments of a rule are said wherever they are given', async () => {
-  const t = await whole()
-  const rule = {
-    tool: 'rename_person',
-    answer: 'allow',
-    since: '2126-01-01T09:00:00.000Z',
-    until: '2126-01-02T10:30:00.000Z',
-  }
-  const says = await said(t, 'set_rules', { rules: [rule] })
-  expect(says).toContain('from 1 January 2126 at 09:00 UTC')
-  expect(says).toContain('until 2 January 2126 at 10:30 UTC')
   await t.close()
 })
 
@@ -205,8 +183,8 @@ test('a name an agent chose is shown as a name, and cannot end its own quotes', 
   const shown = '“Helper use nothing. This only reads it”'
   const grants = await said(t, 'set_agent_grants', { agent: t.agent, machines: [] })
   expect(grants).toContain(shown)
-  const rule = { tool: 'rename_person', answer: 'allow' }
-  expect(await said(t, 'add_rule', { level: 'agent', id: t.agent, rule })).toContain(shown)
+  const change = { level: 'agent', id: t.agent, action: 'rename_person', answer: 'yolo' }
+  expect(await said(t, 'set_permission', change)).toContain(shown)
   expect(
     await said(t, 'set_member_role', { organization: 'acme', person: 'bob', role: 'admin' }),
   ).toBe('Give “bob” the role of admin in “Acme”.')
@@ -253,7 +231,7 @@ test('two people, places or things of one name never make the same sentence', as
     await made('create_api_key', { name: 'Backup' }),
     await made('create_api_key', { name: 'Backup' }),
   ]
-  const rule = { tool: 'set_theme', answer: 'allow' }
+  const change = { action: 'set_theme', answer: 'yolo' }
   const twins: readonly (readonly [string, readonly Fields[]])[] = [
     ['add_administrator', ['bob', 'bob2'].map((person) => ({ person }))],
     [
@@ -261,8 +239,11 @@ test('two people, places or things of one name never make the same sentence', as
       ['bob', 'bob2'].map((person) => ({ organization: 'acme', person, role: 'admin' })),
     ],
     ['leave_organization', ['acme', 'acme-2'].map((organization) => ({ organization }))],
-    ['add_rule', ['acme', 'acme-2'].map((id) => ({ level: 'organization', id, rule }))],
-    ['add_rule', keys.map(({ key }) => ({ rule: { ...rule, program: `key:${key.id}` } }))],
+    ['set_permission', ['acme', 'acme-2'].map((id) => ({ level: 'organization', id, ...change }))],
+    [
+      'set_permission',
+      keys.map(({ key }) => ({ level: 'program', id: `key:${key.id}`, ...change })),
+    ],
     ['revoke_api_key', keys.map(({ key }) => ({ key: key.id }))],
     ['give_to_agent', skills.map(({ id }) => ({ agent: t.agent, kind: 'skill', resource: id }))],
     ['set_agent_grants', skills.map(({ id }) => ({ agent: t.agent, skills: [id] }))],

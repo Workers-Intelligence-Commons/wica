@@ -23,6 +23,8 @@ import { createModelAccess, type ModelAccessOptions } from '../../src/models/acc
 import { offeredProviders } from '../../src/platform/providers.ts'
 import type { ProviderWay } from '../../src/settings/port.ts'
 import { waysOn } from './settings.ts'
+import { withGrants } from '../../src/grants/given.ts'
+import { decidingOf } from '../../src/services.ts'
 
 export const LAUNCH_TOKEN = 'launch-token-for-tests'
 
@@ -120,7 +122,12 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
       orgs: ports.orgs,
       authorization: ports.authorization,
     }),
-    storage: sqliteAgentsStorage(db),
+    permissions: decidingOf(ports),
+    answers: ports.permissions,
+    storage: (changed) => {
+      const storage = sqliteAgentsStorage(db)(changed)
+      return { ...storage, store: withGrants(storage.store, ports.grants) }
+    },
     wake,
     model: () => (typeof script === 'function' ? scriptedModel(script) : script),
     toolSources: () => (extras.tools ? [extras.tools] : []),

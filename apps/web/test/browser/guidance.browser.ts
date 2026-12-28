@@ -249,24 +249,52 @@ describe('a form sent empty', () => {
   })
 })
 
-describe('a rule for a tool', () => {
-  test('is made by picking the tool from words, and says when a name matches nothing', async () => {
+const answers = (page: Page, line: string) =>
+  page.getByRole('radiogroup', { name: line, exact: true })
+
+const chosen = async (page: Page, line: string) =>
+  (await answers(page, line).getByRole('radio', { checked: true }).textContent())?.replace('■ ', '')
+
+describe('the permissions', () => {
+  test('take one press each, say what above gives, and warn of YOLO once', async () => {
     const { context, page } = await open(1280)
-    await page.goto(`${wica.url}/settings/tool-approvals`)
-    const tool = page.getByRole('combobox', { name: 'Tool' })
-    await tool.selectOption({ label: 'Every tool of Notion' })
-    await page.getByText('The rule holds Every tool of Notion.').waitFor()
-    // The answer starts on the one that spares the person a question, which a rule is added for.
-    expect(await page.getByRole('radio', { name: 'Allow without asking' }).isChecked()).toBe(true)
-    await page.getByRole('button', { name: 'Add the rule' }).click()
-    const row = page.getByRole('listitem').filter({ hasText: 'Every tool of Notion' }).first()
-    await row.getByText('Allow without asking').waitFor()
-    // The tool reads by its words, never by the name Wica knows it by.
-    expect(await page.getByRole('main').getByText('notion__', { exact: false }).count()).toBe(0)
-    if (!(await tool.isVisible())) await page.getByText('Add a rule').click()
-    await tool.selectOption({ label: 'Another one, by its name' })
-    await page.getByRole('textbox', { name: 'Name of the tool' }).fill('notoin*')
-    await page.getByText('No tool you have met has this name').waitFor()
+    await page.goto(`${wica.url}/settings/permissions`)
+    const everything = answers(page, 'Everything')
+    await everything.waitFor()
+    expect(await chosen(page, 'Notion')).toBe('As above: Ask, by default')
+    await answers(page, 'Notion').getByRole('radio', { name: 'No', exact: true }).click()
+    await page.waitForFunction(() => document.querySelector('[aria-busy="true"]') === null)
+    expect(await chosen(page, 'Notion')).toBe('No')
+
+    // The first YOLO asks once, and nothing changes until the person says yes.
+    await everything.getByRole('radio', { name: 'YOLO', exact: true }).click()
+    const warning = page.getByRole('dialog')
+    await warning.getByText('nobody asks you first', { exact: false }).waitFor()
+    await warning.getByRole('button', { name: 'Cancel' }).click()
+    expect(await chosen(page, 'Everything')).toStartWith('As above')
+    await everything.getByRole('radio', { name: 'YOLO', exact: true }).click()
+    await warning.getByRole('button', { name: 'Turn YOLO on' }).click()
+    await warning.waitFor({ state: 'detached' })
+    expect(await chosen(page, 'Everything')).toBe('YOLO')
+    // The precise answer keeps holding, and what it would follow is said.
+    await answers(page, 'Notion')
+      .getByRole('radio', { name: 'As above: YOLO, from “Everything”' })
+      .click()
+    await page.waitForFunction(() => document.querySelector('[aria-busy="true"]') === null)
+    expect(await chosen(page, 'Notion')).toBe('As above: YOLO, from “Everything”')
+
+    // What erases for ever is not offered to YOLO.
+    await page.getByRole('button', { name: 'What they do in Wica, one by one' }).click()
+    await page.getByRole('textbox', { name: 'Find an action' }).fill('erasing a conversation')
+    await page.getByText('It erases for ever, so it always asks you.').first().waitFor()
+
+    // The second YOLO asks nothing.
+    await everything.getByRole('radio', { name: 'Ask', exact: true }).click()
+    await page.waitForFunction(() => document.querySelector('[aria-busy="true"]') === null)
+    await everything.getByRole('radio', { name: 'YOLO', exact: true }).click()
+    await page.waitForFunction(() => document.querySelector('[aria-busy="true"]') === null)
+    expect(await chosen(page, 'Everything')).toBe('YOLO')
+    await everything.getByRole('radio', { name: /^As above/u }).click()
     await context.close()
   })
 })

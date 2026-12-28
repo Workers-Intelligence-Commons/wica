@@ -52,6 +52,7 @@ import m0046 from '@workers-intelligence-commons/wica-core/migrations/sqlite/004
 import m0047 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0047_accounts_of_wica.sql'
 import m0048 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0048_rooms_and_owners.sql'
 import m0049 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0049_access.sql'
+import m0050 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0050_permissions.sql'
 
 export const migrations = {
   journal,
@@ -106,5 +107,6 @@ export const migrations = {
     m0047,
     m0048,
     m0049,
+    m0050,
   },
 }

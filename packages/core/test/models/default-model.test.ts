@@ -21,6 +21,7 @@ import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { ok } from '../../src/result.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
+import { yolo } from '../yolo.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 import { peopled } from '../storage.ts'
 import { fakeNet, json, recordingOpenAi, withKeys } from './fake-net.ts'
@@ -346,7 +347,7 @@ describe('the levels through the whole of Wica', () => {
             })
           : reply('Done.'),
     })
-    await does('set_rules', { rules: [{ tool: 'set_default_model', answer: 'allow' }] })
+    await yolo(t.ports, 'ada', 'set_default_model')
     await does('send_to_conversation', { conversation: t.agent, text: 'SET' })
     await t.settle()
     const read = await does<{ own: ModelChoice }>('read_default_model', {})

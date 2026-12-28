@@ -149,9 +149,9 @@ const refused = (decidedBy: string) => {
 }
 
 describe('a call that was refused', () => {
-  test('says by whom: the person, or the rules of its approvals', () => {
+  test('says by whom: the person, or a permission', () => {
     expect(refused('person')).toBe('you refused it')
-    expect(refused('wica')).toBe('the rules refuse it')
+    expect(refused('wica')).toBe('it is not allowed')
   })
 })
 

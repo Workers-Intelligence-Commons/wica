@@ -12,6 +12,7 @@ import { asPerson } from '../../src/authz/port.ts'
 import { type Exchange, type Scripts } from '../../src/scripts/port.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 import { scriptsHere } from '../scripts/engine.ts'
+import { yolo } from '../yolo.ts'
 
 const ada = asPerson('ada')
 let t: Whole
@@ -95,13 +96,7 @@ async function open(
         : reply('Done.')
     },
   })
-  await t.wica.agents.setPermissionRules(
-    'ada',
-    ['deep', 'strict', ...(options.free ?? ['mail'])].map((name) => ({
-      tool: name,
-      answer: 'allow',
-    })),
-  )
+  await yolo(t.ports, 'ada', 'deep', 'strict', ...(options.free ?? ['mail']))
 }
 
 const does = async <A>(name: string, input: object, wica = t.wica) => {

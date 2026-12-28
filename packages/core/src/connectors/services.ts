@@ -750,7 +750,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
       name: 'update_connector',
       kind: 'change',
       // A new address forgets the sign-in of every account.
-      erases: (input) => input.url !== undefined,
+      personal: ({ url }) => url !== undefined,
       right: 'connector.manage',
       description:
         'Rename a Connector, change its address or the machine it goes through, or share it. A new address signs every account out.',
@@ -834,7 +834,8 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
     },
     {
       name: 'remove_connector',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right: 'connector.manage',
       description: 'Remove a Connector with all its accounts, for everyone who uses it.',
       input: object({ connector: CONNECTOR_ID }, ['connector']),
@@ -900,7 +901,8 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
     },
     {
       name: 'remove_connector_account',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right: 'connector.manage',
       description: 'Remove one account of a Connector that has several, with its sign-in.',
       input: object({ connector: CONNECTOR_ID, account: ACCOUNT_ID }, ['connector', 'account']),
@@ -1030,7 +1032,8 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
     },
     {
       name: 'sign_out_connector_account',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right: 'connector.manage',
       description: 'Sign an account of a Connector out: Wica forgets its sign-in or its key.',
       input: object({ connector: CONNECTOR_ID, account: ACCOUNT_ID }, ['connector', 'account']),

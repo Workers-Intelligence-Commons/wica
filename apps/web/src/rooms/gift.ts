@@ -32,24 +32,14 @@ export function giftTargetOf(
   return { id, name: place.getAttribute(GIFT_NAME) ?? '' }
 }
 
-/**
- * Whether a Wicamarade uses the resource at `at`, and until when if that ends by itself. What was
- * given or taken away for a while goes over its lists, the one that applies first.
- */
+/** Whether a Wicamarade uses the resource. */
 export function usesNow(
-  agent: Pick<AgentView, 'connectors' | 'machines' | 'skills' | 'models' | 'temporary'>,
+  agent: Pick<AgentView, 'connectors' | 'machines' | 'skills' | 'models'>,
   kind: GrantKind,
   id: string,
-  at: Date = new Date(),
-): { readonly uses: boolean; readonly until: string | null } {
-  const meanwhile = agent.temporary.find(
-    (it) => it.kind === kind && it.id === id && new Date(it.until) > at,
-  )
-  const lasting = agent[`${kind}s`]
-  return {
-    uses: meanwhile?.given ?? (lasting === null || lasting.includes(id)),
-    until: meanwhile?.until ?? null,
-  }
+): boolean {
+  const given = agent[`${kind}s`]
+  return given === null || given.includes(id)
 }
 
 /** What the toast says once the list of a Wicamarade changed, or did not need to. */

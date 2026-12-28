@@ -7,6 +7,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { asPerson } from '../../src/authz/port.ts'
 import { callerOfAgent } from '../../src/services.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
+import { yolo } from '../yolo.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 
 let t: Whole
@@ -86,15 +87,25 @@ test('a member who becomes a viewer reads what they made for the organization, a
     name: 'Helper',
     organizationId: 'acme',
   })) as { id: string }
-  // The rules let an agent and a key send and set timers, so only the authorization can refuse.
-  await t.wica.services.byPerson(bob, 'set_rules', {
-    rules: [
-      { tool: 'send_to_conversation', answer: 'allow' },
-      { tool: ['*_agent_timer'], answer: 'allow' },
-      { tool: 'change_agent', answer: 'allow' },
-    ],
-  })
+  // Nothing asks an agent or a key about these, so only the authorization can refuse.
+  const actions = [
+    'send_to_conversation',
+    'change_agent',
+    'set_agent_timer',
+    'cancel_agent_timer',
+    'restore_agent_timer',
+    'postpone_agent_timer',
+  ]
+  await yolo(t.ports, 'bob', ...actions)
   const way = await ways(helper.id)
+  const keys = await t.ports.auth.apiKeys.list('bob')
+  for (const { id } of keys.ok ? keys.value : [])
+    for (const action of actions)
+      await t.ports.permissions.set(
+        { kind: 'program', personId: 'bob', program: { kind: 'key', id } },
+        { action },
+        'yolo',
+      )
   const hours = { everyMinutes: 60, inMinutes: 60 }
   const timers = async (agent: string) =>
     (

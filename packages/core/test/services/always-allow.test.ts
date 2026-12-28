@@ -1,14 +1,16 @@
 // What waits for the person, as each reader gets it (ADR 0013, ADR 0060), and what "Always allow"
-// on an agent's request does (ADR 0040, ADR 0056), through a whole Wica and its real rules: the
-// list of waiting requests never gives a secret, and the rule the person adds from a request lets
+// on an agent's request does (ADR 0040, ADR 0056), through a whole Wica and its real permissions: the
+// list of waiting requests never gives a secret, and the YOLO the person gives from a request lets
 // the agents' next calls through, never a program's they asked to be asked about, and is offered
-// only when no rule they do not choose would still ask.
+// only when nothing they do not choose would still ask.
 
 import { afterEach, expect, test } from 'bun:test'
 import type { ModelRequest } from '@workers-intelligence-commons/harness'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
-import { HIDDEN, type ToolRule } from '@workers-intelligence-commons/wica-client/api'
+import { HIDDEN, type LastingView } from '@workers-intelligence-commons/wica-client/api'
 import { asPerson, type Principal } from '../../src/authz/port.ts'
+import { AGENT_TOOLS } from '../../src/agents/tools.ts'
+import { MACHINE_TOOLS } from '../../src/machines/tools.ts'
 import { callerOfProgram } from '../../src/services.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 
@@ -80,8 +82,8 @@ async function waiting(text: string, agent = t.agent): Promise<string> {
   if (found === undefined) throw new Error('nothing waits')
   return found.callId
 }
-const alwaysRule = (callId: string, agent = t.agent) =>
-  does<{ rule: ToolRule | null }>('read_always_rule', { conversation: agent, callId })
+const lasting = (callId: string, agent = t.agent) =>
+  does<LastingView>('read_lasting_permission', { conversation: agent, callId })
 const send = (principal: Principal, callId: string) =>
   t.wica.services.call(callerOfProgram(principal, callId), 'send_to_conversation', {
     conversation: t.other,
@@ -149,9 +151,10 @@ test('"Always allow" on an agent\'s request lets its next call through, and neve
   expect(await send(principal, 'p1')).toMatchObject({ type: 'waiting' })
 
   const first = await waiting('SEND Hello')
-  const { rule } = await alwaysRule(first)
-  expect(rule).not.toBeNull()
-  await does('add_rule', { rule })
+  const { on, warned } = await lasting(first)
+  expect({ on, warned }).toEqual({ on: { action: 'send_to_conversation' }, warned: false })
+  await does('set_permission', { level: 'person', ...on, answer: 'yolo' })
+  expect((await lasting(first)).warned).toBe(true)
   await does('decide_call', { conversation: t.agent, callId: first, decision: { answer: 'allow' } })
   await t.settle()
 
@@ -166,10 +169,10 @@ test('"Always allow" on an agent\'s request lets its next call through, and neve
   await t.settle()
 })
 
-test('"Always allow" is offered only when no rule above the person\'s still asks', async () => {
+test('"Always allow" is offered only when nothing above the person still asks', async () => {
   await open()
   const free = await waiting('SEND One')
-  expect((await alwaysRule(free)).rule).toMatchObject({ tool: 'send_to_conversation' })
+  expect((await lasting(free)).on).toEqual({ action: 'send_to_conversation' })
   await does('decide_call', {
     conversation: t.agent,
     callId: free,
@@ -177,7 +180,7 @@ test('"Always allow" is offered only when no rule above the person\'s still asks
   })
   await t.settle()
 
-  // An agent that works for Acme, whose rules come between this Wica's and Ada's.
+  // An agent that works for Acme, whose permissions come between this Wica's and Ada's.
   const { id: acme } = await does<{ id: string }>('create_agent', {
     name: 'Acme helper',
     organizationId: 'acme',
@@ -186,14 +189,16 @@ test('"Always allow" is offered only when no rule above the person\'s still asks
     ['instance', t.agent],
     ['organization', acme],
   ] as const) {
-    await does('set_rules', { level: 'instance', rules: [] })
-    await does('set_rules', {
+    const action = 'send_to_conversation'
+    await does('set_permission', { level: 'instance', action, answer: 'above' })
+    await does('set_permission', {
       level,
       ...(level === 'organization' ? { id: 'acme' } : {}),
-      rules: [{ tool: 'send_to_conversation', answer: 'pending' }],
+      action,
+      answer: 'ask',
     })
     const asking = await waiting(`SEND ${level}`, agent)
-    expect([level, (await alwaysRule(asking, agent)).rule]).toEqual([level, null])
+    expect([level, (await lasting(asking, agent)).on]).toEqual([level, null])
     const listed = await does<{ requests: { callId: string; wait: object }[] }>('list_requests', {})
     expect(listed.requests.find(({ callId }) => callId === asking)?.wait).toEqual({
       for: 'agreement',
@@ -205,4 +210,50 @@ test('"Always allow" is offered only when no rule above the person\'s still asks
     })
     await t.settle()
   }
+})
+
+const proposed = async (action: string) =>
+  t.wica.services.call(await t.caller(t.agent, `p_${action}`), 'propose_change', {
+    tool: 'set_permission',
+    input: { action, answer: 'no' },
+  })
+
+test('a person or their Wicamarade gives an answer for every tool a conversation has', async () => {
+  await open()
+  for (const { name } of [...AGENT_TOOLS, ...MACHINE_TOOLS])
+    expect([
+      name,
+      await t.wica.services.byPerson(ada, 'set_permission', { action: name, answer: 'no' }),
+    ]).not.toEqual([name, expect.objectContaining({ error: expect.anything() })])
+  for (const { name } of [...AGENT_TOOLS, ...MACHINE_TOOLS])
+    expect([name, await proposed(name)]).toMatchObject([name, { type: 'waiting' }])
+  // A name no tool has is said, since it may be a mistake of the one that proposes it.
+  expect(await proposed('machines_run')).toMatchObject({
+    wait: { says: expect.stringContaining('no tool of Wica has this name') },
+  })
+})
+
+const goAhead = async () =>
+  (await does<{ agents: { id: string; yolo: boolean }[] }>('list_agents', {})).agents
+    .filter(({ yolo }) => yolo)
+    .map(({ id }) => id)
+    .toSorted()
+
+const set = (at: object, answer: string) => does('set_permission', { ...at, answer })
+
+test('the list of Wicamarades says which go ahead without asking, as the levels above allow', async () => {
+  await open()
+  const both = [t.agent, t.other].toSorted()
+  expect(await goAhead()).toEqual([])
+  await set({ action: 'set_theme' }, 'yolo')
+  expect(await goAhead()).toEqual([])
+  await set({ level: 'agent', id: t.agent }, 'yolo')
+  expect(await goAhead()).toEqual([t.agent])
+  await set({}, 'yolo')
+  expect(await goAhead()).toEqual(both)
+  await set({ level: 'agent', id: t.agent }, 'ask')
+  expect(await goAhead()).toEqual([t.other])
+  await set({ level: 'agent', id: t.agent }, 'above')
+  await set({ level: 'instance' }, 'ask')
+  expect(await goAhead()).toEqual([])
 })

@@ -3,7 +3,7 @@ import { CAST, type Known, withCast } from '../known-rows.ts'
 import { journalFromPromise, type PromiseJournal } from '@workers-intelligence-commons/harness'
 import { journalConformance, runSuite } from '@workers-intelligence-commons/testing'
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
-import { EVERY_GRANT } from '../authz/port.ts'
+import { NO_GRANT } from '../authz/port.ts'
 import type { ConformanceDatabases, PostgresDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { fail } from '../result.ts'
 import type { SyncLog, SyncLogOn } from '../sync/port.ts'
@@ -84,8 +84,7 @@ const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
   branch: 0,
   branches: [],
   earlier: [],
-  grants: { ...EVERY_GRANT, connector: [] },
-  rules: [],
+  grants: NO_GRANT,
   toolsChanged: false,
   folder: null,
   favorite: false,
@@ -376,39 +375,13 @@ export function agentStoreConformance(
         await close()
       })
 
-      test("keeps a conversation's rewrites, its agent's grants and rules, and whether its tools changed", async () => {
+      test("keeps a conversation's rewrites, and whether its tools changed", async () => {
         const { value: store, close } = await open()
-        const given = {
-          connector: ['n1', 'n2'],
-          machine: ['m1'],
-          skill: null,
-          model: ['instance/test'],
-        }
-        const rules = [
-          { name: 'no-shell', tool: 'shell', answer: 'deny', reason: 'No shell.' },
-        ] as const
-        value(await store.createConversation(agent({ grants: given, rules })))
-        value(await store.createConversation(agent({ id: 'c1', agent: null, grants: EVERY_GRANT })))
-        expect(value(await store.conversation('a1'))?.grants).toEqual(given)
-        expect(value(await store.conversation('a1'))?.rules).toEqual(rules)
-        expect(value(await store.conversation('c1'))?.grants).toEqual(EVERY_GRANT)
-        const narrowed = { ...given, connector: ['n3'], skill: ['s1'] }
-        const changed = value(
-          await store.updateConversation('a1', { grants: narrowed, rules: [], toolsChanged: true }),
-        )
-        expect(changed).toEqual(agent({ grants: narrowed, toolsChanged: true }))
-        const until = '2026-12-19T12:00:00.000Z'
-        const meanwhile = {
-          ...narrowed,
-          temporary: [{ kind: 'machine', id: 'm2', given: true, until }] as const,
-        }
-        value(await store.updateConversation('a1', { grants: meanwhile }))
-        expect(value(await store.conversation('a1'))?.grants).toEqual(meanwhile)
-        value(await store.updateConversation('a1', { grants: narrowed }))
+        value(await store.createConversation(agent()))
+        const changed = value(await store.updateConversation('a1', { toolsChanged: true }))
+        expect(changed).toEqual(agent({ toolsChanged: true }))
         value(await store.updateConversation('a1', { rewrites: 2, toolsChanged: false }))
-        expect(value(await store.conversation('a1'))).toEqual(
-          agent({ grants: narrowed, rewrites: 2 }),
-        )
+        expect(value(await store.conversation('a1'))).toEqual(agent({ rewrites: 2 }))
         await close()
       })
 
@@ -1008,13 +981,12 @@ export function agentStoreConformance(
         await close()
       })
 
-      test("keeps each person's notification settings and permission rules apart", async () => {
+      test("keeps each person's notification settings apart", async () => {
         const { value: store, close } = await open()
         expect(value(await store.notificationSettings('ada'))).toEqual({
           targets: [],
           quietHours: null,
         })
-        expect(value(await store.permissionRules('ada'))).toEqual([])
         const settings = {
           targets: [{ channel: 'email', address: 'ada@example.org', minimum: 'normal' } as const],
           quietHours: { from: 1320, to: 420, timeZone: 'Europe/Paris', passes: 'high' } as const,
@@ -1024,12 +996,7 @@ export function agentStoreConformance(
           testedAt: '2026-03-02T09:00:00.000Z',
         }
         value(await store.setNotificationSettings('ada', settings))
-        value(await store.setPermissionRules('ada', [{ tool: 'notion__*', answer: 'allow' }]))
         expect(value(await store.notificationSettings('ada'))).toEqual(settings)
-        expect(value(await store.permissionRules('ada'))).toEqual([
-          { tool: 'notion__*', answer: 'allow' },
-        ])
-        expect(value(await store.permissionRules('bob'))).toEqual([])
         await close()
       })
 
@@ -1187,7 +1154,6 @@ export function agentStoreConformance(
             sentAt: null,
           }),
         )
-        value(await store.setPermissionRules('ada', [{ tool: 'x', answer: 'allow' }]))
         value(await store.erase(['a1', 'ch1', 'ch1:a1', 'nobody']))
         expect(value(await store.conversation('a1'))).toBeNull()
         expect(value(await store.conversation('ch1'))).toBeNull()
@@ -1202,10 +1168,7 @@ export function agentStoreConformance(
         expect(value(await log.snapshot(indexStream('ada'))).entries.map((e) => e.key)).toEqual([
           'agent:a2',
         ])
-        // The person's own settings go only when the person goes.
-        expect(value(await store.permissionRules('ada'))).toHaveLength(1)
         value(await store.forgetPerson('ada'))
-        expect(value(await store.permissionRules('ada'))).toEqual([])
         expect(value(await store.conversation('a2'))).not.toBeNull()
         await close()
       })

@@ -5,10 +5,8 @@ import { PGlite } from '@electric-sql/pglite'
 import { describe, expect, test } from 'bun:test'
 import { drizzle as drizzleSqlite } from 'drizzle-orm/bun-sqlite'
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
-import { withEarlierPrograms } from '../src/auth/programs.ts'
-import { rightsOf } from '../src/authz/port.ts'
-import { postgresAgentsStorage, postgresPorts } from '../src/platform/postgres.ts'
-import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
+import { postgresPorts } from '../src/platform/postgres.ts'
+import { sqlitePorts } from '../src/platform/sqlite.ts'
 import type { WicaPorts } from '../src/wica.ts'
 
 // ADR 0025 renamed values that a database written before it holds. Rows written with the old
@@ -326,8 +324,9 @@ describe('the migrations that give agents their Connectors and end branches', ()
   })
 })
 
-// ADR 0056 made the calls of a program follow the rules on tool calls. What was connected before
-// goes on sending messages and setting timers without asking, as it did.
+// ADR 0056 made the calls of a program follow the rules on tool calls, which ADR 0084 made
+// permissions. What was connected before goes on sending messages and setting timers without
+// asking, as it did, and a rule its person had keeps its meaning.
 
 const beforeProgramRules = (at: string) => [
   `INSERT INTO people (id, name, created_at) VALUES ('ada', 'Ada', ${at}), ('bob', 'Bob', ${at}), ('eve', 'Eve', ${at})`,
@@ -340,43 +339,38 @@ const beforeProgramRules = (at: string) => [
      ('t1', 'f', 'access', 'notes', 'eve', 'agents', ${at}),
      ('t2', 'f', 'refresh', 'notes', 'eve', 'agents', ${at})`,
   `INSERT INTO agent_person_settings (person_id, notifications, rules) VALUES
-     ('ada', '{"kept":true}', '[{"tool":"x","answer":"deny","reason":"No."}]'), ('eve', '{"kept":true}', NULL)`,
+     ('ada', '{"kept":true}', '[{"tool":"save_note","answer":"deny","reason":"No."}]'), ('eve', '{"kept":true}', NULL)`,
 ]
-const programRules =
-  'SELECT person_id AS person, notifications, rules FROM agent_person_settings ORDER BY person_id'
-/** Wica then starts on the database, and reads the rules of each person. */
-async function readEach(ports: WicaPorts, storage: ReturnType<typeof sqliteAgentsStorage>) {
-  const store = withEarlierPrograms(storage(async () => undefined).store, {
-    earlier: ports.auth.earlierPrograms,
-    rights: rightsOf(ports.authorization, ports.orgs),
-  })
-  for (const person of ['ada', 'bob', 'eve'])
-    expect((await store.permissionRules(person)).ok).toBe(true)
+const goesOn = (personId: string, program: object) =>
+  ['send_to_conversation', 'set_agent_timer'].map((action) => ({
+    level: { kind: 'program', personId, program },
+    on: { action },
+    answer: 'yolo',
+  }))
+
+/** Wica then starts on the database, and reads what each person set. */
+async function expectProgramAnswers(ports: WicaPorts) {
+  const found = []
+  for (const person of ['ada', 'bob', 'eve']) {
+    const set = await ports.permissions.ofPerson(person)
+    if (!set.ok) throw new Error('unread')
+    found.push(...set.value)
+  }
+  const answers: object[] = [
+    { level: { kind: 'person', personId: 'ada' }, on: { action: 'save_note' }, answer: 'no' },
+    ...goesOn('ada', { kind: 'key', id: 'k1' }),
+    ...goesOn('eve', { kind: 'client', id: 'notes' }),
+  ]
+  expect(found).toHaveLength(answers.length)
+  expect(found).toEqual(expect.arrayContaining(answers))
 }
-const programRule = (program: string, name: string) => ({
-  name,
-  program,
-  tool: ['send_to_conversation', 'set_agent_timer'],
-  answer: 'allow',
-})
-const expectProgramRules = (rows: unknown[]) =>
-  expect(
-    (rows as { person: string; notifications: string; rules: string }[]).map((row) => ({
-      ...row,
-      rules: JSON.parse(row.rules),
-    })),
-  ).toEqual([
-    {
-      person: 'ada',
-      notifications: '{"kept":true}',
-      rules: [programRule('key:k1', 'The "script"'), { tool: 'x', answer: 'deny', reason: 'No.' }],
-    },
-    {
-      person: 'eve',
-      notifications: '{"kept":true}',
-      rules: [programRule('client:notes', 'Notes')],
-    },
-  ])
+const leftOver =
+  'SELECT person_id AS person, notifications, rules FROM agent_person_settings ORDER BY person_id'
+const emptied = ['ada', 'eve'].map((person) => ({
+  person,
+  notifications: '{"kept":true}',
+  rules: null,
+}))
 
 /** Every migration since, as Wica runs them before it reads anything. */
 const addedRules = (dialect: string) =>
@@ -392,8 +386,8 @@ describe('the migration that lets connected programs go on as they did', () => {
     ])
       await client.exec(statement)
     const db = drizzlePglite(client)
-    await readEach(postgresPorts(db), postgresAgentsStorage(db))
-    expectProgramRules((await client.query(programRules)).rows)
+    await expectProgramAnswers(postgresPorts(db))
+    expect((await client.query(leftOver)).rows).toEqual(emptied)
     await client.close()
   })
 
@@ -406,8 +400,8 @@ describe('the migration that lets connected programs go on as they did', () => {
     ])
       client.run(statement)
     const db = drizzleSqlite(client)
-    await readEach(sqlitePorts(db), sqliteAgentsStorage(db))
-    expectProgramRules(client.query(programRules).all())
+    await expectProgramAnswers(sqlitePorts(db))
+    expect(client.query(leftOver).all()).toEqual(emptied)
     client.close()
   })
 })

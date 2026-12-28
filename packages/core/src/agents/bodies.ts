@@ -11,7 +11,6 @@ import type {
   EditBody,
   NewAgentBody,
   Part,
-  ToolRule,
   ReasoningLevel,
   RestoreBody,
   SendBody,
@@ -403,22 +402,6 @@ export function readNotificationDevice(body: unknown) {
     name: name.trim(),
     ...(replaces === undefined ? {} : { replaces }),
   }
-}
-
-export function readRules(body: unknown): readonly ToolRule[] | null {
-  if (!isRecord(body) || !Array.isArray(body.rules)) return null
-  const valid = body.rules.every(
-    (rule) =>
-      isRecord(rule) &&
-      (rule.answer === 'allow' ||
-        rule.answer === 'pending' ||
-        (rule.answer === 'deny' && typeof rule.reason === 'string')) &&
-      (['until', 'since', 'program'] as const).every(
-        (key) => rule[key] === undefined || typeof rule[key] === 'string',
-      ) &&
-      (rule.onlyAgents === undefined || rule.onlyAgents === true),
-  )
-  return valid ? (body.rules as ToolRule[]) : null
 }
 
 /** A new conversation's title, empty when it takes one from its first message, and its payer. */

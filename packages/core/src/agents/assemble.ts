@@ -1,6 +1,6 @@
 // The harness of one agent: its model with its general note, its tools (Wica's own and the
 // sources the composition gives, such as the Machines MCP and Connectors), the
-// permissions of Wica's rules and of its person, and the journal on the sync streams' storage.
+// permissions people set for it, and the journal on the sync streams' storage.
 
 import {
   combineTools,
@@ -22,21 +22,12 @@ import {
   type ToolsPort,
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
-import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
-import type { ToolRule } from '@workers-intelligence-commons/wica-client/api'
-import { LOAD_SKILL_TOOL } from '@workers-intelligence-commons/harness/skills'
-import { ASK_USER_TOOL, askUserTools } from '@workers-intelligence-commons/question-tools'
-import { Effect, Result as Outcome, Stream } from 'effect'
-import {
-  type Action,
-  asAgent,
-  type Authorization,
-  cascade,
-  type Resource,
-  type RuleStore,
-} from '../authz/port.ts'
-import { ownerKey } from '../orgs/port.ts'
-import { AGENT_TOOL_META, type Agreement, isOwnTool } from '../services/port.ts'
+import { askUserTools } from '@workers-intelligence-commons/question-tools'
+import { Effect, Stream } from 'effect'
+import { type Action, asAgent, type Authorization, type Resource } from '../authz/port.ts'
+import { askerOf, type Deciding, harnessAnswer } from '../permissions/port.ts'
+import type { PermissionTarget } from '../permissions/port.ts'
+import { type Agreement, isOwnTool, kindOfTool } from '../services/port.ts'
 import { agreedInWords, passes } from './pass.ts'
 import type { Result } from '../result.ts'
 import { withPinnedMemory } from './compaction.ts'
@@ -93,13 +84,8 @@ export type AssembleDeps = {
   readonly checks?: () => Checks
   /** The general note of an agent (ADR 0058), which every compaction keeps. */
   readonly generalNote: (agentId: string) => Promise<string>
-  /** Rules of Wica, the widest level of the cascade. */
-  readonly wicaRules: readonly PermissionRule[]
-  /**
-   * The rules of the instance and of each organization (ADR 0040); absent, those levels have
-   * none.
-   */
-  readonly rules?: Pick<RuleStore, 'rules'>
+  /** The answers people set, which decide on the calls of Connectors (ADR 0084). */
+  readonly permissions: Deciding
   /** How long a call waits for a permission or an awaited outcome before it fails. */
   readonly waitMs?: number
   /**
@@ -124,14 +110,13 @@ export type AgentServices = {
     passed?: boolean | Agreement,
   ) => Promise<PermissionAnswer>
   /**
-   * Whether `rule`, first among the person's rules, would let a call of a tool of Wica's own pass
-   * without asking anyone. Keeps nothing.
+   * The YOLO of the person that would let the next call like this one of a tool of Wica's own pass
+   * without asking anyone; `null` when none would.
    */
-  readonly spares: (
+  readonly lasting: (
     agent: Conversation,
     request: PermissionRequest,
-    rule: ToolRule,
-  ) => Promise<boolean>
+  ) => Promise<PermissionTarget | null>
   /**
    * Erases what is kept of the conversation's calls: those named, as a rewrite removes them, or
    * every one, as the conversation is erased.
@@ -205,76 +190,57 @@ export function toolsFor(
   return gatedTools(tools, () => authorization.may(asAgent(agent), action, resource))
 }
 
-/**
- * Rules after the person's: Wica's own tools and loading a skill pass; anything else, such as
- * saving a skill, waits for the person.
- */
-const DEFAULT_RULES: readonly PermissionRule[] = [
-  { name: 'wica-agent-tools', meta: AGENT_TOOL_META, answer: 'allow' },
-  { name: 'ask-user', tool: ASK_USER_TOOL, answer: 'allow' },
-  // Loading a skill only reads instructions the person may already use.
-  { name: 'load-skill', tool: LOAD_SKILL_TOOL, answer: 'allow' },
-]
+/** Who the agent asks as, whose answers hold for its calls. */
+const askerOfAgent = (agent: Conversation) => askerOf(asAgent(agent), agent.organizationId)
+
+/** What holds for a call nobody set an answer for. */
+const unsetOf = (request: PermissionRequest) => {
+  const kind = kindOfTool(request)
+  return kind === 'own' || kind === 'read' ? 'yolo' : 'ask'
+}
 
 /**
- * Answers by the cascade of rules (ADR 0040): Wica's, the instance's, the organization the
- * conversation spends for, the person's, then the agent's own. Each level can only be stricter;
- * when none answers, the defaults do; otherwise the person decides.
+ * Decides on a call by the answers set alone, as for the tools of Connectors: until one is set, what
+ * only reads or is the agent's own goes ahead, and the person agrees to anything else.
  */
-export function rulesOf(
-  deps: Pick<AssembleDeps, 'store' | 'wicaRules' | 'rules'>,
-  agent: Pick<Conversation, 'owner' | 'organizationId' | 'rules'>,
-  /** Rules to read first among the person's, as if they had added them. */
-  also: readonly ToolRule[] = [],
+export function answeredPermissions(
+  permissions: Pick<Deciding, 'decide'>,
+  agent: Conversation,
 ): PermissionsPort {
-  const levels = async () => {
-    const none = { ok: true, value: [] } as const
-    const [instance, organization, personal] = await Promise.all([
-      deps.rules ? deps.rules.rules(ownerKey({ kind: 'instance' })) : none,
-      deps.rules && agent.organizationId !== null
-        ? deps.rules.rules(ownerKey({ kind: 'organization', organizationId: agent.organizationId }))
-        : none,
-      deps.store.permissionRules(agent.owner),
-    ])
-    if (!instance.ok || !organization.ok || !personal.ok) return null
-    return [
-      deps.wicaRules,
-      instance.value,
-      organization.value,
-      [...also, ...personal.value],
-      agent.rules,
-    ]
-  }
   return {
     check: (request) =>
-      Effect.flatMap(Effect.promise(levels), (read) =>
-        read === null
-          ? Effect.fail(new PermissionsFailed({ message: 'the rules could not be read' }))
-          : Effect.succeed(
-              cascade(read, request, DEFAULT_RULES, { answer: 'pending', decidedBy: 'wica' }),
-            ),
+      Effect.flatMap(
+        Effect.promise(() => permissions.decide(askerOfAgent(agent), request, unsetOf(request))),
+        (decided) =>
+          decided.ok
+            ? Effect.succeed(harnessAnswer(decided.value))
+            : Effect.fail(new PermissionsFailed({ message: 'the permissions could not be read' })),
       ),
   }
 }
 
 /**
- * Whether `rule`, first among the person's rules, would let `request` pass without asking anyone,
- * through the same check the call went through: the services for a tool of Wica's own, the rules
- * for those of a Connector.
+ * The YOLO of the person that would let the next call like `request` pass without asking anyone,
+ * through the same check the call went through; `null` when none would, such as when the instance
+ * asks.
  */
-export async function spares(
-  deps: Pick<AssembleDeps, 'store' | 'wicaRules' | 'rules' | 'services'>,
+export async function lastingPermission(
+  deps: Pick<AssembleDeps, 'permissions' | 'services'>,
   agent: Conversation,
   request: PermissionRequest,
-  rule: ToolRule,
-): Promise<boolean> {
-  if (isOwnTool(request)) return deps.services ? deps.services.spares(agent, request, rule) : false
-  const answer = await Effect.runPromise(Effect.result(rulesOf(deps, agent, [rule]).check(request)))
-  return Outcome.isSuccess(answer) && answer.success.answer === 'allow'
+): Promise<PermissionTarget | null> {
+  if (isOwnTool(request)) return deps.services ? deps.services.lasting(agent, request) : null
+  const { owner: personId } = agent
+  const on = await deps.permissions.targetOf(personId, request)
+  if (!on.ok) return null
+  const decided = await deps.permissions.decide(askerOfAgent(agent), request, unsetOf(request), [
+    { level: { kind: 'person', personId }, on: on.value, answer: 'yolo' },
+  ])
+  return decided.ok && decided.value.answer === 'yolo' ? on.value : null
 }
 
 /**
- * The services answer for every tool of Wica's own, and the rules for those of a Connector. A call
+ * The services answer for every tool of Wica's own, and the permissions for those of a Connector. A call
  * that the person's sentence gave a pass to goes once without asking, unless it is one the person
  * must always answer themselves (ADR 0056).
  */
@@ -284,7 +250,7 @@ function permissionsOf(
   read: (id: string) => Promise<readonly Item[]>,
 ): PermissionsPort {
   const { services } = deps
-  const rules = rulesOf(deps, agent)
+  const answered = answeredPermissions(deps.permissions, agent)
   return {
     check: (request) =>
       Effect.flatMap(
@@ -297,7 +263,7 @@ function permissionsOf(
         (pass) =>
           isOwnTool(request) && services
             ? Effect.promise(() => services.check(agent, request, pass))
-            : Effect.map(rules.check(request), (answer) =>
+            : Effect.map(answered.check(request), (answer) =>
                 pass !== false && answer.answer === 'pending'
                   ? ({ answer: 'allow', decidedBy: 'person' } as const)
                   : answer,

@@ -1,18 +1,16 @@
-// The services of Wica (ADR 0056), composed once from each module's, with the rules on tool calls
+// The services of Wica (ADR 0056), composed once from each module's, with the permissions
 // they answer to and the callers they know. Both the HTTP routes and the agents' tools reach this
 // one composition, so nothing a person can do is written twice.
 
 import { type Item, replay } from '@workers-intelligence-commons/harness'
-import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { createErasure, type Erasure } from './account/erasure.ts'
 import { adminServices } from './admin/services.ts'
 import { settingServices } from './settings/services.ts'
 import { accountServices } from './account/services.ts'
-import { readRules } from './agents/bodies.ts'
 import { grantable } from './agents/grantable.ts'
 import { filesIn } from './agents/files.ts'
 import { reachAgentOf, readableBy, reachOf } from './agents/reach.ts'
-import { PAGE_MAX } from './agents/tools.ts'
+import { AGENT_TOOLS, PAGE_MAX } from './agents/tools.ts'
 import { agentServices } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
 import { shownBytes } from './files/shown.ts'
@@ -21,12 +19,13 @@ import { clientName } from './auth/port.ts'
 import { authServices } from './auth/services.ts'
 import { hashToken } from './auth/tokens.ts'
 import { accessServices, type AccessServicesOptions } from './authz/access-services.ts'
-import { ruleServices } from './authz/rule-services.ts'
+import { type Deciding, deciding, goingAhead } from './permissions/deciding.ts'
+import { permissionServices } from './permissions/services.ts'
 import { consentServices } from './consent/services.ts'
 import { modelServices } from './models/services.ts'
 import { createQuotas } from './quotas/quotas.ts'
 import { type Conversation, conversationResource, currentJournal } from './agents/port.ts'
-import { asAgent, cascade, type Principal, rightsOf } from './authz/port.ts'
+import { asAgent, type Principal, rightsOf } from './authz/port.ts'
 import { connectorResource } from './connectors/port.ts'
 import { machineResource } from './machines/port.ts'
 import { modelResource } from './models/access.ts'
@@ -34,11 +33,11 @@ import { skillResource } from './skills/port.ts'
 import { connectorServices } from './connectors/services.ts'
 import { PAGE_MESSAGE_MAX, pageServices } from './connectors/pages.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
-import { closedTerminal } from './machines/this-computer.ts'
+import { machineNames } from './machines/calls.ts'
+import { closedTerminal, type ThisComputer } from './machines/this-computer.ts'
 import { machineServices } from './machines/services.ts'
-import { MACHINES_SERVER } from './machines/tools.ts'
-import { ownerKey } from './orgs/port.ts'
-import { ok, type Result } from './result.ts'
+import { MACHINE_TOOLS, MACHINES_SERVER } from './machines/tools.ts'
+import { fail, ok, type Result } from './result.ts'
 import { skillServices } from './skills/services.ts'
 import { noteServices } from './notes/services.ts'
 import { folderResource } from './shelf/port.ts'
@@ -57,6 +56,7 @@ import {
   programNamed,
   programText,
   type ProgramName,
+  kindOfTool,
 } from './services/port.ts'
 import { requestServices } from './services/requests.ts'
 import { createServices } from './services/services.ts'
@@ -65,7 +65,34 @@ import type { WicaOptions } from './options.ts'
 import { GUEST_FINGERPRINT_HEADER } from '@workers-intelligence-commons/wica-client/api'
 import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 
-/** The script of a check as it calls a service: its agent, whose rights and rules are its own. */
+/** What decides which calls go ahead without asking (ADR 0084), over the ports of a Wica. */
+export function decidingOf({
+  permissions,
+  machines,
+  orgs,
+}: Pick<WicaOptions['ports'], 'permissions' | 'machines' | 'orgs'>): Deciding {
+  const names = machineNames({
+    store: machines,
+    async organizationsOf(personId) {
+      const viewer = await orgs.viewer(personId)
+      return viewer.ok
+        ? ok([...viewer.value.organizations.keys()])
+        : fail({ _tag: 'StorageUnavailable', cause: viewer.failure })
+    },
+  })
+  return deciding({
+    store: permissions,
+    async machineOf(person, machine) {
+      const found = await names.find(person, machine)
+      if (found.ok) return ok(found.value.kind === 'machine' ? found.value.id : null)
+      return found.failure._tag === 'UnknownMachine'
+        ? ok(null)
+        : fail({ _tag: 'StorageUnavailable', cause: found.failure })
+    },
+  })
+}
+
+/** The script of a check as it calls a service: its agent, whose rights and answers are its own. */
 export const callerOfCheck = (
   agent: Conversation,
   checkId: string,
@@ -88,7 +115,6 @@ export const callerOfAgent = (
   asked: {
     conversationId: agent.id,
     organizationId: agent.organizationId,
-    rules: agent.rules,
     trust,
   },
 })
@@ -103,8 +129,8 @@ export const trustIn =
     replay(await journal.read(currentJournal(agent))).trust
 
 /**
- * A program the person connected, as it calls a service: the rules of the person and above apply
- * to it. Nothing says who wrote what it sends, so no rule takes it for the person's own words.
+ * A program the person connected, as it calls a service: its own answers, those of the
+ * person and those above apply to it.
  */
 export const callerOfProgram = (principal: Principal, callId: string): Caller => {
   const program = principal.kind === 'person' ? principal.program : undefined
@@ -120,7 +146,6 @@ export const callerOfProgram = (principal: Principal, callId: string): Caller =>
     asked: {
       conversationId: caller,
       organizationId: null,
-      rules: [],
       trust: async () => 'known',
     },
   }
@@ -273,6 +298,12 @@ export function sharedThings({
   }
 }
 
+/** The tools a conversation has besides the services, by what they do. */
+const besideServices = [...AGENT_TOOLS, ...MACHINE_TOOLS].flatMap(({ name, annotations, meta }) => {
+  const kind = kindOfTool({ tool: name, annotations: annotations ?? {}, meta: meta ?? {} })
+  return kind === null ? [] : [{ name, kind }]
+})
+
 export function wicaServices(options: WicaOptions): Services {
   const { ports, auth, agents, machines, now, secrets, connectors } = options
   const { authorization, orgs } = ports
@@ -381,7 +412,8 @@ export function wicaServices(options: WicaOptions): Services {
       signIn,
       rights,
       now,
-      ...(agents ? { rules: agents.agents, notified: agents.agents } : {}),
+      permissions: ports.permissions,
+      ...(agents ? { notified: agents.agents } : {}),
     }),
     ...accessServices({
       rights,
@@ -394,19 +426,29 @@ export function wicaServices(options: WicaOptions): Services {
       },
       now,
     }),
-    ...ruleServices({
+    ...permissionServices({
       rights,
-      rules: ports.rules,
+      store: ports.permissions,
       orgs,
       async programSaid(person, program) {
-        const found = await programOf(person, programNamed(program))
+        const found = await programOf(person, program)
         return found === null || found instanceof Refusal ? found : found.said
       },
-      readRules,
+      async placesOf({ personId, organizationIds }) {
+        // The people of a database are never named by the empty text, so it stands for nobody.
+        const nobody = ''
+        const [services, computers] = await Promise.all([
+          ports.connectors.visibleTo({ personId: personId ?? nobody, organizationIds }),
+          ports.machines.machinesFor(personId ?? nobody, organizationIds),
+        ])
+        if (!services.ok) return services
+        if (!computers.ok) return computers
+        return ok({ connectors: services.value, machines: computers.value })
+      },
+      actions: () => [...all, ...besideServices],
       now,
       ...(agents
         ? {
-            agents: agents.agents,
             agentOf: (call, id, action) =>
               reachAgentOf(reachOf(agents.agents, rights))(call.principal, id, action),
           }
@@ -495,6 +537,7 @@ export function wicaServices(options: WicaOptions): Services {
             ? ok((file, bytes) => shownBytes(file, bytes, values.value).body)
             : values
         },
+        permissions: ports.permissions,
         skills: ports.skills,
         apiKeys: ports.auth.apiKeys,
         connectors: ports.connectors,
@@ -570,6 +613,8 @@ export function wicaServices(options: WicaOptions): Services {
           connectors: ports.connectors,
           models: agents.models,
         }),
+        warned: (personId) => ports.permissions.warned(personId),
+        yolo: (personId, found) => goingAhead(ports.permissions, personId, found),
         async nameOf(personId) {
           const found = await ports.auth.people.get(personId)
           if (!found.ok) return new Refusal('StorageUnavailable')
@@ -681,36 +726,16 @@ export function wicaServices(options: WicaOptions): Services {
     },
     now,
     newId,
-    async rules({ principal, asked }, request, also = []) {
-      const closed = machines?.computer
-        ? await closedTerminal(machines.computer, request, async (id) => {
-            const found = await ports.machines.machine(id)
-            return found.ok ? (found.value?.name ?? null) : null
-          })
-        : null
-      if (closed !== null) return ok({ answer: 'deny', reason: closed, decidedBy: 'wica' })
-      const none = ok<readonly PermissionRule[]>([])
-      const [instance, organization, personal] = await Promise.all([
-        ports.rules.rules(ownerKey({ kind: 'instance' })),
-        asked.organizationId === null
-          ? none
-          : ports.rules.rules(
-              ownerKey({ kind: 'organization', organizationId: asked.organizationId }),
-            ),
-        agents ? agents.agents.permissionRules(principal.personId) : none,
-      ])
-      if (!instance.ok) return instance
-      if (!organization.ok) return organization
-      if (!personal.ok) return personal
-      const levels = [instance.value, organization.value, [...also, ...personal.value], asked.rules]
-      const trusts = levels.some((rules) => rules.some((rule) => rule.trust !== undefined))
-      const trust = trusts ? await asked.trust() : 'untrusted'
-      const nobody = { answer: 'pending', decidedBy: 'nobody' } as const
-      const program = principal.kind === 'person' ? principal.program : undefined
-      const asking = { ...request, trust, ...(program ? { program } : {}) }
-      const answer = cascade(levels, asking, [], nobody)
-      return ok(answer === nobody ? null : answer)
-    },
+    permissions: decidingOf(ports),
+    ...(machines?.computer
+      ? {
+          closed: (call) =>
+            closedTerminal(machines.computer as ThisComputer, call, async (id) => {
+              const found = await ports.machines.machine(id)
+              return found.ok ? (found.value?.name ?? null) : null
+            }),
+        }
+      : {}),
   })
   return services
 }

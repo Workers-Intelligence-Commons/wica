@@ -231,6 +231,8 @@ You get the result of the first run at once. If it fails, the check is not set: 
     true,
   ),
 }
+/** The tools a conversation has over itself. */
+export const AGENT_TOOLS: readonly ToolSpec[] = Object.values(SPECS)
 
 /** The tools a conversation lists: without agent, no thread to read, no timer and no notification. */
 export function agentToolNames(

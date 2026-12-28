@@ -11,7 +11,6 @@ import {
   replay,
   type ToolsPort,
 } from '@workers-intelligence-commons/harness'
-import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
 import { plainMessage } from '@workers-intelligence-commons/wica-client/passage'
 import {
@@ -20,18 +19,18 @@ import {
   journalOf as journalOfName,
 } from '@workers-intelligence-commons/wica-client/protocol'
 import type { SeenMark, SeenStore } from '../seen/port.ts'
-import { calledTool, rootOf, sameConversation } from '@workers-intelligence-commons/wica-client/api'
+import { rootOf, sameConversation } from '@workers-intelligence-commons/wica-client/api'
 import {
-  alwaysAllows,
   asAgent,
   asPerson,
   type Authorization,
   EVERY_GRANT,
   type Grants,
   type Principal,
-  type RuleStore,
-  lists,
 } from '../authz/port.ts'
+import type { Deciding } from '../permissions/port.ts'
+import type { Permission, PermissionStore } from '../permissions/port.ts'
+import { programNamed } from '../services/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { SyncLog } from '../sync/port.ts'
@@ -39,7 +38,7 @@ import {
   type AgentServices,
   type AgentSkills,
   assemble,
-  spares,
+  lastingPermission,
   type UsedModel,
 } from './assemble.ts'
 import { HOUSE_TITLE, openHouse } from './house.ts'
@@ -91,7 +90,7 @@ import {
 import { READ_HISTORY, SEARCH_HISTORY } from './tools.ts'
 import { type KnownTo, sightOver } from './shown.ts'
 import { Known } from '../secrets/port.ts'
-import { type Limits, rulesOfProgram, withinMaker } from './starting.ts'
+import { type Limits, handedOn, withinMaker } from './starting.ts'
 import { budgetPath, createRunner, type LiveText } from './runner.ts'
 import { pendingCall } from '../services/port.ts'
 import { firing, keptSince, plan, postponed } from './timers.ts'
@@ -187,9 +186,9 @@ export type AgentsDeps = {
    * each agent receives (ADR 0020).
    */
   readonly authorization: Authorization
-  readonly wicaRules?: readonly PermissionRule[]
-  /** The rules of the instance and of each organization, in the cascade (ADR 0040). */
-  readonly rules?: Pick<RuleStore, 'rules'>
+  /** Decides which calls go ahead without asking (ADR 0084), from what `answers` keeps. */
+  readonly permissions: Deciding
+  readonly answers: Pick<PermissionStore, 'at' | 'set'>
   readonly embeddings?: () => Embeddings | null
   readonly live?: LiveText
   /**
@@ -359,7 +358,6 @@ function journalAt(
 
 /** Whether two grants give the same identifiers of each kind, in any order. */
 function sameGrants(a: Grants, b: Grants): boolean {
-  if (JSON.stringify(a.temporary ?? []) !== JSON.stringify(b.temporary ?? [])) return false
   return (['connector', 'machine', 'skill', 'model'] as const).every((kind) => {
     const x = a[kind]
     const y = b[kind]
@@ -429,8 +427,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     ...(deps.skills ? { skills: deps.skills } : {}),
     ...(deps.services ? { services: deps.services } : {}),
     ...(deps.checks && deps.services ? { checks: () => checks as Checks } : {}),
-    wicaRules: deps.wicaRules ?? [],
-    ...(deps.rules ? { rules: deps.rules } : {}),
+    permissions: deps.permissions,
     authorization: deps.authorization,
     ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
     ...(deps.waitMs === undefined ? {} : { waitMs: deps.waitMs }),
@@ -571,7 +568,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
           }
     const asIs: Limits = {
       grants: asked,
-      rules: [],
       organizationId: request.organizationId ?? null,
     }
     return {
@@ -661,6 +657,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       {
         readonly limits: Limits | null
         readonly madeBy: string | null
+        /** The answers its maker hands on to it (ADR 0084). */
+        readonly handed: readonly Permission[]
         /** The agent that makes it, whose model it takes (ADR 0065). */
         readonly maker: Conversation | null
       },
@@ -669,16 +667,19 @@ export function createAgents(deps: AgentsDeps): Agents & {
   > {
     if (maker === undefined) {
       const placed = await mayPlace(personId, organizationId ?? null)
-      return placed.ok ? ok({ limits: null, madeBy: null, maker: null }) : placed
+      return placed.ok ? ok({ limits: null, madeBy: null, handed: [], maker: null }) : placed
     }
     if (maker.kind === 'program') {
       const placed = await mayPlace(personId, organizationId ?? null)
       if (!placed.ok) return placed
-      const personal = await store.permissionRules(personId)
-      if (!personal.ok) return personal
-      const rules = rulesOfProgram(personal.value, maker.program)
-      const limits = { grants: maker.grants, rules, organizationId: organizationId ?? null }
-      return ok({ limits, madeBy: null, maker: null })
+      const program = programNamed(maker.program ?? '')
+      const held =
+        program.kind === 'unknown'
+          ? ok([])
+          : await deps.answers.at({ kind: 'program', personId, program })
+      if (!held.ok) return held
+      const limits = { grants: maker.grants, organizationId: organizationId ?? null }
+      return ok({ limits, madeBy: null, handed: handedOn(held.value), maker: null })
     }
     const found = await owned(personId, maker.conversationId)
     if (!found.ok) return found
@@ -686,7 +687,35 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return fail({ _tag: 'OutsidePlace' })
     const placed = await mayPlace(personId, found.value.organizationId)
     if (!placed.ok) return placed
-    return ok({ limits: found.value, madeBy: found.value.id, maker: found.value })
+    const held = await deps.answers.at({ kind: 'agent', agentId: selfOf(found.value) })
+    if (!held.ok) return held
+    return ok({
+      limits: found.value,
+      madeBy: found.value.id,
+      handed: handedOn(held.value),
+      maker: found.value,
+    })
+  }
+
+  /**
+   * Makes a conversation with the answers its maker hands on. They are there before it is, so that
+   * it never acts more freely than its maker.
+   */
+  async function make(
+    conversation: Conversation,
+    handed: readonly Permission[],
+    first?: Wake,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    if (handed.length > 0) {
+      const room = await store.openRoom(conversation.id, conversation.owner)
+      if (!room.ok) return room
+      for (const { on, answer } of handed) {
+        const set = await deps.answers.set({ kind: 'agent', agentId: conversation.id }, on, answer)
+        // What it was about is gone, and so is the answer.
+        if (!set.ok && set.failure._tag === 'StorageUnavailable') return fail(set.failure)
+      }
+    }
+    return store.createConversation(conversation, first)
   }
 
   /** The conversation's current journal, or the failure to read it. */
@@ -1062,7 +1091,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
       earlier: [],
       // A channel runs nothing itself: each agent there uses what it has.
       grants: { connector: [], machine: [], skill: [], model: [] },
-      rules: [],
       toolsChanged: false,
       folder: null,
       favorite: false,
@@ -1295,7 +1323,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       }
       const free = await nameFree(personId, request.name, null)
       if (!free.ok) return free
-      const { limits, madeBy, maker: making } = started.value
+      const { limits, madeBy, handed, maker: making } = started.value
       const { context, folder, ...named } = { ...request, name: request.name.trim() }
       const agent = {
         ...newConversation(personId, named, 'agent', limits, madeBy, making),
@@ -1312,7 +1340,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         context === undefined
           ? undefined
           : birthWake(made.id, context, maker === undefined ? 'owner' : 'known')
-      const created = await store.createConversation(made, birth)
+      const created = await make(made, handed, birth)
       if (asking === null) {
         if (created.ok) await nothingSeen(created.value)
         if (created.ok && birth) background(runner.drain(made.id))
@@ -1341,30 +1369,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const agent = await live(personId, agentId)
       if (!agent.ok) return agent
       if (agent.value.agent === null) return fail({ _tag: 'NotAnAgent', conversationId: agentId })
-      const { temporary: timed, ...wantedLists } = wanted
-      const before = agent.value.grants
-      const listed = {
-        ...before,
+      // What an agent was given is its own: what its maker has changes nothing (ADR 0057).
+      const grants = {
+        ...agent.value.grants,
         ...Object.fromEntries(
-          Object.entries(wantedLists).map(([kind, list]) => [kind, unique(list ?? null)]),
+          Object.entries(wanted).map(([kind, list]) => [kind, unique(list ?? null)]),
         ),
       } as Grants
-      // What ends by itself stays, unless the person just changed that same resource for good.
-      const temporary = (timed ?? before.temporary ?? []).filter(
-        (it) =>
-          new Date(it.until) > deps.now() &&
-          (timed !== undefined || lists(before, it.kind, it.id) === lists(listed, it.kind, it.id)),
-      )
-      // What an agent was given is its own: what its maker has changes nothing (ADR 0057).
-      const grants = { ...listed, temporary } as Grants
       if (sameGrants(grants, agent.value.grants)) return agent
       return regrant(agent.value, grants)
-    },
-    async setRules(personId, agentId, rules) {
-      const agent = await live(personId, agentId)
-      if (!agent.ok) return agent
-      if (agent.value.agent === null) return fail({ _tag: 'NotAnAgent', conversationId: agentId })
-      return store.updateConversation(agentId, { rules })
     },
     async setModel(personId, conversationId, model, reasoning) {
       const found = await live(personId, conversationId)
@@ -1487,9 +1500,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async startConversation(personId, title, organizationId, maker) {
       const started = await limitsFor(personId, organizationId, maker)
       if (!started.ok) return started
-      const { limits, madeBy } = started.value
+      const { limits, madeBy, handed } = started.value
       const asked = { name: title, organizationId: organizationId ?? null }
-      return store.createConversation(newConversation(personId, asked, null, limits, madeBy))
+      return make(newConversation(personId, asked, null, limits, madeBy), handed)
     },
     async openHouse(personId, organizationIds = []) {
       const id = await houseId(personId)
@@ -1612,7 +1625,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (shelf && !shelf.ok) return fail({ _tag: 'StorageUnavailable', cause: shelf.failure })
       const opened = await openGivenAgent(agent, source.value, copied.value)
       if (!opened.ok) return opened
-      const created = await store.createConversation(agent)
+      const created = await make(agent, started.value.handed)
       if (created.ok) return created
       // Another request may have created it first.
       const found = await store.conversation(id)
@@ -1862,27 +1875,23 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const waits = call?.permission === 'pending' && call.result !== 'final' && !call.outcome
       return ok(waits ? { input: call.input, tool: call.tool } : null)
     },
-    async alwaysRule(personId, conversationId, callId) {
+    async lastingPermission(personId, conversationId, callId) {
       const found = await live(personId, conversationId)
       if (!found.ok) return found
       const items = await journalOf(found.value.id)
       if (!items.ok) return items
       const request = pendingCall(items.value, found.value.id, callId)
       if (request === null) return ok(null)
-      const rule = alwaysAllows(calledTool(request.tool, request.input).tool)
-      const asked = { ...request, at: deps.now().toISOString() }
-      const spared = await spares(
-        {
-          store,
-          wicaRules: deps.wicaRules ?? [],
-          ...(deps.rules ? { rules: deps.rules } : {}),
-          ...(deps.services ? { services: deps.services } : {}),
-        },
-        found.value,
-        asked,
-        rule,
+      return ok(
+        await lastingPermission(
+          {
+            permissions: deps.permissions,
+            ...(deps.services ? { services: deps.services } : {}),
+          },
+          found.value,
+          { ...request, at: deps.now().toISOString() },
+        ),
       )
-      return ok(spared ? rule : null)
     },
     async decide(personId, agentId, callId, decision, inWords) {
       const agent = await owned(personId, agentId)
@@ -2262,8 +2271,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const kept = await store.setNotificationSettings(personId, { ...found.value, targets })
       return kept.ok ? ok(waiting.address) : kept
     },
-    permissionRules: (personId) => store.permissionRules(personId),
-    setPermissionRules: (personId, rules) => store.setPermissionRules(personId, rules),
 
     async tick() {
       const fired = await fireTimers()

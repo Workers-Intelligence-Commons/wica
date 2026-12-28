@@ -262,10 +262,12 @@ return { wake: true, prompt: 'The bakery has bread again.' }`
       }),
     })
     expect(signedIn.status).toBe(200)
-    // The answer became a rule for that program alone, which the person finds in Settings.
-    await page.goto(`${wica.interface}/settings/tool-approvals`)
-    await page.getByText('Notes on my desk', { exact: false }).first().waitFor()
-    await picture('9-rule')
+    // The answer is a permission of that program alone, which the person finds in Settings.
+    await page.goto(`${wica.interface}/settings/programs`)
+    await page.getByRole('button', { name: 'What Notes on my desk may do without you' }).click()
+    const sends = page.getByRole('radiogroup', { name: 'Sending a message', exact: true })
+    expect(await sends.getByRole('radio', { name: 'YOLO' }).isChecked()).toBe(true)
+    await picture('9-permission')
   })
 
   test('a request says whose the thing would be, however long what comes before it', async () => {
@@ -349,34 +351,8 @@ return { wake: true, prompt: 'The bakery has bread again.' }`
     await editor.waitFor({ state: 'detached' })
   })
 
-  test('Settings say when each permission that ends by itself does', async () => {
+  test('Settings say when the role of an administrator ends by itself', async () => {
     const until = new Date(Date.now() + 90 * 60_000).toISOString()
-    const { status } = await api(page, 'PUT', '/api/settings/permissions', {
-      rules: [
-        { tool: 'rename_person', answer: 'allow', until },
-        { tool: 'set_theme', answer: 'deny', reason: 'No.', since: until },
-      ],
-    })
-    expect(status).toBe(204)
-    await page.goto(`${wica.interface}/settings/tool-approvals`)
-    await page.getByText('Set aside until', { exact: false }).waitFor()
-    await picture('13-rules-that-end')
-
-    const skill = { name: 'watering', description: 'Waters.', body: 'Water.' }
-    const { id } = (await api(page, 'POST', '/api/skills', skill)).body
-    const grant = `/api/agents/${room}/grants/skill/${id}`
-    expect((await api(page, 'DELETE', grant, { until })).status).toBe(200)
-    await page.goto(`${wica.interface}/settings/wicamarades`)
-    const tag = page.getByRole('button', { name: /^watering/u })
-    await tag.getByText('taken back until', { exact: false }).waitFor()
-    await tag.scrollIntoViewIfNeeded()
-    await picture('14-gifts-that-end')
-    // A press changes it for good: what was taken back for a while is given again, with no date.
-    await tag.click()
-    await tag.getByText('until', { exact: false }).waitFor({ state: 'detached' })
-    expect(await tag.getAttribute('aria-pressed')).toBe('true')
-    expect((await api(page, 'PUT', grant, { until })).status).toBe(200)
-
     const account = '/api/admin/instance/admins/local'
     expect((await api(page, 'PUT', account, { until })).status).toBeLessThan(300)
     await page.goto(`${wica.interface}/settings/wica/accounts`)

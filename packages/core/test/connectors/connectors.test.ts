@@ -8,7 +8,6 @@ import { sql } from 'drizzle-orm'
 import { callTool, reply, type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import type { ModelRequest } from '@workers-intelligence-commons/harness'
 import { upgradeWebSocket } from 'hono/bun'
-import { CONNECTOR_TOOL_META } from '../../src/connectors/tools.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
@@ -18,6 +17,7 @@ import { peopled } from '../storage.ts'
 import { type FakeServerOptions, fakeConnectorServer, MCP_URL } from './fake-server.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 import { closed } from '../auth/fake-sign-in.ts'
+import { yolo } from '../yolo.ts'
 
 const now = () => new Date()
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
@@ -60,9 +60,7 @@ async function setUp(script: Script, serverOptions: FakeServerOptions = { auth: 
     await ports.auth.people.create({ id: personId, name: personId, at })
     const session = await signedIn(ports.auth, personId)
     // Calls to Connector tools pass without asking, so the tests follow the calls themselves.
-    await wica.agents.setPermissionRules(personId, [
-      { name: 'connectors', meta: CONNECTOR_TOOL_META, answer: 'allow' },
-    ])
+    await yolo(ports, personId)
     return async (method: string, path: string, body?: unknown) => {
       const response = await wica.app.request(path, {
         method,

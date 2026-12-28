@@ -16,6 +16,7 @@ import { peopled } from './storage.ts'
 import { toolsFromPromise } from '@workers-intelligence-commons/harness'
 import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
+import { yolo } from './yolo.ts'
 
 const MILLION = 1_000_000
 
@@ -399,7 +400,7 @@ test('a background call on an offline machine reaches it after Wica restarted, a
   }
 
   const before = start()
-  await before.wica.agents.setPermissionRules('ada', [{ tool: 'machines__*', answer: 'allow' }])
+  await yolo(ports, 'ada')
   const created = await before.wica.agents.create('ada', { name: 'Builder' })
   if (!created.ok) throw new Error('no agent')
   await before.wica.agents.send('ada', created.value.id, say('Build it.'))
@@ -491,7 +492,7 @@ test("a machine shared with an organization reaches its members' agents, not its
   await orgs.setMember('acme', { personId: 'bob', role: 'member' })
   await orgs.setMember('acme', { personId: 'carl', role: 'viewer' })
   const run = async (person: string) => {
-    await wica.agents.setPermissionRules(person, [{ tool: 'machines__*', answer: 'allow' }])
+    await yolo(wica.ports, person)
     const agent = await wica.agents.create(person, {
       name: `Hands ${received.length}-${outcomes.size}`,
     })

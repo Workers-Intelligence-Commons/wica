@@ -36,7 +36,8 @@ export type MachinesToolsDeps = MachinesToolDeps & {
   readonly backgroundCalls: BackgroundMachineCalls
 }
 
-const SPECS: readonly ToolSpec[] = MACHINES_MCP_TOOLS.map((tool) => ({
+/** The tools that act on the person's machines, as a conversation holds them. */
+export const MACHINE_TOOLS: readonly ToolSpec[] = MACHINES_MCP_TOOLS.map((tool) => ({
   name: `${MACHINES_SERVER}${SEPARATOR}${tool.name}`,
   description: tool.description,
   inputSchema: tool.inputSchema as Record<string, unknown>,
@@ -49,7 +50,7 @@ const SPECS: readonly ToolSpec[] = MACHINES_MCP_TOOLS.map((tool) => ({
 export function machinesTools(deps: MachinesToolsDeps, context: MachinesMcpContext): ToolsPort {
   const waitMs = deps.backgroundWaitMs ?? DEFAULT_BACKGROUND_WAIT_MS
   return toolsFromPromise({
-    list: () => SPECS,
+    list: () => MACHINE_TOOLS,
     async run(request, signal) {
       const name = request.tool.startsWith(`${MACHINES_SERVER}${SEPARATOR}`)
         ? request.tool.slice(MACHINES_SERVER.length + SEPARATOR.length)

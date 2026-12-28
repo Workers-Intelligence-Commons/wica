@@ -10,7 +10,7 @@ import { StyleSheet, View } from 'react-native'
 import { Choice, Failure, Heading, Ledger, P, Row, submitOnEnter } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { Panel, useChanges } from './frame.tsx'
-import { Unasked } from './ToolApprovals.tsx'
+import { Unasked } from './Permissions.tsx'
 
 type Reach = 'all' | 'agents'
 const REACH: Record<Reach, string> = {

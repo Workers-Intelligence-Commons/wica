@@ -291,7 +291,8 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
     },
     {
       name: 'disconnect_model',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right: manages,
       description: 'Disconnect a provider of models: Wica forgets its key or its sign-in.',
       input: object({ provider: PROVIDER, owner: OWNER_INPUT }, ['provider']),
@@ -382,7 +383,8 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
     },
     {
       name: 'remove_model_server',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right: manages,
       description: 'Remove a model server, with its key.',
       input: object({ server: text('Its id, from list_model_access.'), owner: OWNER_INPUT }, [

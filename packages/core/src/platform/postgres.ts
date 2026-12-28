@@ -14,7 +14,10 @@ import { postgresModelAccessStore } from '../models/adapters/postgres/store.ts'
 import { postgresSkillStore } from '../skills/adapters/postgres/store.ts'
 import { type AuthorizationSettings, wicaAuthorization } from './authorization.ts'
 import { postgresCallStore } from '../services/adapters/postgres/store.ts'
-import { postgresRuleStore } from '../authz/adapters/postgres/store.ts'
+import { rightsOf } from '../authz/port.ts'
+import { bringEarlierPermissions, once, readyStores } from './earlier-permissions.ts'
+import { grantStore } from '../grants/adapters/store.ts'
+import { permissionStore } from '../permissions/adapters/store.ts'
 import { postgresOrgStore } from '../orgs/adapters/postgres/store.ts'
 import { postgresQuotaStore } from '../quotas/adapters/postgres/store.ts'
 import type { PostgresDatabase } from '../storage.ts'
@@ -33,13 +36,23 @@ export function postgresPorts(
   const auth = postgresAuthStores(db)
   const orgs = postgresOrgStore(db, undefined, lostAccess(auth.people))
   const access = accessStore(db)
+  const authorization = wicaAuthorization(orgs, auth.people, access, settings)
+  const earlier = {
+    common: db,
+    own: db,
+    rights: rightsOf(authorization, orgs),
+    now: () => new Date(),
+  }
   return {
     health: postgresHealthStore(db),
     auth,
     orgs,
-    authorization: wicaAuthorization(orgs, auth.people, access, settings),
+    authorization,
     access,
-    rules: postgresRuleStore(db),
+    ...readyStores(
+      { permissions: permissionStore(db), grants: grantStore(db) },
+      once(() => bringEarlierPermissions(earlier)),
+    ),
     calls: postgresCallStore(db),
     quotas: postgresQuotaStore(db),
     consent: postgresConsentStore(db),

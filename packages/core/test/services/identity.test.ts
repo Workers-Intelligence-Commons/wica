@@ -5,6 +5,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
 import { asPerson } from '../../src/authz/port.ts'
+import { yolo } from '../yolo.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 
 const ada = asPerson('ada')
@@ -44,7 +45,7 @@ test('a model that numbers its calls the same way after a rewrite makes new call
           })
         : reply('Done.'),
   })
-  await does('set_rules', { rules: [{ tool: 'create_agent', answer: 'allow' }] })
+  await yolo(t.ports, 'ada', 'create_agent')
   await does('send_to_conversation', { conversation: t.agent, text: 'GO' })
   await t.settle()
   expect(await names()).toEqual(['One'])
@@ -93,7 +94,7 @@ test('what waited in the part a rewrite removed no longer waits, and the rest go
 
 test('a call whose process stopped in the middle never acts a second time', async () => {
   t = await whole()
-  await does('set_rules', { rules: [{ tool: 'create_agent', answer: 'allow' }] })
+  await yolo(t.ports, 'ada', 'create_agent')
   const caller = await t.caller(t.agent, 'cut')
   const input = { name: 'Cut short' }
   const at = t.now()

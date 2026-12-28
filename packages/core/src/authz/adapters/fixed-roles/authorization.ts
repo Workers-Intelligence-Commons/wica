@@ -308,8 +308,6 @@ export type FixedRolesOptions = {
   readonly guest: (
     personId: string,
   ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
-  /** The clock that ends what an agent was given until a moment; the system's when absent. */
-  readonly now?: () => Date
   /** Messages a guest may send a day now; `GUEST_DAILY_MESSAGES` when absent. */
   readonly guestDailyMessages?: () => number
 }
@@ -318,7 +316,6 @@ const unavailable = (cause: unknown) =>
   fail<AuthorizationFailure>({ _tag: 'RightsUnavailable', cause })
 
 export function fixedRolesAuthorization(options: FixedRolesOptions): Authorization {
-  const now = options.now ?? (() => new Date())
   const isGuest = async (personId: string): Promise<Result<boolean, AuthorizationFailure>> => {
     const found = await options.guest(personId)
     return found.ok ? found : unavailable(found.failure.cause)
@@ -386,18 +383,11 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
       // An agent uses only the resources its person gave it.
       if (principal.kind === 'agent') {
         const kind = grantOf(action, resource)
-        if (
-          kind !== null &&
-          !grantsGive(principal.grants, kind, (resource as { id: string }).id, now())
-        )
+        if (kind !== null && !grantsGive(principal.grants, kind, (resource as { id: string }).id))
           return ok(false)
         // What is asked on the person is about their machines as a whole.
         const onMachines = action === 'machine.use' || action === 'machine.manage'
-        if (
-          onMachines &&
-          resource.kind === 'person' &&
-          !givesAny(principal.grants, 'machine', now())
-        )
+        if (onMachines && resource.kind === 'person' && !givesAny(principal.grants, 'machine'))
           return ok(false)
       }
       const { personId } = principal

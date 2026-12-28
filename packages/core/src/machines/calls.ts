@@ -49,10 +49,8 @@ const paired = (m: Machine): MachineTarget => ({
   visibility: m.visibility,
 })
 
-export function machineCalls(deps: {
+export type MachineNamesOptions = {
   readonly store: MachineStore
-  readonly links: MachineLinks
-  readonly now: () => Date
   /**
    * The organizations of a person, whose shared machines they reach; absent, a person reaches
    * their own machines and those shared with the instance.
@@ -60,40 +58,11 @@ export function machineCalls(deps: {
   readonly organizationsOf?: (
     personId: string,
   ) => Promise<Result<readonly string[], { readonly _tag: string; readonly cause: unknown }>>
-}): MachineCalls {
-  const { store, links, now } = deps
-  /**
-   * Runs `beforeSend` once the machine is online, then sends the call without waiting, so that
-   * nothing reaches the machine before `beforeSend` succeeded. The links wait for a machine only
-   * as part of a call, so a call that must wait asks whether the machine is online until its
-   * deadline. A machine that went offline in between received nothing, so the call waits again.
-   */
-  const sendAfter = async (
-    beforeSend: () => Promise<SendDecision>,
-    id: string,
-    call: MachineCall,
-  ): Promise<
-    Result<
-      ToolResult,
-      LinkFailure | { readonly _tag: 'NotRecorded' } | { readonly _tag: 'Refused' }
-    >
-  > => {
-    const deadline = call.mode.kind === 'awaited' ? null : call.mode.deadline
-    for (;;) {
-      const online = await links.online(id)
-      if (!online.ok) return online
-      if (online.value) {
-        const decision = await beforeSend()
-        if (decision === 'refused') return fail({ _tag: 'Refused' })
-        if (decision === 'unrecorded') return fail({ _tag: 'NotRecorded' })
-        const sent = await links.call(id, linkCall(call, null))
-        if (sent.ok || sent.failure._tag !== 'MachineOffline' || deadline === null) return sent
-      } else if (deadline === null) return fail({ _tag: 'MachineOffline' })
-      const left = deadline.getTime() - now().getTime()
-      if (left <= 0 || call.signal?.aborted) return fail({ _tag: 'DeadlineExceeded' })
-      await pause(Math.min(ONLINE_POLL_MS, left), call.signal)
-    }
-  }
+}
+
+/** The machines a person reaches, and the one a name of theirs means. */
+export function machineNames(deps: MachineNamesOptions): Pick<MachineCalls, 'find' | 'reachable'> {
+  const { store } = deps
   const reachable: MachineCalls['reachable'] = async (owner) => {
     const organizations = deps.organizationsOf ? await deps.organizationsOf(owner) : ok([])
     if (!organizations.ok)
@@ -133,6 +102,49 @@ export function machineCalls(deps: {
     return named.length === 1 && named[0]
       ? ok(paired(named[0]))
       : fail({ _tag: 'UnknownMachine', machine })
+  }
+  return { find, reachable }
+}
+
+export function machineCalls(
+  deps: MachineNamesOptions & {
+    readonly links: MachineLinks
+    readonly now: () => Date
+  },
+): MachineCalls {
+  const { store, links, now } = deps
+  const { find, reachable } = machineNames(deps)
+  /**
+   * Runs `beforeSend` once the machine is online, then sends the call without waiting, so that
+   * nothing reaches the machine before `beforeSend` succeeded. The links wait for a machine only
+   * as part of a call, so a call that must wait asks whether the machine is online until its
+   * deadline. A machine that went offline in between received nothing, so the call waits again.
+   */
+  const sendAfter = async (
+    beforeSend: () => Promise<SendDecision>,
+    id: string,
+    call: MachineCall,
+  ): Promise<
+    Result<
+      ToolResult,
+      LinkFailure | { readonly _tag: 'NotRecorded' } | { readonly _tag: 'Refused' }
+    >
+  > => {
+    const deadline = call.mode.kind === 'awaited' ? null : call.mode.deadline
+    for (;;) {
+      const online = await links.online(id)
+      if (!online.ok) return online
+      if (online.value) {
+        const decision = await beforeSend()
+        if (decision === 'refused') return fail({ _tag: 'Refused' })
+        if (decision === 'unrecorded') return fail({ _tag: 'NotRecorded' })
+        const sent = await links.call(id, linkCall(call, null))
+        if (sent.ok || sent.failure._tag !== 'MachineOffline' || deadline === null) return sent
+      } else if (deadline === null) return fail({ _tag: 'MachineOffline' })
+      const left = deadline.getTime() - now().getTime()
+      if (left <= 0 || call.signal?.aborted) return fail({ _tag: 'DeadlineExceeded' })
+      await pause(Math.min(ONLINE_POLL_MS, left), call.signal)
+    }
   }
   return {
     find,

@@ -12,6 +12,8 @@ import {
   type AgentResourcesView,
   type ConversationEntry,
   type GrantableView,
+  type LastingView,
+  type ListedAgentView,
   SEEN_ALONE_MAX,
   SEEN_MARKS_MAX,
   type SeenMark,
@@ -29,12 +31,11 @@ import {
   GRANTED_KINDS,
   type Grants,
   grantsGive,
-  overlaid,
-  type TemporaryGrant,
   rightsOf,
 } from '../authz/port.ts'
 import type { ModelAccess } from '../models/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
+import { placeOf } from '../permissions/port.ts'
 import type { Result } from '../result.ts'
 import {
   type Agreement,
@@ -56,8 +57,6 @@ import {
   type Service,
   type ServiceCall,
   text,
-  UNTIL_INPUT,
-  untilOf,
   Waiting,
   WithSecret,
 } from '../services/port.ts'
@@ -124,6 +123,13 @@ export type AgentServicesOptions = {
   readonly log: Pick<SyncLog, 'snapshot'>
   /** What Wica hides in the calls of a conversation, which a waiting call is read without. */
   readonly sight: (conversation: Conversation) => Promise<Result<Sight, { readonly _tag: string }>>
+  /** Whether the person was told what YOLO means, which Wica says once (ADR 0084). */
+  readonly warned: (personId: string) => Promise<Result<boolean, { readonly _tag: string }>>
+  /** Those of these agents of the person that go ahead without asking. */
+  readonly yolo: (
+    personId: string,
+    agents: readonly Conversation[],
+  ) => Promise<Result<ReadonlySet<string>, { readonly _tag: string }>>
   /** What a person may give their agents, of each kind. */
   readonly grantable: (
     personId: string,
@@ -285,7 +291,7 @@ const nameOf = (items: readonly GrantableView[], id: string) =>
   quotedAmong(items.find((item) => item.id === id) ?? { id, name: id }, items)
 
 export function agentServices(options: AgentServicesOptions): readonly Service[] {
-  const { agents, authorization, log, now } = options
+  const { agents, authorization, log } = options
   const webhookPath = options.webhookPath ?? ((token) => `/agents/hooks/${token}`)
   const { denyOwn, may } = rightsOf(authorization, options.orgs)
 
@@ -634,14 +640,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     if (person === agent.owner) return null
     const items = await givable(agent, person)
     if (items instanceof Refusal) return items
-    const at = now()
     const wider = GRANTED_KINDS.some((kind) => {
       const ids = wanted[kind]
       if (ids === undefined) return false
       if (ids === null) return agent.grants[kind] !== null
       return ids.some(
         (id) =>
-          !grantsGive(agent.grants, kind, id, at) &&
+          !grantsGive(agent.grants, kind, id) &&
           !items[KINDS[kind].field].some((item) => item.id === id),
       )
     })
@@ -679,11 +684,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     const made = await make(asked, maker)
     if (!made.ok) return agentRefusal(made.failure)
     const agent = made.value
-    const at = now()
     const withheld = Object.fromEntries(
       GRANTED_KINDS.flatMap((kind) => {
         const { field } = KINDS[kind]
-        const missing = (asked[field] ?? []).filter((id) => !grantsGive(agent.grants, kind, id, at))
+        const missing = (asked[field] ?? []).filter((id) => !grantsGive(agent.grants, kind, id))
         return missing.length > 0 ? [[field, missing]] : []
       }),
     )
@@ -695,18 +699,16 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     }
   }
 
-  /** The agent, the resource and the end a change of one grant names, or the refusal. */
+  /** The agent and the resource a change of one grant names, or the refusal. */
   const oneGrant = async ({ principal, person }: ServiceCall, input: Input) => {
     const agent = await reachAgent(principal, input.agent, 'agent.manage')
     if (agent instanceof Refusal) return agent
     const { kind } = input
     const id = idOf(input.resource)
     if (!isKind(kind) || id === '') return invalid()
-    const until = untilOf(input, now())
-    if (until instanceof Refusal) return until
     const givables = await givable(agent, person)
     if (givables instanceof Refusal) return givables
-    const held = grantsGive(agent.grants, kind, id, now())
+    const held = grantsGive(agent.grants, kind, id)
     if (!held && !givables[KINDS[kind].field].some((item) => item.id === id))
       return invalid(NOT_THEIRS)
     // A list that names everything is made from all its owner may use, whoever changes it.
@@ -714,22 +716,16 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     if (all instanceof Refusal) return all
     const items = all[KINDS[kind].field]
     const said = `${KINDS[kind].one} ${nameOf(items, id)}`
-    return { agent, kind, id, until, items, held, said }
+    return { agent, kind, id, items, held, said }
   }
   type OneGrant = Exclude<Awaited<ReturnType<typeof oneGrant>>, Refusal>
 
-  /** The grants of the agent once the one thing is given, or taken away, until a moment or not. */
-  const regranted = ({ agent, kind, id, until, items }: OneGrant, give: boolean) => {
-    const { grants } = agent
-    const others = (grants.temporary ?? []).filter((it) => it.kind !== kind || it.id !== id)
-    if (until !== null) {
-      const temporary: TemporaryGrant = { kind, id, given: give, until: until.toISOString() }
-      return { temporary: overlaid(grants.temporary ?? [], temporary) }
-    }
-    // Everything the person may use becomes a list once one of them is taken away for good.
-    const ids = grants[kind] ?? (give ? null : items.map((item) => item.id))
+  /** The grants of the agent once the one thing is given, or taken away. */
+  const regranted = ({ agent, kind, id, items }: OneGrant, give: boolean) => {
+    // Everything the person may use becomes a list once one of them is taken away.
+    const ids = agent.grants[kind] ?? (give ? null : items.map((item) => item.id))
     const kept = ids?.filter((it) => it !== id) ?? null
-    return { temporary: others, [kind]: give && kept ? [...kept, id] : kept }
+    return { [kind]: give && kept ? [...kept, id] : kept }
   }
 
   const GRANT_INPUT = object(
@@ -737,7 +733,6 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       agent: AGENT,
       kind: oneOf(GRANTED_KINDS, 'What it is; a connector is an outside service such as Notion.'),
       resource: text('Its id, from list_what_to_give.'),
-      until: UNTIL_INPUT,
     },
     ['kind', 'resource'],
   )
@@ -750,8 +745,18 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       description:
         'List the agents of the person, with what each one uses and whether it is stopped.',
       input: NOTHING,
-      run: ({ person }) =>
-        given(agents.list(person), (found) => ({ agents: found.map(agentView) })),
+      async run({ person }) {
+        const found = await agents.list(person)
+        if (!found.ok) return agentRefusal(found.failure)
+        const yolo = await options.yolo(person, found.value)
+        if (!yolo.ok) return unavailable()
+        return {
+          agents: found.value.map((agent): ListedAgentView => ({
+            ...agentView(agent),
+            yolo: yolo.value.has(agent.id),
+          })),
+        }
+      },
     },
     {
       name: 'read_agent',
@@ -929,8 +934,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       name: 'give_to_agent',
       kind: 'permission',
       right: onAgent('agent.manage'),
-      description:
-        'Let an agent use one more service, machine, skill or access to models, for good or until a moment.',
+      description: 'Let an agent use one more service, machine, skill or access to models.',
       input: GRANT_INPUT,
       async says(call, input) {
         const one = await oneGrant(call, input)
@@ -950,8 +954,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       name: 'take_from_agent',
       kind: 'permission',
       right: onAgent('agent.manage'),
-      description:
-        'Stop an agent from using one service, machine, skill or access to models, for good or until a moment.',
+      description: 'Stop an agent from using one service, machine, skill or access to models.',
       input: GRANT_INPUT,
       async says(call, input) {
         const one = await oneGrant(call, input)
@@ -1175,7 +1178,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     },
     {
       name: 'rewrite_conversation',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right: on('conversation.talk'),
       description:
         'Change an earlier message, or have a reply made again: everything after it is dropped and the conversation goes on from there.',
@@ -1599,19 +1603,27 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     },
 
     {
-      name: 'read_always_rule',
+      name: 'read_lasting_permission',
       kind: 'read',
       right: on('conversation.approve'),
       description:
-        'Read the rule that would let calls like one waiting for the permission of the person go on without asking, which they may add as they allow it; nothing when no rule of theirs would, such as when a rule of this Wica or of an organization asks.',
+        'Read what the person would set to yolo so that calls like one waiting for their permission go on without asking, which they may do as they allow it; nothing when no answer of theirs would, such as when this Wica or an organization asks.',
       input: object({ conversation: CONVERSATION, callId: text('The call that waits.') }, [
         'conversation',
         'callId',
       ]),
-      run: withConversation('conversation.approve', async (it, _call, input) => {
+      run: withConversation('conversation.approve', async (it, call, input) => {
         if (typeof input.callId !== 'string') return invalid()
-        const found = await agents.alwaysRule(it.owner, it.id, input.callId)
-        return found.ok ? { rule: found.value } : agentRefusal(found.failure)
+        const warned = await options.warned(call.person)
+        if (!warned.ok) return unavailable()
+        // Whoever manages it for its owner sets none of their answers.
+        if (it.owner !== call.person) return { on: null, warned: warned.value }
+        const found = await agents.lastingPermission(it.owner, it.id, input.callId)
+        if (!found.ok) return agentRefusal(found.failure)
+        return {
+          on: found.value === null ? null : placeOf(found.value),
+          warned: warned.value,
+        } satisfies LastingView
       }),
     },
 
@@ -1660,7 +1672,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     },
     {
       name: 'erase_conversation',
-      kind: 'always',
+      kind: 'erases',
       right: on('conversation.erase'),
       description: 'Erase for good an agent or a conversation of the trash.',
       input: object({ conversation: CONVERSATION }, ['conversation']),
@@ -1781,12 +1793,18 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     },
     {
       name: 'renew_agent_webhook',
-      kind: 'change',
+      kind: 'permission',
       right: onAgent('agent.manage'),
       makesSecret: true,
       description:
         'Give an agent a new address that wakes it, for an outside program to call; the old one stops working. The address is shown once, to the person alone.',
       input: object({ agent: AGENT }),
+      async says({ principal }, input) {
+        const agent = await reachAgent(principal, input.agent, 'agent.manage')
+        return agent instanceof Refusal
+          ? agent
+          : `Give ${quoted(agent.title)} a new address: whoever has it wakes this Wicamarade, and the old address stops working.`
+      },
       run: withAgent('agent.manage', async (agent, { address }) => {
         const renewed = await agents.newWebhook(agent.owner, agent.id)
         if (!renewed.ok) return agentRefusal(renewed.failure)
@@ -1946,7 +1964,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     },
     {
       name: 'remove_notification_device',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       right: 'settings.manage',
       description:
         "Remove one of the person's browsers from their notifications, by its endpoint in read_notification_settings; only that browser can add itself back.",

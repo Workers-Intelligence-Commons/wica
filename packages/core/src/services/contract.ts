@@ -12,15 +12,10 @@ import type {
   ToolRun,
   Trust,
 } from '@workers-intelligence-commons/harness'
-import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
-import type {
-  ProposalView,
-  SecretField,
-  ToolRule,
-  Wait,
-} from '@workers-intelligence-commons/wica-client/api'
+import type { ProposalView, SecretField, Wait } from '@workers-intelligence-commons/wica-client/api'
 import type { Principal } from '../auth/port.ts'
 import type { Action } from '../authz/port.ts'
+import type { PermissionTarget } from '../permissions/port.ts'
 import type { Refusal } from '../refusal.ts'
 import type { Result } from '../result.ts'
 
@@ -28,18 +23,17 @@ export { Refusal } from '../refusal.ts'
 export type { ProposalView, SecretField, Wait } from '@workers-intelligence-commons/wica-client/api'
 
 /**
- * Who decides that a call of an agent goes through, before any rule a person or an administrator
- * set:
+ * Who decides that a call of an agent goes through, where no permission answers it (ADR 0084):
  * - `read`: it only reads, so it passes;
  * - `own`: it acts on the agent's own conversation, notes or timers, or on an agent it made, or it
  *   notifies or asks the person, so it passes;
- * - `change`: the person decides until a rule answers;
- * - `always`: the person decides each time, whatever the rules allow;
+ * - `change`: the person decides;
+ * - `erases`: it erases for ever, so the person decides each time, whatever the answers say;
  * - `permission`: it changes a permission, which an agent only proposes;
  * - `answer`: the person does it themself, in Wica's interface, and no agent at all: it answers what
  *   waits for them, or it is a step of signing in.
  */
-export type ServiceKind = 'read' | 'own' | 'change' | 'always' | 'permission' | 'answer'
+export type ServiceKind = 'read' | 'own' | 'change' | 'erases' | 'permission' | 'answer'
 
 /**
  * A service that cannot finish before the person acts. Called again, it goes on from `state`.
@@ -141,13 +135,14 @@ export type Service = {
    */
   readonly own?: (call: ServiceCall, input: Readonly<Record<string, unknown>>) => Promise<boolean>
   /**
-   * Whether this call erases something nothing brings back, so that it needs the person as one of
-   * kind `always` does.
+   * It touches more than the agent that asks, such as a Connector or a machine of its person: when
+   * it asks, only that person agrees to it, with a button of Wica's interface. A function says so of
+   * one input, which the person may otherwise also agree to from their editor or in words.
    */
-  readonly erases?: (input: Readonly<Record<string, unknown>>) => boolean
+  readonly personal?: true | ((input: Readonly<Record<string, unknown>>) => boolean)
   /**
-   * Whether this call of an agent waits for the person whatever the rules allow, as one of kind
-   * `always` does, while their sentence may still answer it (ADR 0074).
+   * Whether this call of an agent waits for the person whatever the answers say, as one of kind
+   * `erases` does, while their sentence may still answer it (ADR 0074).
    */
   readonly asks?: (call: ServiceCall) => Promise<boolean>
   /**
@@ -160,7 +155,7 @@ export type Service = {
     /** Whether the service takes the input once changed, so that a wrong change is refused at once. */
     readonly takes: (input: Readonly<Record<string, unknown>>) => boolean
   }
-  /** What the rules on tool calls read of it, besides its name; absent, what its kind says. */
+  /** What the permissions read of it, besides its name; absent, what its kind says. */
   readonly ruled?: Pick<PermissionRequest, 'annotations' | 'meta'>
   /** The JSON schema of what it takes. */
   readonly input: Readonly<Record<string, unknown>>
@@ -181,8 +176,9 @@ export type Service = {
         input: Readonly<Record<string, unknown>>,
       ) => Promise<readonly SecretField[]>)
   /**
-   * It makes a secret, which the person alone reads. An agent's call then always waits for the
-   * person, and acts as they agree, so that their own screen receives the secret.
+   * It makes a secret, which the person alone reads: a key that lets someone or something in. It is
+   * therefore a change of permission, which acts as the person accepts it, so that their own screen
+   * receives the secret.
    */
   readonly makesSecret?: true
   /**
@@ -346,15 +342,13 @@ export interface CallStore {
  */
 export type Caller = CallKey & {
   readonly principal: Principal
-  /** What the rules of the person, their organization and the instance are asked with. */
+  /** What the permissions are asked with. */
   readonly asked: {
     /** The conversation that calls; the caller's key for a program. */
     readonly conversationId: string
     /** The organization the conversation spends for. */
     readonly organizationId: string | null
-    /** The agent's own rules. */
-    readonly rules: readonly PermissionRule[]
-    /** Trust of what triggered the turn, read only when a rule may need it. */
+    /** Trust of what triggered the turn, read only when a service needs it. */
     readonly trust: () => Promise<Trust>
   }
 }
@@ -416,15 +410,14 @@ export interface Services {
    */
   answerableInWords(key: CallKey, changes?: Readonly<Record<string, unknown>>): Promise<boolean>
   /**
-   * Whether `rule`, first among the person's rules, would let a call like this one pass without
-   * asking anyone, through every rule above and below the person's. Keeps nothing.
+   * The YOLO of the person that would let the next call like this one pass without asking anyone;
+   * `null` when none of theirs would. Keeps nothing.
    */
-  spares(
+  lasting(
     caller: Caller,
     service: string | Service,
     input: unknown,
-    rule: ToolRule,
-  ): Promise<boolean>
+  ): Promise<PermissionTarget | null>
   /**
    * Calls a service for an agent or a program. The same call sent again acts once and gets the
    * first result, and one that waited goes on.

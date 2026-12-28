@@ -122,7 +122,7 @@ for (const [composition, compose] of Object.entries(composed))
       ],
       manage: [
         () => ['PATCH', `/api/agents/${t.agent}`, { name: 'Renamed' }],
-        () => ['PUT', `/api/agents/${t.agent}/permissions`, { rules: [] }],
+        () => ['PUT', `/api/agents/${t.agent}/permissions`, { answer: 'no' }],
         () => ['POST', `/api/agents/${t.agent}/timers`, { note: 'Look', everyMinutes: 60 }],
         () => ['PUT', `/api/agents/${t.agent}/budget`, { cap: null }],
         () => ['GET', access()],

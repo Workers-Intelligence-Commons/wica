@@ -44,7 +44,6 @@ import {
   keptRow,
   toKept,
   toQueuedWake,
-  toRules,
   toSettings,
   timerChange,
   timersErased,
@@ -86,12 +85,6 @@ const rowColumns = {
   branch: conversations.branch,
   branches: conversations.branches,
   earlier: conversations.earlier,
-  connectors: conversations.connectors,
-  machines: conversations.machines,
-  skills: conversations.skills,
-  models: conversations.models,
-  temporaryGrants: conversations.temporaryGrants,
-  rules: conversations.rules,
   toolsChanged: conversations.toolsChanged,
   folder: conversations.folder,
   favorite: conversations.favorite,
@@ -1109,26 +1102,6 @@ export function sqliteAgentStore(
           .returning({ id: agentHeldNotifications.id })
           .all()
         return ok(rows.length > 0)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-
-    async permissionRules(personId) {
-      try {
-        return ok(toRules(settingsRow(personId)?.rules))
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async setPermissionRules(personId, rules) {
-      try {
-        const text = JSON.stringify(rules)
-        db.insert(agentPersonSettings)
-          .values({ personId, notifications: null, rules: text })
-          .onConflictDoUpdate({ target: agentPersonSettings.personId, set: { rules: text } })
-          .run()
-        return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
       }

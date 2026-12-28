@@ -1,12 +1,13 @@
 // Calls the services (ADR 0056). The person's interface reaches a service directly. A call of an
-// agent or a program is decided here: by the kind of the service, then by the rules on tool calls,
-// then by the person, whose answer is kept here and holds for that one call and what it would do.
+// agent or a program is decided here: by the kind of the service, then by the permissions, then
+// by the person, whose answer is kept here and holds for that one call and what it would do.
 
 import type { PermissionAnswer, ToolRun } from '@workers-intelligence-commons/harness'
-import type { ToolRule } from '@workers-intelligence-commons/wica-client/api'
 import { isEditor, isInterface, type Principal } from '../auth/port.ts'
-import { alwaysAllows, asPerson, type Rights } from '../authz/port.ts'
+import { asPerson, type Rights } from '../authz/port.ts'
 import type { Placement } from '../orgs/port.ts'
+import { askerOf, type Deciding, harnessAnswer } from '../permissions/port.ts'
+import type { Permission, PermissionTarget } from '../permissions/port.ts'
 import type { Result } from '../result.ts'
 import { Known } from '../secrets/port.ts'
 import {
@@ -32,22 +33,19 @@ import {
   WithSecret,
 } from './contract.ts'
 import { canonical, untilOf } from './schema.ts'
-import { type RuledCall, SERVICE_META } from './tools.ts'
+import { SERVICE_META } from './tools.ts'
 
 export type ServicesDeps = {
   readonly services: readonly Service[]
   readonly calls: CallStore
   readonly rights: Pick<Rights, 'denyOwn'>
-  /**
-   * The strictest answer of the rules set for this caller, from the instance's to the agent's own;
-   * `null` when none answers.
-   */
-  readonly rules: (
-    caller: Caller,
-    request: RuledCall,
-    /** Rules to read first among the person's, as if they had added them. */
-    also?: readonly ToolRule[],
-  ) => Promise<Result<PermissionAnswer | null, { readonly _tag: string }>>
+  /** The answers people set (ADR 0084). */
+  readonly permissions: Deciding
+  /** Why the call could not run whatever was answered, so that nobody is asked; `null` for none. */
+  readonly closed?: (call: {
+    readonly tool: string
+    readonly input: unknown
+  }) => Promise<string | null>
   /**
    * The caller a kept call came from, with its rights of now, to run it as the person answers;
    * `null` when it is gone.
@@ -122,13 +120,14 @@ const callOf = (
   ...(way ? { from: { conversationId: asked.conversationId, callId, way } } : {}),
 })
 
-/** Whether this call always needs the person, whatever the rules allow. */
-const alwaysAsks = (service: Service, input: Input): boolean =>
-  service.kind === 'always' || service.erases?.(input) === true
-
-/** Whether a rule that allows the service would spare the person a call like this one. */
-const lastingAllows = (service: Service, input: Input): boolean =>
-  !alwaysAsks(service, input) && service.makesSecret !== true
+/**
+ * Whether the person alone answers a call, with a button: no sentence, editor or manager does.
+ * Without an input, whether some call of the service is so.
+ */
+const byThemself = ({ kind, personal, makesSecret }: Service, input?: Input): boolean =>
+  kind === 'erases' ||
+  makesSecret === true ||
+  (typeof personal === 'function' && input !== undefined ? personal(input) : personal !== undefined)
 
 /**
  * Whether a call concerns other people than `person`, or administers: what its service declares, the
@@ -227,7 +226,8 @@ export function createServices({
   services,
   calls,
   rights,
-  rules,
+  permissions,
+  closed,
   callerOf,
   approves,
   placementOf,
@@ -247,51 +247,37 @@ export function createServices({
   const perform = async (service: Service, call: ServiceCall, input: Input): Promise<unknown> =>
     (await unfit(service, call, input)) ?? service.run(call, input)
 
-  /** What the rules and the kind of the service say of a call, before the person is asked. */
+  /** What the permissions and the kind of the service say of a call, before the person is asked. */
   async function ruled(
     caller: Caller,
     service: Service,
     input: Input,
     way?: CallWay,
-    also: readonly ToolRule[] = [],
+    also: readonly Permission[] = [],
   ): Promise<PermissionAnswer | Refusal> {
     const refusedAlways = never(service.kind)
     if (refusedAlways !== null) return { answer: 'deny', reason: refusedAlways, decidedBy: 'wica' }
-    const refusal = await unfit(service, callOf(caller, way), input)
+    const call = callOf(caller, way)
+    const refusal = await unfit(service, call, input)
     if (refusal) return refusal
-    const reads = service.kind === 'read'
-    const answer = await rules(
-      caller,
-      {
-        conversationId: caller.asked.conversationId,
-        callId: caller.callId,
-        tool: service.name,
-        input,
-        mode: way?.mode ?? 'awaited',
-        annotations: { readOnlyHint: reads, destructiveHint: alwaysAsks(service, input) },
-        meta: SERVICE_META,
-        ...service.ruled,
-        at: now().toISOString(),
-      },
+    const shut = (await closed?.({ tool: service.name, input })) ?? null
+    if (shut !== null) return { answer: 'deny', reason: shut, decidedBy: 'wica' }
+    const goesAhead =
+      service.kind === 'read' ||
+      service.kind === 'own' ||
+      (service.kind === 'change' && (await service.own?.(call, input)) === true)
+    const decided = await permissions.decide(
+      askerOf(caller.principal, caller.asked.organizationId),
+      { tool: service.name, input, meta: { ...SERVICE_META, ...service.ruled?.meta } },
+      goesAhead ? 'yolo' : 'ask',
       also,
     )
-    if (!answer.ok) return unavailable()
-    if (answer.value?.answer === 'deny') return answer.value
-    if (
-      alwaysAsks(service, input) ||
-      service.makesSecret ||
-      (await service.asks?.(callOf(caller, way)))
-    )
-      return { answer: 'pending', decidedBy: 'wica' }
-    return (
-      answer.value ?? {
-        answer:
-          reads || service.kind === 'own' || (await service.own?.(callOf(caller, way), input))
-            ? 'allow'
-            : 'pending',
-        decidedBy: 'wica',
-      }
-    )
+    if (!decided.ok) return unavailable()
+    const answer = harnessAnswer(decided.value)
+    // What erases for ever asks whatever was answered, and so does the making of a new agent.
+    return answer.answer === 'allow' && (service.kind === 'erases' || (await service.asks?.(call)))
+      ? { answer: 'pending', decidedBy: 'wica' }
+      : answer
   }
 
   /** The service, the input an agent may send it and the secrets it asks for, or the refusal. */
@@ -319,20 +305,26 @@ export function createServices({
     return { service, given, fields }
   }
 
-  /** Whether `rule`, first among the person's, would let the call pass with no one asked. */
-  async function sparedBy(
+  /** The YOLO of the person that would spare them the next call like this one, if one would. */
+  async function lastingOf(
     caller: Caller,
     service: Service,
     given: Input,
-    rule: ToolRule,
-  ): Promise<boolean> {
-    const answer = await ruled(caller, service, given, undefined, [rule])
-    return !(answer instanceof Refusal) && answer.answer === 'allow'
+  ): Promise<PermissionTarget | null> {
+    const { personId } = caller.principal
+    // A program has its own answers, which its key or its settings show.
+    if (caller.principal.kind !== 'agent') return null
+    const on = await permissions.targetOf(personId, {
+      tool: service.name,
+      input: given,
+      meta: { ...SERVICE_META, ...service.ruled?.meta },
+    })
+    if (!on.ok) return null
+    const answer = await ruled(caller, service, given, undefined, [
+      { level: { kind: 'person', personId }, on: on.value, answer: 'yolo' },
+    ])
+    return !(answer instanceof Refusal) && answer.answer === 'allow' ? on.value : null
   }
-
-  /** Whether the rule “Always allow” writes would spare the person the next call like this one. */
-  const lastingFor = (caller: Caller, service: Service, given: Input) =>
-    lastingAllows(service, given) && sparedBy(caller, service, given, alwaysAllows(service.name))
 
   /** A new call of `caller`, as it is kept. */
   function opened(
@@ -342,7 +334,7 @@ export function createServices({
     fields: readonly SecretField[],
     status: 'waiting' | 'allowed',
     joint: JointChange | null = null,
-    /** Whether the rule “Always allow” writes would spare the person the next call like it. */
+    /** Whether a YOLO of the person would spare them the next call like it. */
     lasting = false,
   ): CallRecord {
     const at = now()
@@ -536,7 +528,7 @@ export function createServices({
     const input = isRecord(record.input) ? record.input : {}
     const service = all.get(record.service)
     const oneCall = wait === null || wait.for === 'agreement'
-    if (!oneCall || !service || service.makesSecret || alwaysAsks(service, input))
+    if (!oneCall || !service || byThemself(service, input))
       return new Refusal('Forbidden', 'Answer this one in Wica.')
     const others = await concernsOthers(service, person, input, placementOf)
     if (others === null) return unavailable()
@@ -547,7 +539,7 @@ export function createServices({
    * Why someone who manages an agent cannot answer this for its owner (ADR 0082): they agree to one
    * call, and what gives a permission, takes a secret or always asks is the owner's alone.
    */
-  function onlyOwners({ wait, service: name, input }: CallRecord): Refusal | null {
+  function onlyOwners({ wait, service: name }: CallRecord): Refusal | null {
     const service = all.get(name)
     const one =
       wait?.for === 'agreement' &&
@@ -555,7 +547,7 @@ export function createServices({
       service !== undefined &&
       service.administers !== true &&
       service.agrees === undefined &&
-      lastingAllows(service, isRecord(input) ? input : {})
+      !byThemself(service)
     return one ? null : new Refusal('Forbidden', 'Only its owner answers this one.')
   }
 
@@ -686,10 +678,10 @@ export function createServices({
       }
     },
 
-    async spares(caller, name, input, rule) {
+    async lasting(caller, name, input) {
       const found = await read(caller, name, input)
-      if (found instanceof Refusal || found.fields.length > 0) return false
-      return sparedBy(caller, found.service, found.given, rule)
+      if (found instanceof Refusal || found.fields.length > 0) return null
+      return lastingOf(caller, found.service, found.given)
     },
 
     async answerableInWords(key, changes) {
@@ -704,7 +696,7 @@ export function createServices({
         record.status === 'waiting' &&
         record.wait?.for === 'agreement' &&
         record.wait.joint === undefined &&
-        lastingAllows(service, isRecord(record.input) ? record.input : {}) &&
+        !byThemself(service, isRecord(record.input) ? record.input : {}) &&
         service.agrees === undefined &&
         service.atOnce !== true
       )
@@ -725,7 +717,7 @@ export function createServices({
       if (
         passed !== false &&
         joint === null &&
-        lastingAllows(service, given) &&
+        !byThemself(service, given) &&
         service.agrees === undefined &&
         service.atOnce !== true
       ) {
@@ -746,7 +738,7 @@ export function createServices({
           fields,
           'waiting',
           joint,
-          joint === null && (await lastingFor(caller, service, given)),
+          joint === null && (await lastingOf(caller, service, given)) !== null,
         ),
       )
       if (!kept.ok) return deny(unavailable())
@@ -791,7 +783,7 @@ export function createServices({
           waits &&
             joint === null &&
             fields.length === 0 &&
-            (await lastingFor(caller, service, given)),
+            (await lastingOf(caller, service, given)) !== null,
         ),
       )
       if (!first.ok) return refused(unavailable())

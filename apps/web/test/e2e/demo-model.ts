@@ -22,6 +22,7 @@
 // and "light theme" change the theme, "make a key" proposes an API key for an hour, and
 // `use <tool> {"its": "input"}` calls any of Wica's tools, or one of its own such as `set_check`.
 
+import { AGENT_TOOL_META } from '../../../../packages/core/src/services/port.ts'
 import {
   type AssistantPart,
   type ModelPort,
@@ -98,9 +99,11 @@ const outside = (
     ),
   },
   modes: ['awaited'],
+  // As the tools a conversation has over itself, they never ask.
+  meta: AGENT_TOOL_META,
 })
 
-/** Tools of pretend Connectors, which the demonstration allows without asking. */
+/** Tools of pretend Connectors, which the demonstration uses without asking. */
 export const openTools: readonly ToolSpec[] = [
   outside('notion__search', 'Searches the pages of Notion.', ['query', 'from']),
   outside(

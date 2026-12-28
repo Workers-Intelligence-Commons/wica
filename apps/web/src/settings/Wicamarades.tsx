@@ -1,5 +1,5 @@
 // What each Wicamarade may use besides its tools (ADR 0040): its machines, skills and models, and
-// its own rules on tool calls, under its name. A room keeps only the gift of a tool. The section
+// what it does without asking (ADR 0084), under its name. A room keeps only the gift of a tool. The section
 // also leads back to the house crab, which makes more Wicamarades with the person.
 
 import { useAgents } from '@workers-intelligence-commons/wica-react'
@@ -20,8 +20,8 @@ export function Wicamarades(props: { readonly opened: string | null }) {
   return (
     <Stack>
       <Description>
-        Each Wicamarade uses everything you may use, until you choose for it here. You give it a
-        tool in its own room.
+        Each Wicamarade uses everything you may use, until you choose for it here, and asks you as
+        you choose. You give it a tool in its own room.
       </Description>
       <P>
         The crab that sets Wica up makes Wicamarades with you. Open your conversation with it to

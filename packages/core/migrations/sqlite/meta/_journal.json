@@ -351,6 +351,13 @@
       "when": 1798450134989,
       "tag": "0049_access",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1798454821236,
+      "tag": "0050_permissions",
+      "breakpoints": true
     }
   ]
 }

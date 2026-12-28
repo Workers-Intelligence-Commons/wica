@@ -3,6 +3,7 @@ import { cut, grow, move, place, rotatePoint, type Point, type Scrap } from './g
 import type { State } from './gestures.ts'
 import {
   BASE_PARTS,
+  drawBandana,
   DECORATION_SHAPES,
   HATS,
   HOUSE_PARTS,
@@ -35,6 +36,10 @@ export interface CrabOptions {
   // crab's inks, such as the ochre strip of the current row of a list, on
   // which its ochre or red pieces would vanish.
   scrap?: boolean
+  // A bandana tied round the head, under the hat: the agent goes ahead without
+  // asking its person. The house crab, the blank one and the base crab never
+  // wear it.
+  bandana?: boolean
   // Accessible name. Without one the drawing is hidden from screen readers,
   // for when the name is written beside it, as with the Mark.
   label?: string
@@ -117,6 +122,9 @@ export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
     }
   }
   scraps.push(...body.front)
+
+  if (options.bandana && !house && !options.blank && !options.base)
+    scraps.push(...drawBandana(parts.hatInk, small))
 
   // hat
   if (parts.hat !== 'none') {

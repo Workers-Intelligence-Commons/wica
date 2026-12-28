@@ -312,14 +312,6 @@ export type AgentView = Arranged & {
   readonly machines: readonly string[] | null
   readonly skills: readonly string[] | null
   readonly models: readonly string[] | null
-  /** What the agent was given, or had taken away, until a moment, over the lists above (ADR 0056). */
-  readonly temporary: readonly {
-    readonly kind: 'connector' | 'machine' | 'skill' | 'model'
-    readonly id: string
-    readonly given: boolean
-    /** An ISO 8601 date. */
-    readonly until: string
-  }[]
   /** The journal the interface shows and the agent continues, as `journalId` names it. */
   readonly journal: string
   /** The journals of the earlier conversations of the thread, oldest first (ADR 0057). */
@@ -330,6 +322,12 @@ export type AgentView = Arranged & {
   readonly createdAt: string
   /** When the agent went in the trash, an ISO 8601 date; `null` outside it (ADR 0027). */
   readonly deletedAt: string | null
+}
+
+/** An agent in the list of its person's. */
+export type ListedAgentView = AgentView & {
+  /** Whether what it does goes ahead without asking, save what was answered apart (ADR 0084). */
+  readonly yolo: boolean
 }
 
 /**
@@ -1464,7 +1462,7 @@ export type AgentGrantsBody = {
 }
 
 /** What an agent may be given, one kind at a time. */
-export type GrantKind = AgentView['temporary'][number]['kind']
+export type GrantKind = 'connector' | 'machine' | 'skill' | 'model'
 
 /** One resource an agent may be given, as its person's picker shows it (ADR 0040). */
 export type GrantableView = { readonly id: string; readonly name: string }
@@ -1480,26 +1478,70 @@ export type AgentResourcesView = {
 }
 
 /**
- * The rules on tool calls of one level (ADR 0040): the instance, an organization, the person, or
- * an agent. A level below can only be stricter than the levels above it.
+ * What happens when something is used (ADR 0084): `no` refuses it, `ask` has the person agree each
+ * time, and `yolo` lets it go ahead.
  */
-/**
- * A rule on tool calls with what Wica adds to the harness's: it ends by itself at `until`, one set
- * aside applies again from `since`, both ISO 8601 dates, and `program` keeps it to the calls of one
- * program the person connected, such as `client:<id>` (ADR 0056).
- */
-export type ToolRule = PermissionRule & {
-  readonly until?: string
-  readonly since?: string
-  /** The program whose calls alone it answers, as `ProgramView` names it. */
-  readonly program?: string
-  /** It answers the calls of agents alone, never those of a program. */
-  readonly onlyAgents?: true
+export type PermissionChoice = 'no' | 'ask' | 'yolo'
+
+/** Whose calls an answer is set for; a level below never widens one of the first two. */
+export type PermissionLevelName = 'instance' | 'organization' | 'person' | 'agent' | 'program'
+
+/** A level, with the id of the one it is when there are several. */
+export type PermissionLevelAt =
+  | { readonly level: 'instance' | 'person' }
+  | { readonly level: 'organization' | 'agent' | 'program'; readonly id: string }
+
+/** What an answer is about: a service or a machine by its id, an action by its name, or all. */
+export type PermissionPlace = {
+  readonly service?: string
+  readonly machine?: string
+  readonly action?: string
 }
+
+/** The answer that decides, where it was set and about what. */
+export type PermissionSource = {
+  readonly level: PermissionLevelName
+  /** The name of the organization. */
+  readonly name?: string
+  readonly on: PermissionPlace
+}
+
+/**
+ * An answer and where it comes from. Without one set anywhere, `from` is `null` and the answer is
+ * Wica's own, itself `null` where that depends on the call: what reads goes ahead, and what changes
+ * something asks.
+ */
+export type PermissionHeld = {
+  readonly answer: PermissionChoice | null
+  readonly from: PermissionSource | null
+}
+
+export type PermissionView = {
+  readonly on: PermissionPlace
+  /** The name of the service or the machine; `null` when it names none, or one gone from sight. */
+  readonly name: string | null
+  /** The answer set at this level; `null` for as above. */
+  readonly answer: PermissionChoice | null
+  /** What holds when this level says nothing. */
+  readonly above: PermissionHeld
+  /** What holds now. */
+  readonly holds: PermissionHeld
+}
+
+export type PermissionsView = {
+  readonly permissions: readonly PermissionView[]
+  /** The actions that ask whatever is answered, because they erase for ever. */
+  readonly alwaysAsked: readonly string[]
+  /** Whether the person was told what YOLO means, which Wica says once. */
+  readonly warned: boolean
+}
+
+/** Sets one answer; `above` leaves it to the level above. */
+export type PermissionBody = PermissionPlace & { readonly answer: PermissionChoice | 'above' }
 
 /** A program connected to Wica that acts for the person. */
 export type ProgramView = {
-  /** How the person's rules name it: `client:<id>` when signed in, `key:<id>` with an API key. */
+  /** How a permission names it: `client:<id>` when signed in, `key:<id>` with an API key. */
   readonly program: string
   readonly name: string
   readonly way: 'signed-in' | 'key'
@@ -1508,8 +1550,6 @@ export type ProgramView = {
 
 /** What the person lets a program do without asking each time, when they connect it (ADR 0056). */
 export const PROGRAM_TOOLS = ['send_to_conversation', 'set_agent_timer'] as const
-
-export type PermissionRulesView = { readonly rules: readonly ToolRule[] }
 
 /**
  * Takes a conversation out of the trash. `name` renames the agent as it comes back, which Wica
@@ -1575,10 +1615,14 @@ export type DecisionBody = {
 export type WaitingCallView = { readonly call: { readonly input: unknown } | null }
 
 /**
- * The rule “Always allow” adds first to the person's rules for a call that waits for their
- * permission; `null` when no rule of theirs would spare them the next call like it.
+ * What “Always allow” sets to YOLO for the person, for a call that waits for their permission;
+ * `null` when no answer of theirs would spare them the next call like it.
  */
-export type AlwaysRuleView = { readonly rule: ToolRule | null }
+export type LastingView = {
+  readonly on: PermissionPlace | null
+  /** Whether the person was told what YOLO means, which Wica says once. */
+  readonly warned: boolean
+}
 
 export type AnswerBody = { readonly callId: string; readonly answer: AskUserAnswer }
 
@@ -1737,8 +1781,8 @@ export type Wait =
        */
       readonly joint?: { readonly both: string; readonly alone: string }
       /**
-       * The rule “Always allow” adds would spare the person the next calls like it, through every
-       * rule above and below theirs (`AlwaysRuleView`); absent, it would not.
+       * “Always allow” would spare the person the next calls like it (`LastingView`); absent, an
+       * answer above or below theirs would still ask.
        */
       readonly lasting?: true
     }
@@ -2406,8 +2450,8 @@ export const apiPaths = {
   waitingCall: (conversationId: string, callId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/calls/${segment(callId)}`,
   /** The rule that would allow calls like a waiting one without asking, when one would. */
-  alwaysRule: (conversationId: string, callId: string) =>
-    `${API_PREFIX}/conversations/${segment(conversationId)}/calls/${segment(callId)}/always`,
+  lastingPermission: (conversationId: string, callId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/calls/${segment(callId)}/lasting`,
   decisions: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/decisions`,
   answers: (conversationId: string) =>
@@ -2449,15 +2493,27 @@ export const apiPaths = {
   notificationsTest: () => `${API_PREFIX}/settings/notifications/test`,
   notificationDevices: () => `${API_PREFIX}/settings/notifications/devices`,
   notificationChannels: () => `${API_PREFIX}/settings/notification-channels`,
-  permissions: () => `${API_PREFIX}/settings/permissions`,
-  permissionRules: () => `${API_PREFIX}/settings/permissions/rules`,
+
   /** What an agent's person may give it of each kind (ADR 0040). */
   agentGrants: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/grants`,
   agentGrant: (agentId: string, kind: GrantKind, id: string) =>
     `${API_PREFIX}/agents/${segment(agentId)}/grants/${kind}/${segment(id)}`,
   agentResources: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/resources`,
-  /** The agent's own rules on its tool calls, after its person's (ADR 0040). */
-  agentPermissions: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/permissions`,
+  /** What may go ahead without asking, as set at one level (ADR 0084). */
+  permissionsAt(at: PermissionLevelAt): string {
+    switch (at.level) {
+      case 'person':
+        return `${API_PREFIX}/settings/permissions`
+      case 'agent':
+        return `${API_PREFIX}/agents/${segment(at.id)}/permissions`
+      case 'program':
+        return `${API_PREFIX}/settings/programs/${segment(at.id)}/permissions`
+      case 'organization':
+        return `${API_PREFIX}/admin/organizations/${segment(at.id)}/permissions`
+      case 'instance':
+        return `${API_PREFIX}/admin/instance/permissions`
+    }
+  },
   /** The secrets of the person, by default, or of an organization or the instance. */
   /** The models the person's access reaches, or the access of an organization they spend for. */
   models: (organizationId?: string) =>
@@ -2581,10 +2637,6 @@ export const apiPaths = {
   instanceAdmin: (personId: string) => `${API_PREFIX}/admin/instance/admins/${segment(personId)}`,
   /** Makes the signed-in person an administrator with the setup token (ADR 0040). */
   instanceSetup: () => `${API_PREFIX}/admin/setup`,
-  /** The rules on tool calls of the instance and of an organization (ADR 0040). */
-  instancePermissions: () => `${API_PREFIX}/admin/instance/permissions`,
-  organizationPermissions: (organizationId: string) =>
-    `${API_PREFIX}/admin/organizations/${segment(organizationId)}/permissions`,
   /** An account, which an administrator deletes (ADR 0027, 0040). */
   account: (personId: string) => `${API_PREFIX}/admin/accounts/${segment(personId)}`,
   /** Who may create an account, and the invited addresses (ADR 0036). */
@@ -2671,8 +2723,8 @@ export type PageRequestBody = {
 }
 
 /**
- * What a request of a page came back as: the server's answer, why it did not reach it, the rules'
- * refusal, or a call the rules leave to the person, who has not agreed yet.
+ * What a request of a page came back as: the server's answer, why it did not reach it, the permissions'
+ * refusal, or a call they leave to the person, who has not agreed yet.
  */
 export type PageAnswer =
   | { readonly result: unknown }

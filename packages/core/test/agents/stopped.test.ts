@@ -14,6 +14,7 @@ import {
 import { reply } from '@workers-intelligence-commons/testing'
 import { STOPPED_BY_META, type Stopper } from '@workers-intelligence-commons/wica-client/api'
 import { agentsFixture } from './fixture.ts'
+import { yolo } from '../yolo.ts'
 
 const say = (text: string) => [{ type: 'text' as const, text }]
 
@@ -153,7 +154,7 @@ describe('a stopped reply', () => {
             }),
           ],
         })
-        value(await fx.agents.setPermissionRules('ada', [{ tool: 'lookup', answer: 'allow' }]))
+        await yolo(fx, 'ada', 'lookup')
         const agent = value(await fx.agents.create('ada', { name: 'Tides' }))
         value(await fx.agents.send('ada', agent.id, say('What drives the tides?')))
         await silent
@@ -233,7 +234,7 @@ describe('a stopped reply', () => {
           }),
         ],
       })
-      value(await fx.agents.setPermissionRules('ada', [{ tool: 'lookup', answer: 'allow' }]))
+      await yolo(fx, 'ada', 'lookup')
       const agent = value(await fx.agents.create('ada', { name: 'Tides' }))
       value(await fx.agents.send('ada', agent.id, say('What drives the tides?')))
       await running

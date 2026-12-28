@@ -44,7 +44,6 @@ const conversationOf = (
   title: agent.title,
   instructions: agent.instructions,
   grants: agent.grants,
-  rules: agent.rules,
   model: agent.model,
   organizationId: agent.organizationId,
   toolMode: agent.toolMode,
@@ -239,7 +238,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
     },
     {
       name: 'delete_my_account',
-      kind: 'always',
+      kind: 'erases',
       right: 'settings.manage',
       agrees: signedInNow,
       description:
@@ -304,26 +303,34 @@ export function accountServices(options: AccountOptions): readonly Service[] {
         if (view === null) return unavailable()
         const viewer = await orgs.viewer(person)
         if (!viewer.ok) return unavailable()
-        const [everything, notifications, rules, skills, keys, connectors, secrets, accepted] =
-          await Promise.all([
-            agents.everything(person),
-            agents.notificationSettings(person),
-            agents.permissionRules(person),
-            options.skills.ownedBy(person),
-            options.apiKeys.list(person),
-            options.connectors.visibleTo({
-              personId: person,
-              organizationIds: [...viewer.value.organizations.keys()],
-            }),
-            options.secrets
-              ? options.secrets.list({ kind: 'person', personId: person })
-              : ({ ok: true, value: [] } as const),
-            answers(person),
-          ])
+        const [
+          everything,
+          notifications,
+          permissions,
+          skills,
+          keys,
+          connectors,
+          secrets,
+          accepted,
+        ] = await Promise.all([
+          agents.everything(person),
+          agents.notificationSettings(person),
+          options.permissions.ofPerson(person),
+          options.skills.ownedBy(person),
+          options.apiKeys.list(person),
+          options.connectors.visibleTo({
+            personId: person,
+            organizationIds: [...viewer.value.organizations.keys()],
+          }),
+          options.secrets
+            ? options.secrets.list({ kind: 'person', personId: person })
+            : ({ ok: true, value: [] } as const),
+          answers(person),
+        ])
         if (
           !everything.ok ||
           !notifications.ok ||
-          !rules.ok ||
+          !permissions.ok ||
           !skills.ok ||
           !keys.ok ||
           !connectors.ok ||
@@ -366,7 +373,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           conversations,
           shelf,
           notificationSettings,
-          permissionRules: rules.value,
+          permissions: permissions.value,
           skills: skills.value.map((skill) => ({
             id: skill.id,
             name: skill.name,

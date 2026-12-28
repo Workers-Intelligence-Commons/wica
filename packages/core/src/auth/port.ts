@@ -34,19 +34,7 @@ export type GrantedKind = 'connector' | 'machine' | 'skill' | 'model'
  * What an agent gets of each kind: the ids its person chose, or `null` for every one its person
  * may use.
  */
-export type Grants = { readonly [K in GrantedKind]: readonly string[] | null } & {
-  /** What the person gave or took away until a moment, over those lists (ADR 0056). */
-  readonly temporary?: readonly TemporaryGrant[]
-}
-
-/** A resource given to an agent, or taken from it, until a moment. */
-export type TemporaryGrant = {
-  readonly kind: GrantedKind
-  readonly id: string
-  readonly given: boolean
-  /** An ISO 8601 date. */
-  readonly until: string
-}
+export type Grants = { readonly [K in GrantedKind]: readonly string[] | null }
 
 /** Who a request acts as. */
 export type Principal =

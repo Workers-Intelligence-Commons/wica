@@ -17,6 +17,7 @@ import { sqliteAgentsStorage } from '../../src/platform/sqlite.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 import { closed } from '../auth/fake-sign-in.ts'
+import { yolo } from '../yolo.ts'
 
 const CONTEXT = 'It keeps the papers of a bakery. The person speaks French.'
 const PROPOSED = { name: 'Fournil', context: CONTEXT }
@@ -174,8 +175,8 @@ test('the person changes the name, the Connectors and the folder as they accept,
 
 test('no rule spares the person the question, even one that allows every call', async () => {
   await open()
-  await t.ports.rules.setRules('instance', [{ tool: '*', answer: 'allow' }] as never, t.now())
-  await does('set_rules', { level: 'person', rules: [{ tool: 'create_agent', answer: 'allow' }] })
+  await t.ports.permissions.set({ kind: 'instance' }, {}, 'yolo')
+  await yolo(t.ports, 'ada')
   const { id } = (await start()).conversation
   await tell(id, 'My papers')
   expect(await names()).toEqual([])

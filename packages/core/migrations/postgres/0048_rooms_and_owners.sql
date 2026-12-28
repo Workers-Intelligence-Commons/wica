@@ -289,144 +289,144 @@ UPDATE "conversations" SET "parent_id" = NULL WHERE "parent_id" NOT IN (SELECT "
 --> statement-breakpoint
 DELETE FROM "conversations" WHERE NOT EXISTS (SELECT 1 FROM "rooms" r WHERE r.id = "conversations".id AND r.person_id = "conversations".owner);
 --> statement-breakpoint
-DELETE FROM "agent_checks" WHERE "agent_id" NOT IN (SELECT "id" FROM "conversations");
+DELETE FROM "agent_checks" WHERE ("agent_id" IS NOT NULL AND "agent_id" NOT IN (SELECT "id" FROM "conversations"));
 --> statement-breakpoint
-DELETE FROM "agent_embeddings" WHERE "room_id" NOT IN (SELECT "id" FROM "rooms");
+DELETE FROM "agent_embeddings" WHERE ("room_id" IS NOT NULL AND "room_id" NOT IN (SELECT "id" FROM "rooms"));
 --> statement-breakpoint
-DELETE FROM "agent_held_notifications" WHERE "person_id" NOT IN (SELECT "id" FROM "people")
-	OR "agent_id" NOT IN (SELECT "id" FROM "conversations");
+DELETE FROM "agent_held_notifications" WHERE ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("agent_id" IS NOT NULL AND "agent_id" NOT IN (SELECT "id" FROM "conversations"));
 --> statement-breakpoint
-DELETE FROM "agent_journals" WHERE "room_id" NOT IN (SELECT "id" FROM "rooms");
+DELETE FROM "agent_journals" WHERE ("room_id" IS NOT NULL AND "room_id" NOT IN (SELECT "id" FROM "rooms"));
 --> statement-breakpoint
-DELETE FROM "agent_person_settings" WHERE "person_id" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "agent_person_settings" WHERE ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
-DELETE FROM "agent_queue" WHERE "agent_id" NOT IN (SELECT "id" FROM "conversations");
+DELETE FROM "agent_queue" WHERE ("agent_id" IS NOT NULL AND "agent_id" NOT IN (SELECT "id" FROM "conversations"));
 --> statement-breakpoint
-DELETE FROM "agent_timers" WHERE "agent_id" NOT IN (SELECT "id" FROM "conversations");
+DELETE FROM "agent_timers" WHERE ("agent_id" IS NOT NULL AND "agent_id" NOT IN (SELECT "id" FROM "conversations"));
 --> statement-breakpoint
-DELETE FROM "machines" WHERE "owner" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "machines" WHERE ("owner" IS NOT NULL AND "owner" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
 UPDATE "connectors" SET "machine_id" = NULL WHERE "machine_id" NOT IN (SELECT "id" FROM "machines");
 --> statement-breakpoint
 UPDATE "connectors" SET "created_by" = NULL WHERE "created_by" NOT IN (SELECT "id" FROM "people");
 --> statement-breakpoint
-DELETE FROM "connectors" WHERE "owner_person_id" NOT IN (SELECT "id" FROM "people")
-	OR "owner_organization_id" NOT IN (SELECT "id" FROM "organizations");
+DELETE FROM "connectors" WHERE ("owner_person_id" IS NOT NULL AND "owner_person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("owner_organization_id" IS NOT NULL AND "owner_organization_id" NOT IN (SELECT "id" FROM "organizations"));
 --> statement-breakpoint
 UPDATE "connector_accounts" SET "created_by" = NULL WHERE "created_by" NOT IN (SELECT "id" FROM "people");
 --> statement-breakpoint
-DELETE FROM "connector_accounts" WHERE "connector_id" NOT IN (SELECT "id" FROM "connectors");
+DELETE FROM "connector_accounts" WHERE ("connector_id" IS NOT NULL AND "connector_id" NOT IN (SELECT "id" FROM "connectors"));
 --> statement-breakpoint
-DELETE FROM "connector_sign_ins" WHERE "connector_id" NOT IN (SELECT "id" FROM "connectors")
-	OR "account_id" NOT IN (SELECT "id" FROM "connector_accounts")
-	OR "person_id" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "connector_sign_ins" WHERE ("connector_id" IS NOT NULL AND "connector_id" NOT IN (SELECT "id" FROM "connectors"))
+	OR ("account_id" IS NOT NULL AND "account_id" NOT IN (SELECT "id" FROM "connector_accounts"))
+	OR ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
-DELETE FROM "consent_events" WHERE "person_id" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "consent_events" WHERE ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
-DELETE FROM "directory_group_members" WHERE "group_id" NOT IN (SELECT "id" FROM "directory_groups")
-	OR "person_id" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "directory_group_members" WHERE ("group_id" IS NOT NULL AND "group_id" NOT IN (SELECT "id" FROM "directory_groups"))
+	OR ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
-DELETE FROM "earlier_programs" WHERE "person_id" NOT IN (SELECT "id" FROM "people")
-	OR "api_key_id" NOT IN (SELECT "id" FROM "api_keys")
-	OR "oauth_client_id" NOT IN (SELECT "id" FROM "oauth_clients");
+DELETE FROM "earlier_programs" WHERE ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("api_key_id" IS NOT NULL AND "api_key_id" NOT IN (SELECT "id" FROM "api_keys"))
+	OR ("oauth_client_id" IS NOT NULL AND "oauth_client_id" NOT IN (SELECT "id" FROM "oauth_clients"));
 --> statement-breakpoint
 UPDATE "files" SET "person" = NULL WHERE "person" NOT IN (SELECT "id" FROM "people");
 --> statement-breakpoint
 UPDATE "files" SET "conversation_id" = NULL WHERE "conversation_id" NOT IN (SELECT "id" FROM "rooms");
 --> statement-breakpoint
-DELETE FROM "guests" WHERE "person_id" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "guests" WHERE ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
-DELETE FROM "instance_admins" WHERE "person_id" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "instance_admins" WHERE ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
-DELETE FROM "machine_background_calls" WHERE "conversation_id" NOT IN (SELECT "id" FROM "rooms")
-	OR "owner" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "machine_background_calls" WHERE ("conversation_id" IS NOT NULL AND "conversation_id" NOT IN (SELECT "id" FROM "rooms"))
+	OR ("owner" IS NOT NULL AND "owner" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
-DELETE FROM "machine_endpoints" WHERE "owner" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "machine_endpoints" WHERE ("owner" IS NOT NULL AND "owner" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
-DELETE FROM "machine_local_servers" WHERE "owner" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "machine_local_servers" WHERE ("owner" IS NOT NULL AND "owner" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
-DELETE FROM "machine_pairings" WHERE "machine_id" NOT IN (SELECT "id" FROM "machines");
+DELETE FROM "machine_pairings" WHERE ("machine_id" IS NOT NULL AND "machine_id" NOT IN (SELECT "id" FROM "machines"));
 --> statement-breakpoint
-DELETE FROM "machine_tasks" WHERE "machine_id" NOT IN (SELECT "id" FROM "machines")
-	OR "conversation_id" NOT IN (SELECT "id" FROM "rooms");
+DELETE FROM "machine_tasks" WHERE ("machine_id" IS NOT NULL AND "machine_id" NOT IN (SELECT "id" FROM "machines"))
+	OR ("conversation_id" IS NOT NULL AND "conversation_id" NOT IN (SELECT "id" FROM "rooms"));
 --> statement-breakpoint
-DELETE FROM "memberships" WHERE "organization_id" NOT IN (SELECT "id" FROM "organizations")
-	OR "person_id" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "memberships" WHERE ("organization_id" IS NOT NULL AND "organization_id" NOT IN (SELECT "id" FROM "organizations"))
+	OR ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
-DELETE FROM "model_defaults" WHERE "owner_person_id" NOT IN (SELECT "id" FROM "people")
-	OR "owner_organization_id" NOT IN (SELECT "id" FROM "organizations");
+DELETE FROM "model_defaults" WHERE ("owner_person_id" IS NOT NULL AND "owner_person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("owner_organization_id" IS NOT NULL AND "owner_organization_id" NOT IN (SELECT "id" FROM "organizations"));
 --> statement-breakpoint
 UPDATE "model_servers" SET "machine_id" = NULL WHERE "machine_id" NOT IN (SELECT "id" FROM "machines");
 --> statement-breakpoint
-DELETE FROM "model_servers" WHERE "owner_person_id" NOT IN (SELECT "id" FROM "people")
-	OR "owner_organization_id" NOT IN (SELECT "id" FROM "organizations");
+DELETE FROM "model_servers" WHERE ("owner_person_id" IS NOT NULL AND "owner_person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("owner_organization_id" IS NOT NULL AND "owner_organization_id" NOT IN (SELECT "id" FROM "organizations"));
 --> statement-breakpoint
-DELETE FROM "model_sign_ins" WHERE "owner_person_id" NOT IN (SELECT "id" FROM "people")
-	OR "owner_organization_id" NOT IN (SELECT "id" FROM "organizations")
-	OR "person_id" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "model_sign_ins" WHERE ("owner_person_id" IS NOT NULL AND "owner_person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("owner_organization_id" IS NOT NULL AND "owner_organization_id" NOT IN (SELECT "id" FROM "organizations"))
+	OR ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
-DELETE FROM "model_warnings" WHERE "owner_person_id" NOT IN (SELECT "id" FROM "people")
-	OR "owner_organization_id" NOT IN (SELECT "id" FROM "organizations");
+DELETE FROM "model_warnings" WHERE ("owner_person_id" IS NOT NULL AND "owner_person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("owner_organization_id" IS NOT NULL AND "owner_organization_id" NOT IN (SELECT "id" FROM "organizations"));
 --> statement-breakpoint
-DELETE FROM "note_reads" WHERE "reader" NOT IN (SELECT "id" FROM "rooms")
-	OR "room_id" NOT IN (SELECT "id" FROM "rooms")
-	OR "person_id" NOT IN (SELECT "id" FROM "people")
-	OR "organization_id" NOT IN (SELECT "id" FROM "organizations");
+DELETE FROM "note_reads" WHERE ("reader" IS NOT NULL AND "reader" NOT IN (SELECT "id" FROM "rooms"))
+	OR ("room_id" IS NOT NULL AND "room_id" NOT IN (SELECT "id" FROM "rooms"))
+	OR ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("organization_id" IS NOT NULL AND "organization_id" NOT IN (SELECT "id" FROM "organizations"));
 --> statement-breakpoint
-DELETE FROM "notes" WHERE "room_id" NOT IN (SELECT "id" FROM "rooms")
-	OR "person_id" NOT IN (SELECT "id" FROM "people")
-	OR "organization_id" NOT IN (SELECT "id" FROM "organizations");
+DELETE FROM "notes" WHERE ("room_id" IS NOT NULL AND "room_id" NOT IN (SELECT "id" FROM "rooms"))
+	OR ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("organization_id" IS NOT NULL AND "organization_id" NOT IN (SELECT "id" FROM "organizations"));
 --> statement-breakpoint
-DELETE FROM "quota_caps" WHERE "organization_id" NOT IN (SELECT "id" FROM "organizations")
-	OR "person_id" NOT IN (SELECT "id" FROM "people")
-	OR "agent_id" NOT IN (SELECT "id" FROM "rooms");
+DELETE FROM "quota_caps" WHERE ("organization_id" IS NOT NULL AND "organization_id" NOT IN (SELECT "id" FROM "organizations"))
+	OR ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("agent_id" IS NOT NULL AND "agent_id" NOT IN (SELECT "id" FROM "rooms"));
 --> statement-breakpoint
-DELETE FROM "quota_usage" WHERE "organization_id" NOT IN (SELECT "id" FROM "organizations")
-	OR "person_id" NOT IN (SELECT "id" FROM "people")
-	OR "agent_id" NOT IN (SELECT "id" FROM "rooms");
+DELETE FROM "quota_usage" WHERE ("organization_id" IS NOT NULL AND "organization_id" NOT IN (SELECT "id" FROM "organizations"))
+	OR ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("agent_id" IS NOT NULL AND "agent_id" NOT IN (SELECT "id" FROM "rooms"));
 --> statement-breakpoint
-DELETE FROM "quota_wake_limits" WHERE "organization_id" NOT IN (SELECT "id" FROM "organizations")
-	OR "person_id" NOT IN (SELECT "id" FROM "people")
-	OR "agent_id" NOT IN (SELECT "id" FROM "rooms");
+DELETE FROM "quota_wake_limits" WHERE ("organization_id" IS NOT NULL AND "organization_id" NOT IN (SELECT "id" FROM "organizations"))
+	OR ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("agent_id" IS NOT NULL AND "agent_id" NOT IN (SELECT "id" FROM "rooms"));
 --> statement-breakpoint
-DELETE FROM "quota_wakes" WHERE "organization_id" NOT IN (SELECT "id" FROM "organizations")
-	OR "person_id" NOT IN (SELECT "id" FROM "people")
-	OR "agent_id" NOT IN (SELECT "id" FROM "rooms");
+DELETE FROM "quota_wakes" WHERE ("organization_id" IS NOT NULL AND "organization_id" NOT IN (SELECT "id" FROM "organizations"))
+	OR ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("agent_id" IS NOT NULL AND "agent_id" NOT IN (SELECT "id" FROM "rooms"));
 --> statement-breakpoint
-DELETE FROM "secrets" WHERE "owner_person_id" NOT IN (SELECT "id" FROM "people")
-	OR "owner_organization_id" NOT IN (SELECT "id" FROM "organizations");
+DELETE FROM "secrets" WHERE ("owner_person_id" IS NOT NULL AND "owner_person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("owner_organization_id" IS NOT NULL AND "owner_organization_id" NOT IN (SELECT "id" FROM "organizations"));
 --> statement-breakpoint
-DELETE FROM "seen_marks" WHERE "person_id" NOT IN (SELECT "id" FROM "people")
-	OR "room_id" NOT IN (SELECT "id" FROM "rooms");
+DELETE FROM "seen_marks" WHERE ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("room_id" IS NOT NULL AND "room_id" NOT IN (SELECT "id" FROM "rooms"));
 --> statement-breakpoint
-DELETE FROM "service_calls" WHERE "agent_id" NOT IN (SELECT "id" FROM "rooms")
-	OR "api_key_id" NOT IN (SELECT "id" FROM "api_keys")
-	OR "oauth_client_id" NOT IN (SELECT "id" FROM "oauth_clients")
-	OR "person" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "service_calls" WHERE ("agent_id" IS NOT NULL AND "agent_id" NOT IN (SELECT "id" FROM "rooms"))
+	OR ("api_key_id" IS NOT NULL AND "api_key_id" NOT IN (SELECT "id" FROM "api_keys"))
+	OR ("oauth_client_id" IS NOT NULL AND "oauth_client_id" NOT IN (SELECT "id" FROM "oauth_clients"))
+	OR ("person" IS NOT NULL AND "person" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
 UPDATE "sessions" SET "passkey_id" = NULL WHERE "passkey_id" NOT IN (SELECT "id" FROM "passkeys");
 --> statement-breakpoint
-DELETE FROM "sessions" WHERE "person_id" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "sessions" WHERE ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
 UPDATE "setup_tokens" SET "used_by" = NULL WHERE "used_by" NOT IN (SELECT "id" FROM "people");
 --> statement-breakpoint
 UPDATE "shelf_things" SET "folder" = NULL WHERE "folder" NOT IN (SELECT "id" FROM "shelf_things");
 --> statement-breakpoint
-DELETE FROM "shelf_things" WHERE "room" NOT IN (SELECT "id" FROM "rooms");
+DELETE FROM "shelf_things" WHERE ("room" IS NOT NULL AND "room" NOT IN (SELECT "id" FROM "rooms"));
 --> statement-breakpoint
-DELETE FROM "shelf_saves" WHERE "thing" NOT IN (SELECT "id" FROM "shelf_things");
+DELETE FROM "shelf_saves" WHERE ("thing" IS NOT NULL AND "thing" NOT IN (SELECT "id" FROM "shelf_things"));
 --> statement-breakpoint
-DELETE FROM "shelf_versions" WHERE "thing" NOT IN (SELECT "id" FROM "shelf_things");
+DELETE FROM "shelf_versions" WHERE ("thing" IS NOT NULL AND "thing" NOT IN (SELECT "id" FROM "shelf_things"));
 --> statement-breakpoint
 UPDATE "sign_up_invitations" SET "invited_by" = NULL WHERE "invited_by" NOT IN (SELECT "id" FROM "people");
 --> statement-breakpoint
 UPDATE "skills" SET "created_by" = NULL WHERE "created_by" NOT IN (SELECT "id" FROM "people");
 --> statement-breakpoint
-DELETE FROM "skills" WHERE "owner_person_id" NOT IN (SELECT "id" FROM "people")
-	OR "owner_organization_id" NOT IN (SELECT "id" FROM "organizations");
+DELETE FROM "skills" WHERE ("owner_person_id" IS NOT NULL AND "owner_person_id" NOT IN (SELECT "id" FROM "people"))
+	OR ("owner_organization_id" IS NOT NULL AND "owner_organization_id" NOT IN (SELECT "id" FROM "organizations"));
 --> statement-breakpoint
-DELETE FROM "temporary_roles" WHERE "organization_id" NOT IN (SELECT "id" FROM "organizations")
-	OR "person_id" NOT IN (SELECT "id" FROM "people");
+DELETE FROM "temporary_roles" WHERE ("organization_id" IS NOT NULL AND "organization_id" NOT IN (SELECT "id" FROM "organizations"))
+	OR ("person_id" IS NOT NULL AND "person_id" NOT IN (SELECT "id" FROM "people"));
 --> statement-breakpoint
 ALTER TABLE "agent_embeddings" ALTER COLUMN "room_id" SET NOT NULL;
 --> statement-breakpoint

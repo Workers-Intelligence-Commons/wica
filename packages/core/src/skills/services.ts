@@ -220,7 +220,7 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
     },
     {
       name: 'delete_skill',
-      kind: 'always',
+      kind: 'erases',
       right: 'skill.manage',
       description: 'Delete a skill for good.',
       input: object({ skill: SKILL_ID }, ['skill']),

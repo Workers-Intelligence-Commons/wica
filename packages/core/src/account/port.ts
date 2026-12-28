@@ -12,6 +12,7 @@ import type { ConnectorStore } from '../connectors/port.ts'
 import type { Consents } from '../consent/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Secrets } from '../secrets/port.ts'
+import type { PermissionStore } from '../permissions/port.ts'
 import type { SkillStore } from '../skills/port.ts'
 import type { SyncLog } from '../sync/port.ts'
 import type { Bytes, Files, StoredFile } from '../files/port.ts'
@@ -32,10 +33,7 @@ export type AccountOptions = {
   readonly authorization: Authorization
   readonly people: Pick<PeopleStore, 'get' | 'endSetup' | 'setTheme' | 'erase'>
   readonly orgs: Pick<OrgStore, 'viewer' | 'organization' | 'instanceAdmins'>
-  readonly agents: Pick<
-    Agents,
-    'everything' | 'notificationSettings' | 'permissionRules' | 'takeGuestConversations'
-  >
+  readonly agents: Pick<Agents, 'everything' | 'notificationSettings' | 'takeGuestConversations'>
   /** The guest keys, whose conversations a person takes over once signed in. */
   readonly guests: Pick<GuestStore, 'delete'>
   /**
@@ -49,6 +47,8 @@ export type AccountOptions = {
    * from which the export reads each conversation.
    */
   readonly log: Pick<SyncLog, 'snapshot'>
+  /** What the person lets go ahead without asking (ADR 0084). */
+  readonly permissions: Pick<PermissionStore, 'ofPerson'>
   readonly skills: Pick<SkillStore, 'ownedBy'>
   readonly apiKeys: Pick<ApiKeyStore, 'list'>
   readonly connectors: Pick<ConnectorStore, 'visibleTo'>

@@ -14,7 +14,9 @@ import { callTool, reply } from '@workers-intelligence-commons/testing'
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { REWRITE_META, ranNote } from '../../src/agents/rewrite.ts'
 import { BLIND } from '../../src/agents/shown.ts'
+import { knowing } from '../../src/known-rows.ts'
 import { agentsFixture, texts } from './fixture.ts'
+import { yolo } from '../yolo.ts'
 
 const toolsOf = (request: ModelRequest | undefined) => request?.tools.map((t) => t.name) ?? []
 
@@ -123,7 +125,6 @@ describe('editing an earlier message', () => {
         branches: [],
         earlier: [],
         grants: { ...EVERY_GRANT, connector: [] },
-        rules: [],
         toolsChanged: false,
         folder: null,
         favorite: false,
@@ -240,7 +241,7 @@ describe('editing an earlier message', () => {
         }),
       ],
     })
-    value(await fx.agents.setPermissionRules('ada', [{ tool: 'look_up', answer: 'allow' }]))
+    await yolo(fx, 'ada', 'look_up')
     const agent = value(await fx.agents.create('ada', { name: 'Taxes' }))
     value(await fx.agents.send('ada', agent.id, say('first')))
     await fx.settle()
@@ -298,6 +299,7 @@ describe("an agent's Connectors", () => {
         }),
       ],
     })
+    await knowing(fx.db, { connectors: { c1: 'ada', c2: 'ada' } })
     const agent = value(await fx.agents.create('ada', { name: 'Planner', connectors: ['c1'] }))
     expect(agent.grants.connector).toEqual(['c1'])
     value(await fx.agents.send('ada', agent.id, say('one')))
@@ -335,6 +337,7 @@ describe("an agent's Connectors", () => {
 
   test('change no journal of an agent whose tools are listed at each call', async () => {
     const fx = await agentsFixture({ script: () => reply('ok') })
+    await knowing(fx.db, { connectors: { c1: 'ada', c2: 'ada' } })
     const agent = value(await fx.agents.create('ada', { name: 'Open', toolMode: 'open' }))
     const set = value(await fx.agents.setGrants('ada', agent.id, { connector: ['c1'] }))
     expect(set.toolsChanged).toBe(false)

@@ -4,7 +4,15 @@
 import { Hono } from 'hono'
 import type { Authenticator } from '../auth/port.ts'
 import { authenticated, type AuthorizedEnv } from '../authz/port.ts'
-import type { ServiceEntry } from '../services/port.ts'
+import type { Input, ServiceEntry } from '../services/port.ts'
+
+/** The answers of one level, whatever the body says of it. */
+const ofInstance = (input: Input): Input => ({ ...input, level: 'instance' })
+const ofOrganization = ({ organization, ...input }: Input): Input => ({
+  ...input,
+  level: 'organization',
+  id: organization,
+})
 
 export function adminRoutes(options: {
   readonly authenticator: Authenticator
@@ -32,30 +40,13 @@ export function adminRoutes(options: {
   app.put('/instance/admins/:person', serve('add_administrator'))
   app.delete('/instance/admins/:person', serve('remove_administrator'))
   app.post('/setup', serve('use_setup_token'))
-  app.get(
-    '/instance/permissions',
-    serve('read_rules', 200, ({ rules }) => ({ level: 'instance', rules })),
-  )
-  app.put(
-    '/instance/permissions',
-    serve('set_rules', 200, ({ rules }) => ({ level: 'instance', rules })),
-  )
+  app.get('/instance/permissions', serve('read_permissions', 200, ofInstance))
+  app.put('/instance/permissions', serve('set_permission', 200, ofInstance))
   app.get(
     '/organizations/:organization/permissions',
-    serve('read_rules', 200, ({ organization, rules }) => ({
-      level: 'organization',
-      id: organization,
-      rules,
-    })),
+    serve('read_permissions', 200, ofOrganization),
   )
-  app.put(
-    '/organizations/:organization/permissions',
-    serve('set_rules', 200, ({ organization, rules }) => ({
-      level: 'organization',
-      id: organization,
-      rules,
-    })),
-  )
+  app.put('/organizations/:organization/permissions', serve('set_permission', 200, ofOrganization))
   app.get('/sign-up', serve('read_sign_up'))
   app.put('/sign-up', serve('set_sign_up'))
   app.post('/sign-up/invitations', serve('invite_to_sign_up'))

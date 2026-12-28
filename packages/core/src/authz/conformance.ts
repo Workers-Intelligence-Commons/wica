@@ -1,61 +1,27 @@
 import { describe, expect, test } from 'bun:test'
-import { withCast } from '../known-rows.ts'
 import { AGENTS_RIGHT } from '@workers-intelligence-commons/wica-client/api'
 import type { OrgStore, Owner, Placement, Visibility } from '../orgs/port.ts'
 import { ok } from '../result.ts'
-import type { ConformanceDatabases } from '../storage.ts'
 import { fixedRolesAuthorization } from './adapters/fixed-roles/authorization.ts'
-import { postgresRuleStore } from './adapters/postgres/store.ts'
-import { sqliteRuleStore } from './adapters/sqlite/store.ts'
-import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import {
   type AccessStore,
   type Action,
   asPerson,
   type Authorization,
-  cascade,
   delegate,
   EVERY_GRANT,
   type Grants,
-  grantsGive,
   modelAccessId,
   narrower,
-  overlaid,
   type PlacedKind,
   type Principal,
   type Resource,
-  type RuleStore,
-  type TimedRule,
 } from './port.ts'
 
 /** A person the storage holds among the instance's administrators in every world below. */
 const FIRST_ADMIN = 'founder'
 /** A person the directory deactivated, an admin of `acme` before that. */
 const GONE = 'gone'
-
-const atHour = (hour: number) => new Date(Date.UTC(2026, 11, 19, hour))
-const untilHour = (hour: number) => atHour(hour).toISOString()
-const givesAt = (grants: Grants, hour: number) => grantsGive(grants, 'machine', 'm1', atHour(hour))
-
-/** `first`, with the machine given, or taken away, until that hour over what it holds. */
-const over = (first: Grants, hour: number, given: boolean): Grants => ({
-  ...first,
-  temporary: overlaid(first.temporary ?? [], {
-    kind: 'machine',
-    id: 'm1',
-    given,
-    until: untilHour(hour),
-  }),
-})
-/** Whether the machine is given at each of these hours. */
-const seen = (grants: Grants) => [9, 11, 13, 15].map((hour) => givesAt(grants, hour))
-
-/** Every grant, but for one machine given, or taken away, until that hour. */
-const one = (hour: number, given = true): Grants => ({
-  ...EVERY_GRANT,
-  machine: given ? [] : ['m1'],
-  temporary: [{ kind: 'machine', id: 'm1', given, until: untilHour(hour) }],
-})
 
 type Opened = {
   authorization: Authorization
@@ -326,11 +292,8 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         // Given none, it does nothing with its person's machines as a whole either.
         const bobs = { kind: 'person', id: 'bob' } as const
         const none = agentOf('bob', ['wica'], { ...given, machine: [] })
-        const soon = [{ kind: 'machine', id: 'm1', given: true, until: '2999-01-01T00:00:00Z' }]
-        const lent = agentOf('bob', ['wica'], { ...given, machine: [], temporary: soon } as Grants)
         expect(await may(none, 'machine.manage', bobs)).toBe(false)
         expect(await may(agent, 'machine.manage', bobs)).toBe(true)
-        expect(await may(lent, 'machine.manage', bobs)).toBe(true)
         expect(await may(none, 'connector.manage', bobs)).toBe(true)
         // An agent another makes asks for more than its maker has, and gets their intersection.
         const child = delegate({ grants: given }, { ...EVERY_GRANT, machine: ['m1', 'm2'] })
@@ -342,32 +305,6 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         expect(narrower(only(['a', 'b']), only(['b', 'c'])).machine).toEqual(['b'])
         expect(narrower(EVERY_GRANT, EVERY_GRANT)).toEqual(EVERY_GRANT)
         await close()
-      })
-
-      test('what is given or taken until a moment ends then, and an agent made by another never keeps it longer', async () => {
-        expect([givesAt(one(12), 11), givesAt(one(12), 12)]).toEqual([true, false])
-        expect([givesAt(one(12, false), 11), givesAt(one(12, false), 12)]).toEqual([false, true])
-        // Both sides must give it: the first end is the end.
-        const child = narrower(one(12), one(14))
-        expect([givesAt(child, 11), givesAt(child, 12), givesAt(child, 13)]).toEqual([
-          true,
-          false,
-          false,
-        ])
-        const wide = narrower(one(12), EVERY_GRANT)
-        expect([givesAt(wide, 11), givesAt(wide, 12)]).toEqual([true, false])
-        const taken = narrower(one(12, false), EVERY_GRANT)
-        expect([givesAt(taken, 11), givesAt(taken, 12)]).toEqual([false, true])
-      })
-
-      test('what is given and taken over one another ends one by one, for an agent made by another too', async () => {
-        // Given until 14 over a list without it, then taken away until 10.
-        const given = over(one(14), 10, false)
-        expect(seen(given)).toEqual([false, true, true, false])
-        expect(seen(narrower(given, EVERY_GRANT))).toEqual([false, true, true, false])
-        expect(seen(narrower(given, one(12)))).toEqual([false, true, false, false])
-        // One that ends later than those below it covers them all.
-        expect(seen(over(given, 16, true))).toEqual([true, true, true, true])
       })
 
       test('a guest counts its messages a day, and a person does not', async () => {
@@ -526,152 +463,4 @@ function fixedRoles(orgs: OrgStore, access: AccessStore): Authorization {
     guest: async (personId) => ok(GUESTS.includes(personId)),
     deactivated: async (personId) => ok(personId === GONE),
   })
-}
-
-const rule = (
-  answer: 'allow' | 'deny' | 'pending',
-  tool: string,
-  name: string = answer,
-): PermissionRule =>
-  answer === 'deny' ? { name, tool, answer, reason: `${name} denies` } : { name, tool, answer }
-const call = (tool: string) => ({ conversationId: 'c1', tool, input: {} }) as never
-
-/**
- * The cascade of rules on tool calls (ADR 0040), a pure function every platform shares: instance,
- * organization, person, agent, each one only stricter than the levels above it.
- */
-export function ruleCascadeConformance(): void {
-  describe('the cascade of rules on tool calls', () => {
-    const otherwise = { answer: 'pending', decidedBy: 'wica' } as const
-    test('a level below can only make the answer stricter', () => {
-      const instance = [rule('allow', 'shell', 'instance')]
-      const own = [rule('deny', 'shell', 'person')]
-      expect(cascade([instance, [], own, []], call('shell'), [], otherwise).answer).toBe('deny')
-      // A person who allows what the instance denies is still denied.
-      expect(
-        cascade(
-          [[rule('deny', 'shell')], [], [rule('allow', 'shell')], []],
-          call('shell'),
-          [],
-          otherwise,
-        ).answer,
-      ).toBe('deny')
-      // An agent may ask where its person allows, never allow where its person asks.
-      expect(
-        cascade(
-          [[], [], [rule('allow', 'shell')], [rule('pending', 'shell')]],
-          call('shell'),
-          [],
-          otherwise,
-        ).answer,
-      ).toBe('pending')
-      expect(
-        cascade(
-          [[], [], [rule('pending', 'shell')], [rule('allow', 'shell')]],
-          call('shell'),
-          [],
-          otherwise,
-        ).answer,
-      ).toBe('pending')
-      // An organization's ask stands over its member's allow.
-      expect(
-        cascade(
-          [[], [rule('pending', 'shell')], [rule('allow', 'shell')], []],
-          call('shell'),
-          [],
-          otherwise,
-        ).answer,
-      ).toBe('pending')
-    })
-    test('a rule of one program answers its calls alone', () => {
-      const rules: TimedRule[] = [{ answer: 'allow', tool: 'shell', program: 'client:c1' }]
-      const askedBy = (program?: string) =>
-        cascade(
-          [rules],
-          { ...(call('shell') as object), ...(program ? { program } : {}) } as never,
-          [],
-          otherwise,
-        ).answer
-      expect(askedBy('client:c1')).toBe('allow')
-      expect(askedBy('client:c2')).toBe('pending')
-      expect(askedBy()).toBe('pending')
-    })
-
-    test('a rule with an end answers until it, and the one it replaced answers again after', () => {
-      const ends = '2026-12-19T12:00:00.000Z'
-      const rules: TimedRule[] = [
-        { answer: 'allow', until: ends },
-        { answer: 'deny', reason: 'No.' },
-      ]
-      const askedAt = (at: string) =>
-        cascade([rules], { ...(call('shell') as object), at } as never, [], {
-          answer: 'pending',
-          decidedBy: 'nobody',
-        }).answer
-      expect(askedAt('2026-12-19T11:59:59.999Z')).toBe('allow')
-      expect(askedAt(ends)).toBe('deny')
-    })
-
-    test('at each level the first rule that matches answers, and the defaults answer last', () => {
-      const own = [rule('allow', 'shell'), rule('deny', 'shell')]
-      expect(cascade([own], call('shell'), [], otherwise).answer).toBe('allow')
-      expect(cascade([[]], call('read'), [rule('allow', 'read')], otherwise).answer).toBe('allow')
-      expect(
-        cascade([[rule('deny', 'read')]], call('read'), [rule('allow', 'read')], otherwise).answer,
-      ).toBe('deny')
-      expect(cascade([[], []], call('write'), [], otherwise)).toEqual(otherwise)
-    })
-  })
-}
-
-/** Runs the behavior `RuleStore` promises against every adapter of the port, D1 included. */
-export function ruleStoreConformance(bare: ConformanceDatabases): void {
-  const databases = withCast(bare)
-  const adapters: Record<string, () => Promise<{ store: RuleStore; close: () => Promise<void> }>> =
-    {
-      postgres: async () => {
-        const { db, close } = await databases.postgres()
-        return { store: postgresRuleStore(db), close }
-      },
-      sqlite: async () => {
-        const { db, close } = await databases.sqlite()
-        return { store: sqliteRuleStore(db), close }
-      },
-      d1: async () => {
-        const { db, close } = await databases.d1()
-        return { store: sqliteRuleStore(db), close }
-      },
-    }
-  const at = new Date('2026-12-09T10:00:00Z')
-  for (const [name, open] of Object.entries(adapters)) {
-    describe(`RuleStore: ${name}`, () => {
-      test("keeps each level's rules apart, in order, and replaces them whole", async () => {
-        const { store, close } = await open()
-        const read = async (level: string) => {
-          const found = await store.rules(level)
-          if (!found.ok) throw new Error('the rules could not be read')
-          return found.value
-        }
-        expect(await read('instance')).toEqual([])
-        const instance = [rule('deny', 'shell'), rule('pending', 'write')]
-        expect((await store.setRules('instance', instance, at)).ok).toBe(true)
-        expect((await store.setRules('organization:acme', [rule('allow', 'read')], at)).ok).toBe(
-          true,
-        )
-        expect(await read('instance')).toEqual(instance)
-        expect(await read('organization:acme')).toEqual([rule('allow', 'read')])
-        expect(await read('organization:beta')).toEqual([])
-        expect((await store.setRules('instance', [], at)).ok).toBe(true)
-        expect(await read('instance')).toEqual([])
-        await close()
-      })
-
-      test('fails with StorageUnavailable when the storage is gone', async () => {
-        const { store, close } = await open()
-        await close()
-        const found = await store.rules('instance')
-        expect(found.ok ? undefined : found.failure._tag).toBe('StorageUnavailable')
-      })
-    })
-  }
 }

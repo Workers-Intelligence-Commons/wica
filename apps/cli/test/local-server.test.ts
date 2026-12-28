@@ -199,8 +199,8 @@ describe("Wica's agents", () => {
         headers: { cookie: h.cookie, 'content-type': 'application/json' },
         body: JSON.stringify(body),
       })
-    const rules = { rules: [{ tool: 'machines__read_file', answer: 'allow' }] }
-    expect((await send('/api/settings/permissions', 'PUT', rules)).status).toBe(204)
+    const goesAhead = { action: 'machines__read_file', answer: 'yolo' }
+    expect((await send('/api/settings/permissions', 'PUT', goesAhead)).status).toBe(200)
     const created = await send('/api/agents', 'POST', { name: 'Reader' })
     const { id } = (await created.json()) as { id: string }
     const parts = [{ type: 'text', text: 'Read my note.' }]
@@ -241,7 +241,7 @@ describe("Wica's agents", () => {
     await startMachine(h)
     machine = (await online(h))[0]!.id
     const client = h.client()
-    await client.setPermissionRules([{ tool: 'machines__*', answer: 'allow' }])
+    await client.setPermission({ level: 'person' }, { answer: 'yolo' })
     const agent = await client.createAgent({ name: 'Reader' })
     if (!agent.ok) throw new Error('no agent')
     await client.send(agent.value.id, { parts: [{ type: 'text', text: 'Look around.' }] })

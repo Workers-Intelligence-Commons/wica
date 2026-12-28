@@ -1,6 +1,6 @@
 // The SDK's conformance suites against the adapters of its ports that Wica writes (ADR 0010):
 // the model the harness receives, wrapped in the quotas, the pinned memory and the authorization;
-// the person's permission rules; Wica's own tools, the tools behind the authorization, the
+// the answers the person set; Wica's own tools, the tools behind the authorization, the
 // Connectors and the Machines MCP as an agent's tools.
 
 import { EVERY_GRANT } from '../src/authz/port.ts'
@@ -18,8 +18,8 @@ import {
   scriptedModel,
   toolsConformance,
 } from '@workers-intelligence-commons/testing'
-import { gatedTools, rulesOf } from '../src/agents/assemble.ts'
-import type { AgentStore, Conversation } from '../src/agents/port.ts'
+import { gatedTools, answeredPermissions } from '../src/agents/assemble.ts'
+import type { Conversation } from '../src/agents/port.ts'
 import { agentTools } from '../src/agents/tools.ts'
 import type { Authorization } from '../src/authz/port.ts'
 import type { Connector } from '../src/connectors/port.ts'
@@ -36,6 +36,8 @@ import type { MachineStore } from '../src/machines/port.ts'
 import { machinesTools } from '../src/machines/tools.ts'
 import { quotaModel, tokenCost } from '../src/quotas/model.ts'
 import type { Quotas } from '../src/quotas/port.ts'
+import { deciding } from '../src/permissions/deciding.ts'
+import type { Answer } from '../src/permissions/port.ts'
 import { fail, ok } from '../src/result.ts'
 
 /** The fake provider of each scenario the model suite asks for. */
@@ -149,7 +151,6 @@ const conversation = (id: string): Conversation => ({
   branches: [],
   earlier: [],
   grants: { ...EVERY_GRANT, connector: [] },
-  rules: [],
   toolsChanged: false,
   folder: null,
   favorite: false,
@@ -170,31 +171,30 @@ runSuite(
   { describe, test },
 )
 
-/** An agent store that holds only the person's rules, or fails to read them. */
-const rulesStore = (rules: unknown) =>
-  ({
-    permissionRules: async () =>
-      rules === null ? fail({ _tag: 'StorageUnavailable', cause: 'gone' }) : ok(rules),
-  }) as unknown as AgentStore
+/** The answers of the person on the tool `echo`, or none that can be read. */
+const answering = (answer: Answer | null | 'unreadable') =>
+  deciding({
+    store: {
+      reaching: async () =>
+        answer === 'unreadable'
+          ? fail({ _tag: 'StorageUnavailable', cause: 'gone' })
+          : ok(
+              answer === null
+                ? []
+                : [{ level: { kind: 'person', personId: 'ada' }, on: { action: 'echo' }, answer }],
+            ),
+    },
+  })
 
 runSuite(
   permissionsConformance(
-    'rulesOf',
+    'answeredPermissions',
     (scenario) =>
-      rulesOf(
-        {
-          store: rulesStore(
-            scenario === 'failure'
-              ? null
-              : scenario === 'pending'
-                ? []
-                : scenario === 'allow'
-                  ? [{ tool: 'echo', answer: 'allow' }]
-                  : [{ tool: 'echo', answer: 'deny', reason: 'Not echo.' }],
-          ),
-          wicaRules: [],
-        },
-        { owner: 'ada', organizationId: null, rules: [] },
+      answeredPermissions(
+        answering(
+          ({ failure: 'unreadable', pending: null, allow: 'yolo', deny: 'no' } as const)[scenario],
+        ),
+        conversation('c1'),
       ),
     { scenarios: ['allow', 'deny', 'pending', 'failure'] },
   ),

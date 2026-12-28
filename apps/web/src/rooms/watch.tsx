@@ -61,7 +61,7 @@ export type RoomState = {
   readonly failure: string | null
   /** The places in the journal of what waits: each request by its key, and `failure`. */
   readonly places?: Readonly<Record<string, number>>
-  /** The names of the tools it called or asks to call, which a rule of the approvals can name. */
+  /** The names of the tools it called or asks to call, which a permission can name. */
   readonly tools: readonly string[]
   /**
    * Set when this is not a Wicamarade's room but its seat in a channel (ADR 0057): what it asks

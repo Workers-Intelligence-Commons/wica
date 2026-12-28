@@ -123,7 +123,9 @@ describe.each([360, 1440])('at %ipx', (width) => {
     await api(page, 'PUT', `/api/agents/${room}/grants`, { connectors: [added.body.id] })
     // The week passes without asking; what the page adds is left to the person.
     await api(page, 'PUT', '/api/settings/permissions', {
-      rules: [{ name: 'week', tool: 'calendar__show_week', answer: 'allow' }],
+      service: added.body.id,
+      action: 'show_week',
+      answer: 'yolo',
     })
     await page.goto(`${wica.interface}/a/${room}`)
     await say(page, 'Show my calendar')

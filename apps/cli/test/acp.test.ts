@@ -183,10 +183,10 @@ describe('the person decides in the editor', () => {
         ? reply('Searched')
         : callTool('k1', 'search_history', { query: 'x' }),
     )
-    const rules = await s.wica
+    const set = await s.wica
       .client()
-      .setPermissionRules([{ tool: 'search_history', answer: 'pending' }])
-    expect(rules.ok).toBe(true)
+      .setPermission({ level: 'person' }, { action: 'search_history', answer: 'ask' })
+    expect(set.ok).toBe(true)
     const asked: string[] = []
     const { result } = s.connect(
       async (ctx) => {
@@ -218,7 +218,9 @@ describe('the person decides in the editor', () => {
       // Wica keeps it as a secret of the person, so it hides it (ADR 0060).
       'hunter-sent',
     )
-    await s.wica.client().setPermissionRules([{ tool: 'search_history', answer: 'pending' }])
+    await s.wica
+      .client()
+      .setPermission({ level: 'person' }, { action: 'search_history', answer: 'ask' })
     const asked: unknown[] = []
     const { result, updates } = s.connect(
       async (ctx) => {

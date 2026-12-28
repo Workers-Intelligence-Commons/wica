@@ -6,6 +6,7 @@
 import { Crab, type Pause, ShoreScene } from '@workers-intelligence-commons/wica-crab'
 import { Button } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { useYolo } from '../rooms/yolo.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { drawn, thoughtsOf } from './shore-words.ts'
 
@@ -24,6 +25,7 @@ export function Shore(props: {
   readonly onResume?: () => void
 }) {
   const asleep = props.doing === 'asleep'
+  const yolo = useYolo(props.id)
   // One thought for as long as the crab stays at the shore.
   const [thought] = useState(() => drawn(thoughtsOf(props.doing), Math.random()))
   return (
@@ -34,7 +36,7 @@ export function Shore(props: {
     >
       <ShoreScene className="wica-shore-scene" />
       <WebView style={classes('wica-shore-crab')}>
-        <Crab seed={props.id} size={128} state={props.doing} />
+        <Crab seed={props.id} size={128} state={props.doing} bandana={yolo} />
       </WebView>
       <WebView aria-hidden style={classes('wica-shore-thought')}>
         <WebView style={classes('wica-shore-dot wica-shore-dot-small')} />

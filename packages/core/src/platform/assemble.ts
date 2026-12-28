@@ -43,12 +43,13 @@ import {
   knownOf,
   sharedThings,
   trustIn,
+  decidingOf,
   wicaServices,
 } from '../services.ts'
 import { scriptedCalls } from '../services/scripted.ts'
 import type { Scripts } from '../scripts/port.ts'
 import type { Services } from '../services/port.ts'
-import { checkedTools, servicePermission, serviceTools, sparedBy } from '../services/tools.ts'
+import { checkedTools, servicePermission, serviceTools, lastingFor } from '../services/tools.ts'
 import { backgroundMachineCalls } from '../machines/background.ts'
 import { machineCalls } from '../machines/calls.ts'
 import { forwardingMachine, machineFetch } from '../machines/forwarding.ts'
@@ -56,11 +57,11 @@ import type { LinkHost, MachineLinks, MachineTask } from '../machines/port.ts'
 import type { MachineSockets } from '../machines/routes.ts'
 import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
 import { machineResource } from '../machines/port.ts'
-import { rulesOf, toolsFor } from '../agents/assemble.ts'
+import { answeredPermissions, toolsFor } from '../agents/assemble.ts'
 import type { AccessServicesOptions } from '../authz/access-services.ts'
-import { asAgent, rightsOf, whileAllowed } from '../authz/port.ts'
+import { asAgent, whileAllowed } from '../authz/port.ts'
 import { type TellRights, tellRights, toldPorts, toldStorage } from './told.ts'
-import { withEarlierPrograms } from '../auth/programs.ts'
+import { withGrants } from '../grants/given.ts'
 import { agentSkills } from '../skills/tools.ts'
 import { OWN_SKILLS } from '../agents/wicamarade.ts'
 import { generalNoteOf } from '../notes/services.ts'
@@ -161,8 +162,6 @@ export type AssembleWicaOptions = {
   readonly connectors?: Omit<ConnectorsOptions, 'clients'>
   /** The person's other tools, each used as a whole. */
   readonly toolSources?: (agent: Conversation) => readonly ToolsPort[]
-  /** Rules of this Wica that come before every rule a person sees, such as a demonstration's. */
-  readonly wicaRules?: AgentsRuntimeOptions['wicaRules']
   /** The channels that carry notifications, given how emails leave now; none when absent. */
   readonly channels?: (email: EmailSender | null) => readonly NotificationChannel[]
   /** How long a notification waits for the person to see what it is about; a few seconds when absent. */
@@ -494,15 +493,13 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     return channels.made
   }
 
+  const decides = decidingOf(ports)
   const runtime = agentsRuntime({
     files,
     knownTo: knownOf(options),
     storage: (changed) => {
       const storage = toldStorage(options.agentsStorage(changed), tell)
-      const store = withEarlierPrograms(storage.store, {
-        earlier: ports.auth.earlierPrograms,
-        rights: rightsOf(authorization, ports.orgs),
-      })
+      const store = withGrants(storage.store, ports.grants)
       late.store = store
       return { ...storage, store }
     },
@@ -519,7 +516,8 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       return { unavailable: 'Wica could not tell which model to use. It tries again next time.' }
     },
     toolSources,
-    ...(options.wicaRules ? { wicaRules: options.wicaRules } : {}),
+    permissions: decides,
+    answers: ports.permissions,
     // An agent made before notes keeps its pinned memory as its general note (ADR 0058).
     generalNote: async (agentId) =>
       generalNoteOf(
@@ -564,12 +562,11 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           request,
           passed,
         ),
-      spares: (agent, request, rule) =>
-        sparedBy(
+      lasting: (agent, request) =>
+        lastingFor(
           servicesOf(),
           callerOfAgent(agent, request.callId, async () => request.trust),
           request,
-          rule,
         ),
       forget: (conversationId, callIds) =>
         callIds === undefined
@@ -613,7 +610,6 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.scheduled ? { scheduled: options.scheduled } : {}),
     quotas,
     authorization,
-    rules: ports.rules,
     forgetFolders: (ids) => ports.access.forgetFolders(ids),
     now,
     newId,
@@ -679,17 +675,14 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       ...options.connectors,
       clients: live.clients,
       ...(reachMachines ? { machines: reachMachines } : {}),
-      // A page of a Connector reaches the account that brought it, as its agent's rules allow.
+      // A page of a Connector reaches the account that brought it, as its agent's permissions allow.
       pages: {
         connectors,
         isPublic,
         async decide(agent, request) {
-          if (!late.store) throw new Error('the agents are not built yet')
-          const rules = rulesOf(
-            { store: late.store, wicaRules: options.wicaRules ?? [], rules: ports.rules },
-            agent,
+          const answer = await Effect.runPromise(
+            Effect.result(answeredPermissions(decides, agent).check(request)),
           )
-          const answer = await Effect.runPromise(Effect.result(rules.check(request)))
           return Outcome.isSuccess(answer) ? answer.success : null
         },
       },

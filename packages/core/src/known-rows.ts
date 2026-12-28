@@ -10,14 +10,30 @@ export type Known = {
   /** The person of each API key, who is added too. */
   readonly keys?: Readonly<Record<string, string>>
   readonly clients?: readonly string[]
-  /** The person of each machine, who is added too. */
+  /** The person of each machine, paired or reached by its address, who is added too. */
   readonly machines?: Readonly<Record<string, string>>
+  readonly endpoints?: Readonly<Record<string, string>>
+  /** The person of each Connector, of each skill and of each access to models. */
+  readonly connectors?: Readonly<Record<string, string>>
+  readonly skills?: Readonly<Record<string, string>>
+  readonly models?: Readonly<Record<string, string>>
 }
 
 /** `db`, once it holds the people, organizations and rooms the rows of a suite name (ADR 0082). */
 export async function knowing<Db extends PostgresDatabase | SqliteDatabase>(
   db: Db,
-  { people = [], organizations = [], rooms = {}, keys = {}, clients = [], machines = {} }: Known,
+  {
+    people = [],
+    organizations = [],
+    rooms = {},
+    keys = {},
+    clients = [],
+    machines = {},
+    endpoints = {},
+    connectors = {},
+    skills = {},
+    models = {},
+  }: Known,
 ): Promise<Db> {
   const lite = 'run' in db
   const at = lite ? sql`0` : sql`now()`
@@ -29,6 +45,10 @@ export async function knowing<Db extends PostgresDatabase | SqliteDatabase>(
     ...Object.values(rooms),
     ...Object.values(keys),
     ...Object.values(machines),
+    ...Object.values(endpoints),
+    ...Object.values(connectors),
+    ...Object.values(skills),
+    ...Object.values(models),
   ]))
     await run(
       sql`insert into people (id, name, created_at) values (${id}, ${id}, ${at}) on conflict do nothing`,
@@ -52,6 +72,22 @@ export async function knowing<Db extends PostgresDatabase | SqliteDatabase>(
   for (const [id, person] of Object.entries(machines))
     await run(
       sql`insert into machines (id, owner, name, suite, public_key, created_at) values (${id}, ${person}, ${id}, 'ed25519', ${id}, ${at}) on conflict do nothing`,
+    )
+  for (const [id, person] of Object.entries(endpoints))
+    await run(
+      sql`insert into machine_endpoints (id, owner, name, url, created_at) values (${id}, ${person}, ${id}, ${`https://${id}.example/mcp`}, ${at}) on conflict do nothing`,
+    )
+  for (const [id, person] of Object.entries(connectors))
+    await run(
+      sql`insert into connectors (id, name, url, owner_person_id, through_machine, created_at, updated_at) values (${id}, ${id}, ${`https://${id}.example/mcp`}, ${person}, false, ${at}, ${at}) on conflict do nothing`,
+    )
+  for (const [id, person] of Object.entries(skills))
+    await run(
+      sql`insert into skills (id, name, description, body, owner_person_id, created_at, updated_at) values (${id}, ${id}, ${id}, ${id}, ${person}, ${at}, ${at}) on conflict do nothing`,
+    )
+  for (const [id, person] of Object.entries(models))
+    await run(
+      sql`insert into model_connections (id, provider, owner_person_id) values (${id}, ${id}, ${person}) on conflict do nothing`,
     )
   return db
 }

@@ -245,10 +245,14 @@ describe('the client against a single-person instance', () => {
       failure: { _tag: 'NotOffered' },
     })
     expect(value(await client.notificationSettings())).toEqual(settings)
-    value(await client.setPermissionRules([{ tool: 'notion__*', answer: 'allow' }]))
-    expect(value(await client.permissionRules()).rules).toEqual([
-      { tool: 'notion__*', answer: 'allow' },
-    ])
+    const own = { level: 'person' } as const
+    value(await client.setPermission(own, { action: 'rename_person', answer: 'yolo' }))
+    const { permissions } = value(await client.permissions(own))
+    expect(permissions.find(({ on }) => on.action === 'rename_person')).toMatchObject({
+      answer: 'yolo',
+      above: { answer: 'ask', from: null },
+      holds: { answer: 'yolo', from: { level: 'person' } },
+    })
 
     const hook = value(await client.newWebhook(agent.id))
     expect(hook.url).toBe(`${wica.url}/agents/hooks/${hook.token}`)
@@ -410,10 +414,20 @@ describe('the client against a single-person instance', () => {
   })
 
   test("sets an agent's Connectors, and reads only the journals a conversation holds", async () => {
-    const agent = value(await client.createAgent({ name: 'Connected', connectors: ['k1'] }))
-    expect(agent).toMatchObject({ connectors: ['k1'], journal: agent.id })
-    const changed = value(await client.setAgentGrants(agent.id, { connectors: ['k1', 'k2'] }))
-    expect(changed.connectors).toEqual(['k1', 'k2'])
+    const [one, two] = await Promise.all(
+      ['garden', 'kitchen'].map(async (name) =>
+        value(await client.addConnector({ name, url: `https://${name}.example/mcp` })),
+      ),
+    )
+    if (!one || !two) throw new Error('no service')
+    const agent = value(await client.createAgent({ name: 'Connected', connectors: [one.id] }))
+    expect(agent).toMatchObject({ connectors: [one.id], journal: agent.id })
+    const both = [one.id, two.id].toSorted()
+    // One that is gone meanwhile, such as on a page left open, does not stop the others.
+    const changed = value(await client.setAgentGrants(agent.id, { connectors: [...both, 'gone'] }))
+    expect(changed.connectors?.toSorted()).toEqual(both)
+    for (const { id } of [one, two]) value(await client.removeConnector(id))
+    expect(value(await client.agent(agent.id)).connectors).toEqual([])
     expect(value(await client.read(`conversation:${agent.id}`, null)).head).toBe(0)
     expect(await client.read(`conversation:${agent.id}~1`, null)).toEqual({
       ok: false,

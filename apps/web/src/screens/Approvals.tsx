@@ -23,7 +23,7 @@ import {
   Unread,
   WicaMark,
 } from '../ui/kit.tsx'
-import { Unasked } from '../settings/ToolApprovals.tsx'
+import { Unasked } from '../settings/Permissions.tsx'
 
 /** The failures of a pairing, by the status Wica answers with. */
 const PAIRING_FAILURES: Record<number, string> = {
@@ -127,15 +127,16 @@ export function Consent(props: { readonly requestId: string }) {
     if (read.state !== 'ready') return
     const request = read.value
     setFailure(null)
-    // The rule comes first, so the program never acts before the person's answer holds.
+    // The permission comes first, so the program never acts before the person's answer holds.
     if (approve && asks !== null) {
-      const ruled = await client.addPermissionRule({
-        name: request.client.name,
-        program: `client:${request.client.id}`,
-        tool: [...PROGRAM_TOOLS],
-        answer: asks,
-      })
-      if (!ruled.ok) return setFailure(describe(ruled.failure))
+      const program = { level: 'program', id: `client:${request.client.id}` } as const
+      for (const action of PROGRAM_TOOLS) {
+        const set = await client.setPermission(program, {
+          action,
+          answer: asks === 'allow' ? 'yolo' : 'ask',
+        })
+        if (!set.ok) return setFailure(describe(set.failure))
+      }
     }
     const decided = await client.decideOAuthRequest(props.requestId, approve)
     if (decided.ok) location.assign(decided.value.redirect)

@@ -19,7 +19,9 @@ import { agentsRoutes } from '../../src/agents/routes.ts'
 import { budgetPath } from '../../src/agents/runner.ts'
 import { quotaPath } from '../../src/quotas/port.ts'
 import { WAKE_META } from '../../src/agents/wakes.ts'
+import { knowing } from '../../src/known-rows.ts'
 import { agentsFixture, texts } from './fixture.ts'
+import { yolo } from '../yolo.ts'
 
 const say = (text: string) => [{ type: 'text' as const, text }]
 
@@ -126,7 +128,7 @@ describe('an agent', () => {
         }),
       ],
     })
-    value(await fx.agents.setPermissionRules('ada', [{ tool: 'look_up', answer: 'allow' }]))
+    await yolo(fx, 'ada', 'look_up')
     const agent = value(await fx.agents.create('ada', { name: 'Archivist' }))
     value(await fx.agents.send('ada', agent.id, say('Put them in order')))
     await fx.settle()
@@ -195,7 +197,7 @@ describe('an agent', () => {
         }),
       ],
     })
-    value(await fx.agents.setPermissionRules('ada', [{ tool: 'look_up', answer: 'allow' }]))
+    await yolo(fx, 'ada', 'look_up')
     agentId = value(await fx.agents.create('ada', { name: 'Research' })).id
     value(await fx.agents.send('ada', agentId, say('look it up')))
     await fx.settle()
@@ -265,7 +267,7 @@ describe('an agent', () => {
         }),
       ],
     })
-    value(await fx.agents.setPermissionRules('ada', [{ tool: 'long_job', answer: 'allow' }]))
+    await yolo(fx, 'ada', 'long_job')
     agentId = value(await fx.agents.create('ada', { name: 'Builder' })).id
     value(await fx.agents.send('ada', agentId, say('build it')))
     await fx.settle()
@@ -603,6 +605,11 @@ describe('an agent', () => {
 describe('the resources an agent gets (ADR 0040)', () => {
   test('an agent another makes starts with at most what its maker has, then keeps its own (ADR 0057)', async () => {
     const fx = await agentsFixture({ script: () => reply('ok') })
+    await knowing(fx.db, {
+      connectors: { n1: 'ada', n2: 'ada', n3: 'ada' },
+      machines: { m1: 'ada', m2: 'ada' },
+      skills: { s1: 'ada' },
+    })
     const agent = value(
       await fx.agents.create('ada', { name: 'Lead', connectors: ['n1', 'n2'], machines: ['m1'] }),
     )

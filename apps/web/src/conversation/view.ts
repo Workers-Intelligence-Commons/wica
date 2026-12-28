@@ -91,7 +91,7 @@ export type Entry =
       readonly input: unknown
       readonly state: CallState
       /** Who refused the call, `null` when nobody did. */
-      readonly refusedBy: 'person' | 'rules' | 'words' | null
+      readonly refusedBy: 'person' | 'permissions' | 'words' | null
       readonly output: Part[] | null
     }
   /** A call that waits for the person to allow it. */
@@ -537,7 +537,7 @@ function entryOf(
           decision?.answer !== 'deny'
             ? null
             : decision.decidedBy !== 'person'
-              ? 'rules'
+              ? 'permissions'
               : answeredInWords(decision)
                 ? 'words'
                 : 'person',

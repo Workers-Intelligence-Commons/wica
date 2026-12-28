@@ -2,27 +2,15 @@
 // waits, and what an answer to it names. Storage keeps each part in a column of its own (ADR 0082),
 // so this file alone writes and reads that text.
 
+import { type ProgramName, programNamed, programText } from '../permissions/port.ts'
+
+export { type ProgramName, programNamed, programText }
+
 /** A conversation's agent, the script of one of its checks, or a program the person connected. */
 export type CallerName =
   | { readonly kind: 'agent'; readonly agentId: string }
   | { readonly kind: 'check'; readonly agentId: string; readonly checkId: string }
   | { readonly kind: 'program'; readonly person: string; readonly program: ProgramName }
-
-/** A program, by the API key or the OAuth client it comes in with. */
-export type ProgramName =
-  | { readonly kind: 'key'; readonly id: string }
-  | { readonly kind: 'client'; readonly id: string }
-  | { readonly kind: 'unknown' }
-
-export const programText = (program: ProgramName): string =>
-  program.kind === 'unknown' ? 'unknown' : `${program.kind}:${program.id}`
-
-export function programNamed(text: string): ProgramName {
-  const found = /^(key|client):(.+)$/su.exec(text)
-  return found
-    ? { kind: found[1] as 'key' | 'client', id: found[2] as string }
-    : { kind: 'unknown' }
-}
 
 export function callerText(caller: CallerName): string {
   switch (caller.kind) {

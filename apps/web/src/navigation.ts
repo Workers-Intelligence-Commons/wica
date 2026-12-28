@@ -31,7 +31,7 @@ export const YOUR_SECTIONS = [
   'skills',
   'machines',
   'notifications',
-  'tool-approvals',
+  'permissions',
   'programs',
   'data',
 ] as const
@@ -42,7 +42,7 @@ export const ORGANIZATION_SECTIONS = [
   'skills',
   'models',
   'usage-limits',
-  'tool-approvals',
+  'permissions',
 ] as const
 /** The sections of this Wica's settings, for its administrators. */
 export const WICA_SECTIONS = [
@@ -53,7 +53,7 @@ export const WICA_SECTIONS = [
   'connectors',
   'skills',
   'usage-limits',
-  'tool-approvals',
+  'permissions',
   'email',
   'search',
   'files',

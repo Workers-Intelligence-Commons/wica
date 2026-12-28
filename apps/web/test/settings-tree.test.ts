@@ -49,7 +49,7 @@ const YOU = [
   'Skills',
   'Machines',
   'Notifications',
-  'Tool approvals',
+  'Permissions',
   'Connected programs',
   'Your data',
 ]
@@ -63,24 +63,8 @@ test('each role sees its sections of the organization', () => {
     ['You', ...YOU],
     ['Org 0 (Viewer)', 'Members'],
     ['Org 1 (Member)', 'Members', 'Connectors', 'Skills'],
-    [
-      'Org 2 (Admin)',
-      'Members',
-      'Connectors',
-      'Skills',
-      'Models',
-      'Usage limits',
-      'Tool approvals',
-    ],
-    [
-      'Org 3 (Owner)',
-      'Members',
-      'Connectors',
-      'Skills',
-      'Models',
-      'Usage limits',
-      'Tool approvals',
-    ],
+    ['Org 2 (Admin)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Permissions'],
+    ['Org 3 (Owner)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Permissions'],
   ])
 })
 
@@ -91,16 +75,8 @@ test('an administrator sees This Wica, and manages every organization as an owne
   })
   expect(column(admin)).toEqual([
     ['You', ...YOU],
-    [
-      'Org 0 (Viewer)',
-      'Members',
-      'Connectors',
-      'Skills',
-      'Models',
-      'Usage limits',
-      'Tool approvals',
-    ],
-    ['Acme', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Tool approvals'],
+    ['Org 0 (Viewer)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Permissions'],
+    ['Acme', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Permissions'],
     [
       'This Wica Instance',
       'Accounts',
@@ -110,7 +86,7 @@ test('an administrator sees This Wica, and manages every organization as an owne
       'Everyone’s Connectors',
       'Everyone’s skills',
       'Usage limits',
-      'Everyone’s tool approvals',
+      'Everyone’s permissions',
       'Email',
       'Search by meaning',
       'Files',
@@ -181,7 +157,7 @@ test("the sections of each role follow what Wica's authorization lets that role 
       'Members',
       ...(may(role, 'connector.use', 'skill.use') ? ['Connectors', 'Skills'] : []),
       ...(may(role, 'model.manage', 'quota.set') ? ['Models', 'Usage limits'] : []),
-      ...(may(role, 'organization.administer') ? ['Tool approvals'] : []),
+      ...(may(role, 'organization.administer') ? ['Permissions'] : []),
     ]
     expect(column(context({ account: account([role]) }))[1]?.slice(1)).toEqual(expected)
     expect(manages(role)).toBe(may(role, 'organization.administer'))

@@ -56,7 +56,7 @@
     {
       "person_id": "ada",
       "notifications": null,
-      "rules": "[{\"tool\":\"connector_mine_search\",\"answer\":\"allow\",\"onlyAgents\":true},{\"tool\":\"connector_shown_*\",\"answer\":\"deny\",\"reason\":\"No.\"},{\"tool\":\"send_message\",\"answer\":\"allow\",\"program\":\"key:k1\"},{\"tool\":\"machine_mine_*\",\"answer\":\"pending\"},{\"tool\":\"rename_agent\",\"answer\":\"allow\",\"until\":\"2099-01-01T00:00:00.000Z\"}]"
+      "rules": "[{\"tool\":\"mine_one__search\",\"answer\":\"allow\",\"onlyAgents\":true},{\"tool\":[\"send_to_conversation\",\"set_agent_timer\"],\"answer\":\"allow\",\"program\":\"key:k1\",\"name\":\"Script\"},{\"tool\":\"machines__write_file\",\"answer\":\"pending\"},{\"tool\":\"wicas_*\",\"answer\":\"allow\"},{\"tool\":\"acmes_*\",\"answer\":\"allow\",\"until\":\"2099-01-01T00:00:00.000Z\"},{\"tool\":\"rename_person\",\"answer\":\"allow\"}]"
     }
   ],
   "agent_queue": [
@@ -446,8 +446,8 @@
       "tools_changed": 0,
       "machines": "[\"machine-shown\",\"endpoint-mine\"]",
       "skills": "[\"skill-mine\"]",
-      "models": "[\"anthropic\",\"server-mine\"]",
-      "rules": "[{\"tool\":\"connector_mine_*\",\"answer\":\"allow\"},{\"tool\":\"machine_mine_run\",\"answer\":\"deny\",\"reason\":\"No.\"},{\"tool\":\"*\",\"answer\":\"pending\"}]",
+      "models": "[\"person:ada/anthropic\",\"person:ada/server-mine\"]",
+      "rules": "[{\"tool\":\"mine_*\",\"answer\":\"allow\"},{\"tool\":\"machines__write_file\",\"answer\":\"deny\",\"reason\":\"No.\"},{\"tool\":\"wicas_*\",\"answer\":\"pending\"}]",
       "temporary_grants": "[{\"kind\":\"connector\",\"id\":\"connector-mine\",\"given\":true,\"until\":\"2099-01-01T00:00:00.000Z\"},{\"kind\":\"connector\",\"id\":\"connector-acmes\",\"given\":false,\"until\":\"2099-01-01T00:00:00.000Z\"}]",
       "stop_by": null,
       "branch": 0,
@@ -1148,12 +1148,12 @@
   "permission_rules": [
     {
       "level": "instance",
-      "rules": "[{\"tool\":\"machine_*\",\"answer\":\"pending\"}]",
+      "rules": "[{\"tool\":\"machines__run_command\",\"answer\":\"pending\"},{\"tool\":\"everyones_*\",\"answer\":\"deny\",\"reason\":\"No.\"}]",
       "updated_at": 1798409942679
     },
     {
       "level": "organization:acme",
-      "rules": "[{\"tool\":\"connector_shown_*\",\"answer\":\"deny\",\"reason\":\"No.\"},{\"tool\":\"connector_*\",\"answer\":\"allow\"}]",
+      "rules": "[{\"tool\":\"shown_*\",\"answer\":\"deny\",\"reason\":\"No.\"},{\"tool\":\"acmes_*\",\"answer\":\"allow\"}]",
       "updated_at": 1798409942679
     }
   ],

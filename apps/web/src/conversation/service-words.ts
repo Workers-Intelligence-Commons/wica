@@ -108,11 +108,6 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Disconnecting everything else from your account',
     icon: 'key',
   },
-  make_scim_token: {
-    done: 'Made the key of your directory',
-    doing: 'Making the key of your directory',
-    icon: 'key',
-  },
   set_scim_groups: {
     done: 'Set what the groups of your directory give',
     doing: 'Setting what the groups of your directory give',
@@ -130,7 +125,17 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
   },
   list_api_keys: { done: 'Looked at your keys', doing: 'Looking at your keys', icon: 'key' },
   rename_api_key: { done: 'Renamed a key', doing: 'Renaming a key', icon: 'key' },
-  read_rules: {
+  read_access: {
+    done: 'Looked at who can open something of yours',
+    doing: 'Looking at who can open something of yours',
+    icon: 'users',
+  },
+  list_shared_with_me: {
+    done: 'Looked at what is shared with you',
+    doing: 'Looking at what is shared with you',
+    icon: 'users',
+  },
+  read_permissions: {
     done: 'Looked at what is allowed',
     doing: 'Looking at what is allowed',
     icon: 'list-checks',
@@ -382,7 +387,7 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Reading what a request waiting for you would send',
     icon: 'chat-circle-dots',
   },
-  read_always_rule: {
+  read_lasting_permission: {
     done: 'Looked at what “Always allow” would let through',
     doing: 'Looking at what “Always allow” would let through',
     icon: 'chat-circle-dots',
@@ -535,11 +540,6 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     done: 'Erased something of the shelf for good',
     doing: 'Erasing something of the shelf for good',
     icon: 'trash',
-  },
-  renew_agent_webhook: {
-    done: 'Made a new address to wake a Wicamarade',
-    doing: 'Making a new address to wake a Wicamarade',
-    icon: 'globe',
   },
   set_agent_budget: {
     done: 'Set what a Wicamarade may spend',

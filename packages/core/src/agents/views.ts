@@ -35,7 +35,6 @@ export const agentView = (agent: Conversation): AgentView => ({
   machines: agent.grants.machine,
   skills: agent.grants.skill,
   models: agent.grants.model,
-  temporary: agent.grants.temporary ?? [],
   ...arrangedOf(agent),
   journal: currentJournal(agent),
   ...threadOf(agent),

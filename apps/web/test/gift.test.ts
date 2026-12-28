@@ -40,30 +40,13 @@ describe('a dropped tool', () => {
   })
 })
 
-test('a Wicamarade uses what its lists give, until what was given or taken for a while ends', () => {
-  const at = new Date('2026-12-19T10:00:00Z')
-  const [soon, later, past] = [
-    '2026-12-19T11:00:00Z',
-    '2026-12-19T12:00:00Z',
-    '2026-12-19T09:00:00Z',
-  ]
-  const agent = {
-    connectors: ['mail'],
-    machines: null,
-    skills: [],
-    models: [],
-    temporary: [
-      { kind: 'connector', id: 'mail', given: false, until: soon },
-      { kind: 'connector', id: 'mail', given: true, until: later },
-      { kind: 'connector', id: 'notion', given: true, until: later },
-      { kind: 'skill', id: 'tidy', given: true, until: past },
-    ],
-  } as const
-  expect(usesNow(agent, 'connector', 'mail', at)).toEqual({ uses: false, until: soon })
-  expect(usesNow(agent, 'connector', 'notion', at)).toEqual({ uses: true, until: later })
-  expect(usesNow(agent, 'skill', 'tidy', at)).toEqual({ uses: false, until: null })
+test('a Wicamarade uses what its lists give, and everything where it has no list', () => {
+  const agent = { connectors: ['mail'], machines: null, skills: [], models: [] }
+  expect(usesNow(agent, 'connector', 'mail')).toBe(true)
+  expect(usesNow(agent, 'connector', 'notion')).toBe(false)
+  expect(usesNow(agent, 'skill', 'tidy')).toBe(false)
   // No list of a kind means every one of it (ADR 0040).
-  expect(usesNow(agent, 'machine', 'desk', at)).toEqual({ uses: true, until: null })
+  expect(usesNow(agent, 'machine', 'desk')).toBe(true)
 })
 
 describe('the toast', () => {

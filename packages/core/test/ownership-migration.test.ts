@@ -6,6 +6,15 @@ import { conversationResource } from '../src/agents/port.ts'
 import { postgresAgentStore } from '../src/agents/adapters/postgres/store.ts'
 import { sqliteAgentStore } from '../src/agents/adapters/sqlite/store.ts'
 import { type Action, asPerson, type Resource } from '../src/authz/port.ts'
+import { decidePermission } from '@workers-intelligence-commons/harness/permissions'
+import {
+  CONNECTOR_TOOL_META,
+  deciding,
+  MACHINE_TOOL_META,
+  type PermissionCall,
+} from '../src/permissions/deciding.ts'
+import type { Asker } from '../src/permissions/port.ts'
+import type { ToolRule } from '../src/platform/earlier-rules.ts'
 import { connectorResource } from '../src/connectors/port.ts'
 import { machineResource } from '../src/machines/port.ts'
 import { postgresPorts } from '../src/platform/postgres.ts'
@@ -40,6 +49,87 @@ const BEFORE: Readonly<Record<string, { readonly use: string[]; readonly manage:
   everyones: { use: ['ada', 'bob', 'cy', 'dee'], manage: ['ada'] },
   acmes: { use: ['ada', 'bob', 'cy'], manage: ['ada', 'bob', 'cy'] },
   wicas: { use: ['ada', 'bob', 'cy', 'dee'], manage: ['ada'] },
+}
+
+const PLACED = (kind: string) => Object.keys(BEFORE).map((place) => `${kind}-${place}`)
+const callsAt = (place: string) =>
+  ['one', 'two'].flatMap((it) => [`${place}_${it}__search`, `${place}_${it}__write`])
+
+/** From the strictest. */
+const STRICT = ['no', 'ask', 'yolo'] as const
+const ASKERS: Readonly<Record<string, Asker>> = {
+  'adas-agent': { personId: 'ada', organizationId: null, agentId: 'adas-agent' },
+  'acmes-agent': { personId: 'ada', organizationId: 'acme', agentId: 'acmes-agent' },
+  'bobs-agent': { personId: 'bob', organizationId: 'acme', agentId: 'bobs-agent' },
+  'the key k1': { personId: 'ada', organizationId: null, program: { kind: 'key', id: 'k1' } },
+  'the key k2': { personId: 'ada', organizationId: null, program: { kind: 'key', id: 'k2' } },
+}
+const CALLS: Readonly<Record<string, PermissionCall & { readonly reads?: boolean }>> = {
+  ...Object.fromEntries(
+    Object.keys(BEFORE).flatMap((place) =>
+      ['one', 'two'].flatMap((account) =>
+        ['search', 'write'].map((action) => {
+          const tool = `${place}_${account}__${action}`
+          const meta = { ...CONNECTOR_TOOL_META, connector: `connector-${place}` }
+          return [tool, { tool, input: {}, meta }]
+        }),
+      ),
+    ),
+  ),
+  ...Object.fromEntries(
+    ['run_command', 'write_file', 'read_file'].map((action) => {
+      const [tool, input] = [`machines__${action}`, { machine: 'machine-mine' }]
+      return [tool, { tool, input, meta: MACHINE_TOOL_META, reads: action === 'read_file' }]
+    }),
+  ),
+  ...Object.fromEntries(
+    ['rename_person', 'send_to_conversation', 'set_theme'].map((tool) => [
+      tool,
+      { tool, input: {}, meta: {} },
+    ]),
+  ),
+}
+
+const storedRules = (table: string, key: string, id: string) =>
+  OLDER[table]?.find((row) => row[key] === id)?.rules as string | null | undefined
+
+/** The answer of 9405ece: each level's first rule that matches, and the strictest of the levels. */
+function before(asker: Asker, { tool, input, meta }: PermissionCall, reads = false) {
+  const levels = [
+    storedRules('permission_rules', 'level', 'instance'),
+    asker.organizationId === null
+      ? null
+      : storedRules('permission_rules', 'level', `organization:${asker.organizationId}`),
+    storedRules('agent_person_settings', 'person_id', asker.personId),
+    asker.agentId === undefined ? null : storedRules('conversations', 'id', asker.agentId),
+  ]
+  const program = asker.program?.kind === 'key' ? `key:${asker.program.id}` : undefined
+  const answers = levels.flatMap((rules) => {
+    const applying = (JSON.parse(rules ?? '[]') as ToolRule[]).filter((rule) =>
+      program === undefined
+        ? rule.program === undefined
+        : rule.program === program || (rule.program === undefined && rule.onlyAgents !== true),
+    )
+    const { answer } = decidePermission(
+      { rules: applying, otherwise: { answer: 'pending' }, decidedBy: 'nobody' },
+      {
+        conversationId: asker.agentId ?? 'c',
+        callId: 'c',
+        tool,
+        input,
+        meta,
+        mode: 'awaited',
+        annotations: { readOnlyHint: reads },
+      } as never,
+    ) as { answer: 'allow' | 'pending' | 'deny'; decidedBy: string }
+    const matched = applying.some(({ tool: pattern }) =>
+      [pattern ?? '*'].flat().some((it) => new Bun.Glob(it).match(tool)),
+    )
+    return matched ? [({ allow: 'yolo', pending: 'ask', deny: 'no' } as const)[answer]] : []
+  })
+  return (
+    answers.toSorted((a, b) => STRICT.indexOf(a) - STRICT.indexOf(b))[0] ?? (reads ? 'yolo' : 'ask')
+  )
 }
 const PEOPLE = ['ada', 'bob', 'cy', 'dee']
 
@@ -139,4 +229,54 @@ for (const name of ['sqlite', 'd1', 'postgres'] as const)
         expect(await may('conversation.see', talks)).toEqual([])
       },
     )
+
+    test('answers each call as before or more strictly, for agents and programs', async () => {
+      const { ports } = await open()
+      const { decide } = deciding({
+        store: ports.permissions,
+        machineOf: async (_person, machine) => ({ ok: true, value: machine }),
+      })
+      const now: Record<string, string> = {}
+      for (const [asks, asker] of Object.entries(ASKERS))
+        for (const [call, { reads, ...request }] of Object.entries(CALLS)) {
+          const given = value(await decide(asker, request, reads ? 'yolo' : 'ask'))
+          const was = before(asker, request, reads)
+          expect([asks, call, was, STRICT.indexOf(given.answer) <= STRICT.indexOf(was)]).toEqual([
+            asks,
+            call,
+            was,
+            true,
+          ])
+          if (given.answer !== was) now[`${asks}: ${call}`] = `${was} → ${given.answer}`
+        }
+      const stricter = [
+        // An answer that ended, or one for a single account, is none.
+        ...['adas-agent', 'the key k1', 'the key k2'].flatMap((asks) =>
+          callsAt('acmes').map((call) => `${asks}: ${call}`),
+        ),
+        'adas-agent: mine_one__search',
+        // What a person let everything do no longer lets a program they named nothing for do it.
+        ...['rename_person', ...callsAt('wicas')].map((call) => `the key k2: ${call}`),
+      ]
+      expect(now).toEqual(Object.fromEntries(stricter.map((it) => [it, 'yolo → ask'])))
+    })
+
+    test('gives each Wicamarade what it had, without what was given for a time', async () => {
+      const { ports } = await open()
+      const given = value(await ports.grants.of(['adas-agent', 'acmes-agent', 'nothing-agent']))
+      expect(given.get('adas-agent')).toEqual({
+        connector: PLACED('connector').toSorted(),
+        machine: null,
+        skill: null,
+        model: null,
+      })
+      expect(given.get('acmes-agent')).toEqual({
+        connector: ['connector-acmes'],
+        machine: ['machine-shown', 'endpoint-mine'],
+        skill: ['skill-mine'],
+        model: ['person:ada/anthropic', 'person:ada/server-mine'],
+      })
+      // One that was given nothing has no row.
+      expect(given.has('nothing-agent')).toBe(false)
+    })
   })

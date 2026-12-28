@@ -277,13 +277,14 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
   /** A service of this module: for administrators, and refused where this Wica has no use of it. */
   const service = (
     given: Pick<Service, 'name' | 'description' | 'run'> &
-      Partial<Pick<Service, 'kind' | 'input' | 'secrets' | 'makesSecret'>> & {
+      Partial<Pick<Service, 'kind' | 'personal' | 'input' | 'secrets' | 'makesSecret' | 'says'>> & {
         readonly offered?: boolean
       },
   ): Service => {
     const { offered = true, run, description, ...rest } = given
     return {
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       input: NOTHING,
       ...rest,
       administers: true,
@@ -411,7 +412,8 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     }),
     service({
       name: 'remove_instance_model',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       offered: offers.several,
       description:
         'stop giving everyone the model of this Wica. The Wicamarades that used it take another one their person or this Wica reaches.',
@@ -496,7 +498,8 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     }),
     service({
       name: 'remove_linked_billing',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       offered: offers.linkedBilling,
       description: 'stop offering people to link their Claude organization.',
       run: (call) => changed(call, 'linkedBilling', () => null),
@@ -543,7 +546,8 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     }),
     service({
       name: 'remove_connector_client',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       description:
         'remove the client of a vendor. The accounts people connected through it stop working.',
       input: object({ vendor: text('The vendor, from read_instance_settings.') }, ['vendor']),
@@ -615,7 +619,8 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     }),
     service({
       name: 'remove_email',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       offered: offers.email !== null,
       description:
         'stop sending emails. People then come in with a passkey or a password, and an administrator makes a link for whoever lost both.',
@@ -670,7 +675,8 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     }),
     service({
       name: 'remove_history_search',
-      kind: 'always',
+      kind: 'change',
+      personal: true,
       description: 'stop searching by meaning. Wicamarades go on searching by words.',
       run: (call) => changed(call, 'search', () => null),
     }),
@@ -710,7 +716,10 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     service({
       name: 'make_scim_token',
       offered: offers.scim,
+      kind: 'permission',
       makesSecret: true,
+      says: async () =>
+        'Give a new token to the directory behind the SSO: with it, it creates and removes people here, and the former token stops working.',
       description:
         'let the directory behind the SSO create and remove people (SCIM), with a new token that is shown once, to the administrator alone. A former token stops working at once.',
       async run(_call) {

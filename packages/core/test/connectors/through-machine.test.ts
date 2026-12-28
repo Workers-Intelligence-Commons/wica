@@ -10,7 +10,6 @@ import { afterEach, expect, test } from 'bun:test'
 import { callTool, reply, type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import type { ModelRequest } from '@workers-intelligence-commons/harness'
 import { upgradeWebSocket } from 'hono/bun'
-import { CONNECTOR_TOOL_META } from '../../src/connectors/tools.ts'
 import { inProcessLinks } from '../../src/machines/adapters/in-process/links.ts'
 import type { MachineConnection, MachineStore } from '../../src/machines/port.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
@@ -22,6 +21,7 @@ import { peopled } from '../storage.ts'
 import { type FakeServerOptions, fakeConnectorServer, MCP_URL } from './fake-server.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 import { closed } from '../auth/fake-sign-in.ts'
+import { yolo } from '../yolo.ts'
 
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
 const at = new Date('2026-12-16T10:00:00.000Z')
@@ -143,9 +143,7 @@ async function setUp(script: Script, serverOptions: FakeServerOptions = { auth: 
   async function person(personId: string) {
     await ports.auth.people.create({ id: personId, name: personId, at })
     const session = await signedIn(ports.auth, personId)
-    await wica.agents.setPermissionRules(personId, [
-      { name: 'connectors', meta: CONNECTOR_TOOL_META, answer: 'allow' },
-    ])
+    await yolo(ports, personId)
     return async (method: string, path: string, body?: unknown) => {
       const response = await wica.app.request(path, {
         method,

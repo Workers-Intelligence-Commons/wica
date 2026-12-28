@@ -14,6 +14,7 @@ import { closed } from './auth/fake-sign-in.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
 import { arrive } from './fixtures/signed-in.ts'
 import { peopled } from './storage.ts'
+import { yolo } from './yolo.ts'
 
 /** Far under the 30 seconds after which each of them asks again by itself. */
 const AT_ONCE_MS = 5_000
@@ -188,7 +189,7 @@ for (const background of [false, true])
     })
     const shared = { ...withBob, level: 'use' }
     expect((await t.as('ada', 'PUT', '/api/access/machine/m1', shared)).status).toBe(204)
-    await t.wica.agents.setPermissionRules('bob', [{ tool: 'machines__*', answer: 'allow' }])
+    await yolo(t.ports, 'bob')
     const agent = await t.made('bob')
     await t.wica.agents.send('bob', agent, [{ type: 'text', text: 'Build it.' }])
     await soon(() => running, 'the command starts')
@@ -210,7 +211,7 @@ test('a message that waits its turn is never answered once its author lost the a
   })
   let made: (() => void) | null = null
   laptop(t, () => new Promise((resolve) => (made = () => resolve({ content: [] }))))
-  await t.wica.agents.setPermissionRules('ada', [{ tool: 'machines__*', answer: 'allow' }])
+  await yolo(t.ports, 'ada')
   const agent = await t.made('ada')
   const path = `/api/access/agent/${agent}`
   await t.as('ada', 'PUT', path, { ...withBob, level: 'use' })

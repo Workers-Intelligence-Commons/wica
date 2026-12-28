@@ -87,23 +87,27 @@ beforeAll(async () => {
     method: 'POST',
     body: JSON.stringify({ name: 'MCP test', rights: ['agents'] }),
   })
-  apiKey = ((await key.json()) as { token: string }).token
-  // A program is under the rules on tool calls (ADR 0056): the person allows these two.
-  await asPerson('/api/settings/permissions', {
-    method: 'PUT',
-    body: JSON.stringify({
-      rules: [
-        { tool: 'send_to_conversation', answer: 'allow' },
-        { tool: 'set_agent_timer', answer: 'allow' },
-      ],
-    }),
-  })
+  apiKey = ((await key.clone().json()) as { token: string }).token
+  // A program asks about what it changes (ADR 0084): the person lets it do these two.
+  const { key: made } = (await key.clone().json()) as { key: { id: string } }
+  for (const action of ['send_to_conversation', 'set_agent_timer'])
+    await allows(`key:${made.id}`, action)
 })
 
 afterAll(async () => {
   await wica.settle()
   await wica.stop()
 })
+
+const permissionsOf = (program: string) =>
+  `/api/settings/programs/${encodeURIComponent(program)}/permissions`
+const allows = async (program: string, action: string) => {
+  const set = await asPerson(permissionsOf(program), {
+    method: 'PUT',
+    body: JSON.stringify({ action, answer: 'yolo' }),
+  })
+  expect(set.ok).toBe(true)
+}
 
 const newAgent = async (name: string) => {
   const response = await asPerson('/api/agents', { method: 'POST', body: JSON.stringify({ name }) })
@@ -260,13 +264,10 @@ describe('the Wica MCP', () => {
 })
 
 describe('the programs connected to Wica', () => {
-  test('are listed for the person, and one disconnected stops at once with its rules', async () => {
+  test('are listed for the person, and one disconnected stops at once', async () => {
     const { clientId, accessToken } = await signInProgram('Notebook sync')
     const program = `client:${clientId}`
-    await asPerson('/api/settings/permissions/rules', {
-      method: 'POST',
-      body: JSON.stringify({ rule: { program, tool: 'send_to_conversation', answer: 'allow' } }),
-    })
+    await allows(program, 'send_to_conversation')
     const listed = async () =>
       ((await (await asPerson('/api/settings/programs')).json()) as { programs: unknown[] })
         .programs
@@ -294,10 +295,11 @@ describe('the programs connected to Wica', () => {
         () => 'refused',
       ),
     ).toBe('refused')
-    const rules = (await (await asPerson('/api/settings/permissions')).json()) as {
-      rules: { program?: string }[]
+    // Its permissions went with it.
+    const left = (await (await asPerson(permissionsOf(program))).json()) as {
+      permissions: { answer: string | null }[]
     }
-    expect(rules.rules.filter((rule) => rule.program === program)).toEqual([])
+    expect(left.permissions.filter(({ answer }) => answer !== null)).toEqual([])
   })
 })
 

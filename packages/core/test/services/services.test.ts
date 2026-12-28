@@ -1,11 +1,13 @@
-// What the services module promises for every service (ADR 0056), on the real store: the rules and
+// What the services module promises for every service (ADR 0056), on the real store: the permissions and
 // the person decide, the answer is kept by Wica and holds for one call, and a call acts once.
 
 import { HIDDEN } from '@workers-intelligence-commons/wica-client/api'
 import { beforeEach, describe, expect, test } from 'bun:test'
-import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
-import { asAgent, asPerson, cascade, EVERY_GRANT, type Principal } from '../../src/authz/port.ts'
+import { asAgent, asPerson, EVERY_GRANT, type Principal } from '../../src/authz/port.ts'
+import { deciding } from '../../src/permissions/deciding.ts'
+import type { Answer, Permission } from '../../src/permissions/port.ts'
+import { ok } from '../../src/result.ts'
 import { sqliteCallStore } from '../../src/services/adapters/sqlite/store.ts'
 import {
   type Caller,
@@ -27,9 +29,15 @@ const schema = { type: 'object' } as const
 
 /** What each service did, in order. */
 let acted: { name: string; input: unknown; call: ServiceCall }[]
-let rules: PermissionRule[]
+let set: Permission[]
 let services: Services
 let signedIn: boolean
+
+/** The person answers this for everything. */
+const everything = (answer: Answer): Permission[] => [
+  { level: { kind: 'person', personId: 'ada' }, on: {}, answer },
+]
+const notAllowed = expect.stringContaining('The person does not allow this')
 
 const acting = (name: string, kind: ServiceKind, extra: Partial<Service> = {}): Service => ({
   name,
@@ -51,7 +59,6 @@ const caller = (callId = 'c1', asked: Partial<Caller['asked']> = {}): Caller => 
   asked: {
     conversationId: 'a1',
     organizationId: null,
-    rules: [],
     trust: async () => 'owner',
     ...asked,
   },
@@ -59,7 +66,7 @@ const caller = (callId = 'c1', asked: Partial<Caller['asked']> = {}): Caller => 
 
 beforeEach(async () => {
   acted = []
-  rules = []
+  set = []
   signedIn = false
   const { db } = await peopled.sqlite()
   await knowing(db, { rooms: { a1: 'ada' }, keys: { k1: 'ada' }, clients: ['wica-command-line'] })
@@ -71,17 +78,12 @@ beforeEach(async () => {
     approves: async () => false,
     placementOf: async () => ({ ok: true, value: null }),
     callerOf: async ({ caller: from, callId }) => (from === 'agent:a1' ? caller(callId) : null),
-    rules: async ({ asked }, request, also = []) => {
-      const none = { answer: 'pending', decidedBy: 'nobody' } as const
-      const levels = [[...also, ...rules], asked.rules]
-      const answer = cascade(levels, { ...request, trust: 'owner' }, [], none)
-      return { ok: true, value: answer === none ? null : answer }
-    },
+    permissions: deciding({ store: { reaching: async () => ok(set) } }),
     services: [
       acting('list', 'read'),
       acting('remember', 'own'),
       acting('rename', 'change'),
-      acting('erase', 'always'),
+      acting('erase', 'erases'),
       acting('set_rule', 'permission'),
       acting('answer_request', 'answer'),
       acting('talk', 'change', { inEditor: true }),
@@ -129,25 +131,25 @@ describe('who decides', () => {
     expect(acted.map((it) => it.name)).toEqual(['list', 'remember'])
   })
 
-  test('a rule lets a change pass or refuses it, but never spares the person an `always`', async () => {
-    rules = [{ answer: 'allow' }]
+  test('YOLO lets a change pass and No refuses it, but what erases for ever still asks', async () => {
+    set = everything('yolo')
     expect(await services.call(caller('1'), 'rename', {})).toMatchObject({ type: 'done' })
-    // So its request offers no lasting answer, which no rule would keep.
+    // So its request offers no lasting answer, which no permission would keep.
     expect(await services.call(caller('2'), 'erase', {})).toEqual({
       type: 'waiting',
       wait: { for: 'agreement' },
     })
-    rules = [{ answer: 'deny', reason: 'not here' }]
+    set = everything('no')
     for (const [id, name] of ['list', 'rename', 'erase'].entries())
       expect(await services.call(caller(`d${id}`), name, {})).toMatchObject({
         type: 'refused',
-        refusal: { error: 'Forbidden', reason: 'not here' },
+        refusal: { error: 'Forbidden', reason: notAllowed },
       })
     expect(acted.map((it) => it.name)).toEqual(['rename'])
   })
 
-  test('no rule lets an agent change a permission or answer a request', async () => {
-    rules = [{ answer: 'allow' }]
+  test('no YOLO lets an agent change a permission or answer a request', async () => {
+    set = everything('yolo')
     for (const name of ['set_rule', 'answer_request']) {
       expect((await services.check(caller(name), name, {})).answer).toBe('deny')
       expect((await services.call(caller(name), name, {})).type).toBe('refused')
@@ -197,10 +199,10 @@ describe("the person's answer", () => {
     expect((await services.call(caller(), 'rename', {})).type).toBe('waiting')
   })
 
-  test('gives way to a rule that became stricter before the call ran', async () => {
+  test('gives way to a No given before the call ran', async () => {
     await services.check(caller(), 'rename', {})
     await services.decide(ada, caller(), { answer: 'allow' })
-    rules = [{ answer: 'deny', reason: 'no more' }]
+    set = everything('no')
     expect((await services.call(caller(), 'rename', {})).type).toBe('refused')
     expect(acted).toEqual([])
   })
@@ -216,7 +218,7 @@ describe("the person's answer", () => {
 })
 
 test('a call that waits for a sign-in goes on from where it was once the person is back', async () => {
-  rules = [{ answer: 'allow' }]
+  set = everything('yolo')
   const waits = {
     type: 'waiting',
     wait: { for: 'sign-in', connector: 'n1', account: 'x1', name: 'Notes' },
@@ -275,7 +277,7 @@ test('a key given to a service comes back in none of the ways a service answers'
   }
 })
 
-test('a program of the person is under the same rules as an agent', async () => {
+test('a program of the person is asked about as an agent', async () => {
   const program: Caller = {
     ...caller(),
     caller: 'program:ada:key:k1',
@@ -315,7 +317,7 @@ describe('a person in front of an editor connected through the command line', ()
   test('receives no secret there, and gives none', async () => {
     expect(await services.call(caller('1'), 'new_key', {})).toMatchObject({ type: 'waiting' })
     expect(await services.decide(editor, caller('1'), { answer: 'allow' })).toBeInstanceOf(Refusal)
-    rules = [{ answer: 'allow' }]
+    set = everything('yolo')
     expect(await services.call(caller('2'), 'give_key', {})).toMatchObject({ type: 'waiting' })
     expect(await services.give(editor, caller('2'), { key: 'sk' })).toBeInstanceOf(Refusal)
     expect(acted).toEqual([])

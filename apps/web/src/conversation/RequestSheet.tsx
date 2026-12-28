@@ -14,7 +14,9 @@ import { describe } from '../failures.ts'
 import { useNotice } from '../notices.tsx'
 import { SignInWindow } from '../settings/Models.tsx'
 import { useShowOnce } from './Once.tsx'
-import { patternWords } from '../settings/known-tools.ts'
+import { useYoloReload } from '../rooms/yolo.tsx'
+import { YoloWarning } from '../settings/Permissions.tsx'
+import { lastingWords, samePlace } from '../settings/permission-words.ts'
 import { YOUR_TITLES } from '../settings/tree.ts'
 import { Question as Sheet } from '@workers-intelligence-commons/components'
 import {
@@ -183,8 +185,10 @@ function Agreement(props: {
   // Wica keeps the call, and says whether a change of what is allowed goes with it.
   const { kept, loading } = useKept(conversationId, request.callId)
   const names = useNames(kept)
-  const addRule = useAction(client.addPermissionRule)
-  const failure = decide.failure ?? addRule.failure
+  const setPermission = useAction(client.setPermission)
+  const reloadYolo = useYoloReload()
+  const [warning, setWarning] = useState(false)
+  const failure = decide.failure ?? setPermission.failure
   useEffect(() => {
     if (failure) notice({ text: describe(failure), warn: true })
   }, [failure, notice])
@@ -192,51 +196,83 @@ function Agreement(props: {
     const decided = await decide.run(conversationId, { callId: request.callId, decision })
     if (!decided.ok) return
     forgetForm(formPlace(`${AGENT_CALLER}${conversationId}`, request.callId))
+    // What was agreed may be a change of permission.
+    reloadYolo()
     showOnce(decided.value.secret)
   }
-  // Wica says which rule would spare the person the next call like this one, through every rule
-  // above and below theirs, and offers none when a rule it does not choose would still ask.
-  const always = useResource((c) => c.alwaysRule(conversationId, request.callId), request.callId)
-  const found = always.state === 'ready' ? always.value.rule : null
-  const rule = found === null ? null : { ...found, name: patternWords(request.tool) }
+  // Wica says what the person would let go ahead so that the next call like this one does not ask,
+  // and nothing when an answer they do not choose would still ask.
+  const lasting = useResource(
+    (c) => c.lastingPermission(conversationId, request.callId),
+    request.callId,
+  )
+  const on = lasting.state === 'ready' ? lasting.value.on : null
+  const named = lastingWords(request.tool)
+  const always = async () => {
+    if (on === null) return
+    const before = await client.permissions({ level: 'person' })
+    const answered = before.ok
+      ? before.value.permissions.find((it) => samePlace(it.on, on))?.answer
+      : undefined
+    const set = await setPermission.run({ level: 'person' }, { ...on, answer: 'yolo' })
+    setWarning(false)
+    if (!set.ok) return
+    reloadYolo()
+    await allow({ answer: 'allow' })
+    // The answer outlives this call, so the person is told it now holds and where it is kept, and
+    // can take back exactly this one at once.
+    notice({
+      text: `“${named}” is now on YOLO for your Wicamarades; change it in Settings, under ${YOUR_TITLES.permissions}.`,
+      action: {
+        label: 'Undo',
+        run: async () => {
+          const undone = await client.setPermission(
+            { level: 'person' },
+            {
+              ...on,
+              answer: answered ?? 'above',
+            },
+          )
+          if (!undone.ok) notice({ text: describe(undone.failure), warn: true })
+          reloadYolo()
+        },
+      },
+    })
+  }
   return (
-    <Approval
-      from={from}
-      tool={request.tool}
-      input={request.input}
-      names={names}
-      whole={() =>
-        kept === undefined
-          ? client.waitingCall(conversationId, request.callId)
-          : client.waitingRequest(kept.caller, kept.callId)
-      }
-      unsure={loading || always.state === 'loading'}
-      joint={kept?.wait.for === 'agreement' ? kept.wait.joint : undefined}
-      always={
-        rule !== null
-          ? {
-              rule: rule.name,
-              onAlways: async () => {
-                if (!(await addRule.run(rule)).ok) return
-                await allow({ answer: 'allow' })
-                // The rule outlives this call, so the person is told it now holds and where it is
-                // kept, and can take back exactly this rule at once.
-                notice({
-                  text: `“${rule.name}” is now allowed for your Wicamarades; change it in Settings, under ${YOUR_TITLES['tool-approvals']}.`,
-                  action: {
-                    label: 'Undo',
-                    run: async () => {
-                      const removed = await client.removePermissionRule(rule)
-                      if (!removed.ok) notice({ text: describe(removed.failure), warn: true })
-                    },
-                  },
-                })
-              },
-            }
-          : undefined
-      }
-      onDecide={allow}
-    />
+    <>
+      <Approval
+        from={from}
+        tool={request.tool}
+        input={request.input}
+        names={names}
+        whole={() =>
+          kept === undefined
+            ? client.waitingCall(conversationId, request.callId)
+            : client.waitingRequest(kept.caller, kept.callId)
+        }
+        unsure={loading || lasting.state === 'loading'}
+        joint={kept?.wait.for === 'agreement' ? kept.wait.joint : undefined}
+        always={
+          on === null
+            ? undefined
+            : {
+                named,
+                onAlways:
+                  lasting.state === 'ready' && !lasting.value.warned
+                    ? async () => setWarning(true)
+                    : always,
+              }
+        }
+        onDecide={allow}
+      />
+      <YoloWarning
+        open={warning}
+        busy={setPermission.pending > 0}
+        onConfirm={() => void always()}
+        onCancel={() => setWarning(false)}
+      />
+    </>
   )
 }
 

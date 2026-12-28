@@ -18,7 +18,6 @@ import {
 import {
   calledTool,
   FIND_TOOLS,
-  type ToolRule,
   USE_TOOL,
   WAIT_QUESTION,
   type WaitQuestion,
@@ -26,6 +25,8 @@ import {
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import { LOAD_SKILL_TOOL } from '@workers-intelligence-commons/harness/skills'
 import { Effect, Result } from 'effect'
+import { MACHINE_TOOL_META } from '../permissions/port.ts'
+import type { PermissionTarget } from '../permissions/port.ts'
 import {
   type Agreement,
   type Caller,
@@ -39,9 +40,6 @@ import {
 
 /** Set on the tool of every service, so the rules on tool calls can tell them apart. */
 export const SERVICE_META = { source: 'wica-service' } as const
-
-/** A call as the rules read it; whoever reads them adds the trust when a rule needs it. */
-export type RuledCall = Omit<PermissionRequest, 'trust'>
 
 const annotations = (readOnlyHint: boolean) => ({ readOnlyHint, openWorldHint: false })
 
@@ -123,7 +121,7 @@ const specOf = (service: Service): ToolSpec => ({
   modes: ['awaited'],
   annotations: {
     readOnlyHint: service.kind === 'read',
-    destructiveHint: service.kind === 'always',
+    destructiveHint: service.kind === 'erases',
     openWorldHint: false,
   },
   meta: SERVICE_META,
@@ -263,8 +261,7 @@ export function serviceTools(options: {
 /** Set on the tools a conversation has over itself, such as its history and its timers. */
 export const AGENT_TOOL_META = { source: 'wica-agent' } as const
 
-/** Set on the tools that act on the person's machines. */
-export const MACHINE_TOOL_META = { source: 'wica-machine' } as const
+export { MACHINE_TOOL_META }
 
 type RuledTool = Pick<PermissionRequest, 'tool' | 'annotations' | 'meta'>
 
@@ -407,20 +404,18 @@ export function pendingCall(
 }
 
 /**
- * Whether `rule`, first among the person's rules, would let this call of one of Wica's own tools
- * pass without asking, as the services decide it.
+ * The YOLO of the person that would let the next call like this one of one of Wica's own tools pass
+ * without asking, as the services decide it; `null` when none would.
  */
-export function sparedBy(
+export function lastingFor(
   services: Services,
   caller: Caller,
   request: PermissionRequest,
-  rule: ToolRule,
-): Promise<boolean> {
+): Promise<PermissionTarget | null> {
   const kind = kindOfTool(request)
-  if (kind !== null)
-    return services.spares(caller, serviceOf(null, kind, request), request.input, rule)
+  if (kind !== null) return services.lasting(caller, serviceOf(null, kind, request), request.input)
   const { tool: name, input } = calledTool(request.tool, request.input)
-  return services.spares(caller, name, input, rule)
+  return services.lasting(caller, name, input)
 }
 
 /** Whether a call of an agent may pass, as the services decide it (ADR 0056). */

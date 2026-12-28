@@ -814,7 +814,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
     },
     {
       name: 'erase_from_shelf',
-      kind: 'always',
+      kind: 'erases',
       right: reaching(ofThing('conversation.erase')).right,
       description:
         'Erase a thing of the shelf for good, with its versions and its file; a folder with what it holds. Nothing brings it back.',

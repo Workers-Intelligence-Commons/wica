@@ -55,9 +55,16 @@ export const distinct = (
   return [present(first), ...others.map(present)]
 }
 
-/** That at most one of two columns names something, such as the person or the organization of an owner. */
-export const oneAtMost = (a: Pick<Column, 'name'>, b: Pick<Column, 'name'>): SQL =>
-  sql`${sql.identifier(a.name)} is null or ${sql.identifier(b.name)} is null`
+/** That at most one of the columns names something, such as the person or the organization of an owner. */
+export const oneAtMost = (...columns: readonly Pick<Column, 'name'>[]): SQL => {
+  const pairs = columns.flatMap((a, i) => columns.slice(i + 1).map((b) => [a, b] as const))
+  const apart = pairs.map(
+    ([a, b]) => sql`${sql.identifier(a.name)} is null or ${sql.identifier(b.name)} is null`,
+  )
+  return apart.length === 1 && apart[0] !== undefined
+    ? apart[0]
+    : sql`(${sql.join(apart, sql`) and (`)})`
+}
 
 /**
  * The rows of a table whose columns hold exactly `values`, where `null` is no value. It compares them
@@ -87,3 +94,20 @@ export function namesNothing(cause: unknown): boolean {
   }
   return false
 }
+
+/** The rows a statement written for both dialects answers: a Postgres driver may wrap them. */
+export async function rowsFrom<R>(
+  db: PostgresDatabase | SqliteDatabase,
+  query: SQL,
+): Promise<readonly R[]> {
+  if ('run' in db) return db.all<R & Record<string, unknown>>(query)
+  const result: unknown = await db.execute(query)
+  return Array.isArray(result) ? (result as R[]) : (result as { rows: R[] }).rows
+}
+
+/** Values as the list a statement compares with, which must hold at least one. */
+export const listed = (values: readonly string[]): SQL =>
+  sql.join(
+    values.map((it) => sql`${it}`),
+    sql`, `,
+  )

@@ -49,7 +49,7 @@ import { upgradeWebSocket, websocket } from 'hono/bun'
 import { appsServers } from '../../../../packages/core/test/connectors/apps-server.ts'
 import { fakeConnectorServer } from '../../../../packages/core/test/connectors/fake-server.ts'
 import { out } from '../../scripts/out.ts'
-import { demoModel, type DemoScript, demoTools, openTools, VAULT_SECRET } from './demo-model.ts'
+import { demoModel, type DemoScript, demoTools, VAULT_SECRET } from './demo-model.ts'
 import { fakeSmtp } from '../../../../packages/core/test/email/fake-smtp.ts'
 import { memoryFiles } from '../../../../packages/core/test/fixtures/memory-files.ts'
 import { scriptsHere } from '../../../../packages/core/test/scripts/engine.ts'
@@ -362,7 +362,6 @@ export async function startDemoWica(
     modelFetch: pretendOpenRouter(notion.fetch),
     quotas: { kind: 'none' },
     toolSources: () => [demoTools(options.delayMs)],
-    wicaRules: openTools.map(({ name }) => ({ name, tool: name, answer: 'allow' as const })),
     connectors: { fetch: connectorsFetch },
     settings,
     // An administrator tries the email and the S3 service they set, which are on this computer.

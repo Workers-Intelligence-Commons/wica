@@ -59,7 +59,7 @@ test('every read route answers an API key as it answers the interface', async ()
       ])
     }
   }
-  expect(read).toContain('read_rules')
+  expect(read).toContain('read_permissions')
   await t.settle()
   await t.close()
 })

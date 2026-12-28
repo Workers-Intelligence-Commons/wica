@@ -50,9 +50,14 @@ const versionsOf = ({ since, version, ...rest }: Input): Input => ({
 })
 /** The thing an address names, whatever the body says of it. */
 const thingShared = ({ kind, id, ...input }: Input): Input => ({ ...input, thing: { kind, id } })
-/** The rules of one level, whatever the body says of it. */
-const personRules = (input: Input): Input => ({ ...input, level: 'person' })
-const agentRules = ({ agent, ...input }: Input): Input => ({ ...input, level: 'agent', id: agent })
+/** The answers of one level, whatever the body says of it. */
+const ofPerson = (input: Input): Input => ({ ...input, level: 'person' })
+const ofAgent = ({ agent, ...input }: Input): Input => ({ ...input, level: 'agent', id: agent })
+const ofProgram = ({ program, ...input }: Input): Input => ({
+  ...input,
+  level: 'program',
+  id: program,
+})
 
 export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   const { authenticator, log, rights } = options
@@ -69,8 +74,8 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.put('/agents/:agent/grants/:kind/:resource', serve('give_to_agent'))
   app.delete('/agents/:agent/grants/:kind/:resource', serve('take_from_agent'))
   app.get('/agents/:agent/resources', serve('list_what_to_give'))
-  app.get('/agents/:agent/permissions', serve('read_rules', 200, agentRules))
-  app.put('/agents/:agent/permissions', serve('set_rules', 200, agentRules))
+  app.get('/agents/:agent/permissions', serve('read_permissions', 200, ofAgent))
+  app.put('/agents/:agent/permissions', serve('set_permission', 200, ofAgent))
   app.get('/agents/:agent/timers', serve('list_agent_timers'))
   app.post('/agents/:agent/timers', serve('set_agent_timer', 201))
   app.delete('/agents/:agent/timers/:timer', serve('cancel_agent_timer'))
@@ -135,7 +140,7 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.get('/conversations/:conversation/answer', serve('read_answer', 200, pageOf))
   app.post('/conversations/:conversation/messages', serve('send_to_conversation'))
   app.get('/conversations/:conversation/calls/:callId', serve('read_waiting_call'))
-  app.get('/conversations/:conversation/calls/:callId/always', serve('read_always_rule'))
+  app.get('/conversations/:conversation/calls/:callId/lasting', serve('read_lasting_permission'))
   app.post('/conversations/:conversation/decisions', serve('decide_call'))
   app.post('/conversations/:conversation/answers', serve('answer_question'))
   app.post('/conversations/:conversation/tool-answers', serve('answer_tool_question'))
@@ -171,10 +176,10 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
       return c.redirect(`${notificationsPage}?confirmed=${encodeURIComponent(confirmed)}`, 303)
     }),
   )
-  app.get('/settings/permissions', serve('read_rules', 200, personRules))
-  app.put('/settings/permissions', serve('set_rules', 200, personRules))
-  app.post('/settings/permissions/rules', serve('add_rule', 200, personRules))
-  app.delete('/settings/permissions/rules', serve('remove_rule', 200, personRules))
+  app.get('/settings/permissions', serve('read_permissions', 200, ofPerson))
+  app.put('/settings/permissions', serve('set_permission', 200, ofPerson))
+  app.get('/settings/programs/:program/permissions', serve('read_permissions', 200, ofProgram))
+  app.put('/settings/programs/:program/permissions', serve('set_permission', 200, ofProgram))
   app.get('/settings/programs', serve('list_programs'))
   app.delete('/settings/programs/:program', serve('disconnect_program'))
   app.get('/settings/consents', serve('list_texts_to_accept'))

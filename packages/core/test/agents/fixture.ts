@@ -20,6 +20,10 @@ import { fail, ok } from '../../src/result.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { knowing } from '../../src/known-rows.ts'
 import { peopled } from '../storage.ts'
+import { grantStore } from '../../src/grants/adapters/store.ts'
+import { withGrants } from '../../src/grants/given.ts'
+import { permissionStore } from '../../src/permissions/adapters/store.ts'
+import { deciding } from '../../src/permissions/deciding.ts'
 
 /** A channel that keeps what it was given, on the person's email target. */
 export function recordingChannel(): NotificationChannel & { readonly sent: Notification[] } {
@@ -67,7 +71,8 @@ export async function agentsFixture(options: {
 }) {
   const { db, close } = await peopled.sqlite()
   await knowing(db, { organizations: Object.values(options.memberships ?? {}).flat() })
-  const store = sqliteAgentStore(db, sqliteSyncLog)
+  const permissions = permissionStore(db)
+  const store = withGrants(sqliteAgentStore(db, sqliteSyncLog), grantStore(db))
   const used = options.store ? options.store(store) : store
   const journal = sqliteJournal(db, sqliteSyncLog)
   const model = options.model ?? scriptedModel(options.script)
@@ -97,6 +102,8 @@ export async function agentsFixture(options: {
             Effect.sync(() => clock.advance(options.modelMs ?? 0)),
           ),
       }),
+      permissions: deciding({ store: permissions }),
+      answers: permissions,
       toolSources: options.toolSources ?? (() => []),
       channels: () => options.channels ?? [channel],
       later: (_ms, work) => void later.push(work),
@@ -167,6 +174,8 @@ export async function agentsFixture(options: {
       }
     },
     agents,
+    /** What the person lets go ahead without asking. */
+    permissions,
     /** Another process over the same storage, which holds no claim and runs nothing here. */
     another: () => processOf('other'),
     store,

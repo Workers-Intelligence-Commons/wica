@@ -327,3 +327,26 @@ describe('Crab', () => {
     expect(html).toContain('role="img"')
   })
 })
+
+describe('the bandana', () => {
+  test('is worn on asking, over a crab that is otherwise the same', () => {
+    for (const id of ids.slice(0, 200)) {
+      const [plain, tied] = [drawCrab(id), drawCrab(id, { bandana: true })]
+      expect(count(plain, 'bandana')).toBe(0)
+      expect(count(tied, 'bandana')).toBeGreaterThan(0)
+      expect(tied.scraps.filter((s) => s.part !== 'bandana')).toEqual(plain.scraps)
+    }
+  })
+
+  test('never has the ink of the hat it is under', () => {
+    for (const id of ids.slice(0, 200)) {
+      const band = drawCrab(id, { bandana: true }).scraps.find((s) => s.part === 'bandana')
+      expect(band?.token).not.toBe(partsFor(id).hatInk)
+    }
+  })
+
+  test('is never on the house crab, nor on a Wicamarade that does not exist yet', () => {
+    expect(count(drawCrab('', { house: true, bandana: true }), 'bandana')).toBe(0)
+    expect(count(drawCrab('', { blank: true, bandana: true }), 'bandana')).toBe(0)
+  })
+})

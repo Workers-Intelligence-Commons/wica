@@ -432,7 +432,7 @@ describe('the places an organization changes', () => {
     })
 
   test('keep the section shown in sight in the list of the settings', async () => {
-    const path = '/settings/organizations/coop/tool-approvals'
+    const path = '/settings/organizations/coop/permissions'
     const { context, page } = await open('admin', 1280, path, 720)
     const line = page.getByRole('navigation', { name: 'Settings' }).locator('[aria-current="page"]')
     await line.waitFor()
