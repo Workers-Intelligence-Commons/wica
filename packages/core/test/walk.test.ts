@@ -81,15 +81,15 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     'let_agents_go_on',
     'answer_question',
     'answer_tool_question',
+    'write_to_agent',
+    'create_channel',
   ],
   manage: [
     'read_access',
     'give_access',
     'take_access',
     'update_skill',
-    'delete_skill',
     'update_connector',
-    'remove_connector',
     'add_connector_account',
     'rename_connector_account',
     'remove_connector_account',
@@ -129,7 +129,8 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     // Whoever read the address could wake the Wicamarade once their access is taken away.
     'renew_agent_webhook',
     'remove_machine',
-    'write_to_agent',
+    'delete_skill',
+    'remove_connector',
   ],
 }
 
@@ -139,7 +140,11 @@ const LISTS: Readonly<Record<string, Level>> = {
   list_skills: 'see',
   list_connectors: 'see',
   list_what_to_give: 'use',
+  list_my_machines: 'manage',
 }
+
+/** What only a Wicamarade does: a person writes in the conversation instead. */
+const BY_AGENTS = new Set(['write_to_agent'])
 
 /** The routes no service holds that name something of someone, by the least level that opens them. */
 const ROUTES: Readonly<Record<string, Needs>> = {
@@ -350,7 +355,7 @@ for (const standing of STANDINGS)
               address: 'http://localhost',
             }),
           )
-          const least = needs.get(name)
+          const least = BY_AGENTS.has(name) ? 'owner' : needs.get(name)
           const refused = answer instanceof Refusal ? answer.error : null
           if (least !== undefined && reaches(standing, least)) {
             // It goes on to the thing, and may still miss what the call names there.
