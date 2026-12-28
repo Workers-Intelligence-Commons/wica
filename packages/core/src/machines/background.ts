@@ -20,9 +20,12 @@ export type BackgroundMachineCallsDeps = MachinesToolDeps & {
   /**
    * Whether the conversation may use a machine, as the authorization decides now; asked when the
    * call runs and again right before it goes to its machine, so a right lost while the call waited
-   * stops it. Absent, a conversation uses every machine its person reaches.
+   * stops it. Whoever asked for the call must also still be able to talk to the conversation
+   * (ADR 0082). Absent, a conversation uses every machine its person reaches.
    */
-  readonly mayUse?: (conversationId: string) => MachinesMcpContext['mayUse']
+  readonly mayUse?: (
+    call: Pick<BackgroundCall, 'conversationId' | 'askedBy'>,
+  ) => MachinesMcpContext['mayUse']
   /** Stops a call that runs once `mayUse` says no. */
   readonly whileAllowed?: MachinesMcpContext['whileAllowed']
   /**
@@ -98,10 +101,11 @@ export function backgroundMachineCalls(deps: BackgroundMachineCallsDeps): Backgr
     if (call.sentAt !== null)
       return { output: [{ type: 'text', text: LOST_ANSWER }], isError: true }
     let sentElsewhere = false
-    const mayUse = deps.mayUse?.(call.conversationId)
+    const mayUse = deps.mayUse?.(call)
     const context: MachinesMcpContext = {
       owner: call.owner,
       conversationId: call.conversationId,
+      askedBy: call.askedBy ?? [],
       ...(mayUse ? { mayUse } : {}),
       ...(deps.whileAllowed ? { whileAllowed: deps.whileAllowed } : {}),
     }

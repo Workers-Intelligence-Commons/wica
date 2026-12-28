@@ -4,8 +4,8 @@
 // Pure.
 
 import type { Input, Item } from '@workers-intelligence-commons/harness'
-import { union } from '../authz/port.ts'
-import type { WakeSource } from './port.ts'
+import { union, UNKNOWN_ASKER } from '../authz/port.ts'
+import type { Conversation, WakeSource } from './port.ts'
 import { wakeSourceOf } from './wakes.ts'
 
 const NOBODY: readonly string[] = []
@@ -20,14 +20,37 @@ export function askersOf(source: WakeSource | undefined, owner: string): readonl
   ).filter((id) => id !== owner)
 }
 
+/** Who something is asked by. */
+export type Asking = {
+  /** Those whose words began it, or joined it since. */
+  readonly by: readonly string[]
+  /**
+   * Those whose earlier request got no answer, because the turn it began was interrupted or its model
+   * failed: the agent still reads it, and may do it in the next turn, whoever begins that one.
+   */
+  readonly left: readonly string[]
+}
+
+const NO_ONE: Asking = { by: NOBODY, left: NOBODY }
+
+const joined = (...all: readonly Asking[]): Asking => ({
+  by: union(...all.map(({ by }) => by)),
+  left: union(...all.map(({ left }) => left)),
+})
+
+/** All of them, whom what is done has to be allowed to. */
+export const allOf = ({ by, left }: Asking): readonly string[] => union(by, left)
+
 /** Who asked, at the end of a journal. */
 type Asked = {
   /** Who the last turn is asked by. */
-  readonly by: readonly string[]
+  readonly turn: Asking
   /** Whether the turn goes on: what comes next joins it rather than starting another. */
   readonly goesOn: boolean
+  /** Whose request the agent has not answered, once its turn ended. */
+  readonly left: readonly string[]
   /** Who asked for the turn each call was made in. */
-  readonly ofCalls: ReadonlyMap<string, readonly string[]>
+  readonly ofCalls: ReadonlyMap<string, Asking>
   /** The calls that have not ended. */
   readonly open: ReadonlySet<string>
 }
@@ -38,13 +61,17 @@ const answersIt = (item: Item) =>
 
 /** Follows the turns of a journal of an agent of `owner` to its end. */
 function follow(items: readonly Item[], owner: string): Asked {
-  let by = NOBODY
+  let turn = NO_ONE
   let goesOn = false
-  const ofCalls = new Map<string, readonly string[]>()
+  let left = NOBODY
+  const ofCalls = new Map<string, Asking>()
   const open = new Set<string>()
-  const joins = (callId: string, words: readonly string[]) => {
-    const all = union(ofCalls.get(callId) ?? NOBODY, words)
-    if (words.length > 0) ofCalls.set(callId, all)
+  const from = (item: Item): Asking => ({ by: askersOf(wakeSourceOf(item), owner), left: NOBODY })
+  /** What the next words join: the turn under way, or what was left without an answer. */
+  const before = () => (goesOn ? turn : { by: NOBODY, left })
+  const joins = (callId: string, words: Asking) => {
+    const all = joined(ofCalls.get(callId) ?? NO_ONE, words)
+    if (words.by.length > 0) ofCalls.set(callId, all)
     return all
   }
   for (const item of items) {
@@ -53,34 +80,39 @@ function follow(items: readonly Item[], owner: string): Asked {
       case 'agent_message':
       case 'context': {
         if (item.kind === 'context' && item.defer) break
-        const from = askersOf(wakeSourceOf(item), owner)
-        by = goesOn ? union(by, from) : from
+        turn = joined(before(), from(item))
         goesOn = true
         break
       }
       case 'resumed':
+        turn = joined(turn, { by: NOBODY, left })
         goesOn = true
         break
       case 'tool_call':
-        ofCalls.set(item.callId, by)
+        ofCalls.set(item.callId, turn)
         open.add(item.callId)
         goesOn = false
         break
       case 'text':
+        left = NOBODY
+        goesOn = false
+        break
       case 'reasoning':
+        goesOn = false
+        break
       case 'interrupted':
       case 'model_failed':
+        left = union(left, allOf(turn))
         goesOn = false
         break
       case 'permission':
       case 'tool_answer':
-        if (answersIt(item)) joins(item.callId, askersOf(wakeSourceOf(item), owner))
+        if (answersIt(item)) joins(item.callId, from(item))
         break
       case 'tool_result':
       case 'tool_outcome': {
-        const words = item.kind === 'tool_outcome' ? askersOf(wakeSourceOf(item), owner) : NOBODY
-        const all = joins(item.callId, words)
-        by = goesOn ? union(by, all) : all
+        const all = joins(item.callId, item.kind === 'tool_outcome' ? from(item) : NO_ONE)
+        turn = joined(before(), all)
         goesOn = true
         if (item.kind === 'tool_outcome' || item.receipt !== true) open.delete(item.callId)
         break
@@ -89,21 +121,53 @@ function follow(items: readonly Item[], owner: string): Asked {
         break
     }
   }
-  return { by, goesOn, ofCalls, open }
+  return { turn, goesOn, left, ofCalls, open }
 }
 
 /** Who asked for the turn that ends the journal. */
 export const askedAtEnd = (items: readonly Item[], owner: string): readonly string[] =>
-  follow(items, owner).by
+  allOf(follow(items, owner).turn)
 
-/** Who asked for the turn that made the call; the last turn's when the journal does not hold it. */
+/** Who asked for the turn that made the call; `null` when the journal does not hold it. */
 export function askedForCall(
   items: readonly Item[],
   owner: string,
   callId: string,
-): readonly string[] {
-  const { by, ofCalls } = follow(items, owner)
-  return ofCalls.get(callId) ?? by
+): readonly string[] | null {
+  const asking = follow(items, owner).ofCalls.get(callId)
+  return asking === undefined ? null : allOf(asking)
+}
+
+/**
+ * The agent as it makes the call, for those who asked for that call and nobody else: what others
+ * wrote while it waited is not theirs to answer for. A call the journal does not hold is the turn's
+ * under way; without one, nothing says who asked for it.
+ */
+export function asAsked(agent: Conversation, items: readonly Item[], callId: string): Conversation {
+  const askedBy = askedForCall(items, agent.owner, callId) ?? agent.askedBy ?? [UNKNOWN_ASKER]
+  return { ...agent, askedBy }
+}
+
+/**
+ * Whose words the page the call showed holds: those of whoever had it shown, or gave it other data
+ * since; `null` when the journal does not hold the call.
+ */
+export function askedForPage(
+  items: readonly Item[],
+  owner: string,
+  callId: string,
+): readonly string[] | null {
+  const { ofCalls } = follow(items, owner)
+  const shown = ofCalls.get(callId)
+  if (shown === undefined) return null
+  const updates = items.flatMap((item) => {
+    if (item.kind !== 'tool_result' && item.kind !== 'tool_outcome') return []
+    const display = item.display as { readonly type?: unknown; readonly page?: unknown } | undefined
+    return display?.type === 'wica_page_data' && display.page === callId
+      ? [ofCalls.get(item.callId) ?? { by: [UNKNOWN_ASKER], left: NOBODY }]
+      : []
+  })
+  return allOf(joined(shown, ...updates))
 }
 
 /** Whether a turn is under way at the end of the journal. */
@@ -116,30 +180,27 @@ export function askedNext(
   owner: string,
   input: Input,
   source: WakeSource | undefined,
-): readonly string[] {
-  const { by, goesOn, ofCalls, open } = follow(items, owner)
-  const now = goesOn ? by : NOBODY
-  const from = askersOf(source, owner)
+): Asking {
+  const { turn, goesOn, left, ofCalls, open } = follow(items, owner)
+  const now: Asking = goesOn ? turn : { by: NOBODY, left }
+  const from: Asking = { by: askersOf(source, owner), left: NOBODY }
+  const ofCall = (callId: string) => ofCalls.get(callId) ?? { by: [UNKNOWN_ASKER], left: NOBODY }
   switch (input.type) {
     case 'message':
     case 'agent_message':
-      return union(now, from)
+      return joined(now, from)
     case 'context':
-      return input.defer ? by : union(now, from)
+      return input.defer ? turn : joined(now, from)
     case 'permission':
-      return union(
-        now,
-        ofCalls.get(input.callId) ?? NOBODY,
-        input.decision.answer === 'deny' ? from : NOBODY,
-      )
+      return joined(now, ofCall(input.callId), input.decision.answer === 'deny' ? from : NO_ONE)
     case 'tool_answer':
     case 'tool_outcome':
-      return union(now, ofCalls.get(input.callId) ?? NOBODY, from)
+      return joined(now, ofCall(input.callId), from)
     case 'timeout':
       // It ends the calls that waited too long, whoever asked for each.
-      return union(by, ...[...open].map((id) => ofCalls.get(id) ?? NOBODY))
+      return joined(turn, now, ...[...open].map(ofCall))
     default:
-      return by
+      return joined(turn, now)
   }
 }
 

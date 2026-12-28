@@ -64,6 +64,8 @@ export const machineTasks = sqliteTable(
     conversationId: text('conversation_id')
       .notNull()
       .references(() => rooms.id, { onDelete: 'cascade' }),
+    // JSON text: the people, besides the agent's owner, who asked for it (ADR 0082).
+    askedBy: text('asked_by'),
     bootId: text('boot_id').notNull(),
     createdAt: at('created_at').notNull(),
   },
@@ -92,6 +94,8 @@ export const machineBackgroundCalls = sqliteTable(
       .notNull()
       .references(() => rooms.id, { onDelete: 'cascade' }),
     callId: text('call_id').notNull(),
+    // JSON text: the people, besides the agent's owner, who asked for it (ADR 0082).
+    askedBy: text('asked_by'),
     owner: text('owner')
       .notNull()
       .references(() => people.id, { onDelete: 'cascade' }),

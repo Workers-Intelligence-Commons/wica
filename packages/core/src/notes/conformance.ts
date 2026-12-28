@@ -43,7 +43,13 @@ export function noteStoreConformance(bare: ConformanceDatabases): void {
         expect(value(await store.read(garden, 'general.md'))).toBeNull()
         const first = value(
           await store.write(
-            { root: garden, path: 'general.md', text: 'Ada sows in February.', links: [] },
+            {
+              root: garden,
+              path: 'general.md',
+              text: 'Ada sows in February.',
+              links: [],
+              askedBy: [],
+            },
             null,
             t0,
           ),
@@ -53,17 +59,29 @@ export function noteStoreConformance(bare: ConformanceDatabases): void {
           path: 'general.md',
           text: 'Ada sows in February.',
           links: [],
+          askedBy: [],
           version: 1,
           updatedAt: t0,
         })
         const second = value(
           await store.write(
-            { root: garden, path: 'general.md', text: 'Ada sows in March.', links: ['c:1'] },
+            {
+              root: garden,
+              path: 'general.md',
+              text: 'Ada sows in March.',
+              links: ['c:1'],
+              askedBy: ['bob'],
+            },
             1,
             t1,
           ),
         )
-        expect(second).toMatchObject({ version: 2, links: ['c:1'], updatedAt: t1 })
+        expect(second).toMatchObject({
+          version: 2,
+          links: ['c:1'],
+          askedBy: ['bob'],
+          updatedAt: t1,
+        })
         expect(value(await store.read(garden, 'general.md'))).toEqual(second)
         // The same path under another root is another note.
         expect(value(await store.read(ada, 'general.md'))).toBeNull()
@@ -72,7 +90,7 @@ export function noteStoreConformance(bare: ConformanceDatabases): void {
 
       test('refuses a write that names a version the note is no longer at', async () => {
         const { store, close } = await open()
-        const note = { root: garden, path: 'a.md', text: 'one', links: [] }
+        const note = { root: garden, path: 'a.md', text: 'one', links: [], askedBy: [] }
         value(await store.write(note, null, t0))
         value(await store.write({ ...note, text: 'two' }, 1, t0))
         expect(failure(await store.write({ ...note, text: 'three' }, 1, t1))).toEqual({
@@ -97,14 +115,27 @@ export function noteStoreConformance(bare: ConformanceDatabases): void {
       test('lists the notes under a folder by path, without their text', async () => {
         const { store, close } = await open()
         for (const path of ['garden/b.md', 'garden/a.md', 'gardening.md', 'kitchen/x.md', 'g%_.md'])
-          value(await store.write({ root: garden, path, text: 'four', links: [] }, null, t0))
-        value(await store.write({ root: ada, path: 'garden/c.md', text: 'x', links: [] }, null, t0))
+          value(
+            await store.write(
+              { root: garden, path, text: 'four', links: [], askedBy: [] },
+              null,
+              t0,
+            ),
+          )
+        value(
+          await store.write(
+            { root: ada, path: 'garden/c.md', text: 'x', links: [], askedBy: [] },
+            null,
+            t0,
+          ),
+        )
         const listed = value(await store.list(garden, 'garden/'))
         expect(listed.map((n) => n.path)).toEqual(['garden/a.md', 'garden/b.md'])
         expect(listed[0]).toEqual({
           root: garden,
           path: 'garden/a.md',
           links: [],
+          askedBy: [],
           version: 1,
           updatedAt: t0,
           size: 4,
@@ -117,8 +148,20 @@ export function noteStoreConformance(bare: ConformanceDatabases): void {
 
       test('moves a note at the version it names, never onto another', async () => {
         const { store, close } = await open()
-        value(await store.write({ root: garden, path: 'a.md', text: 'A', links: [] }, null, t0))
-        value(await store.write({ root: garden, path: 'b.md', text: 'B', links: [] }, null, t0))
+        value(
+          await store.write(
+            { root: garden, path: 'a.md', text: 'A', links: [], askedBy: [] },
+            null,
+            t0,
+          ),
+        )
+        value(
+          await store.write(
+            { root: garden, path: 'b.md', text: 'B', links: [], askedBy: [] },
+            null,
+            t0,
+          ),
+        )
         expect(failure(await store.move(garden, 'a.md', 'b.md', 1, t1))).toEqual({
           _tag: 'PathTaken',
           path: 'b.md',

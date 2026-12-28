@@ -1793,6 +1793,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'change',
       right: onAgent('agent.manage'),
       own: itself('agent'),
+      managersSettle: itself('agent'),
       description: 'Cancel a timer or a check of an agent.',
       input: object({ agent: AGENT, timer: text('Its id, from list_agent_timers.') }, ['timer']),
       run: withAgent('agent.manage', async (agent, _call, input) => {
@@ -1811,6 +1812,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'change',
       right: onAgent('agent.manage'),
       own: itself('agent'),
+      managersSettle: itself('agent'),
       description:
         'Put back a timer or a check of an agent cancelled less than a day ago, as it was. One whose time passed meanwhile fires at once.',
       input: object({ agent: AGENT, timer: text('The id it had.') }, ['timer']),
@@ -1830,6 +1832,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'change',
       right: onAgent('agent.manage'),
       own: itself('agent'),
+      managersSettle: itself('agent'),
       description:
         'Move the next time of a timer of an agent to another moment. Of a timer that repeats, only that time moves, no later than the one after it, and the others keep their hours. It is refused when the timer fired or was moved since you read its next time.',
       input: object(

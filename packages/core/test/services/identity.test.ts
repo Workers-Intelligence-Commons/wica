@@ -104,6 +104,7 @@ test('a call whose process stopped in the middle never acts a second time', asyn
     callId: 'cut',
     person: 'ada',
     rights: null,
+    askedBy: [],
     service: 'create_agent',
     input,
     status: 'running',

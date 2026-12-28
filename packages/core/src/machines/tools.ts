@@ -47,7 +47,12 @@ export const MACHINE_TOOLS: readonly ToolSpec[] = MACHINES_MCP_TOOLS.map((tool) 
 }))
 
 /** The Machines MCP's tools for one conversation of `context.owner`. */
-export function machinesTools(deps: MachinesToolsDeps, context: MachinesMcpContext): ToolsPort {
+export function machinesTools(
+  deps: MachinesToolsDeps,
+  context: Omit<MachinesMcpContext, 'askedBy'>,
+  /** Who asked for a call, by its identifier (ADR 0082). */
+  askersOf: (callId: string) => Promise<readonly string[]> = async () => [],
+): ToolsPort {
   const waitMs = deps.backgroundWaitMs ?? DEFAULT_BACKGROUND_WAIT_MS
   return toolsFromPromise({
     list: () => MACHINE_TOOLS,
@@ -56,6 +61,7 @@ export function machinesTools(deps: MachinesToolsDeps, context: MachinesMcpConte
         ? request.tool.slice(MACHINES_SERVER.length + SEPARATOR.length)
         : request.tool
       const input = (request.input ?? {}) as Record<string, unknown>
+      const askedBy = await askersOf(request.callId)
       if (request.mode === 'background' && forwardsToMachine(name)) {
         // The call keeps the identifier of the machine it names now, so a machine that later
         // takes this name does not receive it. The authorization decides here, and again when
@@ -71,6 +77,7 @@ export function machinesTools(deps: MachinesToolsDeps, context: MachinesMcpConte
         const started = await deps.backgroundCalls.start({
           conversationId: request.conversationId,
           callId: request.callId,
+          askedBy,
           owner: context.owner,
           tool: name,
           input: kept,
@@ -82,12 +89,16 @@ export function machinesTools(deps: MachinesToolsDeps, context: MachinesMcpConte
         }
         return { type: 'running' }
       }
-      const result = await callMachinesTool(deps, context, {
-        name,
-        input,
-        mode: { kind: 'awaited' },
-        signal,
-      })
+      const result = await callMachinesTool(
+        deps,
+        { ...context, askedBy },
+        {
+          name,
+          input,
+          mode: { kind: 'awaited' },
+          signal,
+        },
+      )
       const output = await toParts(result)
       return { type: 'done', output, ...(result.isError ? { isError: true } : {}) }
     },

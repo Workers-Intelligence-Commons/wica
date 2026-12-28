@@ -36,6 +36,12 @@ export type Thing = {
   /** The version of a text; 0 for anything else. */
   readonly version: number
   readonly by: Writer
+  /**
+   * Whose words a page holds: those of whoever had it made or changed it since, whoever keeps it.
+   * What it sends is asked by them too (ADR 0082). `null` when nothing says it, as for what is no
+   * page.
+   */
+  readonly askedBy: readonly string[] | null
   readonly excerpt: string
   readonly createdAt: Date
   readonly updatedAt: Date
@@ -68,7 +74,10 @@ export type TextVersion = {
 export type VersionHead = Omit<TextVersion, 'text'>
 
 export type ThingPatch = Partial<
-  Pick<WholeThing, 'name' | 'body' | 'data' | 'excerpt' | 'version' | 'by' | 'updatedAt'>
+  Pick<
+    WholeThing,
+    'name' | 'body' | 'data' | 'excerpt' | 'version' | 'by' | 'askedBy' | 'updatedAt'
+  >
 >
 
 export interface ShelfStore {
@@ -195,6 +204,7 @@ export interface Shelf {
       readonly call: string
       readonly html: string
       readonly data?: unknown
+      readonly askedBy: readonly string[]
     },
   ): Outcome<WholeThing>
   changePage(
@@ -203,6 +213,8 @@ export interface Shelf {
     to: {
       readonly html?: string
       readonly data?: unknown
+      /** Who gives it. */
+      readonly askedBy: readonly string[]
     },
   ): Outcome<WholeThing>
   /** Gives new data to the page kept from the call, if one was; whether one was. */
@@ -211,6 +223,7 @@ export interface Shelf {
     call: string,
     by: Writer,
     data: unknown,
+    askedBy: readonly string[],
   ): Promise<Result<boolean, ShelfFailure>>
   /**
    * Keeps a file. One the person brought becomes the shelf's; one a call returned stays with the
@@ -223,7 +236,8 @@ export interface Shelf {
     person: string,
     name?: string,
   ): Outcome<WholeThing>
-  rename(id: string, name: string): Outcome<void>
+  /** Gives it another name, which `askedBy` ask for. */
+  rename(id: string, name: string, askedBy: readonly string[]): Outcome<void>
   /** Moves the things into a folder of their shelf, or out of one with `null`. */
   move(room: string, ids: readonly string[], folder: string | null): Outcome<void>
   /** Takes a thing off the shelf, a folder with what it holds. */

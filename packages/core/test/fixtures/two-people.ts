@@ -111,6 +111,9 @@ export const composed: Readonly<
 /** The same with a server on Postgres too, for what each storage keeps in its own way. */
 export const everywhere = { ...composed, 'one server on Postgres': oneServer('postgres') }
 
+/** A message whose answer fails. */
+export const FAILS = 'The model fails here.'
+
 const asks = /^CALL (\S+) (.*)$/su
 
 /**
@@ -129,6 +132,7 @@ export function obedient({ view, tools }: ModelRequest) {
   if (last === undefined || !('kind' in last)) return reply('Noted.')
   const parts = 'parts' in last ? last.parts : 'output' in last ? last.output : []
   const said = parts.map((part) => (part.type === 'text' ? part.text : '')).join('')
+  if (said.includes(FAILS)) return { error: 'The model failed.' }
   if (last.kind === 'tool_result' || last.kind === 'tool_outcome') return reply(`Got: ${said}`)
   // A timer and a check say what they are for after their own words.
   const asked = asks.exec(said.slice(Math.max(0, said.indexOf('CALL '))))

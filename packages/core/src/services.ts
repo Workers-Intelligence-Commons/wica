@@ -10,7 +10,7 @@ import { accountServices } from './account/services.ts'
 import { grantable } from './agents/grantable.ts'
 import { filesIn } from './agents/files.ts'
 import { reachAgentOf, readableBy, reachOf } from './agents/reach.ts'
-import { AGENT_TOOLS, PAGE_MAX } from './agents/tools.ts'
+import { AGENT_TOOLS, PAGE_MAX, toolsOfOthers } from './agents/tools.ts'
 import { agentServices } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
 import { shownBytes } from './files/shown.ts'
@@ -25,14 +25,14 @@ import { permissionServices } from './permissions/services.ts'
 import { consentServices } from './consent/services.ts'
 import { modelServices } from './models/services.ts'
 import { createQuotas } from './quotas/quotas.ts'
-import { askedForCall } from './agents/asked.ts'
+import { asAsked, askedForPage } from './agents/asked.ts'
 import {
   type Check,
   type Conversation,
   conversationResource,
   currentJournal,
 } from './agents/port.ts'
-import { asAgent, type Principal, rightsOf, union } from './authz/port.ts'
+import { asAgent, asPerson, type Principal, rightsOf, UNKNOWN_ASKER } from './authz/port.ts'
 import { connectorResource } from './connectors/port.ts'
 import { machineResource } from './machines/port.ts'
 import { modelResource } from './models/access.ts'
@@ -141,13 +141,7 @@ export const asIn = async (
   journal: JournalReader,
   agent: Conversation,
   callId: string,
-): Promise<Conversation> => ({
-  ...agent,
-  askedBy: union(
-    agent.askedBy ?? [],
-    askedForCall(await journal.read(currentJournal(agent)), agent.owner, callId),
-  ),
-})
+): Promise<Conversation> => asAsked(agent, await journal.read(currentJournal(agent)), callId)
 
 /** A conversation's agent as it calls a service, with the trust of what woke it. */
 export const callerOfAgent = (
@@ -409,7 +403,10 @@ export function wicaServices(options: WicaOptions): Services {
     if (named.kind === 'agent') {
       const found = await agents?.agents.find(named.agentId)
       if (!agents || !found?.ok || found.value?.owner !== person) return null
-      const agent = await asIn(journalIn(agents), found.value, callId)
+      const agent =
+        record.askedBy === null
+          ? await asIn(journalIn(agents), found.value, callId)
+          : { ...found.value, askedBy: record.askedBy }
       return callerOfAgent(agent, callId, async () => 'known')
     }
     if (named.kind === 'check') {
@@ -437,6 +434,11 @@ export function wicaServices(options: WicaOptions): Services {
       },
       callId,
     )
+  }
+
+  const personName = async (personId: string) => {
+    const found = await ports.auth.people.get(personId)
+    return (found.ok && found.value?.name) || null
   }
 
   const all: Service[] = [
@@ -546,6 +548,7 @@ export function wicaServices(options: WicaOptions): Services {
           const found = await agents.agents.list(personId)
           return found.ok ? found.value.filter((a) => a.agent !== null && a.deletedAt === null) : []
         },
+        nameOf: personName,
         journalOf: currentJournal,
       }),
       ...connectorServices({
@@ -626,11 +629,12 @@ export function wicaServices(options: WicaOptions): Services {
           return (await rights.deny(call.principal, action, resource)) ?? found.value
         },
         itemsOf: itemsIn(agents),
-        async message(conversationId, { callId, name }, text, key, by) {
-          const about = { kept: name, by }
+        async message(conversationId, { callId, name }, text, key, by, from) {
+          const about = { kept: name, by, ...(from === undefined ? {} : { from }) }
           const sent = await agents.agents.pageMessage(conversationId, callId, text, key, about)
           return sent.ok
         },
+        askedForPage,
         readableBy,
         filesIn,
         pageMax: PAGE_MAX,
@@ -778,6 +782,19 @@ export function wicaServices(options: WicaOptions): Services {
       )
       return may.ok && may.value
     },
+    async manage(agentId, people) {
+      const found = await agents?.agents.find(agentId)
+      if (!found?.ok || found.value === null) return false
+      const resource = conversationResource(found.value)
+      for (const person of people) {
+        const may =
+          person !== UNKNOWN_ASKER &&
+          (await rights.may(asPerson(person), 'conversation.manage', resource))
+        if (may !== true) return false
+      }
+      return true
+    },
+    ...(agents ? { ofTools: toolsOfOthers(agents.agents) } : {}),
     async placementOf(kind, id) {
       if (kind !== 'machine') {
         const found = await (kind === 'skill' ? ports.skills : ports.connectors).get(id)

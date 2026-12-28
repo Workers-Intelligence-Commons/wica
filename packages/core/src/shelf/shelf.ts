@@ -9,6 +9,7 @@ import {
   versionsSince,
 } from '@workers-intelligence-commons/wica-client/passage'
 import type { Files, StoredFile } from '../files/port.ts'
+import { union } from '../authz/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
   byRoom,
@@ -77,6 +78,10 @@ async function idFrom(...parts: readonly string[]): Promise<string> {
   return [...digest.subarray(0, 16)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/** Whose words the thing holds once `askedBy` changed a part of it; unknown stays unknown. */
+const withWords = ({ askedBy: before }: Thing, askedBy: readonly string[]) =>
+  before === null ? null : union(before, askedBy)
+
 export function createShelf(deps: {
   /** Forgets who the erased folders were shared with; nothing to forget when absent. */
   readonly forgetFolders?: (ids: readonly string[]) => Promise<unknown>
@@ -122,7 +127,7 @@ export function createShelf(deps: {
     Partial<
       Pick<
         WholeThing,
-        'id' | 'folder' | 'source' | 'fileId' | 'mediaType' | 'size' | 'body' | 'data'
+        'id' | 'folder' | 'source' | 'fileId' | 'mediaType' | 'size' | 'body' | 'data' | 'askedBy'
       >
     >
 
@@ -137,6 +142,7 @@ export function createShelf(deps: {
       size: null,
       body: null,
       data: null,
+      askedBy: null,
       ...thing,
       name: lineOf(thing.name) || 'Untitled',
       revision: 1,
@@ -291,13 +297,16 @@ export function createShelf(deps: {
   async function changePage(
     id: string,
     by: Writer,
-    to: { readonly html?: string; readonly data?: unknown },
+    to: { readonly html?: string; readonly data?: unknown; readonly askedBy: readonly string[] },
   ): Outcome<WholeThing> {
     for (let tries = 0; tries < TRIES; tries++) {
       const found = await thingOf(id)
       if (!found.ok) return found
       if (found.value.kind !== 'page') return fail({ _tag: 'NotA', kind: 'page' })
+      // Nothing of what was there stays once the page and its data are both replaced.
+      const whole = to.html !== undefined && (to.data !== undefined || found.value.data === null)
       const changed = await store.change(id, found.value.revision, {
+        askedBy: whole ? to.askedBy : withWords(found.value, to.askedBy),
         ...(to.html === undefined ? {} : { body: to.html }),
         ...(to.data === undefined ? {} : { data: JSON.stringify(to.data) }),
         by,
@@ -416,6 +425,7 @@ export function createShelf(deps: {
         readonly call: string
         readonly html: string
         readonly data?: unknown
+        readonly askedBy: readonly string[]
       },
     ): Outcome<WholeThing> {
       const { call, html, data, ...rest } = page
@@ -437,11 +447,12 @@ export function createShelf(deps: {
       call: string,
       by: Writer,
       data: unknown,
+      askedBy: readonly string[],
     ): Promise<Result<boolean, ShelfFailure>> {
       const found = await store.from(room, `call:${call}`)
       if (!found.ok) return found
       if (found.value === null) return ok(false)
-      const changed = await changePage(found.value.id, by, { data })
+      const changed = await changePage(found.value.id, by, { data, askedBy })
       return changed.ok ? ok(true) : changed
     },
 
@@ -473,13 +484,16 @@ export function createShelf(deps: {
       })
     },
 
-    async rename(id: string, name: string): Outcome<void> {
+    async rename(id: string, name: string, askedBy: readonly string[]): Outcome<void> {
       const line = lineOf(name)
       for (let tries = 0; tries < TRIES; tries++) {
         const found = await thingOf(id)
         if (!found.ok) return found
         if (line === '' || line === found.value.name) return ok(undefined)
-        const changed = await store.change(id, found.value.revision, { name: line })
+        const changed = await store.change(id, found.value.revision, {
+          name: line,
+          askedBy: withWords(found.value, askedBy),
+        })
         if (changed.ok) return ok(undefined)
         if (changed.failure._tag !== 'Stale') return changed as Result<never, StorageUnavailable>
       }

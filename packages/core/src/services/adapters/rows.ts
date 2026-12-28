@@ -51,6 +51,7 @@ export type CallRow = CallerColumns & {
   callId: string
   person: string
   rights: string | null
+  askedBy: string | null
   service: string
   input: string
   status: string
@@ -77,6 +78,7 @@ export const toCall = (row: CallRow): CallRecord => ({
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
   rights: read(row.rights) as readonly string[] | null,
+  askedBy: read(row.askedBy) as readonly string[] | null,
   input: JSON.parse(row.input) as unknown,
   status: row.status as CallStatus,
   wait: read(row.wait) as Wait | null,
@@ -88,6 +90,7 @@ export const callRow = ({ caller, ...call }: CallRecord): CallRow => ({
   ...callerColumns(caller),
   ...call,
   rights: written(call.rights),
+  askedBy: written(call.askedBy),
   input: JSON.stringify(call.input ?? null),
   wait: written(call.wait),
   state: written(call.state),

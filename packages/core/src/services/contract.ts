@@ -92,6 +92,11 @@ export type ServiceCall = {
     readonly callId: string
     readonly way: CallWay
   }
+  /**
+   * The people other than the agent's owner who asked for the call. They stay named here when
+   * someone agreed to it and `principal` therefore acts as the owner alone (ADR 0082).
+   */
+  readonly askedBy?: readonly string[]
   /** Wica's own address, when a request of the interface brought the call. */
   readonly address?: string
   /** That request itself, for what only it tells, such as that its browser went away. */
@@ -114,6 +119,12 @@ export type JointChange = {
   /** What that service takes, from what the call gave back. */
   readonly input: (value: unknown) => Readonly<Record<string, unknown>>
 }
+
+/** See `Service.managersSettle`. */
+export type ManagersSettle = (
+  call: ServiceCall,
+  input: Readonly<Record<string, unknown>>,
+) => Promise<boolean>
 
 export type Service = {
   /** The name of its tool, in lowercase words joined by `_`. */
@@ -155,6 +166,13 @@ export type Service = {
    * the owner's own rights (ADR 0082). Without it, such a call is refused.
    */
   readonly ownerSettles?: (input: Readonly<Record<string, unknown>>) => boolean
+  /**
+   * Whether this call, in a turn someone else asked for, changes in the agent itself what only who
+   * manages it changes, such as its instructions or a reminder it holds for another person. Unless
+   * all those who asked manage the agent, it waits for someone who does, whatever the answers say,
+   * and then runs as its owner would have it (ADR 0082).
+   */
+  readonly managersSettle?: ManagersSettle
   /**
    * Whether this call of an agent waits for the person whatever the answers say, as one of kind
    * `erases` does, while their sentence may still answer it (ADR 0074).
@@ -283,6 +301,11 @@ export type CallRecord = CallKey & {
   readonly person: string
   /** What the credential of a program gave it when it called; `null` for an agent. */
   readonly rights: readonly string[] | null
+  /**
+   * The people other than the owner of the agent who asked for it (ADR 0082); `null` for a call that
+   * does not say it, from before Wica kept it.
+   */
+  readonly askedBy: readonly string[] | null
   readonly service: string
   /** What the call would do, which the person's answer holds for and nothing else. */
   readonly input: unknown

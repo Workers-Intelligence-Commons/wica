@@ -3,6 +3,12 @@
 
 import type { Principal } from '../auth/port.ts'
 
+/**
+ * Stands for whoever asked when nothing says who it was. They reach nothing beyond the agent itself,
+ * so what is missing from a record never gives a right (ADR 0082).
+ */
+export const UNKNOWN_ASKER = '?'
+
 /** The people in any of the lists, each once. */
 export const union = (...lists: readonly (readonly string[])[]): readonly string[] => [
   ...new Set(lists.flat()),

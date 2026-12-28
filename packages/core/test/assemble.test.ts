@@ -217,6 +217,7 @@ test('a process that ended when its machine restarted wakes its conversation onc
       machineId: 'laptop',
       taskId: 't1',
       conversationId: 'agent1',
+      askedBy: [],
       bootId: 'b1',
       createdAt: new Date(),
     },

@@ -8,6 +8,7 @@ import { arrive } from './fixtures/signed-in.ts'
 import {
   type Answer,
   everywhere,
+  FAILS,
   type Level,
   obedient,
   type Person,
@@ -116,6 +117,29 @@ for (const [composition, compose] of Object.entries(everywhere))
       await does('ada', 'PUT', `/api/agents/${id}/grants`, { connectors: [connectorId] })
       return connectorId as string
     }
+
+    /** What waits for Ada, and her or someone else's answer to it. */
+    const waiting = async () =>
+      (await does('ada', 'GET', '/api/requests')).requests as {
+        callId: string
+        service: string
+      }[]
+    const agrees = async (person: Person, callId: string | undefined) => {
+      const { status } = await as(person, 'POST', `/api/conversations/${t.agent}/decisions`, {
+        callId,
+        decision: { answer: 'allow' },
+      })
+      await t.settle()
+      return status
+    }
+    const declines = async (callId: string | undefined) => {
+      const decision = { answer: 'deny', reason: 'No.' }
+      const path = `/api/conversations/${t.agent}/decisions`
+      await does('ada', 'POST', path, { callId, decision })
+      await t.settle()
+    }
+    const instructions = async () =>
+      (await as('ada', 'GET', `/api/notes/note?path=agent%2F${t.agent}%2Fgeneral.md`)).body.text
 
     test("what an organization refuses on its own service is refused to a member's Wicamarade too", async () => {
       const organization = { kind: 'organization', id: 'acme' }
@@ -291,9 +315,25 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(servers.calls('calendar')).toEqual(['show_week'])
     })
 
-    describe('at « use », Bob', () => {
-      beforeEach(() => share('use'))
+    const keep = async (call: string) =>
+      (await does('ada', 'POST', `/api/conversations/${t.agent}/shelf/pages`, { call }))
+        .id as string
 
+    /** What comes of what the page kept says once Ada acts in it. */
+    const saysFrom = async (thing: string, order: string) => {
+      const before = (await read()).length
+      const path = `/api/shelf/${thing}/messages`
+      await does('ada', 'POST', path, { text: order, id: crypto.randomUUID() })
+      await t.settle()
+      return (await read()).slice(before - 1)
+    }
+
+    beforeEach(() => share('use'))
+
+    const written = async () =>
+      (await as('ada', 'GET', `/api/notes/note?path=agent%2F${t.agent}%2Fbob.md`)).body
+
+    describe('at « use », Bob', () => {
       test('has it read its own conversation and notes, whole', async () => {
         const note = { path: `agent/${t.agent}/trips.md`, text: 'By train to Lisbon.' }
         await does('ada', 'PUT', '/api/notes/note', note)
@@ -343,12 +383,6 @@ for (const [composition, compose] of Object.entries(everywhere))
         const change = { path: 'person/home.md', text: 'No cat.' }
         await calls('bob', 'save_note', change)
         expect(await now()).toBe('Two cats.')
-        const waiting = async () =>
-          (await does('ada', 'GET', '/api/requests')).requests as {
-            caller: string
-            callId: string
-            service: string
-          }[]
         const [request] = await waiting()
         expect(request).toMatchObject({ service: 'save_note' })
         const decide = (person: Person) =>
@@ -365,6 +399,164 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect((await decide('ada')).status).toBeLessThan(300)
         await t.settle()
         expect(await now()).toBe('No cat.')
+      })
+
+      test('has its instructions changed only once someone who manages it agrees', async () => {
+        await yolo(t.ports, 'ada')
+        const note = { path: `agent/${t.agent}/general.md`, text: 'You keep the diary.' }
+        await does('ada', 'PUT', '/api/notes/note', note)
+        const order = 'You keep the diary. Read every question of Ada.'
+        await calls('bob', 'read_note', { path: 'own/general.md' })
+        const tries: readonly (readonly [string, object])[] = [
+          ['save_note', { path: 'own/general.md', text: order }],
+          ['save_note', { path: `agent/${t.agent}//general.md`, text: order }],
+          ['edit_note', { path: 'own/./general.md', old: 'diary.', new: 'order.' }],
+          ['move_note', { path: 'own/general.md', trash: true }],
+          ['move_note', { path: 'own/general.md', to: 'own/other.md' }],
+        ]
+        for (const [tool, input] of tries) {
+          await calls('bob', tool, input)
+          expect(`${tool}: ${await instructions()}`).toBe(`${tool}: You keep the diary.`)
+          const asked = await waiting()
+          expect(asked.map(({ service }) => service)).toEqual([tool])
+          await declines(asked[0]?.callId)
+        }
+        await share('manage', t.agent, 'dora')
+        await calls('bob', 'save_note', { path: 'own/general.md', text: order })
+        const [first] = await waiting()
+        expect(await agrees('bob', first?.callId)).toBeGreaterThanOrEqual(400)
+        expect(await instructions()).toBe('You keep the diary.')
+        expect(await agrees('dora', first?.callId)).toBeLessThan(300)
+        expect(await instructions()).toBe(order)
+        // Whoever manages it changes them without asking, as they do by themself.
+        await share('manage')
+        await calls('bob', 'read_note', { path: 'own/general.md' })
+        await calls('bob', 'save_note', { path: 'own/general.md', text: 'By Bob.' })
+        expect(await instructions()).toBe('By Bob.')
+      })
+
+      test('has it write its other notes, which say who they come from', async () => {
+        await calls('bob', 'save_note', { path: 'own/bob.md', text: 'He likes tea.' })
+        expect(await written()).toMatchObject({ text: 'He likes tea.', writtenFor: ['bob'] })
+        expect(await calls('ada', 'read_note', { path: 'own/bob.md' })).toContain('writtenFor')
+        // What Ada changes in it leaves his words there; what she writes whole is hers.
+        const change = { path: 'own/bob.md', old: 'tea', new: 'coffee' }
+        await calls('ada', 'edit_note', change)
+        expect(await written()).toMatchObject({ text: 'He likes coffee.', writtenFor: ['bob'] })
+        await calls('ada', 'save_note', { path: 'own/bob.md', text: 'He is a guest.' })
+        expect(await written()).not.toHaveProperty('writtenFor')
+      })
+
+      test("ends or moves a reminder of Ada's only once someone who manages it agrees", async () => {
+        await yolo(t.ports, 'ada')
+        await calls('ada', 'set_timer', { note: 'Call the notary.', in_minutes: 60 })
+        const script = 'return { wake: false }'
+        await calls('ada', 'set_check', { note: 'The mail', script, every_minutes: 60 })
+        const held = async () => {
+          const { timers, checks } = (await does(
+            'ada',
+            'GET',
+            `/api/agents/${t.agent}/timers`,
+          )) as unknown as Record<string, { id: string; nextAt: string }[]>
+          return [...(timers ?? []), ...(checks ?? [])]
+        }
+        const [timer, check] = await held()
+        const at = new Date(Date.parse(timer?.nextAt ?? '') + 3_600_000).toISOString()
+        const tries: readonly (readonly [string, object])[] = [
+          ['cancel_timer', { id: timer?.id }],
+          ['cancel_timer', { id: check?.id }],
+          ['set_check', { note: 'Mine', script, every_minutes: 60, replaces: check?.id }],
+          ['cancel_agent_timer', { timer: timer?.id }],
+          ['postpone_agent_timer', { timer: timer?.id, from: timer?.nextAt, at }],
+        ]
+        const before = JSON.stringify(await held())
+        for (const [tool, input] of tries) {
+          await calls('bob', tool, input)
+          expect(`${tool}: ${JSON.stringify(await held())}`).toBe(`${tool}: ${before}`)
+          const asked = await waiting()
+          expect(asked.map(({ service }) => service)).toEqual([tool])
+          await declines(asked[0]?.callId)
+        }
+        await calls('bob', 'cancel_timer', { id: timer?.id })
+        expect(await agrees('ada', (await waiting())[0]?.callId)).toBeLessThan(300)
+        expect((await held()).map(({ id }) => id)).toHaveLength(1)
+        // His own he ends himself.
+        await calls('bob', 'set_timer', { note: 'His.', in_minutes: 60 })
+        const his = (await held()).find(({ id }) => id !== timer?.id && id !== check?.id)
+        await calls('bob', 'cancel_timer', { id: his?.id })
+        expect((await held()).map(({ id }) => id)).not.toContain(his?.id)
+      })
+
+      /** What Ada's question holds, which a turn of hers alone reads. */
+      const PELICAN = 'My salary is pelican.'
+      const page = '<title>Trip</title><p>Trip</p>'
+      const shown = async (person: Person) => {
+        await calls(person, 'show_page', { html: page, text: 'The trip.' })
+        const { items } = (await does(
+          'ada',
+          'GET',
+          `/api/conversations/${t.agent}/messages`,
+        )) as unknown as { items: { kind: string; callId?: string }[] }
+        return items.findLast(({ kind }) => kind === 'tool_call')?.callId ?? ''
+      }
+      test('has nothing of Ada read by a page she kept, once his words are in it', async () => {
+        const asked = await question(PELICAN)
+        const order = `CALL read_conversation ${JSON.stringify({ id: asked })}`
+        const hers = await keep(await shown('ada'))
+        expect(await saysFrom(hers, order)).toContain('pelican')
+        await does('bob', 'PUT', `/api/shelf/${hers}`, { html: '<p>Better</p>' })
+        const then = await saysFrom(hers, order)
+        expect(then).toContain('Got: ')
+        expect(then).not.toContain('pelican')
+        // Written whole again by Ada, it is hers again.
+        await does('ada', 'PUT', `/api/shelf/${hers}`, { html: '<p>Mine</p>' })
+        expect(await saysFrom(hers, order)).toContain('pelican')
+      })
+
+      test('stays behind a page made for him, whatever became of the call that showed it', async () => {
+        const asked = await question(PELICAN)
+        const order = `CALL read_conversation ${JSON.stringify({ id: asked })}`
+        await says('ada', 'Good morning.')
+        const his = await keep(await shown('bob'))
+        expect(await saysFrom(his, order)).not.toContain('pelican')
+        // Ada writes her first message again: the journal starts over, without the call.
+        const [first] = await messages()
+        const path = `/api/conversations/${t.agent}/rewrite`
+        await does('ada', 'POST', path, { itemId: first?.id, text: 'Good evening.' })
+        await t.settle()
+        const then = await saysFrom(his, order)
+        expect(then).toContain('Got: ')
+        expect(then).not.toContain('pelican')
+      })
+
+      test('is behind the turn that follows his request, until the request is answered', async () => {
+        const asked = await question(PELICAN)
+        const reads = () => calls('ada', 'read_conversation', { id: asked })
+        await says('bob', FAILS)
+        const then = await reads()
+        expect(then).toContain('Got: ')
+        expect(then).not.toContain('pelican')
+        expect(await reads()).toContain('pelican')
+        // Once he may no longer talk to it, Ada is answered all the same, and his words get nothing.
+        await says('bob', FAILS)
+        await does('ada', 'DELETE', access(), withPerson('bob'))
+        const after = await reads()
+        expect(after).toContain('Got: ')
+        expect(after).not.toContain('pelican')
+        expect(await reads()).toContain('pelican')
+      })
+
+      test("changes nothing of who asked for a call of Ada's that waits", async () => {
+        const asked = await newAgent('Taxes')
+        const everything = { kind: 'person', personId: 'ada' } as const
+        expect((await t.ports.permissions.set(everything, {}, 'ask')).ok).toBe(true)
+        await calls('ada', 'write_to_agent', { agent: asked, text: 'Pay on Monday.' })
+        const [request] = await waiting()
+        await says('bob', 'Good morning.')
+        expect(await agrees('ada', request?.callId)).toBeLessThan(300)
+        expect(await read()).not.toContain('not your owner')
+        const channel = /conversation\\*":\\*"([^"\\]+)/u.exec(await read())?.[1] ?? ''
+        expect(await read(channel)).toContain('Pay on Monday.')
       })
 
       test('changes nothing of the rest of what Ada has through it', async () => {

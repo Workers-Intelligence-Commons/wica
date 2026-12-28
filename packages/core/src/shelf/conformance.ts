@@ -29,6 +29,7 @@ const thing = (overrides: Partial<WholeThing> = {}): WholeThing => ({
   revision: 1,
   version: 1,
   by: 'person:ada',
+  askedBy: null,
   excerpt: 'Dear all',
   body: 'Dear all',
   data: null,
@@ -142,7 +143,7 @@ export function shelfStoreConformance(
 
       test('keeps once what comes from one source, or under one identifier', async () => {
         const { store, close } = await open()
-        const page = thing({ id: 'p1', kind: 'page', source: 'call:c1' })
+        const page = thing({ id: 'p1', kind: 'page', source: 'call:c1', askedBy: ['bob', 'dora'] })
         value(await store.add(page, null))
         expect(value(await store.add({ ...page, id: 'p2' }, null))).toBe(false)
         expect(value(await store.add({ ...page, source: null, name: 'Again' }, null))).toBe(false)

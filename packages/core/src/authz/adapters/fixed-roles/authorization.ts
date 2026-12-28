@@ -15,6 +15,7 @@ import {
   type AccessStore,
   asPerson,
   askersIn,
+  UNKNOWN_ASKER,
   type Action,
   type Authorization,
   type AuthorizationFailure,
@@ -456,6 +457,7 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
       if (comesWithIt(principal, action, resource)) return itself
       // The turn follows the words of others than its person: each may reach this by themself.
       for (const asker of askersIn(principal)) {
+        if (asker === UNKNOWN_ASKER) return ok(false)
         const they = await byItself(asPerson(asker), action, resource)
         if (!they.ok || !they.value) return they
       }

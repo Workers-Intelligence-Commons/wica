@@ -91,6 +91,7 @@ test('a registered endpoint is listed, and the Machines MCP calls it like a mach
     input: { command: 'make' },
     mode: { kind: 'awaited' },
     conversationId: 'c1',
+    askedBy: [],
   })
   const text = result.ok ? (result.value.content[0] as { text: string }).text : result.failure._tag
   expect(JSON.parse(text)).toEqual({ name: 'run_command', arguments: { command: 'make' } })
@@ -102,6 +103,7 @@ test('a registered endpoint is listed, and the Machines MCP calls it like a mach
     input: {},
     mode: { kind: 'awaited' },
     conversationId: 'c1',
+    askedBy: [],
   })
   expect(offline.ok ? 'ok' : offline.failure._tag).toBe('MachineOffline')
 

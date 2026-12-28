@@ -26,7 +26,7 @@ import type {
   Wake,
 } from './port.ts'
 import { heldRun } from './runs.ts'
-import { keptSince, MIN_PERIOD_MS, ONE_ASKER } from './timers.ts'
+import { askerOfLater, keptSince, MIN_PERIOD_MS } from './timers.ts'
 import { type AgentChecks, COMPACT } from './tools.ts'
 import { checkWake } from './wakes.ts'
 
@@ -719,8 +719,8 @@ export function createChecks(deps: ChecksDeps) {
         if (replaces !== undefined && !others.value.some(({ id }) => id === replaces))
           return notSet(`you have no check ${replaces}; list_timers gives them.`)
         const setBy = await trust()
-        const [asker, another] = agent.askedBy ?? []
-        if (another !== undefined) return notSet(ONE_ASKER)
+        const asker = askerOfLater(agent.askedBy)
+        if ('error' in asker) return notSet(asker.error)
         const at = now()
         const check: Check = {
           id: `check-${deps.newId()}`,
@@ -731,7 +731,7 @@ export function createChecks(deps: ChecksDeps) {
           // Its first run is taken already, so that no one else starts it.
           nextAt: inScript ? at : leaseFrom(at),
           trust: setBy,
-          askedBy: asker ?? null,
+          askedBy: asker.askedBy,
           remembered: null,
           failures: 0,
           last: null,

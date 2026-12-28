@@ -1543,6 +1543,11 @@ export interface Agents {
     from?: Sender,
   ): Promise<Result<void, AgentFailure>>
   /**
+   * Whether each of those who ask for something may still talk to the conversation (ADR 0082); one
+   * that is gone, or is kept elsewhere, answers for nobody.
+   */
+  mayAsk(conversationId: string, askers: readonly string[]): Promise<Result<boolean, AgentFailure>>
+  /**
    * Who may talk in the conversation changed: work under way for someone who may not any more stops
    * at once here, and within seconds in another process (ADR 0082).
    */
@@ -1643,15 +1648,19 @@ export interface Agents {
   /**
    * A message of a page the agent showed with the call `callId`, sent as the person acted in it
    * (ADR 0059); `key` names it, so a message sent again reaches the agent once. `kept` is the name
-   * the page has on the shelf, for one kept there (ADR 0073), and `by` who acted in it, when it was
-   * not the owner.
+   * the page has on the shelf, for one kept there (ADR 0073), `by` who acted in it, when it was not
+   * the owner, and `from` whose words the page holds, when the journal is not what says it.
    */
   pageMessage(
     agentId: string,
     callId: string,
     text: string,
     key: string,
-    about?: { readonly kept?: string | undefined; readonly by?: readonly string[] },
+    about?: {
+      readonly kept?: string | undefined
+      readonly by?: readonly string[]
+      readonly from?: readonly string[]
+    },
   ): Promise<Result<void, AgentFailure>>
   /** The end of a background call the agent made, such as one on a machine. */
   backgroundOutcome(

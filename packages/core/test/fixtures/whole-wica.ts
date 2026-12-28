@@ -181,6 +181,8 @@ export async function whole(
       return read.value.entries.map((entry) => entry.key)
     },
     ports,
+    /** The connections of its machines, where a test attaches one. */
+    links,
     /** Wica's secrets, under a test master key. */
     secrets,
     /** Its database, which tests of SQLite read themselves. */

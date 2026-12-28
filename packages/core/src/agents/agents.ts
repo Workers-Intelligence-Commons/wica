@@ -9,7 +9,6 @@ import {
   type Part,
   type PromiseJournal,
   replay,
-  type ToolsPort,
 } from '@workers-intelligence-commons/harness'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
 import { plainMessage } from '@workers-intelligence-commons/wica-client/passage'
@@ -20,7 +19,14 @@ import {
 } from '@workers-intelligence-commons/wica-client/protocol'
 import type { SeenMark, SeenStore } from '../seen/port.ts'
 import { rootOf, sameConversation } from '@workers-intelligence-commons/wica-client/api'
-import { asPerson, type Authorization, EVERY_GRANT, type Grants, union } from '../authz/port.ts'
+import {
+  asPerson,
+  type Authorization,
+  EVERY_GRANT,
+  type Grants,
+  union,
+  UNKNOWN_ASKER,
+} from '../authz/port.ts'
 import type { Deciding } from '../permissions/port.ts'
 import type { Permission, PermissionStore } from '../permissions/port.ts'
 import { programNamed } from '../services/port.ts'
@@ -33,12 +39,13 @@ import {
   assemble,
   lastingPermission,
   type UsedModel,
+  type ToolSources,
 } from './assemble.ts'
 import { HOUSE_TITLE, openHouse } from './house.ts'
 import type { LedDeps } from './led.ts'
 import { NEWCOMER_TITLE, newcomerLanguage, openNewcomer } from './newcomer.ts'
 import { readableBy } from './reach.ts'
-import { askedForCall } from './asked.ts'
+import { asAsked, askedForPage } from './asked.ts'
 import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
 import { checkNotice, heldNotice, stillWaits } from './notices.ts'
 import { createNotifier, type Later } from './notifier.ts'
@@ -87,7 +94,7 @@ import { Known } from '../secrets/port.ts'
 import { type Limits, handedOn, withinMaker } from './starting.ts'
 import { budgetPath, createRunner, type LiveText } from './runner.ts'
 import { pendingCall } from '../services/port.ts'
-import { firing, keptSince, ONE_ASKER, plan, postponed } from './timers.ts'
+import { askerOfLater, firing, keptSince, plan, postponed } from './timers.ts'
 import {
   backgroundOutcomeWake,
   birthWake,
@@ -150,7 +157,7 @@ export type AgentsDeps = {
     agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning' | 'place'>,
   ) => Promise<UsedModel>
   /** The other tools of an agent, such as the Machines MCP and the person's Connectors. */
-  readonly toolSources: (agent: Conversation) => readonly ToolsPort[]
+  readonly toolSources: ToolSources
   /** The skills each agent may use; absent, agents have no skills. */
   readonly skills?: (agent: Conversation) => Promise<AgentSkills>
   /**
@@ -2045,7 +2052,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
             permissions: deps.permissions,
             ...(deps.services ? { services: deps.services } : {}),
           },
-          { ...found.value, askedBy: askedForCall(items.value, found.value.owner, callId) },
+          asAsked(found.value, items.value, callId),
           { ...request, at: deps.now().toISOString() },
         ),
       )
@@ -2077,6 +2084,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
         input: { type: 'tool_answer', callId, answer },
       })
     },
+    mayAsk: (conversationId, askers) =>
+      mayAsk(
+        conversationId,
+        askers.filter((id) => id !== UNKNOWN_ASKER),
+      ),
     async accessChanged(conversationId) {
       const found = await store.conversation(conversationId)
       if (!found.ok || found.value === null) return
@@ -2110,13 +2122,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!agent.ok) return agent
       const planned = plan(request, deps.now())
       if ('error' in planned) return fail({ _tag: 'InvalidTimer', reason: planned.error })
-      const [askedBy = null, another] = askers
-      if (another !== undefined) return fail({ _tag: 'InvalidTimer', reason: ONE_ASKER })
+      const asker = askerOfLater(askers)
+      if ('error' in asker) return fail({ _tag: 'InvalidTimer', reason: asker.error })
       const timer = {
         id: `timer-${deps.newId()}`,
         agentId,
         setBy,
-        askedBy,
+        askedBy: asker.askedBy,
         note: request.note,
         nextAt: planned.nextAt,
         everyMs: planned.everyMs,
@@ -2223,7 +2235,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const items = await journalOf(agentId)
       if (!items.ok) return items
       // What the page says was written for whoever asked for the page, whoever acts in it.
-      const by = union(about?.by ?? [], askedForCall(items.value, agent.value.owner, callId))
+      const words = about?.from ??
+        askedForPage(items.value, agent.value.owner, callId) ?? [UNKNOWN_ASKER]
+      const by = union(about?.by ?? [], words)
       return wakeAgent(agent.value, pageWake(callId, body, key, { ...about, by }))
     },
     async backgroundOutcome(agentId, callId, output, isError) {

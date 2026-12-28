@@ -308,11 +308,18 @@ export function machineStoreConformance(bare: ConformanceDatabases): void {
           machineId: 'm1',
           taskId: 't1',
           conversationId: 'c1',
+          askedBy: ['bob'],
           bootId: 'boot-1',
           createdAt: at(7),
         }
         await store.recordTask(task)
         expect(await store.tasks('m1')).toEqual({ ok: true, value: [task] })
+        const other = { ...task, taskId: 'other', askedBy: null, createdAt: at(8) }
+        await store.recordTask(other)
+        expect(await store.startedTasks()).toEqual({ ok: true, value: [task, other] })
+        expect(await store.removeTask('m1', 'other')).toEqual({ ok: true, value: undefined })
+        expect(await store.removeTask('m1', 'other')).toEqual({ ok: true, value: undefined })
+        expect(await store.startedTasks()).toEqual({ ok: true, value: [task] })
         // The same start connecting again keeps its tasks.
         expect(
           await store.recordConnection({ id: 'm1', bootId: 'boot-1', description, now: at(8) }),
@@ -389,6 +396,7 @@ export function machineStoreConformance(bare: ConformanceDatabases): void {
         const call = (callId: string, deadline: Date): BackgroundCall => ({
           conversationId: 'c1',
           callId,
+          askedBy: ['bob'],
           owner: 'ada',
           tool: 'run_command',
           input: { machine: 'laptop', command: 'make', env: { CI: '1' } },
@@ -443,6 +451,7 @@ export function machineStoreConformance(bare: ConformanceDatabases): void {
         await store.recordBackgroundCall({
           conversationId: 'c1',
           callId: 'k1',
+          askedBy: ['bob'],
           owner: 'ada',
           tool: 'run_command',
           input: {},

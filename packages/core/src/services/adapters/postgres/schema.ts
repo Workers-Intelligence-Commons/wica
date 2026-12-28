@@ -26,6 +26,8 @@ export const serviceCalls = pgTable(
       .references(() => people.id, { onDelete: 'cascade' }),
     /** What a program's credential gave it, as JSON text; `null` for an agent. */
     rights: text('rights'),
+    /** Who asked an agent for it besides its owner, as JSON text (ADR 0082). */
+    askedBy: text('asked_by'),
     service: text('service').notNull(),
     /** What the call would do, as JSON text; never a secret. */
     input: text('input').notNull(),
