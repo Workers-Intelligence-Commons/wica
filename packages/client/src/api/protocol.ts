@@ -1321,6 +1321,10 @@ export type MachineView = {
   } | null
   /** Whose agents may use it besides the person's: nobody, an organization's, or everyone. */
   readonly visibility: VisibilityView
+  /** Whose it is: a machine shared with the person at the level that manages it is listed too. */
+  readonly owner: { readonly id: string; readonly name: string | null }
+  /** Whether the person may remove it for good, which stays with its owner. */
+  readonly erase: boolean
 }
 
 /** Who a resource belongs to (ADR 0004). */
@@ -1402,6 +1406,8 @@ export type ConnectorView = {
   readonly accounts: readonly ConnectorAccountView[]
   /** Whether the person may change it, its accounts, sign them in or remove them. */
   readonly manage: boolean
+  /** Whether the person may remove it for good, which stays with its owner; said in a list. */
+  readonly erase?: boolean
   /** ISO 8601 dates. */
   readonly createdAt: string
   readonly updatedAt: string
@@ -1463,8 +1469,10 @@ export type SkillView = {
   readonly visibility: VisibilityView
   /** The person who created it. */
   readonly createdBy: string | null
-  /** Whether the person may change it or remove it. */
+  /** Whether the person may change it. */
   readonly manage: boolean
+  /** Whether the person may remove it for good, which stays with its owner; said in a list. */
+  readonly erase?: boolean
   /** ISO 8601 dates. */
   readonly createdAt: string
   readonly updatedAt: string

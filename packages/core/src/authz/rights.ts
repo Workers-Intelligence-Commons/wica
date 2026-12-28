@@ -17,6 +17,9 @@ const PLACE_REFUSED = {
   owner: 'You do not manage what this owner holds.',
 } as const
 
+/** Why whoever manages a thing for its owner does not remove it. */
+const ONLY_ITS_OWNER_ERASES = 'You manage it for its owner, and only its owner removes it for good.'
+
 export type Rights = {
   /** Whether `principal` may do `action` on `resource`; `null` when the rights are unreadable. */
   readonly may: (
@@ -45,14 +48,22 @@ export type Rights = {
     find: () => Promise<Result<T | null, { readonly _tag: string }>>,
     resourceOf: (item: T) => Resource,
   ) => Promise<T | Refusal>
-  /** The items the principal may see, each with whether it uses it and whether it manages it. */
+  /** The same, for what removes it for good: whoever manages it for its owner is refused. */
+  readonly erasable: Rights['managed']
+  /** The items the principal may see, each with whether it uses it, manages it and may erase it. */
   readonly seen: <T>(
     principal: Principal,
     rights: KindRights,
     items: readonly T[],
     resourceOf: (item: T) => Resource,
   ) => Promise<
-    readonly { readonly item: T; readonly use: boolean; readonly manage: boolean }[] | Refusal
+    | readonly {
+        readonly item: T
+        readonly use: boolean
+        readonly manage: boolean
+        readonly erase: boolean
+      }[]
+    | Refusal
   >
   /**
    * `null` when the principal may give resource `id` of `kind` the placement, or the refusal: the
@@ -82,37 +93,48 @@ export function rightsOf(authorization: Authorization, orgs: Pick<OrgStore, 'vie
     deny(principal, action, { kind: 'person', id: principal.personId })
   /** What the principal may do with the thing, from seeing it; `null` when it is unreadable. */
   const levels = async (principal: Principal, rights: KindRights, resource: Resource) => {
-    const [see, use, manage] = await Promise.all([
+    const [see, use, manage, erase] = await Promise.all([
       may(principal, rights.see, resource),
       may(principal, rights.use, resource),
       may(principal, rights.manage, resource),
+      may(principal, 'resource.erase', resource),
     ])
-    if (see === null || use === null || manage === null) return null
-    return { see: see || use || manage, use, manage }
+    if (see === null || use === null || manage === null || erase === null) return null
+    return { see: see || use || manage, use, manage, erase: manage && erase }
+  }
+
+  const settled = async <T>(
+    how: 'manage' | 'erase',
+    principal: Principal,
+    rights: KindRights,
+    find: () => Promise<Result<T | null, { readonly _tag: string }>>,
+    resourceOf: (item: T) => Resource,
+  ): Promise<T | Refusal> => {
+    const refused = await denyOwn(principal, rights.manage)
+    if (refused) return refused
+    const found = await find()
+    if (!found.ok) return unavailable()
+    if (found.value === null) return new Refusal(rights.unknown)
+    const does = await levels(principal, rights, resourceOf(found.value))
+    if (does === null) return unavailable()
+    if (!does.see) return new Refusal(rights.unknown)
+    if (does[how]) return found.value
+    return new Refusal('Forbidden', does.manage ? ONLY_ITS_OWNER_ERASES : undefined)
   }
 
   return {
     may,
     deny,
     denyOwn,
-    async managed(principal, rights, find, resourceOf) {
-      const refused = await denyOwn(principal, rights.manage)
-      if (refused) return refused
-      const found = await find()
-      if (!found.ok) return unavailable()
-      if (found.value === null) return new Refusal(rights.unknown)
-      const does = await levels(principal, rights, resourceOf(found.value))
-      if (does === null) return unavailable()
-      if (!does.see) return new Refusal(rights.unknown)
-      return does.manage ? found.value : new Refusal('Forbidden')
-    },
+    managed: (...asked) => settled('manage', ...asked),
+    erasable: (...asked) => settled('erase', ...asked),
     async seen(principal, rights, items, resourceOf) {
-      const shown: { item: (typeof items)[number]; use: boolean; manage: boolean }[] = []
+      const shown = []
       for (const item of items) {
         const does = await levels(principal, rights, resourceOf(item))
         if (does === null) return unavailable()
-        const { see, use, manage } = does
-        if (see) shown.push({ item, use, manage })
+        const { see, ...rest } = does
+        if (see) shown.push({ item, ...rest })
       }
       return shown
     },

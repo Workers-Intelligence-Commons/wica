@@ -108,10 +108,20 @@ const TEXTS = {
 
 export function skillServices(options: SkillServicesOptions): readonly Service[] {
   const { store, orgs, now } = options
-  const { deny, managed: managedBy, seen, placementRefusal } = rightsOf(options.authorization, orgs)
+  const {
+    deny,
+    erasable,
+    managed: managedBy,
+    seen,
+    placementRefusal,
+  } = rightsOf(options.authorization, orgs)
 
-  const managed = ({ principal }: ServiceCall, input: Input): Promise<Skill | Refusal> =>
-    managedBy(
+  const managed = (
+    { principal }: ServiceCall,
+    input: Input,
+    settled = managedBy,
+  ): Promise<Skill | Refusal> =>
+    settled(
       principal,
       SKILLS,
       () => store.get(typeof input.skill === 'string' ? input.skill : ''),
@@ -136,7 +146,9 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
         if (!visible.ok) return new Refusal('StorageUnavailable')
         const shown = await seen(principal, SKILLS, visible.value, skillResource)
         if (shown instanceof Refusal) return shown
-        return { skills: shown.map(({ item, manage }) => skillView(item, manage)) }
+        return {
+          skills: shown.map(({ item, manage, erase }) => ({ ...skillView(item, manage), erase })),
+        }
       },
     },
     {
@@ -202,10 +214,10 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
       name: 'delete_skill',
       kind: 'erases',
       right: 'skill.manage',
-      description: 'Delete a skill for good.',
+      description: 'Delete a skill for good, which only its owner does.',
       input: object({ skill: SKILL_ID }, ['skill']),
       async run(call, input) {
-        const skill = await managed(call, input)
+        const skill = await managed(call, input, erasable)
         if (skill instanceof Refusal) return skill
         const removed = await store.remove(skill.id)
         return removed.ok ? null : new Refusal('StorageUnavailable')

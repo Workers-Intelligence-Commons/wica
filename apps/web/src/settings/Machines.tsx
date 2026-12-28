@@ -235,6 +235,9 @@ function Paired(props: { readonly account: AccountView }) {
               {list.map((machine) => (
                 <RowItem key={machine.id}>
                   <WebText style={text.cue}>{machine.name}</WebText>
+                  {machine.owner.id === props.account.id ? null : (
+                    <Aside>From {machine.owner.name ?? 'someone else'}</Aside>
+                  )}
                   <Badge status={machine.online ? 'admitted' : 'neutral'}>
                     {machine.online ? 'Online' : 'Offline'}
                   </Badge>
@@ -252,12 +255,14 @@ function Paired(props: { readonly account: AccountView }) {
                     onClick={() => setSharing(machine)}
                     label="Who can use it"
                   />
-                  <Menu
-                    label={`More for ${machine.name}`}
-                    items={[
-                      { label: 'Remove it', danger: true, onPress: () => remove.ask(machine) },
-                    ]}
-                  />
+                  {machine.erase ? (
+                    <Menu
+                      label={`More for ${machine.name}`}
+                      items={[
+                        { label: 'Remove it', danger: true, onPress: () => remove.ask(machine) },
+                      ]}
+                    />
+                  ) : null}
                 </RowItem>
               ))}
             </Rows>
@@ -297,10 +302,17 @@ function Sharing(props: {
   readonly onDone: () => Promise<void>
 }) {
   const client = useWicaClient()
-  const [chosen, setChosen] = useState(visibilityKey(props.machine.visibility))
+  const { machine } = props
+  const [chosen, setChosen] = useState(visibilityKey(machine.visibility))
   const changes = useChanges()
   const options = [
-    { value: 'private', label: 'Only your Wicamarades' },
+    {
+      value: 'private',
+      label:
+        machine.owner.id === props.account.id
+          ? 'Only your Wicamarades'
+          : `Only the Wicamarades of ${machine.owner.name ?? 'its owner'}`,
+    },
     ...props.account.organizations.map((o) => ({
       value: `organization:${o.id}`,
       label: `Wicamarades of the members of ${o.name}`,

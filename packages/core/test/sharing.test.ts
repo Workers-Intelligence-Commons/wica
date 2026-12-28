@@ -17,6 +17,8 @@ import {
   type World,
 } from './fixtures/two-people.ts'
 
+type Made = { readonly body: { readonly id: string } }
+
 /** Whom an access is given to, and how far. */
 const to = (id: Person, level?: Level) => ({
   with: { kind: 'person', id },
@@ -67,6 +69,29 @@ for (const [composition, compose] of Object.entries(composed))
       expect(await as('ada', 'PUT', access(id, kind), { ...withBob, level })).toMatchObject({
         status: 204,
       })
+
+    /** A machine Ada paired. */
+    const pair = async (id: string) => {
+      await t.ports.machines.createPairing({
+        id: 'p1',
+        code: 'AAAA-BBBB',
+        secretHash: 'h',
+        name: 'laptop',
+        suite: 's',
+        publicKey: 'k',
+        description: null,
+        callback: null,
+        createdAt: new Date(),
+        expiresAt: new Date(new Date().getTime() + 60_000),
+        machineId: null,
+      })
+      await t.ports.machines.approvePairing({
+        code: 'AAAA-BBBB',
+        owner: 'ada',
+        machineId: id,
+        now: new Date(),
+      })
+    }
 
     /** What someone may ask of a Wicamarade, from the least level that allows it. */
     const ASKED: Readonly<Record<Level, readonly (() => [string, string, unknown?])[]>> = {
@@ -178,25 +203,7 @@ for (const [composition, compose] of Object.entries(composed))
       })
 
       test('is given by who manages it only what they may use themselves', async () => {
-        await t.ports.machines.createPairing({
-          id: 'p1',
-          code: 'AAAA-BBBB',
-          secretHash: 'h',
-          name: 'laptop',
-          suite: 's',
-          publicKey: 'k',
-          description: null,
-          callback: null,
-          createdAt: new Date(),
-          expiresAt: new Date(new Date().getTime() + 60_000),
-          machineId: null,
-        })
-        await t.ports.machines.approvePairing({
-          code: 'AAAA-BBBB',
-          owner: 'ada',
-          machineId: 'laptop',
-          now: new Date(),
-        })
+        await pair('laptop')
         await share('manage')
         const give = (id: string) =>
           as('bob', 'PUT', `/api/agents/${t.agent}/grants/machine/${id}`, {})
@@ -214,6 +221,47 @@ for (const [composition, compose] of Object.entries(composed))
         expect((await as('bob', 'DELETE', `/api/conversations/${t.agent}`)).status).toBe(200)
         expect((await as('bob', 'DELETE', `/api/trash/${t.agent}`)).status).toBe(403)
         expect((await as('ada', 'DELETE', `/api/trash/${t.agent}`)).status).toBe(204)
+      })
+
+      test('manages a machine, a skill and a Connector for their owner, who alone removes them', async () => {
+        await pair('workshop')
+        const skill = (await as('ada', 'POST', '/api/skills', {
+          name: 'letters',
+          description: 'Writes letters.',
+          body: 'Begin with the name.',
+        })) as unknown as Made
+        const connector = (await as('ada', 'POST', '/api/connectors', {
+          name: 'calendar',
+          url: 'https://calendar.example/mcp',
+          auth: 'none',
+        })) as unknown as Made
+        const things = [
+          // Where people live apart, this scene has no machine to serve.
+          ...(composition === 'one server'
+            ? [{ kind: 'machine', path: '/machines', list: 'machines', id: 'workshop' }]
+            : []),
+          { kind: 'skill', path: '/api/skills', list: 'skills', id: skill.body.id },
+          { kind: 'connector', path: '/api/connectors', list: 'connectors', id: connector.body.id },
+        ]
+        for (const { kind, path, list, id } of things) {
+          const listed = async (person: Person) => (await as(person, 'GET', path)).body[list]
+          expect(await listed('ada')).toMatchObject([{ id, erase: true }])
+          expect(await listed('bob')).toEqual([])
+          await share('manage', id, kind)
+          expect(await listed('bob')).toMatchObject([{ id, erase: false }])
+          expect(await as('bob', 'PUT', access(id, kind), to('dora', 'use'))).toMatchObject({
+            status: 204,
+          })
+          expect(await as('bob', 'DELETE', `${path}/${id}`)).toMatchObject({ status: 403 })
+          expect(await listed('ada')).toMatchObject([{ id }])
+          // Whoever only uses it settles nothing about it.
+          expect(await as('dora', 'DELETE', `${path}/${id}`)).toMatchObject({ status: 403 })
+          expect(await as('dora', 'PUT', access(id, kind), to('bob', 'use'))).toMatchObject({
+            status: 403,
+          })
+          expect((await as('ada', 'DELETE', `${path}/${id}`)).status).toBeLessThan(300)
+          expect(await listed('ada')).toEqual([])
+        }
       })
 
       test('is shared further only by who manages it', async () => {

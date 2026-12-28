@@ -55,6 +55,7 @@ const ADMIN: readonly Action[] = [
   'skill.manage',
   'secret.manage',
   'model.manage',
+  'resource.erase',
   'organization.administer',
   'quota.set',
 ]
@@ -141,6 +142,7 @@ function rightsAllow(rights: readonly Right[], action: Action): boolean {
 const IMPLIED_BY: Partial<Record<Action, readonly Action[]>> = {
   'conversation.approve': ['conversation.talk'],
   'conversation.erase': ['conversation.manage'],
+  'resource.erase': ['machine.manage', 'connector.manage', 'skill.manage'],
   'machine.see': ['machine.use', 'machine.manage'],
   'connector.see': ['connector.use', 'connector.manage'],
   'skill.see': ['skill.use', 'skill.manage'],

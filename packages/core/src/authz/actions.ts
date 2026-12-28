@@ -68,6 +68,8 @@ export const ACTIONS = [
    * (ADR 0040). Asked on the resource as it would be placed.
    */
   'resource.place',
+  /** Remove a thing for good, which stays with its owner whoever manages it (ADR 0082). */
+  'resource.erase',
   // The things in a folder of a shelf, for those the folder alone is shared with (ADR 0082).
   'folder.see',
   'folder.write',

@@ -5,6 +5,7 @@
 import { isLocalServers } from '../protocol/index.ts'
 import type { Suite } from '../protocol/suites/index.ts'
 import { type Authorization, type KindRights, type Principal, rightsOf } from '../authz/port.ts'
+import type { PeopleStore } from '../auth/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import {
   type Input,
@@ -25,6 +26,8 @@ export type MachineServicesOptions = {
   readonly authorization: Authorization
   readonly orgs: Pick<OrgStore, 'viewer'>
   readonly store: MachineStore
+  /** The names of the people whose machines are shared with the person. */
+  readonly people: Pick<PeopleStore, 'get'>
   /** Wica's way to the connected machines, wherever their connection lives. */
   readonly links: MachineLinks
   /** The suites this server's runtime offers, to check the keys of pairings. */
@@ -55,7 +58,12 @@ const MACHINE_ID = text('The id of the machine, from list_my_machines.')
 
 export function machineServices(options: MachineServicesOptions): readonly Service[] {
   const { store, links, now } = options
-  const { denyOwn, managed: managedBy, seen } = rightsOf(options.authorization, options.orgs)
+  const {
+    denyOwn,
+    erasable,
+    managed: managedBy,
+    seen,
+  } = rightsOf(options.authorization, options.orgs)
   const pairing = pairings({ store, suites: options.suites, now })
 
   const online = async (id: string) => {
@@ -80,12 +88,19 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
     return kept instanceof Refusal ? kept : kept.map(({ item }) => item)
   }
 
-  /** The person's own machine or endpoint the input names, once the caller may manage it. */
+  /** The machine the input names, once the caller may do `settled` with it. */
+  const machineOf = ({ principal }: ServiceCall, id: unknown, settled = managedBy) =>
+    settled(
+      principal,
+      MACHINES,
+      () => store.machine(typeof id === 'string' ? id : ''),
+      machineResource,
+    )
+
+  /** The person's own endpoint the input names, once the caller may manage it. */
   const managed = <T extends Parameters<typeof machineResource>[0]>(
     { principal, person }: ServiceCall,
-    read: (
-      owner: string,
-    ) => ReturnType<MachineStore['machines']> | ReturnType<MachineStore['endpoints']>,
+    read: (owner: string) => ReturnType<MachineStore['endpoints']>,
     id: unknown,
   ) =>
     managedBy(
@@ -142,16 +157,26 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
       kind: 'read',
       right: 'machine.manage',
       description:
-        "List the person's paired computers: whether each is online, what it runs, and who else may use it. `thisComputer`, on a Wica that runs on the person's own computer, says which of its folders are open to their agents and whether they run commands there.",
+        "List the person's paired computers, and those of others they manage: whether each is online, what it runs, and who else may use it. `thisComputer`, on a Wica that runs on the person's own computer, says which of its folders are open to their agents and whether they run commands there.",
       input: NOTHING,
       async run({ principal, person }) {
-        const all = await store.machines(person)
+        const viewer = await options.orgs.viewer(person)
+        if (!viewer.ok) return new Refusal('StorageUnavailable')
+        const all = await store.machinesFor(person, [...viewer.value.organizations.keys()])
         if (!all.ok) return new Refusal('StorageUnavailable')
-        const machines = await shown(principal, all.value)
-        if (machines instanceof Refusal) return machines
+        const found = await seen(principal, MACHINES, all.value, machineResource)
+        if (found instanceof Refusal) return found
+        const machines = found.filter(({ item, manage }) => item.owner === person || manage)
+        const owners = new Map<string, string | null>()
+        for (const { item } of machines) {
+          if (owners.has(item.owner)) continue
+          const owner = await options.people.get(item.owner)
+          if (!owner.ok) return new Refusal('StorageUnavailable')
+          owners.set(item.owner, owner.value?.name || null)
+        }
         return {
           machines: await Promise.all(
-            machines.map(async (m) => ({
+            machines.map(async ({ item: m, erase }) => ({
               id: m.id,
               name: m.name,
               suite: m.suite,
@@ -159,6 +184,8 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
               lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
               description: m.description,
               visibility: m.visibility,
+              owner: { id: m.owner, name: owners.get(m.owner) ?? null },
+              erase,
             })),
           ),
           ...(options.computer ? { thisComputer: options.computer.view() } : {}),
@@ -171,12 +198,12 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
       personal: true,
       right: 'machine.manage',
       description:
-        "Remove a computer of the person's. It disconnects, and must be paired again to come back.",
+        "Remove a computer of the person's, which only its owner does. It disconnects, and must be paired again to come back.",
       input: object({ machine: MACHINE_ID }, ['machine']),
       async run(call, input) {
-        const machine = await managed(call, (owner) => store.machines(owner), input.machine)
+        const machine = await machineOf(call, input.machine, erasable)
         if (machine instanceof Refusal) return machine
-        const removed = await store.removeMachine(call.person, machine.id)
+        const removed = await store.removeMachine(machine.owner, machine.id)
         if (!removed.ok) return missing(removed.failure)
         // The removed machine's key no longer opens a session; its open one ends now.
         await links.disconnect(machine.id)

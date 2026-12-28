@@ -515,6 +515,7 @@ export function wicaServices(options: WicaOptions): Services {
         authorization,
         orgs,
         store: ports.machines,
+        people: ports.auth.people,
         links: machines.links,
         suites: machines.suites,
         ...(machines.endpoints ? { endpoints: machines.endpoints } : {}),

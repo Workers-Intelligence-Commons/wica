@@ -297,7 +297,14 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
   const clients = () => options.clients?.() ?? {}
   const allow = options.allow ?? ((url: URL) => url.protocol === 'https:')
   const reserved = new Set(options.reservedNames ?? [])
-  const { may, deny, managed: managedBy, seen, placementRefusal } = rightsOf(authorization, orgs)
+  const {
+    may,
+    deny,
+    erasable,
+    managed: managedBy,
+    seen,
+    placementRefusal,
+  } = rightsOf(authorization, orgs)
 
   /**
    * The address, when people may connect it: directly, as this Wica allows, or through a machine,
@@ -336,8 +343,12 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
   }
 
   /** The Connector the input names once the caller may manage it, or the refusal. */
-  const managed = ({ principal }: ServiceCall, input: Input): Promise<Connector | Refusal> =>
-    managedBy(
+  const managed = (
+    { principal }: ServiceCall,
+    input: Input,
+    settled = managedBy,
+  ): Promise<Connector | Refusal> =>
+    settled(
       principal,
       CONNECTORS,
       () => store.get(typeof input.connector === 'string' ? input.connector : ''),
@@ -610,7 +621,12 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
         if (!visible.ok) return new Refusal('StorageUnavailable')
         const shown = await seen(principal, CONNECTORS, visible.value, connectorResource)
         if (shown instanceof Refusal) return shown
-        return { connectors: shown.map(({ item, manage }) => connectorView(item, manage)) }
+        return {
+          connectors: shown.map(({ item, manage, erase }) => ({
+            ...connectorView(item, manage),
+            erase,
+          })),
+        }
       },
     },
     {
@@ -820,10 +836,11 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
       kind: 'change',
       personal: true,
       right: 'connector.manage',
-      description: 'Remove a Connector with all its accounts, for everyone who uses it.',
+      description:
+        'Remove a Connector with all its accounts, for everyone who uses it: only its owner does.',
       input: object({ connector: CONNECTOR_ID }, ['connector']),
       async run(call, input) {
-        const connector = await managed(call, input)
+        const connector = await managed(call, input, erasable)
         if (connector instanceof Refusal) return connector
         // The credentials go first: a failure between leaves a Connector to sign in again.
         if (!(await forget(connector, connector.accounts))) return new Refusal('StorageUnavailable')

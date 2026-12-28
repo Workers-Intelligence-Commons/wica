@@ -102,7 +102,9 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
                   {skill.manage && canManage ? (
                     <Row gap={space[1]}>
                       <Button variant="quiet" onClick={() => setEditing(skill)} label="Edit" />
-                      <Button variant="quiet" onClick={() => remove.ask(skill)} label="Remove" />
+                      {skill.erase === true ? (
+                        <Button variant="quiet" onClick={() => remove.ask(skill)} label="Remove" />
+                      ) : null}
                     </Row>
                   ) : null}
                 </RowItem>

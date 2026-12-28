@@ -263,10 +263,14 @@ export function Connectors(props: {
                             },
                           ]
                         : []),
-                      {
-                        label: `Remove ${entryOf(connector)?.name ?? connector.name}`,
-                        onPress: () => removeConnector.ask(connector),
-                      },
+                      ...(connector.erase === true
+                        ? [
+                            {
+                              label: `Remove ${entryOf(connector)?.name ?? connector.name}`,
+                              onPress: () => removeConnector.ask(connector),
+                            },
+                          ]
+                        : []),
                     ]
                   : []
               }
