@@ -69,6 +69,7 @@ const ONE = [
   'agent_id',
   'connector_id',
   'machine_id',
+  'endpoint_id',
   'action',
 ]
 const strictness = (of: SQL) => sql`case ${of} when 'no' then 0 when 'ask' then 1 else 2 end`

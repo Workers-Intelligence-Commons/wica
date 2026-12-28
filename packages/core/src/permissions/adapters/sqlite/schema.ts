@@ -3,7 +3,7 @@ import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-o
 import { rooms } from '../../../agents/adapters/sqlite/schema.ts'
 import { apiKeys, oauthClients, people } from '../../../auth/adapters/sqlite/schema.ts'
 import { connectors } from '../../../connectors/adapters/sqlite/schema.ts'
-import { machines } from '../../../machines/adapters/sqlite/schema.ts'
+import { machineEndpoints, machines } from '../../../machines/adapters/sqlite/schema.ts'
 import { organizations } from '../../../orgs/adapters/sqlite/schema.ts'
 import { distinct, oneAtMost } from '../../../storage.ts'
 
@@ -26,6 +26,8 @@ export const permissions = sqliteTable(
     agentId: text('agent_id').references(() => rooms.id, { onDelete: 'cascade' }),
     connectorId: text('connector_id').references(() => connectors.id, { onDelete: 'cascade' }),
     machineId: text('machine_id').references(() => machines.id, { onDelete: 'cascade' }),
+    /** The machine, when Wica reaches it at an address. */
+    endpointId: text('endpoint_id').references(() => machineEndpoints.id, { onDelete: 'cascade' }),
     /** The name of an action of Wica, or of a tool of the Connector or the machine. */
     action: text('action'),
     answer: text('answer', { enum: ['no', 'ask', 'yolo'] }).notNull(),
@@ -40,19 +42,21 @@ export const permissions = sqliteTable(
         t.agentId,
         t.connectorId,
         t.machineId,
+        t.endpointId,
         t.action,
       ),
     ),
     index('permissions_agent').on(t.agentId),
     index('permissions_connector').on(t.connectorId),
     index('permissions_machine').on(t.machineId),
+    index('permissions_endpoint').on(t.endpointId),
     check('permissions_level', oneAtMost(t.personId, t.organizationId, t.agentId)),
     check('permissions_program', oneAtMost(t.apiKeyId, t.oauthClientId)),
     check(
       'permissions_program_of',
       sql`${sql.identifier(t.personId.name)} is not null or (${sql.identifier(t.apiKeyId.name)} is null and ${sql.identifier(t.oauthClientId.name)} is null)`,
     ),
-    check('permissions_place', oneAtMost(t.connectorId, t.machineId)),
+    check('permissions_place', oneAtMost(t.connectorId, t.machineId, t.endpointId)),
     check('permissions_answer', sql`${sql.identifier(t.answer.name)} in ('no', 'ask', 'yolo')`),
   ],
 )

@@ -54,8 +54,8 @@ export type DecidingOptions = {
   /** Absent, nothing a call is on belongs to anyone else, nor goes through a machine. */
   readonly things?: Things
   /**
-   * The identifier of the machine `person` names by `machine`; `null` when it is none of the paired
-   * ones. Absent, no machine is reached here.
+   * The identifier of the machine `person` names by `machine`; `null` when it is none of
+   * theirs. Absent, no machine is reached here.
    */
   readonly machineOf?: (
     person: string,

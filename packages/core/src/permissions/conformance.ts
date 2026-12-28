@@ -26,6 +26,9 @@ const TARGETS: readonly PermissionTarget[] = [
   { action: 'send' },
   { machineId: 'm1' },
   { machineId: 'm1', action: 'send' },
+  // One Wica reaches at an address.
+  { machineId: 'e1' },
+  { machineId: 'e1', action: 'send' },
 ]
 
 const levels = (kept: readonly Permission[]) => kept.map(({ level }) => level.kind).toSorted()
@@ -36,6 +39,7 @@ export function permissionStoreConformance(bare: ConformanceDatabases): void {
     keys: { k1: 'ada', k2: 'bob' },
     clients: ['c9'],
     machines: { m1: 'ada' },
+    endpoints: { e1: 'ada' },
   })
   type Opened = { store: PermissionStore; close: () => Promise<void> }
   const adapters: Record<string, () => Promise<Opened>> = {

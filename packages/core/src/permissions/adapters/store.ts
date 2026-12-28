@@ -26,10 +26,12 @@ type Row = {
   readonly agent_id: string | null
   readonly connector_id: string | null
   readonly machine_id: string | null
+  readonly endpoint_id: string | null
   readonly action: string | null
   readonly answer: Answer
 }
-type Columns = Omit<Row, 'answer'>
+/** What an answer names: `machine_id` stands for a machine, paired or at an address. */
+type Columns = Omit<Row, 'answer' | 'endpoint_id'>
 type Named = Partial<Columns>
 
 const levelColumns = (level: PermissionLevel): Named => {
@@ -69,7 +71,10 @@ const permissionOf = (row: Row): Permission => ({
   level: levelOf(row),
   on: {
     ...(row.connector_id === null ? {} : { connectorId: row.connector_id }),
-    ...(row.machine_id === null ? {} : { machineId: row.machine_id }),
+    // One Wica reaches at an address is a machine for whoever sets an answer.
+    ...((row.machine_id ?? row.endpoint_id) === null
+      ? {}
+      : { machineId: (row.machine_id ?? row.endpoint_id) as string }),
     ...(row.action === null ? {} : { action: row.action }),
   },
   answer: row.answer,
@@ -92,7 +97,11 @@ const ALL = [...LEVEL, ...TARGET] as const
 /** The rows whose `columns` hold exactly what `named` gives them, and nothing where it is silent. */
 const exactly = (columns: readonly (keyof Columns)[], named: Named): SQL =>
   sql.join(
-    columns.map((column) => sql`coalesce(${sql.identifier(column)}, '') = ${named[column] ?? ''}`),
+    columns.map((column) =>
+      column === 'machine_id'
+        ? sql`coalesce(machine_id, endpoint_id, '') = ${named[column] ?? ''}`
+        : sql`coalesce(${sql.identifier(column)}, '') = ${named[column] ?? ''}`,
+    ),
     sql` and `,
   )
 
@@ -114,6 +123,9 @@ const attempt = async <T>(run: () => Promise<T>): Promise<Result<T, PermissionFa
   }
 }
 
+/** The machine of this identifier that Wica reaches at an address. */
+const atAddress = (id: string) => sql`select id from machine_endpoints where id = ${id}`
+
 export function permissionStore(db: PostgresDatabase | SqliteDatabase): PermissionStore {
   const read = (where: SQL) =>
     attempt(async () =>
@@ -122,11 +134,13 @@ export function permissionStore(db: PostgresDatabase | SqliteDatabase): Permissi
         .toSorted((a, b) => (orderOf(a) < orderOf(b) ? -1 : 1)),
     )
   const columns = sql.join(
-    [...ALL, 'answer'].map((it) => sql.identifier(it)),
+    [...ALL, 'endpoint_id', 'answer'].map((it) => sql.identifier(it)),
     sql`, `,
   )
   const one = sql.join(
-    ALL.map((it) => sql`coalesce(${sql.identifier(it)}, '')`),
+    [...LEVEL, 'connector_id', 'machine_id', 'endpoint_id', 'action'].map(
+      (it) => sql`coalesce(${sql.identifier(it)}, '')`,
+    ),
     sql`, `,
   )
 
@@ -156,7 +170,15 @@ export function permissionStore(db: PostgresDatabase | SqliteDatabase): Permissi
             db,
             sql`insert into permissions (${columns})
               values (${sql.join(
-                [...ALL.map((it) => named[it] ?? null), answer].map((it) => sql`${it}`),
+                [
+                  ...ALL.map((it) =>
+                    it === 'machine_id' && named[it]
+                      ? sql`case when exists (${atAddress(named[it])}) then null else ${named[it]} end`
+                      : sql`${named[it] ?? null}`,
+                  ),
+                  sql`(${atAddress(named.machine_id ?? '')})`,
+                  sql`${answer}`,
+                ],
                 sql`, `,
               )})
               on conflict (${one}) do update set answer = excluded.answer

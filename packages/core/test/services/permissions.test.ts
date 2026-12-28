@@ -4,7 +4,8 @@
 import { expect, test } from 'bun:test'
 import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
 import { asPerson, type Principal } from '../../src/authz/port.ts'
-import { callerOfProgram } from '../../src/services.ts'
+import { MACHINE_TOOL_META } from '../../src/permissions/port.ts'
+import { callerOfProgram, decidingOf } from '../../src/services.ts'
 import { Refusal } from '../../src/services/port.ts'
 import { knowing } from '../../src/known-rows.ts'
 import { yolo } from '../yolo.ts'
@@ -127,6 +128,44 @@ test('a YOLO an agent proposes lets calls through once the person accepts it, un
   expect(await rename('accepted')).toBe('done')
   await t.wica.services.byPerson(ada, 'set_permission', { ...input, answer: 'above' })
   expect(await rename('after')).toBe('waiting')
+  await t.close()
+})
+
+test('a machine Wica reaches at an address takes answers as a paired one does, whole and by action', async () => {
+  const t = await whole()
+  const given = { name: 'Workshop', url: 'https://workshop.example/mcp' }
+  const { id } = (await t.wica.services.byPerson(ada, 'add_endpoint', given)) as { id: string }
+  const { decide } = decidingOf(t.ports)
+  const on = async (tool: string, machine: string) => {
+    const asker = { personId: 'ada', organizationId: null, agentId: t.agent }
+    const said = await decide(asker, { tool, input: { machine }, meta: MACHINE_TOOL_META }, 'ask')
+    return said.ok ? said.value.answer : said.failure
+  }
+  const set = (input: object) => t.wica.services.byPerson(ada, 'set_permission', input)
+  const read = async () => {
+    const all = (await t.wica.services.byPerson(ada, 'read_permissions', {})) as {
+      permissions: { on: object; name: string | null; answer: string | null }[]
+    }
+    return all.permissions.filter(({ on: place }) => 'machine' in place)
+  }
+  expect(await read()).toMatchObject([{ on: { machine: id }, name: 'Workshop', answer: null }])
+  await set({ answer: 'yolo' })
+  await set({ machine: id, answer: 'no' })
+  await set({ machine: id, action: 'read_file', answer: 'ask' })
+  expect([
+    await on('run_command', 'Workshop'),
+    await on('run_command', id),
+    await on('read_file', 'Workshop'),
+  ]).toEqual(['no', 'no', 'ask'])
+  expect(await read()).toMatchObject([
+    { on: { machine: id }, answer: 'no' },
+    { on: { machine: id, action: 'read_file' }, answer: 'ask' },
+  ])
+  await set({ machine: id, answer: 'above' })
+  expect(await on('run_command', 'Workshop')).toBe('yolo')
+  // Its answers leave with it.
+  await t.wica.services.byPerson(ada, 'remove_endpoint', { endpoint: id })
+  expect(await read()).toEqual([])
   await t.close()
 })
 

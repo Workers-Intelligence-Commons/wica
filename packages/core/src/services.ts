@@ -73,7 +73,8 @@ import { GUEST_FINGERPRINT_HEADER } from '@workers-intelligence-commons/wica-cli
 import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 
 const machineAt = async (machines: WicaOptions['ports']['machines'], id: string) => {
-  const found = await machines.machine(id)
+  const paired = await machines.machine(id)
+  const found = paired.ok && paired.value === null ? await machines.endpoint(id) : paired
   return found.ok && found.value !== null
     ? ok({ machineId: id, owner: { kind: 'person', personId: found.value.owner } as const })
     : found.ok
@@ -115,7 +116,7 @@ export function decidingOf(
     things: { ...permissions, thingOf: thingOf(ports) },
     async machineOf(person, machine) {
       const found = await names.find(person, machine)
-      if (found.ok) return ok(found.value.kind === 'machine' ? found.value.id : null)
+      if (found.ok) return ok(found.value.id)
       return found.failure._tag === 'UnknownMachine'
         ? ok(null)
         : fail({ _tag: 'StorageUnavailable', cause: found.failure })
@@ -491,13 +492,18 @@ export function wicaServices(options: WicaOptions): Services {
       async placesOf({ personId, organizationIds }) {
         // The people of a database are never named by the empty text, so it stands for nobody.
         const nobody = ''
-        const [services, computers] = await Promise.all([
+        const [services, computers, addresses] = await Promise.all([
           ports.connectors.visibleTo({ personId: personId ?? nobody, organizationIds }),
           ports.machines.machinesFor(personId ?? nobody, organizationIds),
+          ports.machines.endpoints(personId ?? nobody),
         ])
         if (!services.ok) return services
         if (!computers.ok) return computers
-        return ok({ connectors: services.value, machines: computers.value })
+        if (!addresses.ok) return addresses
+        return ok({
+          connectors: services.value,
+          machines: [...computers.value, ...addresses.value],
+        })
       },
       actions: () => [...all, ...besideServices],
       now,
