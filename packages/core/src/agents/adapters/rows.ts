@@ -46,8 +46,6 @@ export type ConversationRow = {
   place: string | null
   /** The Wicamarades of a channel, as a JSON list in the order they joined; `null` for none. */
   members: string | null
-  /** The one that hosts the channel. */
-  host: string | null
   title: string
   instructions: string
   model: string | null
@@ -69,17 +67,17 @@ export type ConversationRow = {
 }
 
 /** The place of a row, with the Wicamarades of a channel, which are in their own table. */
-function placeOf(place: string | null, members: string | null, host: string | null): Place | null {
+function placeOf(place: string | null, members: string | null): Place | null {
   if (place === null) return null
   const kept = JSON.parse(place) as Place
   if (kept.kind !== 'channel') return kept
-  return { ...kept, members: members === null ? [] : (JSON.parse(members) as string[]), host }
+  return { ...kept, members: members === null ? [] : (JSON.parse(members) as string[]) }
 }
 
 /** The place as its column keeps it. */
 function placeColumn(place: Place | null): string | null {
   if (place?.kind !== 'channel') return place === null ? null : JSON.stringify(place)
-  const { members: _members, host: _host, ...kept } = place
+  const { members: _members, ...kept } = place
   return JSON.stringify(kept)
 }
 
@@ -93,7 +91,6 @@ export const membersRead = (listed: SQL) => {
     members: sql<
       string | null
     >`(select ${listed} from (select * ${there} order by position) as there)`,
-    host: sql<string | null>`(select agent_id ${there} and host)`,
   }
 }
 
@@ -112,7 +109,6 @@ export const membersOf = (channelId: string, place: Place | null | undefined) =>
         channelId,
         agentId,
         position,
-        host: agentId === place.host,
       }))
     : []
 
@@ -121,11 +117,10 @@ export const toConversation = ({
   earlier,
   place,
   members,
-  host,
   ...row
 }: ConversationRow): Conversation => ({
   ...row,
-  place: placeOf(place, members, host),
+  place: placeOf(place, members),
   branches: branches === null ? [] : (JSON.parse(branches) as Branch[]),
   earlier: earlier === null ? [] : (JSON.parse(earlier) as number[]),
   agent: row.agent as Conversation['agent'],
@@ -145,7 +140,7 @@ export const conversationColumns = ({
   earlier,
   place,
   ...conversation
-}: Conversation): Omit<ConversationRow, 'members' | 'host'> => ({
+}: Conversation): Omit<ConversationRow, 'members'> => ({
   ...conversation,
   place: placeColumn(place),
   branches: listOrNull(branches),
@@ -200,7 +195,7 @@ export const changedColumns = ({
   earlier,
   place,
   ...change
-}: ConversationChange): Partial<Omit<ConversationRow, 'members' | 'host'>> =>
+}: ConversationChange): Partial<Omit<ConversationRow, 'members'>> =>
   Object.fromEntries(
     Object.entries({
       ...change,
@@ -208,7 +203,7 @@ export const changedColumns = ({
       ...(branches === undefined ? {} : { branches: listOrNull(branches) }),
       ...(earlier === undefined ? {} : { earlier: listOrNull(earlier) }),
     }).filter(([, v]) => v !== undefined),
-  ) as Partial<Omit<ConversationRow, 'members' | 'host'>>
+  ) as Partial<Omit<ConversationRow, 'members'>>
 
 /** The key of a conversation's entry in its person's index stream. */
 const indexKey = (conversation: Conversation) =>
@@ -291,7 +286,6 @@ export function indexChanges(
             ...shared,
             title: conversation.title,
             members: [...place.members],
-            host: place.host,
             between: place.between,
             held: place.held !== null,
             deletedAt,

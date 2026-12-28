@@ -73,6 +73,17 @@ export function seenStoreConformance(
         await close()
       })
 
+      test('keeps what a person saw of a room someone else has, wherever that room is kept', async () => {
+        const { seen, log, close } = await open()
+        const kept = [mark('elsewhere', 4), mark('share:garden', 1), mark('share:elsewhere', 1)]
+        value(await seen.mark('bob', kept))
+        value(await seen.mark('bob', [mark('elsewhere', 6)]))
+        const now = [mark('elsewhere', 6), mark('share:elsewhere', 1), mark('share:garden', 1)]
+        expect(value(await seen.of('bob'))).toEqual(now)
+        expect(await inIndex(log, 'bob')).toEqual(now)
+        await close()
+      })
+
       test('never makes unseen what was seen, whatever comes late', async () => {
         const { seen, log, close } = await open()
         value(await seen.mark('ada', [mark('garden', 5, [8])]))

@@ -47,6 +47,7 @@ const WITHOUT_KEY: Readonly<Record<string, string>> = {
   'sync_entries.key': 'the name of an entry inside its stream',
   'sync_entries.stream': 'the name of a stream, such as the index of a person',
   'sync_streams.stream': 'the name of a stream, such as the index of a person',
+  'usernames.key': 'the username as it is compared, so that two that look alike are one',
 }
 
 const columns = {

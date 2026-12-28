@@ -1,6 +1,6 @@
 # 0083. A guest is a person whose way in is a key their browser holds
 
-Status: enforced, 2026-12-28, by the conformance suite of the authentication's storage, by the tests of guests and of their sign-in on every way in, and by the migration test. It replaces the section "A guest is a person who has no account yet" of [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), except the limits of a guest and their being forgotten after 30 idle days.
+Status: enforced, 2026-12-28, by the conformance suite of the authentication's storage, by the tests of guests and of their sign-in on every way in, and by the migration test. It replaces the section "A guest is a person who has no account yet" of [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), except the limits of a guest and their being forgotten after 30 idle days. [ADR 0087](0087-a-link-is-an-access-of-its-own-and-the-only-way-to-be-a-guest.md) replaces what lets someone become a guest and the section "What can be shared with a guest is a room, to read or to talk".
 
 ## Context
 

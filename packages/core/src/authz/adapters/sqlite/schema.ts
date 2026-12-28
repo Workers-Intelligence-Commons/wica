@@ -36,11 +36,14 @@ export const accessKeys = (
   name: string,
   thing: AnySQLiteColumn,
   t: Readonly<Record<'personId' | 'organizationId' | 'level' | 'givenBy', AnySQLiteColumn>>,
+  /** What else tells two rows apart, such as the link an access came by. */
+  ...others: readonly AnySQLiteColumn[]
 ) => [
   uniqueIndex(`${name}_one`).on(
     sql`${sql.identifier(thing.name)}`,
     ...distinct(t.personId, t.organizationId),
     t.givenBy,
+    ...others.map((it) => sql`coalesce(${sql.identifier(it.name)}, '')`),
   ),
   index(`${name}_person`).on(t.personId),
   index(`${name}_organization`).on(t.organizationId),

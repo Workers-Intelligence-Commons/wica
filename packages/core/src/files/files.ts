@@ -280,7 +280,6 @@ export function createFiles(deps: {
       const received = await receive(copy, bytes.value)
       return received.ok ? received : fail({ _tag: 'StorageUnavailable', cause: received.failure })
     },
-    give: (conversationIds, to) => records.give(conversationIds, to),
     clear: () =>
       eachDue(['arriving', 'leaving'], (page) =>
         all(page, async (file) => {

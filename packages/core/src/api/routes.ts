@@ -90,6 +90,21 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.get('/access/:kind/:id', serve('read_access', 200, thingShared))
   app.put('/access/:kind/:id', serve('give_access', 200, thingShared))
   app.delete('/access/:kind/:id', serve('take_access', 200, thingShared))
+  app.post('/access/:kind/:id/links', serve('make_link', 201, thingShared))
+  app.delete('/access/:kind/:id/links/:link', serve('close_link', 200, thingShared))
+
+  // What someone has with others, at once.
+  app.get('/around', serve('read_around'))
+  // The people someone knows (ADR 0085), each named by their username.
+  app.get('/people/:person', serve('read_person'))
+  app.get('/contacts', serve('list_contacts'))
+  app.put('/contacts/:person', serve('ask_contact'))
+  app.delete('/contacts/:person', serve('remove_contact'))
+  app.post('/contacts/:person/accept', serve('accept_contact'))
+  app.post('/contacts/:person/refuse', serve('refuse_contact'))
+  app.delete('/contacts/:person/request', serve('withdraw_contact_request'))
+  app.put('/blocks/:person', serve('block_person'))
+  app.delete('/blocks/:person', serve('unblock_person'))
 
   app.post('/setup/conversation', serve('open_setup_conversation'))
   app.post('/agents/new/conversation', serve('open_new_agent_conversation'))
@@ -136,6 +151,7 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.put('/shelf/:thing/off', serve('take_off_shelf'))
   app.delete('/shelf/:thing/off', serve('put_back_on_shelf'))
   app.post('/shelf/:thing/messages', serve('send_from_kept_page'))
+  app.get('/conversations/:conversation/now', serve('read_channel_now'))
   app.get('/conversations/:conversation/messages', serve('read_messages', 200, pageOf))
   app.get('/conversations/:conversation/answer', serve('read_answer', 200, pageOf))
   app.post('/conversations/:conversation/messages', serve('send_to_conversation'))

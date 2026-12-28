@@ -599,6 +599,16 @@ export interface GuestStore {
   forgetCountsBefore(day: string): Promise<Result<void, StorageFailure>>
 }
 
+/** How someone without an account comes in: by a link (ADR 0085), and no other way. */
+export type Guests = {
+  /** A new guest, with the cookie by which their browser proves them. */
+  readonly make: (
+    request: Request,
+  ) => Promise<Result<{ readonly personId: string; readonly cookie: string }, StorageFailure>>
+  /** Where on the network the request comes from; `null` when nothing tells it. */
+  readonly placeOf: (request: Request) => string | null
+}
+
 export type OAuthClient = {
   readonly id: string
   readonly name: string

@@ -9,6 +9,8 @@ import { sqliteHealthStore } from '../health/adapters/sqlite/store.ts'
 import { sqliteSecretStore } from '../secrets/adapters/sqlite/store.ts'
 import { sqliteMachineStore } from '../machines/adapters/sqlite/store.ts'
 import { accessStore } from '../authz/adapters/access.ts'
+import { contactStore } from '../contacts/adapters/store.ts'
+import { linkStore } from '../links/adapters/store.ts'
 import type { WicaPorts } from '../wica.ts'
 import { sqliteConnectorStore } from '../connectors/adapters/sqlite/store.ts'
 import { sqliteModelAccessStore } from '../models/adapters/sqlite/store.ts'
@@ -55,6 +57,8 @@ export function sqlitePorts(
     orgs,
     authorization,
     access,
+    contacts: contactStore(db),
+    links: linkStore(db),
     ...readyStores(
       { permissions: permissionStore(db), grants: grantStore(db) },
       once(() => bringEarlierPermissions(earlier)),

@@ -10,7 +10,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./api": "./src/api/protocol.ts",
+    "./api": "./src/api/index.ts",
     "./told": "./src/api/told.ts",
     "./protocol": "./src/sync/protocol.ts",
     "./merge": "./src/text/merge.ts",

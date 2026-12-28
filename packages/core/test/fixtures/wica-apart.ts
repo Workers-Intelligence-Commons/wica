@@ -3,7 +3,7 @@
 
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import type { AuthMode } from '../../src/auth/routes.ts'
-import { cloudflareFront, HAND_OVER_PATH, personAgents } from '../../src/platform/cloudflare.ts'
+import { cloudflareFront, personAgents } from '../../src/platform/cloudflare.ts'
 import { createInstanceSettings } from '../../src/platform/settings.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import type { SqliteDatabase } from '../../src/storage.ts'
@@ -80,14 +80,6 @@ export async function cloudflareLikeWica(
   })
   const launched = await front.request('/auth/launch?token=launch')
   const cookie = launched.headers.getSetCookie()[0]?.split(';')[0] ?? ''
-  /** What the object of `ownerId` would hand over: its conversations without agent. */
-  const heldBy = async (ownerId: string) => {
-    const answer = await (
-      await objectOf(ownerId)
-    ).fetch(new Request(`https://wica.invalid${HAND_OVER_PATH}`, { method: 'POST' }))
-    return ((await answer.json()) as { conversations: { conversation: { title: string } }[] })
-      .conversations
-  }
   return {
     front,
     db: wicaDb.db,
@@ -100,7 +92,6 @@ export async function cloudflareLikeWica(
     forwarded,
     alarms,
     lastAlarm,
-    heldBy,
     forward: async (personId: string, request: Request) =>
       (await objectOf(personId)).fetch(request),
     async settle() {

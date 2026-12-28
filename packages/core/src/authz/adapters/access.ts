@@ -1,7 +1,7 @@
 // Who each thing is shared with, in the tables of accesses, whatever the database (ADR 0082).
 
 import { sql } from 'drizzle-orm'
-import { accessRows, SHARED_KINDS, type SharedKind } from '../../access-rows.ts'
+import { accessRows, LINKED_KINDS, SHARED_KINDS, type SharedKind } from '../../access-rows.ts'
 import { fail, ok, type Result } from '../../result.ts'
 import { chunks, namesNothing, type PostgresDatabase, type SqliteDatabase } from '../../storage.ts'
 import type { AccessFailure, AccessStore } from '../port.ts'
@@ -20,6 +20,7 @@ export function accessStore(db: PostgresDatabase | SqliteDatabase): AccessStore 
   const rows = (kind: SharedKind) => accessRows(db, kind)
   return {
     of: (kind, id) => attempt(async () => (await rows(kind).of([id])).get(id) ?? []),
+    ofAll: (kind, ids) => attempt(() => rows(kind).of(ids)),
     reaching: (kind, id, audience) => attempt(() => rows(kind).reaching(audience, id)),
     sharedWith: (audience) =>
       attempt(async () => {
@@ -50,6 +51,23 @@ export function accessStore(db: PostgresDatabase | SqliteDatabase): AccessStore 
       return given.ok || !namesNothing(given.failure.cause) ? given : fail({ _tag: 'NotFound' })
     },
     take: (kind, id, to, by) => attempt(() => rows(kind).take(id, to, by)),
+    through: (link) =>
+      attempt(async () => [
+        ...new Set(
+          (await Promise.all(LINKED_KINDS.map((kind) => rows(kind).through(link)))).flat(),
+        ),
+      ]),
+    handOver: (from, to) =>
+      attempt(async () => {
+        for (const kind of LINKED_KINDS) await rows(kind).handOver(from, to)
+      }),
+    takeAll: (givenBy, personId) =>
+      attempt(async () => {
+        const taken: { kind: SharedKind; id: string }[] = []
+        for (const kind of SHARED_KINDS)
+          for (const id of await rows(kind).takeAll(givenBy, personId)) taken.push({ kind, id })
+        return taken
+      }),
     forgetFolders: (ids) =>
       attempt(async () => {
         for (const some of chunks(ids))

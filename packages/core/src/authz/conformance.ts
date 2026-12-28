@@ -405,11 +405,12 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         await close()
       })
 
-      test("a guest has its own conversations and the instance's model, and nothing else", async () => {
+      test("a guest starts nothing, and keeps the conversations it had and the instance's model", async () => {
         const { may, close } = await world(open)
         const g = guest('g1')
         const own = { kind: 'person', id: 'g1' } as const
-        expect(await may(g, 'conversation.start', own)).toBe(true)
+        // Nobody is a guest except by a link, to a room of someone else (ADR 0087).
+        expect(await may(g, 'conversation.start', own)).toBe(false)
         expect(await may(g, 'conversation.see', own)).toBe(true)
         expect(await may(g, 'agent.create', own)).toBe(false)
         expect(await may(g, 'settings.manage', own)).toBe(false)

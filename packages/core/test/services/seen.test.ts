@@ -2,6 +2,7 @@
 // for their own conversations, and it goes with them when they are erased.
 
 import { afterEach, expect, test } from 'bun:test'
+import { givenMark } from '@workers-intelligence-commons/wica-client/api'
 import { seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { asPerson } from '../../src/authz/port.ts'
 import { Refusal } from '../../src/services/port.ts'
@@ -45,6 +46,23 @@ test('the person marks their own conversations, and nobody else’s', async () =
   // A journal the conversation has not begun yet is none.
   expect(await send('ada', { marks: [mark(`${t.agent}~7`)] })).toBe(204)
   expect(await seenBy('ada')).toHaveLength(1)
+})
+
+test('what is shared with the person is theirs to mark, for as long as it is shared', async () => {
+  t = await whole()
+  const thing = { kind: 'agent', id: t.agent }
+  const share = (service: string, level?: string) =>
+    t.wica.services.byPerson(asPerson('ada'), service, {
+      thing,
+      with: { kind: 'person', id: 'bob' },
+      ...(level ? { level } : {}),
+    })
+  await share('give_access', 'see')
+  expect(await send('bob', { marks: [mark(t.agent, 2), mark(givenMark(t.agent))] })).toBe(204)
+  expect(await seenBy('bob')).toEqual([mark(t.agent, 2), mark(givenMark(t.agent))])
+  await share('take_access')
+  await send('bob', { marks: [mark(t.agent, 5)] })
+  expect(await seenBy('bob')).toContainEqual(mark(t.agent, 2))
 })
 
 test('a conversation begins with nothing seen, so what is said before any device opens is unread', async () => {

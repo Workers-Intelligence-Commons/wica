@@ -1,4 +1,3 @@
-import { GUEST_PROVIDER } from '../../src/auth/port.ts'
 // What a call returns as a file, from the call to the browser, the model, the export and the
 // erasure (ADR 0072), against a real server whose model is scripted.
 
@@ -300,36 +299,6 @@ describe('a file that a person brings', () => {
       )
     expect(read).toBe('broken')
   })
-
-  test("follows a guest's conversation to the person who signs in, and outlives the guest", async () => {
-    const t = await start()
-    const guest = (await (await fetch(`${t.wica.url}/auth/guests`, { method: 'POST' })).json()) as {
-      id: string
-      secret: string
-    }
-    const key = `${guest.id}.${guest.secret}`
-    const owner = value(
-      await t.wica.ports.auth.people.owner({ provider: GUEST_PROVIDER, subject: guest.id }),
-    )!
-    const thread = value(await t.wica.runtime.agents.startConversation(owner, 'As a guest'))
-    const about = { person: owner, conversationId: thread.id, name: 'a.txt', size: 5 }
-    const file = value(
-      await t.wica.files.add(
-        { ...about, origin: 'call', mediaType: 'text/plain' },
-        new Blob(['hello']).stream(),
-      ),
-    )
-    expect(failure(await t.client.file(file.id))).toBe('UnknownFile')
-    const taken = await fetch(`${t.wica.url}/api/me/guest-conversations`, {
-      method: 'POST',
-      headers: { cookie: t.cookie, 'x-wica-guest': key },
-    })
-    expect(taken.status).toBe(200)
-    value(await t.wica.runtime.agents.eraseOwner(owner))
-    expect(await value(await t.client.file(file.id)).text()).toBe('hello')
-    value(await t.client.deleteAccount())
-    expect(t.wica.store.held.size).toBe(0)
-  })
 })
 
 describe('a file on a shelf (ADR 0073)', () => {
@@ -377,27 +346,4 @@ describe('a file on a shelf (ADR 0073)', () => {
     value(await t.client.eraseThing(thing.id))
     expect(t.wica.store.held.has(brought.id)).toBe(false)
   })
-})
-
-test('a guest keeps nothing on a shelf', async () => {
-  const t = await start()
-  const guest = (await (await fetch(`${t.wica.url}/auth/guests`, { method: 'POST' })).json()) as {
-    id: string
-    secret: string
-  }
-  const thread = value(
-    await t.wica.runtime.agents.startConversation(
-      value(await t.wica.ports.auth.people.owner({ provider: GUEST_PROVIDER, subject: guest.id }))!,
-      'As a guest',
-    ),
-  )
-  const answer = await fetch(`${t.wica.url}/api/conversations/${thread.id}/shelf`, {
-    method: 'POST',
-    headers: {
-      'x-wica-guest': `${guest.id}.${guest.secret}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({ name: 'x', text: 'y' }),
-  })
-  expect(answer.status).toBe(403)
 })

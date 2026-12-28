@@ -45,7 +45,7 @@ const WITHOUT_SERVICE: Readonly<Record<string, string>> = {
   'GET /auth/way': 'signing in',
   'GET /auth/session': 'signing in',
   'DELETE /auth/session': 'signing out',
-  'POST /auth/guests': 'starting as a guest',
+  'POST /auth/links': 'coming in by a link',
   'GET /.well-known/oauth-authorization-server': 'a program signs in',
   'GET /.well-known/oauth-protected-resource': 'a program signs in',
   'POST /oauth/register': 'a program signs in',

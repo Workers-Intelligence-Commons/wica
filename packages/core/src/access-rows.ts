@@ -33,6 +33,8 @@ export type Access = {
    * the owner of the thing.
    */
   readonly fromAccess?: true
+  /** The link they came by, with which it ends (ADR 0085); absent when it was given to them by name. */
+  readonly link?: string
 }
 
 /** The table of each kind of thing, with its column that names the thing. */
@@ -46,6 +48,11 @@ export const ACCESS_TABLES = {
   folder: { table: 'shelf_folder_access', thing: 'folder_id' },
 } as const
 export type SharedKind = keyof typeof ACCESS_TABLES
+/** The kinds a link opens, whose accesses name the link they came by. */
+export const LINKED_KINDS = ['agent', 'channel'] as const satisfies readonly SharedKind[]
+export type LinkedKind = (typeof LINKED_KINDS)[number]
+export const isLinked = (kind: unknown): kind is LinkedKind =>
+  (LINKED_KINDS as readonly unknown[]).includes(kind)
 export const SHARED_KINDS = Object.keys(ACCESS_TABLES) as readonly SharedKind[]
 
 type Row = {
@@ -57,6 +64,7 @@ type Row = {
   readonly given_at: number | string | Date
   /** A database without booleans says 0 or 1. */
   readonly from_access: boolean | number
+  readonly link_id?: string | null
 }
 
 const toOf = (row: Pick<Row, 'person_id' | 'organization_id'>): AccessTo =>
@@ -71,7 +79,7 @@ const columnsOf = (to: AccessTo) => ({
   organization: to.kind === 'organization' ? to.organizationId : null,
 })
 
-const orderOf = ({ to, givenBy }: Access) => `${placeOf(to)} ${givenBy ?? ''}`
+const orderOf = ({ to, givenBy, link }: Access) => `${placeOf(to)} ${givenBy ?? ''} ${link ?? ''}`
 const placeOf = (to: AccessTo) =>
   to.kind === 'everyone'
     ? '0'
@@ -108,6 +116,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
   const { table: name, thing: column } = ACCESS_TABLES[kind]
   const table = sql.identifier(name)
   const thing = sql.identifier(column)
+  const linked = isLinked(kind)
   const lite = 'run' in db
   const read = <R>(query: SQL) => rowsFrom<R>(db, query)
   /** The rows that reach the audience: theirs, their organizations' and everyone's. */
@@ -119,7 +128,12 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
             organizationIds.map((id) => sql`${id}`),
             sql`, `,
           )})`
-    return sql`(${table}.person_id = ${personId}${theirs} or (${table}.person_id is null and ${table}.organization_id is null))`
+    // A room opens to nobody whom its owner or whoever shared it blocked, however it is shared (ADR 0085).
+    const apart = linked
+      ? sql` and not exists (select 1 from blocks where blocks.blocked_id = ${personId} and (blocks.person_id = ${table}.given_by
+          or blocks.person_id = (select rooms.person_id from rooms where rooms.id = ${table}.${thing})))`
+      : sql``
+    return sql`(${table}.person_id = ${personId}${theirs} or (${table}.person_id is null and ${table}.organization_id is null))${apart}`
   }
   const write = async (id: string, access: Access): Promise<void> => {
     const { person, organization } = columnsOf(access.to)
@@ -128,12 +142,14 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
     // No two rows without a giver are ever the same one to the database.
     if (access.givenBy === null)
       await read(
-        sql`delete from ${table} where ${thing} = ${id} and ${same(access.to)} and ${givenBy(null)} returning level`,
+        sql`delete from ${table} where ${thing} = ${id} and ${same(access.to)} and ${givenBy(null)}${
+          linked ? sql` and coalesce(link_id, '') = ${access.link ?? ''}` : sql``
+        } returning level`,
       )
     await read(
-      sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at, from_access)
-        values (${id}, ${person}, ${organization}, ${access.level}, ${access.givenBy}, ${at}, ${from})
-        on conflict (${thing}, coalesce(person_id, ''), coalesce(organization_id, ''), given_by)
+      sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at, from_access${linked ? sql`, link_id` : sql``})
+        values (${id}, ${person}, ${organization}, ${access.level}, ${access.givenBy}, ${at}, ${from}${linked ? sql`, ${access.link ?? null}` : sql``})
+        on conflict (${thing}, coalesce(person_id, ''), coalesce(organization_id, ''), given_by${linked ? sql`, coalesce(link_id, '')` : sql``})
         do update set level = excluded.level, given_at = excluded.given_at, from_access = excluded.from_access
         returning level`,
     )
@@ -149,7 +165,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
       const found = new Map<string, Access[]>()
       for (const some of chunks(ids)) {
         const rows = await read<Row>(
-          sql`select ${thing} as thing, person_id, organization_id, level, given_by, given_at, from_access from ${table}
+          sql`select ${thing} as thing, person_id, organization_id, level, given_by, given_at, from_access${linked ? sql`, link_id` : sql``} from ${table}
             where ${thing} in (${sql.join(
               some.map((id) => sql`${id}`),
               sql`, `,
@@ -162,6 +178,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
             givenBy: row.given_by,
             givenAt: new Date(row.given_at),
             ...(row.from_access ? { fromAccess: true as const } : {}),
+            ...(row.link_id == null ? {} : { link: row.link_id }),
           }
           found.set(row.thing, [...(found.get(row.thing) ?? []), access])
         }
@@ -209,6 +226,37 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
         sql`delete from ${table} where ${thing} = ${id} and ${same(to)}${only} returning level`,
       )
       return taken.length > 0
+    },
+
+    /** Those who came by a link, by identifier. */
+    async through(link: string): Promise<readonly string[]> {
+      if (!linked) return []
+      const rows = await read<{ readonly person: string }>(
+        sql`select person_id as person from ${table} where link_id = ${link} order by person_id`,
+      )
+      return rows.map((row) => row.person)
+    },
+
+    /** Gives a person what someone else got by links, whom it leaves with none of it. */
+    async handOver(from: string, to: string): Promise<void> {
+      if (!linked) return
+      await read(
+        sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at, from_access, link_id)
+          select ${thing}, cast(${to} as text), organization_id, level, given_by, given_at, from_access, link_id
+          from ${table} where person_id = ${from} and link_id is not null
+          on conflict do nothing returning level`,
+      )
+      await read(
+        sql`delete from ${table} where person_id = ${from} and link_id is not null returning level`,
+      )
+    },
+
+    /** Takes back everything one gave the other by name; which things those were. */
+    async takeAll(giver: string, personId: string): Promise<readonly string[]> {
+      const rows = await read<{ readonly thing: string }>(
+        sql`delete from ${table} where given_by = ${giver} and person_id = ${personId} returning ${thing} as thing`,
+      )
+      return rows.map((row) => row.thing)
     },
 
     /** Shares a thing just made with those it is made for: nobody but its owner when private. */

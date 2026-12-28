@@ -18,7 +18,7 @@ const wordsOf = (item: unknown) =>
   JSON.stringify((item as { parts?: unknown } | undefined)?.parts ?? '')
 
 /**
- * A channel of “Vie perso”, its host, and “Papers”. Told `SEND <text>`, either sends `<text>` to the
+ * A channel of “Vie perso” and “Papers”. Told `SEND <text>`, either sends `<text>` to the
  * other one, a call that asks the person; told anything else, it answers.
  */
 async function open() {
@@ -41,7 +41,6 @@ async function open() {
   const made = await t.wica.agents.createChannel('ada', {
     name: 'Kitchen garden',
     members: [t.agent, t.other],
-    host: t.agent,
   })
   if (!made.ok) throw new Error('no channel')
   channel = made.value.id
@@ -74,32 +73,31 @@ const read = (agent: string, words: string) =>
       request.view.some((item) => item.kind === 'message' && wordsOf(item).includes(words)),
   )
 
-test('a sentence that names nobody answers the request of the only Wicamarade that waits, and it reads it, not the host', async () => {
+test('a sentence that names nobody answers the request of the only Wicamarade that waits, and only it starts', async () => {
   await open()
-  await tell('Papers, SEND hello')
+  await tell('@Papers, SEND hello')
   expect(await asking()).toEqual([t.other])
-  const hostRan = ran(t.agent)
+  const otherRan = ran(t.agent)
   await tell('Yes, go ahead')
   // The request ended at once, and the one that asked read the sentence.
   expect(await asking()).toEqual([])
   expect(read(t.other, 'Yes, go ahead')).toBe(true)
-  // The host did not answer a sentence that was for another.
-  expect(ran(t.agent)).toBe(hostRan)
+  expect(ran(t.agent)).toBe(otherRan)
   expect(read(t.agent, 'Yes, go ahead')).toBe(false)
 })
 
 test('a sentence that names the one that asks answers its request', async () => {
   await open()
-  await tell('Papers, SEND hello')
-  await tell('Papers, yes go ahead')
+  await tell('@Papers, SEND hello')
+  await tell('@Papers, yes go ahead')
   expect(await asking()).toEqual([])
-  expect(read(t.other, 'Papers, yes go ahead')).toBe(true)
+  expect(read(t.other, '@Papers, yes go ahead')).toBe(true)
 })
 
 test('a sentence that names nobody answers none when several wait: the person says which', async () => {
   await open()
-  await tell('Papers, SEND hello')
-  await tell('Vie perso, SEND hi')
+  await tell('@Papers, SEND hello')
+  await tell('@Vie perso, SEND hi')
   expect(await asking()).toEqual([t.agent, t.other].toSorted())
   await tell('Yes, go ahead')
   expect(await asking()).toEqual([t.agent, t.other].toSorted())

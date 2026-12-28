@@ -19,7 +19,7 @@ export {
   type ItemRow,
   type Session,
 } from './client.ts'
-export * from './api/protocol.ts'
+export * from './api/index.ts'
 export { fail, ok, type Result } from './result.ts'
 export { streamCollectionOptions, type StreamCollectionOptions } from './sync/collection.ts'
 export type { Connection, ConnectionStatus } from './sync/connection.ts'

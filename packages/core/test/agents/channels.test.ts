@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { Item, ModelRequest } from '@workers-intelligence-commons/harness'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
-import { namedIn, recipients, REPLY_LIMIT, seatId } from '../../src/agents/channels.ts'
+import { recipients, REPLY_LIMIT, seatId } from '../../src/agents/channels.ts'
 import { messageOf, passageIn } from '@workers-intelligence-commons/wica-client/passage'
 import { STAY_SILENT } from '@workers-intelligence-commons/wica-client/api'
 import type { Conversation } from '../../src/agents/port.ts'
@@ -38,52 +38,38 @@ const said = (items: readonly Item[], names: Record<string, string>) =>
         : [],
   )
 
-describe('whom a message of a channel goes to', () => {
-  const members = [
-    { id: 'a', name: 'Gardener' },
-    { id: 'b', name: 'Mary Ann' },
-  ]
-  test('names an agent by its whole name, case ignored, with or without @', () => {
-    expect(namedIn('gardener, look', members)).toEqual(['a'])
-    expect(namedIn('@Mary Ann and GARDENER', members)).toEqual(['a', 'b'])
-    expect(namedIn('Gardeners and Mary', members)).toEqual([])
+describe('whom a message of a channel goes to (ADR 0086)', () => {
+  const place = { members: ['a', 'b', 'c'], between: false }
+  test('wakes whom it calls, and nobody when it calls none', () => {
+    expect(recipients(place, null, ['b'])).toEqual({ wake: ['b'], told: ['a', 'c'] })
+    expect(recipients(place, null, [])).toEqual({ wake: [], told: ['a', 'b', 'c'] })
+    expect(recipients(place, 'a', ['c'])).toEqual({ wake: ['c'], told: ['b'] })
+    expect(recipients(place, 'a', ['a'])).toEqual({ wake: [], told: ['b', 'c'] })
+    expect(recipients(place, 'a', [])).toEqual({ wake: [], told: ['b', 'c'] })
   })
 
-  test("the person's message goes to whom it names, else to the host", () => {
-    const place = { members: ['a', 'b'], host: 'a', between: false }
-    expect(recipients(place, null, ['b'])).toEqual({ wake: ['b'], told: ['a'] })
-    expect(recipients(place, null, [])).toEqual({ wake: ['a'], told: ['b'] })
-    expect(recipients({ ...place, host: null }, null, [])).toEqual({ wake: [], told: ['a', 'b'] })
-  })
-
-  test("the person's message that names nobody goes to the only agent whose request waits, else to the host (ADR 0063)", () => {
-    const place = { members: ['a', 'b', 'c'], host: 'a', between: false }
+  test('that calls none goes to the only agent whose request waits (ADR 0063)', () => {
     expect(recipients(place, null, [], ['b'])).toEqual({ wake: ['b'], told: ['a', 'c'] })
-    // One that names an agent goes to it, whoever waits.
+    // One that calls an agent goes to it, whoever waits.
     expect(recipients(place, null, ['c'], ['b'])).toEqual({ wake: ['c'], told: ['a', 'b'] })
-    // Several wait, or none: the host answers, as before.
-    expect(recipients(place, null, [], ['b', 'c'])).toEqual({ wake: ['a'], told: ['b', 'c'] })
-    expect(recipients(place, null, [], [])).toEqual({ wake: ['a'], told: ['b', 'c'] })
+    expect(recipients(place, null, [], ['b', 'c'])).toEqual({ wake: [], told: ['a', 'b', 'c'] })
     // An agent's message does not answer the person's request.
     expect(recipients(place, 'a', [], ['b'])).toEqual({ wake: [], told: ['b', 'c'] })
   })
 
-  test("an agent's message wakes whom it names, and in a conversation of two the other one", () => {
-    const place = { members: ['a', 'b', 'c'], host: 'a', between: false }
-    expect(recipients(place, 'a', ['c'])).toEqual({ wake: ['c'], told: ['b'] })
-    expect(recipients(place, 'a', ['a'])).toEqual({ wake: [], told: ['b', 'c'] })
-    expect(recipients(place, 'a', [])).toEqual({ wake: [], told: ['b', 'c'] })
-    expect(recipients({ members: ['a', 'b'], host: 'a', between: true }, 'b', [])).toEqual({
-      wake: ['a'],
-      told: [],
-    })
+  test('of two agents goes to the other one, and a person calls there as anywhere', () => {
+    const two = { members: ['a', 'b'], between: true }
+    expect(recipients(two, 'b', [])).toEqual({ wake: ['a'], told: [] })
+    expect(recipients(two, null, [])).toEqual({ wake: [], told: ['a', 'b'] })
   })
 })
 
 /** Two agents of Ada in a channel; each answers with its name and what it last read. */
-async function meeting(host?: 'first' | 'second') {
+async function meeting() {
   const fx = await agentsFixture({
-    script: (request) => reply(`${names[runsAs(request)]} on: ${lastText(request)}`),
+    // Its answer calls nobody back.
+    script: (request) =>
+      reply(`${names[runsAs(request)]} on: ${lastText(request).replaceAll('@', '')}`),
   })
   const gardener = value(await fx.agents.create('ada', { name: 'Gardener' }))
   const cook = value(await fx.agents.create('ada', { name: 'Cook' }))
@@ -92,7 +78,6 @@ async function meeting(host?: 'first' | 'second') {
     await fx.agents.createChannel('ada', {
       name: 'Kitchen garden',
       members: [gardener.id, cook.id],
-      ...(host === 'second' ? { host: cook.id } : {}),
     }),
   )
   await fx.settle()
@@ -101,47 +86,54 @@ async function meeting(host?: 'first' | 'second') {
 }
 
 describe('a channel (ADR 0057)', () => {
-  test('has the host answer a message that names nobody, and the agent named answer one that names it', async () => {
-    const { fx, gardener, cook, names, channel, seat } = await meeting()
-    value(await fx.agents.send('ada', channel.id, say('What do we plant?')))
-    await fx.settle()
-    value(await fx.agents.send('ada', channel.id, say('Cook, what do you need?')))
-    await fx.settle()
-    expect(said(await fx.items(channel.id), names)).toEqual([
-      'person: What do we plant?',
-      'Gardener: Gardener on: What do we plant?',
-      'person: Cook, what do you need?',
-      'Cook: Cook on: Cook, what do you need?',
+  test('has only the agent an @ calls answer, and starts no model for a message without one, nor for an @ in a quote', async () => {
+    const { fx, cook, names, channel, seat } = await meeting()
+    const ran = () => fx.model.requests.map((request) => names[runsAs(request)])
+    for (const words of [
+      'What do we plant? Gardener said beans.',
+      '> @Gardener said beans\n\nI agree.',
+      'My address is ada@cook.example',
     ])
-    // Each agent answered once: the model ran once for each.
-    const calls = fx.model.requests.map(runsAs)
-    expect(calls.filter((id) => id === gardener.id)).toHaveLength(1)
-    expect(calls.filter((id) => id === cook.id)).toHaveLength(1)
+      value(await fx.agents.send('ada', channel.id, say(words)))
+    await fx.settle()
+    expect(ran()).toEqual([])
+    value(await fx.agents.send('ada', channel.id, say('@gardener, what do we plant?')))
+    await fx.settle()
+    expect(ran()).toEqual(['Gardener'])
+    value(await fx.agents.send('ada', channel.id, say('> @Gardener\n\n@Cook, what do you need?')))
+    await fx.settle()
+    expect(ran()).toEqual(['Gardener', 'Cook'])
+    expect(said(await fx.items(channel.id), names).slice(-4)).toEqual([
+      'person: @gardener, what do we plant?',
+      'Gardener: Gardener on: gardener, what do we plant?',
+      'person: > @Gardener\n\n@Cook, what do you need?',
+      'Cook: Cook on: > Gardener\n\nCook, what do you need?',
+    ])
     // Each keeps its own journal, where the others' words are read, never their reasoning.
     const cooks = await fx.items(seat(cook))
     const read = cooks
       .filter((i) => i.kind === 'context')
       .map((i) => (i.kind === 'context' ? i.parts : []))
     expect(JSON.stringify(read)).toContain(
-      'Gardener wrote in the channel: Gardener on: What do we plant?',
+      'Gardener wrote in the channel: Gardener on: gardener, what do we plant?',
     )
     expect(cooks.some((i) => i.kind === 'reasoning' || i.kind === 'tool_call')).toBe(false)
     await fx.close()
   })
 
-  test('gives the host a comment on a passage that names another agent (ADR 0073)', async () => {
+  test('leaves asleep an agent that only the passage of a comment calls (ADR 0073)', async () => {
     const { fx, names, channel } = await meeting()
     const about = passageIn(
-      'Cook brings the soup.',
-      { start: 0, end: 21 },
+      '@Cook brings the soup.',
+      { start: 0, end: 22 },
       { thing: 't', name: 'Who brings what', version: 1 },
     )
-    const message = messageOf([{ about, text: 'Is it enough?' }])
+    const message = messageOf([{ about, text: 'Is it enough, @Gardener?' }])
     value(await fx.agents.send('ada', channel.id, say(message)))
     await fx.settle()
     const answers = said(await fx.items(channel.id), names).filter((it) => !it.startsWith('person'))
     // The agent reads the passage and the comment as the person sent them.
-    expect(answers).toEqual([`Gardener: Gardener on: ${message}`])
+    expect(answers).toEqual([`Gardener: Gardener on: ${message.replaceAll('@', '')}`])
     await fx.close()
   })
 
@@ -169,30 +161,18 @@ describe('a channel (ADR 0057)', () => {
     await fx.close()
   })
 
-  test('lets the person change the host', async () => {
-    const { fx, cook, names, channel } = await meeting()
-    value(await fx.agents.changeChannel('ada', channel.id, { host: cook.id }))
-    value(await fx.agents.send('ada', channel.id, say('Anyone?')))
-    await fx.settle()
-    expect(said(await fx.items(channel.id), names)).toEqual([
-      'person: Anyone?',
-      'Cook: Cook on: Anyone?',
-    ])
-    await fx.close()
-  })
-
   test('gives an agent that joins what was said before it came', async () => {
     const { fx, channel, names, seat } = await meeting()
-    value(await fx.agents.send('ada', channel.id, say('The beans are in.')))
+    value(await fx.agents.send('ada', channel.id, say('@Gardener The beans are in.')))
     await fx.settle()
     const baker = value(await fx.agents.create('ada', { name: 'Baker' }))
     names[baker.id] = 'Baker'
     value(await fx.agents.changeChannel('ada', channel.id, { add: [baker.id] }))
     await fx.settle()
     const welcome = JSON.stringify(await fx.items(seat(baker)))
-    expect(welcome).toContain('The person: The beans are in.')
-    expect(welcome).toContain('Gardener: Gardener on: The beans are in.')
-    value(await fx.agents.send('ada', channel.id, say('Baker, bread?')))
+    expect(welcome).toContain('The person: @Gardener The beans are in.')
+    expect(welcome).toContain('Gardener: Gardener on: Gardener The beans are in.')
+    value(await fx.agents.send('ada', channel.id, say('@Baker, bread?')))
     await fx.settle()
     expect(said(await fx.items(channel.id), names).at(-1)).toBe('Baker: Baker on: Baker, bread?')
     await fx.close()
@@ -200,43 +180,46 @@ describe('a channel (ADR 0057)', () => {
 
   test("rewrites every agent's journal when the person changes a message, and shows their own again with the earlier branch", async () => {
     const { fx, gardener, cook, names, channel, seat } = await meeting()
-    value(await fx.agents.send('ada', channel.id, say('Plant beans.')))
+    value(await fx.agents.send('ada', channel.id, say('@Gardener Plant beans.')))
     await fx.settle()
     const first = (await fx.items(channel.id)).find((i) => i.kind === 'message')!
     value(
-      await fx.agents.rewrite('ada', channel.id, { itemId: first.id, parts: say('Plant peas.') }),
+      await fx.agents.rewrite('ada', channel.id, {
+        itemId: first.id,
+        parts: say('@Gardener Plant peas.'),
+      }),
     )
     await fx.settle()
     expect(said(await fx.items(channel.id), names)).toEqual([
-      'person: Plant peas.',
-      'Gardener: Gardener on: Plant peas.',
+      'person: @Gardener Plant peas.',
+      'Gardener: Gardener on: Gardener Plant peas.',
     ])
     for (const agent of [gardener, cook]) {
       const journal = JSON.stringify(await fx.items(seat(agent)))
-      expect(journal).toContain('Plant peas.')
-      expect(journal).not.toContain('Plant beans.')
+      expect(journal).toContain('@Gardener Plant peas.')
+      expect(journal).not.toContain('@Gardener Plant beans.')
     }
     // The earlier version of the channel shows each agent's earlier journal again.
     value(await fx.agents.chooseBranch('ada', channel.id, 0))
     await fx.settle()
-    expect(said(await fx.items(channel.id), names)[0]).toBe('person: Plant beans.')
+    expect(said(await fx.items(channel.id), names)[0]).toBe('person: @Gardener Plant beans.')
     for (const agent of [gardener, cook])
-      expect(JSON.stringify(await fx.items(seat(agent)))).toContain('Plant beans.')
+      expect(JSON.stringify(await fx.items(seat(agent)))).toContain('@Gardener Plant beans.')
     await fx.close()
   })
 
-  test('stays when an agent of it is erased, and another agent becomes its host', async () => {
+  test('stays when an agent of it is erased', async () => {
     const { fx, gardener, cook, channel } = await meeting()
     value(await fx.agents.trash('ada', gardener.id))
     value(await fx.agents.erase('ada', gardener.id))
     const kept = value(await fx.agents.get('ada', channel.id))
-    expect(kept.place).toMatchObject({ kind: 'channel', members: [cook.id], host: cook.id })
+    expect(kept.place).toMatchObject({ kind: 'channel', members: [cook.id] })
     await fx.close()
   })
 })
 
 describe('agents that talk to each other (ADR 0057)', () => {
-  test('talk in a conversation of their own, whose host began it, and stop at the limit until the person lets them go on', async () => {
+  test('talk in a conversation of their own, and stop at the limit until the person lets them go on', async () => {
     const fx = await agentsFixture({
       script: (request) => reply(`and ${lastText(request)}`.slice(0, 60)),
     })
@@ -252,7 +235,11 @@ describe('agents that talk to each other (ADR 0057)', () => {
       ),
     )
     await fx.settle()
-    expect(between.place).toMatchObject({ kind: 'channel', between: true, host: lead.id })
+    expect(between.place).toMatchObject({
+      kind: 'channel',
+      between: true,
+      members: [lead.id, helper.id],
+    })
     const channel = value(await fx.agents.get('ada', between.id))
     const place = channel.place?.kind === 'channel' ? channel.place : null
     // They answered each other until the limit, and the last reply waits for the person.
@@ -308,11 +295,10 @@ describe('agents that talk to each other (ADR 0057)', () => {
       await fx.agents.createChannel('ada', {
         name: 'Seeds',
         members: [lead.id, helper.id],
-        host: lead.id,
       }),
     )
     await fx.settle()
-    value(await fx.agents.send('ada', channel.id, say('Lead, what do we sow?')))
+    value(await fx.agents.send('ada', channel.id, say('@Lead, what do we sow?')))
     await fx.settle()
     const lines = said(await fx.items(channel.id), { [lead.id]: 'Lead', [helper.id]: 'Helper' })
     expect(lines).toHaveLength(2)

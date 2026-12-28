@@ -224,16 +224,6 @@ export function fileStoreConformance(bare: ConformanceDatabases): void {
         await close()
       })
 
-      test('gives the files of conversations to a person', async () => {
-        const { store, close } = await open()
-        value(await store.insert(file('a')))
-        value(await store.insert(file('b', { conversationId: 'kitchen' })))
-        value(await store.give(['garden'], 'bob'))
-        expect(value(await store.get('a'))?.person).toBe('bob')
-        expect(value(await store.get('b'))?.person).toBe('ada')
-        await close()
-      })
-
       test('follows each file from one place to another, and back', async () => {
         const { store, close } = await open()
         for (const id of ['a', 'b', 'c'])

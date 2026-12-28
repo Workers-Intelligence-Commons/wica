@@ -254,19 +254,6 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
 /** The body of every refusal. `reason` explains it to a person, never to code. */
 export type ApiError = { readonly error: ApiErrorTag; readonly reason?: string }
 
-/**
- * The header of the fingerprint of a guest's browser, which a page computes once the guest agreed
- * to it: a guest's messages count under its browser as well as its key, so new guest keys give no
- * more messages.
- */
-export const GUEST_FINGERPRINT_HEADER = 'x-wica-fingerprint'
-
-/** The header of a guest's key: its identifier, a dot, its secret. */
-export const GUEST_HEADER = 'x-wica-guest'
-
-/** A guest key: its identifier and its secret, sent as `<id>.<secret>` in `GUEST_HEADER`. */
-export type GuestKeyView = { readonly id: string; readonly secret: string }
-
 /** The right an API credential needs; a person's sessions hold every right. */
 export const AGENTS_RIGHT = 'agents'
 
@@ -352,8 +339,6 @@ export type ConversationView = Arranged & {
   readonly stopped: boolean
   /** A channel's agents, by identifier, in the order they joined. */
   readonly members?: readonly string[]
-  /** The agent of a channel that answers a message that names nobody. */
-  readonly host?: string | null
   /** A channel of two agents, which the first of them began. */
   readonly between?: boolean
   /** The agents of a channel wait for the person to let them go on, past their limit. */
@@ -873,6 +858,8 @@ export type LedConversationView = {
 export type AccountView = {
   readonly id: string
   readonly name: string
+  /** The name others find them by, without its `@`; `null` for a guest. */
+  readonly username: string | null
   /** Whether the person administers the instance. */
   readonly administrator: boolean
   /** Nobody administers the instance yet: the code its server printed makes the person the first. */
@@ -1364,6 +1351,8 @@ export type AccessView = {
   readonly level: 'see' | 'use' | 'manage'
   readonly by: string | null
   readonly since: string
+  /** The link they came by, with which it ends. */
+  readonly link?: string
 }
 
 /**
@@ -1742,11 +1731,10 @@ export type NewConversationBody = {
 /** What can change on a conversation. */
 export type ConversationPatchBody = { readonly title?: string; readonly stopped?: boolean }
 
-/** A new channel (ADR 0057): its name, its agents by id, and the one that hosts it. */
+/** A new channel (ADR 0057): its name, and its agents by id. */
 export type NewChannelBody = {
   readonly name: string
   readonly agents: readonly string[]
-  readonly host?: string
 }
 
 /** What changes in a channel; what is left out stays. */
@@ -1754,7 +1742,6 @@ export type ChannelPatchBody = {
   readonly name?: string
   readonly add?: readonly string[]
   readonly remove?: readonly string[]
-  readonly host?: string
 }
 
 /** How the person arranges a conversation in their list (ADR 0057); left out stays. */
@@ -2166,9 +2153,7 @@ export type IndexChannel = Arranged & {
   readonly title: string
   /** Its agents, in the order they joined. */
   readonly members: readonly string[]
-  /** The agent that answers a message that names nobody; `null` with no agent left. */
-  readonly host: string | null
-  /** A conversation between two agents, which the agent `host` began. */
+  /** A conversation between two agents, which the first of them began. */
   readonly between: boolean
   /**
    * The agents replied to each other as many times as Wica lets them without the person: they wait
@@ -2208,6 +2193,12 @@ export type IndexSeat = {
 
 /** The key prefix of seats in an index stream. */
 export const INDEX_SEAT_PREFIX = 'seat:'
+
+/** The name under which a person marks as seen that somebody shares a room with them. */
+export const givenMark = (roomId: string) => `share:${roomId}`
+/** The room such a mark is about; `null` for the mark of a journal. */
+export const roomGivenIn = (journal: string): string | null =>
+  journal.startsWith('share:') ? journal.slice('share:'.length) : null
 
 /**
  * What a person has seen of one journal (ADR 0075), by the place of its items in it, the first one
@@ -2384,6 +2375,8 @@ export const fixedFirstSegments = [
   'sign-in',
   'pair',
   'enter',
+  'open',
+  'contacts',
   'new',
   'new-wicamarade',
   'a',
@@ -2490,6 +2483,9 @@ export type ShelfView = { readonly things: readonly ThingView[] }
 export const apiPaths = {
   /** Who a thing is shared with (ADR 0082). */
   access: (kind: SharedKindView, id: string) => `${API_PREFIX}/access/${kind}/${segment(id)}`,
+  /** Its links (ADR 0087), or one of them. */
+  accessLinks: (kind: SharedKindView, id: string, link?: string) =>
+    `${API_PREFIX}/access/${kind}/${segment(id)}/links${link === undefined ? '' : `/${segment(link)}`}`,
   /** The shelf of a room (ADR 0073): list it, or put a text on it. */
   shelf: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf`,
   shelfFolders: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf/folders`,
@@ -2667,8 +2663,8 @@ export const apiPaths = {
   setupConversation: () => `${API_PREFIX}/setup/conversation`,
   /** Opens the conversation in which the person makes a new agent. */
   newAgentConversation: () => `${API_PREFIX}/agents/new/conversation`,
-  /** Takes over the conversations of the guest key sent with the person's credential. */
-  guestConversations: () => `${API_PREFIX}/me/guest-conversations`,
+  /** The username others find the person by. */
+  username: () => `${API_PREFIX}/me/username`,
   /** Everything the account holds, as one JSON file. */
   myExport: () => `${API_PREFIX}/me/export`,
   /** Renames the person; only from a browser session. */
@@ -2733,8 +2729,18 @@ export const apiPaths = {
   signUp: () => `${API_PREFIX}/admin/sign-up`,
   invitations: () => `${API_PREFIX}/admin/sign-up/invitations`,
   invitation: (email: string) => `${API_PREFIX}/admin/sign-up/invitations/${segment(email)}`,
-  /** A new guest key, which anyone may take (ADR 0016). */
-  guests: () => '/auth/guests',
+  /** Opens what a link leads to, for anyone who has it (ADR 0087). */
+  openLink: () => '/auth/links',
+  /** Someone, by their username. */
+  someone: (username: string) => `${API_PREFIX}/people/${segment(username)}`,
+  contacts: () => `${API_PREFIX}/contacts`,
+  contact: (username: string, step?: 'accept' | 'refuse' | 'request') =>
+    `${API_PREFIX}/contacts/${segment(username)}${step === undefined ? '' : `/${step}`}`,
+  block: (username: string) => `${API_PREFIX}/blocks/${segment(username)}`,
+  /** What the Wicamarades of a channel do in it now. */
+  channelNow: (id: string) => `${API_PREFIX}/conversations/${segment(id)}/now`,
+  /** Everyone and everything of others around the person. */
+  around: () => `${API_PREFIX}/around`,
   /** The authentication module's answer: who the request acts as. */
   session: () => '/auth/session',
   /** How people come in to this server. */

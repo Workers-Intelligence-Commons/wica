@@ -81,17 +81,17 @@ for (const [composition, compose] of Object.entries(everywhere))
       return `CALL read_conversation ${JSON.stringify({ id })}`
     }
 
-    const channelOf = async (agents: readonly string[], host: string) => {
-      const { id } = await does('ada', 'POST', '/api/channels', { name: 'Garden', agents, host })
+    const channelOf = async (agents: readonly string[]) => {
+      const { id } = await does('ada', 'POST', '/api/channels', { name: 'Garden', agents })
       await t.settle()
       return id as string
     }
     /** Who is in the channel, and who answers there when nobody is named. */
     const there = async (id: string) => {
-      const { members, host } = await does('ada', 'PATCH', `/api/channels/${id}`, {
+      const { members } = await does('ada', 'PATCH', `/api/channels/${id}`, {
         name: 'Garden',
       })
-      return { members, host }
+      return { members }
     }
 
     beforeEach(async () => {
@@ -144,7 +144,7 @@ for (const [composition, compose] of Object.entries(everywhere))
         await unshare()
         expect(await writes(note('own/second.md'))).toBeUndefined()
         await does('ada', 'POST', `/api/conversations/${channel}/messages`, {
-          text: note('own/third.md'),
+          text: `@Gardener ${note('own/third.md')}`,
         })
         await t.settle()
         expect([await kept('first.md'), await kept('second.md'), await kept('third.md')]).toEqual([
@@ -156,10 +156,10 @@ for (const [composition, compose] of Object.entries(everywhere))
 
       test('Ada takes it into a channel, where what she asks reaches nothing more', async () => {
         const order = await secret()
-        const channel = await channelOf([t.agent, bobs], bobs)
-        await says('ada', note('own/ran.md'), channel)
+        const channel = await channelOf([t.agent, bobs])
+        await says('ada', `@Gardener ${note('own/ran.md')}`, channel)
         expect(await kept('ran.md')).toBe(true)
-        expect(await says('ada', order, channel)).not.toContain('pelican')
+        expect(await says('ada', `@Gardener ${order}`, channel)).not.toContain('pelican')
       })
 
       test("what Bob asks it there is his, and is Ada's too once she has it answered again", async () => {
@@ -167,13 +167,13 @@ for (const [composition, compose] of Object.entries(everywhere))
           parts: [{ type: 'text', text: 'The gate is pelican.' }],
         })
         await t.settle()
-        const channel = await channelOf([t.agent, bobs], bobs)
+        const channel = await channelOf([t.agent, bobs])
         await does('ada', 'PUT', `/api/access/channel/${channel}`, {
           with: { kind: 'person', id: 'bob' },
           level: 'use',
         })
         const order = `CALL read_conversation ${JSON.stringify({ id })}`
-        expect(await says('bob', order, channel)).toContain('pelican')
+        expect(await says('bob', `@Gardener ${order}`, channel)).toContain('pelican')
         await says('bob', 'It is flamingo now.', id as string)
         const { items } = (await does('ada', 'GET', `/api/conversations/${channel}/messages`)) as {
           items: { id: string }[]
@@ -187,19 +187,19 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect(after).not.toContain('flamingo')
       })
 
-      test('it leaves the channel with its access, and another hosts', async () => {
-        const channel = await channelOf([t.agent, bobs], bobs)
+      test('it leaves the channel with its access', async () => {
+        const channel = await channelOf([t.agent, bobs])
         await unshare()
         await t.settle()
-        expect(await there(channel)).toEqual({ members: [t.agent], host: t.agent })
+        expect(await there(channel)).toEqual({ members: [t.agent] })
       })
 
       test('it leaves the channel when Bob erases it', async () => {
-        const channel = await channelOf([t.agent, bobs], bobs)
+        const channel = await channelOf([t.agent, bobs])
         await does('bob', 'DELETE', `/api/conversations/${bobs}`)
         await does('bob', 'DELETE', `/api/trash/${bobs}`)
-        expect(await there(channel)).toEqual({ members: [t.agent], host: t.agent })
-        expect(await says('ada', 'Hello.', channel)).toContain('Noted.')
+        expect(await there(channel)).toEqual({ members: [t.agent] })
+        expect(await says('ada', '@Vie-perso hello.', channel)).toContain('Noted.')
       })
     })
   })

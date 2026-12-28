@@ -87,11 +87,6 @@ export interface FileStore {
     readonly after: string
     readonly limit: number
   }): Promise<Result<StoredFile[], StorageUnavailable>>
-  /** Gives the files of the conversations to `person`. */
-  give(
-    conversationIds: readonly string[],
-    person: string,
-  ): Promise<Result<void, StorageUnavailable>>
   /**
    * At most `limit` whole files of which `place` holds no bytes, by identifier, after the
    * identifier `after`.
@@ -185,11 +180,6 @@ export interface Files {
     file: StoredFile,
     to: { readonly conversationId: string; readonly person: string },
   ): Promise<Result<StoredFile, StorageUnavailable>>
-  /** Gives the files of the conversations to `person`. */
-  give(
-    conversationIds: readonly string[],
-    person: string,
-  ): Promise<Result<void, StorageUnavailable>>
   /** Removes what uploads and removals that stopped half-way left more than a day ago. */
   clear(): Promise<Result<void, StorageUnavailable>>
   /**

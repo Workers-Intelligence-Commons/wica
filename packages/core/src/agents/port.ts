@@ -5,7 +5,6 @@
 import type { Agreement } from '../services/port.ts'
 import type {
   InputBody,
-  Item,
   Part,
   ReasoningLevel,
   ToolMode,
@@ -53,7 +52,7 @@ export type AgentKind = 'agent' | 'channel' | 'seat'
 
 /**
  * Where a channel or a seat stands (ADR 0057). A conversation between two agents is a channel of
- * two, `between`, whose host is the agent that began it. `house` is the conversation without agent
+ * two, `between`, whose first agent began it. `house` is the conversation without agent
  * in which Wica's house crab sets Wica up with its person, one per person (`house.ts`). `newcomer`
  * is the one in which a person makes a new agent by talking with it (`newcomer.ts`, ADR 0074).
  */
@@ -62,8 +61,6 @@ export type Place =
       readonly kind: 'channel'
       /** Its agents, in the order they joined. */
       readonly members: readonly string[]
-      /** The agent that answers a message that names nobody; `null` with no agent left. */
-      readonly host: string | null
       /** A conversation between two agents, rather than a channel the person named. */
       readonly between: boolean
       /** Replies of agents since the person last wrote there, which a limit stops. */
@@ -242,17 +239,10 @@ export const currentJournal = (conversation: Pick<Conversation, 'id' | 'branch'>
 export const journalsOf = (conversation: Pick<Conversation, 'id' | 'rewrites'>): string[] =>
   Array.from({ length: conversation.rewrites + 2 }, (_, n) => journalId(conversation.id, n))
 
-/** A conversation that moves from one place to another, with its current journal. */
-export type HandedConversation = {
-  readonly conversation: Conversation
-  readonly items: readonly Item[]
-}
-
 /**
  * A conversation as the authorization sees it (ADR 0004): owned by its person and visible to them
  * alone, whether it has an agent or not, and made for the organization it spends for, which has a
- * say in what its person does there (ADR 0040). A guest's conversation is owned by the guest's
- * owner id.
+ * say in what its person does there (ADR 0040).
  */
 export const conversationResource = (
   conversation: Pick<Conversation, 'id' | 'owner' | 'organizationId'> &
@@ -741,12 +731,6 @@ export interface AgentStore {
   ): Promise<Result<Conversation, StorageUnavailable | UnknownConversation>>
   agentByWebhook(token: string): Promise<Result<Conversation | null, StorageUnavailable>>
   /**
-   * Gives every conversation without agent of `from` to `to`, as one step, such as a guest's
-   * conversations to the person who signed in from the same browser; returns how many changed
-   * hands. Each one's index entry moves from the index stream of `from` to that of `to`.
-   */
-  giveConversations(from: string, to: string): Promise<Result<number, StorageUnavailable>>
-  /**
    * The person's conversations without agent whose title holds every word of `query`, case
    * ignored, newest first, at most `limit`.
    */
@@ -820,6 +804,8 @@ export interface AgentStore {
     now: Date,
     until: Date,
   ): Promise<Result<void, StorageUnavailable | ClaimTaken>>
+  /** Those of `ids` that someone runs at `now`. */
+  running(ids: readonly string[], now: Date): Promise<Result<readonly string[], StorageUnavailable>>
   /** Gives the right back; when `holder` does not have it, nothing changes. */
   release(agentId: string, holder: string): Promise<Result<void, StorageUnavailable>>
   /**
@@ -1117,16 +1103,13 @@ export type NewChannel = {
   readonly name: string
   /** Its agents, by identifier; the one that makes it is among them. */
   readonly members: readonly string[]
-  /** The agent that answers a message that names nobody; absent, the first member. */
-  readonly host?: string
 }
 
-/** What changes in a channel: its name, its agents, its host. */
+/** What changes in a channel: its name, its agents. */
 export type ChannelChange = {
   readonly name?: string
   readonly add?: readonly string[]
   readonly remove?: readonly string[]
-  readonly host?: string
 }
 
 /** How the person arranges their list (ADR 0057); absent fields stay as they are. */
@@ -1237,8 +1220,7 @@ export interface Agents {
     maker?: Maker,
   ): Promise<Result<Conversation, AgentFailure>>
   /**
-   * Renames a channel, adds agents to it or takes them out, or makes another of its agents the
-   * host. An agent added reads what was said before it came.
+   * Renames a channel, adds agents to it or takes them out. An agent added reads what was said before it came.
    */
   changeChannel(
     personId: string,
@@ -1254,7 +1236,7 @@ export interface Agents {
   letGoOn(personId: string, channelId: string): Promise<Result<Conversation, AgentFailure>>
   /**
    * Writes the message of the agent `fromAgentId` to the agent `toAgentId`, in the conversation of
-   * the two, which begins with this message and has the writer as its host (ADR 0057). The one it
+   * the two, which begins with this message (ADR 0057). The one it
    * writes to may be someone else's, when the person may talk to it (ADR 0082).
    */
   writeToAgent(
@@ -1320,6 +1302,10 @@ export interface Agents {
    * a caller acts as its owner.
    */
   find(conversationId: string): Promise<Result<Conversation | null, AgentFailure>>
+  /** The agents of the channel at work in it now. */
+  workingIn(channel: Conversation): Promise<Result<readonly string[], AgentFailure>>
+  /** The agents of the channel whose request there waits for a person. */
+  waitingIn(channel: Conversation): Promise<readonly string[]>
   /**
    * Gives the conversation a new title, which is its agent's name when it has one; fails with
    * `NameTaken` when another agent of the person has that name (ADR 0034).
@@ -1399,30 +1385,6 @@ export interface Agents {
       readonly of?: string
     },
   ): Promise<Result<LedOpened, AgentFailure>>
-  /**
-   * Gives every conversation without agent of a guest to the person, once the guest signed in;
-   * returns how many changed hands.
-   */
-  takeGuestConversations(
-    personId: string,
-    guestOwner: string,
-  ): Promise<Result<number, AgentFailure>>
-  /**
-   * A guest's conversations without agent with their journals, for the place that holds the
-   * person who takes them over, when the guest's conversations live apart (on Cloudflare, in the
-   * guest's own Durable Object).
-   */
-  handOverGuestConversations(
-    guestOwner: string,
-  ): Promise<Result<readonly HandedConversation[], AgentFailure>>
-  /**
-   * Keeps for the person the conversations `handOverGuestConversations` gave, under the same
-   * identifiers; returns how many. Done again, it keeps what is there.
-   */
-  receiveGuestConversations(
-    personId: string,
-    handed: readonly HandedConversation[],
-  ): Promise<Result<number, AgentFailure>>
   /**
    * The person's conversations without agent whose title holds every word of `query` and, for the
    * agent `member`, the channels it is in (ADR 0057).

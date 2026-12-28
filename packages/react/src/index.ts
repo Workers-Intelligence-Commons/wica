@@ -5,6 +5,7 @@
 export const packageName = '@workers-intelligence-commons/wica-react'
 
 export { type ActionState, useAction } from './action.ts'
+export { type Around, AroundProvider, useAround } from './around.ts'
 export { WicaProvider, useWicaClient } from './context.ts'
 export {
   type AgentsState,
@@ -15,6 +16,7 @@ export {
   useAgents,
   useSeenRows,
   useChannels,
+  useSeatsElsewhere,
   useChecksWaiting,
   useConversation,
   useConversations,

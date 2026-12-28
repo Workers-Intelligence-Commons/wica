@@ -55,7 +55,6 @@ import {
   type WaitingCallView,
   type EditBody,
   type RestoreBody,
-  GUEST_HEADER,
   INDEX_AGENT_PREFIX,
   INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
@@ -68,7 +67,6 @@ import {
   type AgentResourcesView,
   type SharedKindView,
   type SharedWithView,
-  type GuestKeyView,
   type IndexAgent,
   type IndexChannel,
   type InstanceLimitsView,
@@ -142,6 +140,16 @@ import {
   type NoteView,
   type NotesView,
 } from './api/protocol.ts'
+import type {
+  AroundView,
+  ChannelNowView,
+  ContactsView,
+  LinkLevel,
+  LinkOpenedView,
+  RoomLinkView,
+  PersonPageView,
+  SharedAccessView,
+} from './api/people.ts'
 import { fail, ok, type Result } from './result.ts'
 import { streamCollectionOptions } from './sync/collection.ts'
 import { defaultTimers } from './sync/clock.ts'
@@ -548,18 +556,45 @@ export function createWicaClient(options: WicaClientOptions) {
       call('DELETE', apiPaths.machine(machineId), undefined, none),
     /** Who a thing is shared with, for whoever manages it. */
     access: (kind: SharedKindView, id: string) =>
-      call<{ name: string; access: AccessView[] }>('GET', apiPaths.access(kind, id)),
+      call<SharedAccessView>('GET', apiPaths.access(kind, id)),
     giveAccess: (
       kind: SharedKindView,
       id: string,
       body: { readonly with: SharedWithView; readonly level: AccessView['level'] },
-    ) => call('PUT', apiPaths.access(kind, id), body, none),
+    ) =>
+      call('PUT', apiPaths.access(kind, id), body, async (response) =>
+        response.status === 204 ? null : ((await response.json()) as { readonly asked: true }),
+      ),
     /** Takes it back from them, whoever gave it, or only what `by` gave. */
     takeAccess: (
       kind: SharedKindView,
       id: string,
       body: { readonly with: SharedWithView; readonly by?: string },
     ) => call('DELETE', apiPaths.access(kind, id), body, none),
+    makeLink: (kind: 'agent' | 'channel', id: string, level: LinkLevel) =>
+      call<RoomLinkView>('POST', apiPaths.accessLinks(kind, id), { level }),
+    /** Closes it, which ends the access of everyone who came by it. */
+    closeLink: (kind: 'agent' | 'channel', id: string, link: string) =>
+      call('DELETE', apiPaths.accessLinks(kind, id, link), undefined, none),
+    /** Comes in by a link, as a guest when the browser has nobody signed in. */
+    openLink: (token: string) => call<LinkOpenedView>('POST', apiPaths.openLink(), { token }),
+    /** Everyone and everything of others around the person. */
+    around: () => call<AroundView>('GET', apiPaths.around()),
+    channelNow: (id: string) => call<ChannelNowView>('GET', apiPaths.channelNow(id)),
+    /** Someone, by their exact username. */
+    someone: (username: string) => call<PersonPageView>('GET', apiPaths.someone(username)),
+    contacts: () => call<ContactsView>('GET', apiPaths.contacts()),
+    askContact: (username: string) => call('PUT', apiPaths.contact(username), {}, none),
+    acceptContact: (username: string) =>
+      call('POST', apiPaths.contact(username, 'accept'), {}, none),
+    refuseContact: (username: string) =>
+      call('POST', apiPaths.contact(username, 'refuse'), {}, none),
+    withdrawContact: (username: string) =>
+      call('DELETE', apiPaths.contact(username, 'request'), undefined, none),
+    removeContact: (username: string) =>
+      call('DELETE', apiPaths.contact(username), undefined, none),
+    block: (username: string) => call('PUT', apiPaths.block(username), {}, none),
+    unblock: (username: string) => call('DELETE', apiPaths.block(username), undefined, none),
     /** The machines Wica reaches at their address. */
     machineEndpoints: () =>
       call<{ endpoints: MachineEndpointView[] }>('GET', apiPaths.machineEndpoints()),
@@ -605,7 +640,7 @@ export function createWicaClient(options: WicaClientOptions) {
     /** A channel of the person with agents of theirs; the first answers what names nobody. */
     createChannel: (body: NewChannelBody) =>
       call<ConversationView>('POST', apiPaths.channels(), body),
-    /** Renames a channel, adds agents or takes them out, or chooses its host. */
+    /** Renames a channel, adds agents or takes them out. */
     changeChannel: (channelId: string, body: ChannelPatchBody) =>
       call<ConversationView>('PATCH', apiPaths.channel(channelId), body),
     /** Lets the agents of a channel answer each other again, past the limit of their replies. */
@@ -967,40 +1002,14 @@ export function createWicaClient(options: WicaClientOptions) {
     rename: (name: string) => call('PATCH', apiPaths.person(), { name }, none),
     /** The person's answers to the association's texts, on the official instance. */
     consentAnswers: () => call<{ answers: ConsentAnswerView[] }>('GET', apiPaths.myConsents()),
-    /**
-     * Takes over the conversations the browser held as a guest, once the person signed in: the
-     * guest key goes with the person's credential, and is gone after.
-     */
-    takeGuestConversations: async (guest: { readonly id: string; readonly secret: string }) => {
-      let response: Response
-      try {
-        response = await send(
-          new Request(`${base}${apiPaths.guestConversations()}`, {
-            method: 'POST',
-            headers: { [GUEST_HEADER]: `${guest.id}.${guest.secret}` },
-          }),
-        )
-      } catch (cause) {
-        return fail<ClientFailure>({ _tag: 'NetworkFailed', cause })
-      }
-      if (response.ok) return ok((await response.json()) as { conversations: number })
-      const refusal = (await response.json().catch(() => null)) as { error?: string } | null
-      return fail<ClientFailure>(
-        refusal?.error && refusal.error in API_ERROR_STATUS
-          ? { _tag: refusal.error as ApiErrorTag }
-          : { _tag: 'UnexpectedResponse', status: response.status },
-      )
-    },
+    /** Takes another username; the ones they had still lead to them. */
+    changeUsername: (username: string) =>
+      call<{ username: string }>('PUT', apiPaths.username(), { username }),
     /**
      * Deletes the account: erases everything the person owns, at once. Only within 5 minutes of a
      * sign-in; otherwise it fails with `SignInAgain`.
      */
     deleteAccount: () => call('DELETE', apiPaths.me(), undefined, none),
-    /**
-     * A new guest key, which signs in a person created without an account (ADR 0040). A guest's
-     * client sends it in `GUEST_HEADER` with each request, as a `fetch` that adds it does.
-     */
-    createGuest: () => call<GuestKeyView>('POST', apiPaths.guests(), {}),
     /** Everything the account holds, as a ZIP file: `wica.json`, and the files it names. */
     exportData: () => call('GET', apiPaths.myExport(), undefined, (r) => r.blob()),
     /** The address of the same file, for a browser to download. */

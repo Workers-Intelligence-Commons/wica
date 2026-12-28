@@ -6,7 +6,13 @@
 // person lets them go on.
 
 import { type Item, type Part, replay, type Trust } from '@workers-intelligence-commons/harness'
-import { SAID_IN_CHANNEL_META, STAY_SILENT } from '@workers-intelligence-commons/wica-client/api'
+import {
+  type Mentionable,
+  mentionedIn,
+  mentionOf,
+  SAID_IN_CHANNEL_META,
+  STAY_SILENT,
+} from '@workers-intelligence-commons/wica-client/api'
 import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
 import { journalId, seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { union } from '../authz/port.ts'
@@ -38,55 +44,32 @@ type ChannelPlace = Extract<Place, { kind: 'channel' }>
 export const channelPlace = (conversation: Pick<Conversation, 'place'>): ChannelPlace | null =>
   conversation.place?.kind === 'channel' ? conversation.place : null
 
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
-
 /**
- * The members a message names, in the order they joined: a name as a whole word, case ignored,
- * with or without an `@` before it.
- */
-export function namedIn(
-  text: string,
-  members: readonly { readonly id: string; readonly name: string }[],
-): string[] {
-  return members
-    .filter(({ name }) => {
-      const trimmed = name.trim()
-      if (trimmed === '') return false
-      return new RegExp(`(?<![\\p{L}\\p{N}_])@?${escaped(trimmed)}(?![\\p{L}\\p{N}_])`, 'iu').test(
-        text,
-      )
-    })
-    .map(({ id }) => id)
-}
-
-/**
- * Who answers a message in a channel, and who only reads it. A message of the person goes to the
- * agents it names; when it names none, to the one agent whose request waits for the person, since
- * the sentence answers it (ADR 0063); else to the host. A message of an agent goes to the other
- * agents it names; in a conversation of two agents, one that names nobody goes to the other one.
- * `waiting`: the agents whose request waits for the person.
+ * Who answers a message in a channel, and who only reads it (ADR 0086). A message wakes the agents
+ * it calls with an `@`, and nobody when it calls none, but for two cases that call by themselves: a
+ * sentence of a person that answers the only request that waits (ADR 0063), and what one of two
+ * agents says in their own conversation, which the other one answers.
+ * `waiting`: the agents whose request waits for a person.
  */
 export function recipients(
-  place: Pick<ChannelPlace, 'members' | 'host' | 'between'>,
+  place: Pick<ChannelPlace, 'members' | 'between'>,
   from: string | null,
-  named: readonly string[],
+  called: readonly string[],
   waiting: readonly string[] = [],
 ): { readonly wake: string[]; readonly told: string[] } {
   const others = place.members.filter((id) => id !== from)
-  const asked = named.filter((id) => others.includes(id))
+  const asked = called.filter((id) => others.includes(id))
   const answered = from === null ? waiting.filter((id) => others.includes(id)) : []
   const wake =
     asked.length > 0
       ? asked
-      : answered.length === 1
-        ? answered
-        : from === null
-          ? place.host === null
-            ? []
-            : [place.host]
-          : place.between
-            ? others
-            : []
+      : from !== null
+        ? place.between
+          ? others
+          : []
+        : answered.length === 1
+          ? answered
+          : []
   return { wake, told: others.filter((id) => !wake.includes(id)) }
 }
 
@@ -165,6 +148,10 @@ export type ChannelsDeps = {
   readonly instructionsOf: (agentId: string) => Promise<string>
   /** How a person is called, for an agent of someone else that reads what they write. */
   readonly personName: (personId: string) => Promise<string>
+  /** The username of each of the people who has one, which tells two agents of one name apart. */
+  readonly usernames: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>
+  /** Whether one of the two blocked the other, whose agents then read nothing of each other. */
+  readonly apart: (one: string, other: string) => Promise<boolean>
   /** Whether the person may talk to the agent (ADR 0082). */
   readonly mayTalk: (personId: string, agent: Conversation) => Promise<boolean>
   /** Queues `wake` for the seat and runs its queue in the background. */
@@ -294,7 +281,12 @@ export function createChannels(deps: ChannelsDeps) {
     if (!items.ok) return items
     const known = await names(place.members)
     const nameOf = (id: string) => known.get(id) ?? id
-    const others = place.members.filter((id) => id !== agentId).map(nameOf)
+    const members = await membersOf(place)
+    const callOf = (id: string) => {
+      const member = members.find((it) => it.id === id)
+      return member === undefined ? id : mentionOf(member, members)
+    }
+    const others = place.members.filter((id) => id !== agentId)
     const past = pastOf(items.value, nameOf)
     const own = (await deps.instructionsOf(agentId)).trim()
     // In the channel of someone else, "the person" would read as its own.
@@ -302,14 +294,17 @@ export function createChannels(deps: ChannelsDeps) {
     const whose = isGuest ? await deps.personName(channel.owner) : 'the person'
     const text = [
       place.between
-        ? `This is your conversation with the agent ${others.join(', ')}, which ${whose} can read and write in. What you write here is read by both.`
-        : `You are in the channel "${channel.title}" with ${whose} and the agents ${others.join(', ') || '(none yet)'}. Everyone there reads what you write.`,
+        ? `This is your conversation with the agent ${others.map(nameOf).join(', ')}, which ${whose} can read and write in. What you write here is read by both.`
+        : `You are in the channel "${channel.title}" with ${whose} and the agents ${others.map(callOf).join(', ') || '(none yet)'}. Everyone there reads what you write.`,
       ...(isGuest
         ? [
             `${whose} is not your owner: your owner lets them talk to you. When what is asked here needs something of your owner's that is refused to you, say so and go on with the rest.`,
           ]
         : []),
-      'A message that names you, or one that names nobody when you are the host, is for you to answer. Name an agent to ask it something. You read the others, never their reasoning or their tools.',
+      place.between
+        ? 'Each message the other one writes is for you to answer, and so is one of a person that calls you.'
+        : `A message that calls you, ${callOf(agentId)}, is for you to answer. When you need an answer from another agent, write its name with the @ in your reply, as above: without the @, it reads you and does not answer. Write no @ when you only speak about an agent, because each one starts its work.`,
+      'You read what the others write, never their reasoning or their tools.',
       `You may leave a message of another agent unanswered, for example a thanks or a goodbye: call ${STAY_SILENT}. Nothing of yours is then posted, and the exchange ends there without the person having to step in.`,
       ...(own === '' ? [] : [`${GENERAL_NOTE_HEAD}\n${own}`]),
       ...(past === '' ? [] : [`What was said before you came:\n\n${past}`]),
@@ -374,10 +369,13 @@ export function createChannels(deps: ChannelsDeps) {
     const key = `channel:${message.id}${again ? ':again' : ''}`
     const writer = author.kind === 'agent' ? await store.conversation(author.agentId) : null
     const agent = writer?.ok ? writer.value : null
+    const writes =
+      author.kind === 'agent' ? agent?.owner : (author.someone?.personId ?? channel.owner)
     for (const agentId of [...to.wake, ...to.told]) {
       const seat = await seatOf(channel, agentId)
       if (!seat.ok) continue
       const { owner } = seat.value
+      if (writes !== undefined && writes !== owner && (await deps.apart(writes, owner))) continue
       const someone = author.kind === 'person' ? await writerFor(channel, author, owner) : undefined
       const authorName =
         author.kind === 'agent' ? (agent?.title ?? author.agentId) : (someone?.name ?? 'The person')
@@ -437,11 +435,21 @@ export function createChannels(deps: ChannelsDeps) {
     }
   }
 
-  /** The members of the channel with their names, for finding whom a message names. */
-  async function membersOf(place: ChannelPlace) {
-    const known = await names(place.members)
-    return place.members.map((id) => ({ id, name: known.get(id) ?? '' }))
+  /** The members of the channel as a message calls them. */
+  async function membersOf(place: ChannelPlace): Promise<readonly Mentionable[]> {
+    const members: { id: string; name: string; owner: string }[] = []
+    for (const id of place.members) {
+      const agent = await store.conversation(id)
+      const { title: name = '', owner = '' } = (agent.ok && agent.value) || {}
+      members.push({ id, name, owner })
+    }
+    const owners = await deps.usernames([...new Set(members.map(({ owner }) => owner))])
+    return members.map((member) => ({ ...member, ownerName: owners.get(member.owner) }))
   }
+
+  /** Whom the words of `writer` call in the channel. */
+  const calledIn = async (place: ChannelPlace, parts: readonly Part[], writer: string) =>
+    mentionedIn(ownWords(parts), await membersOf(place), writer)
 
   /** The members of the channel whose seat holds a call that waits for the person's permission. */
   async function askingIn(channel: Conversation, place: ChannelPlace): Promise<string[]> {
@@ -459,13 +467,18 @@ export function createChannels(deps: ChannelsDeps) {
     return asking
   }
 
-  /** Whom a message of the person in the channel is for, and whose request it answers. */
-  async function audience(channel: Conversation, place: ChannelPlace, parts: readonly Part[]) {
+  /** Whom a message of a person in the channel is for, and whose request it answers. */
+  async function audience(
+    channel: Conversation,
+    place: ChannelPlace,
+    parts: readonly Part[],
+    writer = channel.owner,
+  ) {
     const asking = await askingIn(channel, place)
-    const named = namedIn(ownWords(parts), await membersOf(place))
+    const named = await calledIn(place, parts, writer)
     const to = recipients(place, null, named, asking)
-    // A sentence answers the request of the one it names, or of the only one that asks; when
-    // several ask and it names nobody, it goes to the host and answers none: the person says which.
+    // A sentence answers the request of the one it calls, or of the only one that asks; when several
+    // ask and it calls nobody, it answers none: the person says which.
     const answers =
       named.length > 0
         ? named.filter((id) => asking.includes(id))
@@ -473,6 +486,11 @@ export function createChannels(deps: ChannelsDeps) {
           ? asking
           : []
     return { to, answers }
+  }
+
+  const ownerOf = async (agentId: string) => {
+    const agent = await store.conversation(agentId)
+    return (agent.ok && agent.value?.owner) || ''
   }
 
   /** What `author` says in a channel, as the channel keeps it. */
@@ -535,8 +553,8 @@ export function createChannels(deps: ChannelsDeps) {
     const from = author.kind === 'person' ? null : author.agentId
     const to =
       author.kind === 'person'
-        ? (await audience(channel, place, parts)).to
-        : recipients(place, from, namedIn(ownWords(parts), await membersOf(place)))
+        ? (await audience(channel, place, parts, author.someone?.personId)).to
+        : recipients(place, from, await calledIn(place, parts, await ownerOf(author.agentId)))
     if (author.kind === 'person') {
       const changed = await store.updateConversation(channel.id, {
         place: { ...place, replies: 0, held: null },
@@ -572,6 +590,7 @@ export function createChannels(deps: ChannelsDeps) {
   return {
     seatOf,
     welcome,
+    askingIn,
     say,
     membersOf,
 
@@ -727,7 +746,8 @@ export function createChannels(deps: ChannelsDeps) {
       const message = itemOf(words, { ...author, actionId })
       const posted = await post(changed.value, message)
       if (!posted.ok) return posted
-      const to = recipients(place, null, namedIn(ownWords(words), await membersOf(place)))
+      const writer = author.someone?.personId ?? channel.owner
+      const to = recipients(place, null, await calledIn(place, words, writer))
       await deliver(changed.value, message, author, to, seatRewrites)
       return changed
     },
@@ -842,13 +862,12 @@ export function seated(store: AgentStore): AgentStore {
   }
 }
 
-/** The channel's place once `agentId` left it: another agent hosts it when that one did. */
+/** The channel's place once `agentId` left it. */
 export function withoutMember(place: ChannelPlace, agentId: string): ChannelPlace {
   const members = place.members.filter((id) => id !== agentId)
-  const host = place.host === agentId ? (members[0] ?? null) : place.host
   const held =
     place.held === null || place.held.from === agentId
       ? null
       : { ...place.held, to: place.held.to.filter((id) => id !== agentId) }
-  return { ...place, members, host, held }
+  return { ...place, members, held }
 }

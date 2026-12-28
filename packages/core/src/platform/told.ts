@@ -11,7 +11,7 @@ import type { Wake } from '../sync/port.ts'
 /** Tells the people named, or everyone when nobody is, that their rights may have changed. */
 export type TellRights = (people: readonly string[] | null) => Promise<void>
 
-type Told = Pick<WicaPorts, 'orgs' | 'access' | 'machines' | 'connectors'>
+type Told = Pick<WicaPorts, 'orgs' | 'access' | 'contacts' | 'links' | 'machines' | 'connectors'>
 
 /** `change`, which tells `who` once it is kept. */
 const then =
@@ -38,7 +38,7 @@ export function tellRights(wake: Wake, elsewhere?: TellRights): TellRights {
 
 /** The ports whose changes of rights are told. */
 export function toldPorts<P extends Told>(ports: P, tell: TellRights): P {
-  const { orgs, access, machines, connectors } = ports
+  const { orgs, access, contacts, links, machines, connectors } = ports
   const all = () => tell(null)
   const those = async (to: AccessTo) => {
     if (to.kind === 'everyone') return tell(null)
@@ -58,6 +58,22 @@ export function toldPorts<P extends Told>(ports: P, tell: TellRights): P {
       ...access,
       give: then(access.give, (_kind, _id, { to }) => those(to)),
       take: then(access.take, (_kind, _id, to) => those(to)),
+      takeAll: then(access.takeAll, (_by, personId) => tell([personId])),
+      handOver: then(access.handOver, (from, to) => tell([from, to])),
+    },
+    contacts: {
+      ...contacts,
+      block: then(contacts.block, (_, blocked) => tell([blocked])),
+    },
+    links: {
+      ...links,
+      async close(id) {
+        // Once the link is gone, nothing says who had come by it.
+        const came = await access.through(id)
+        const closed = await links.close(id)
+        if (closed.ok) await tell(came.ok ? came.value : null)
+        return closed
+      },
     },
     machines: {
       ...machines,

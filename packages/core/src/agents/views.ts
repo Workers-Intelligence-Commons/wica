@@ -68,7 +68,6 @@ export const conversationView = (conversation: Conversation): ConversationView =
   ...(conversation.place?.kind === 'channel'
     ? {
         members: conversation.place.members,
-        host: conversation.place.host,
         between: conversation.place.between,
         held: conversation.place.held !== null,
       }

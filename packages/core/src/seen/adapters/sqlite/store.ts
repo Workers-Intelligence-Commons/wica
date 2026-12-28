@@ -1,11 +1,12 @@
 import { and, asc, eq } from 'drizzle-orm'
-import { indexStream, journalOf } from '@workers-intelligence-commons/wica-client/protocol'
+import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { fail, ok } from '../../../result.ts'
 import type { SqliteSyncDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn, SyncStorageFailure } from '../../../sync/port.ts'
 import type { Result } from '../../../result.ts'
 import type { SeenStore, StorageUnavailable } from '../../port.ts'
-import { encodeAlone, entryOf, goneEntry, grown, onePerJournal, toMark } from '../rows.ts'
+import { encodeAlone, entryOf, goneEntry, grown, onePerJournal, roomOf, toMark } from '../rows.ts'
+import { rooms } from '../../../agents/adapters/sqlite/schema.ts'
 import { seenMarks } from './schema.ts'
 
 const unavailable = (cause: unknown) =>
@@ -71,11 +72,16 @@ export function sqliteSeenStore(
               ? db.delete(seenMarks).where(at(personId, mark.journal)).run()
               : db.update(seenMarks).set(row).where(at(personId, mark.journal)).run(),
           )
+          const room = tx
+            .select({ id: rooms.id })
+            .from(rooms)
+            .where(eq(rooms.id, roomOf(after.journal)))
+            .get()
           const kept = { upTo: after.upTo, alone: encodeAlone(after) }
           tx.insert(seenMarks)
             .values({
               personId,
-              roomId: journalOf(after.journal).conversationId,
+              roomId: room?.id ?? null,
               journal: after.journal,
               ...kept,
             })

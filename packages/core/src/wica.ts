@@ -1,6 +1,7 @@
 import type { Server } from '@modelcontextprotocol/server'
 import { Hono } from 'hono'
 import { agentsRoutes } from './agents/routes.ts'
+import { linkRoutes } from './links/open.ts'
 import { agentStreamRights } from './api/rights.ts'
 import { apiRoutes } from './api/routes.ts'
 import { wicaMcpRoutes } from './wica-mcp/routes.ts'
@@ -48,13 +49,15 @@ export function createWica(options: WicaOptions): Hono {
   /** Whether what acts for a person is served by the server their agents live on. */
   const apart = !agents && people !== undefined
   const pages = interfacePagesAt(interfaceAddress)
-  const { routes, authenticator } = authentication({
+  const { routes, authenticator, guests } = authentication({
     stores: ports.auth,
     orgs: ports.orgs,
     now,
     ...auth,
     ...(options.scim ? { scim: options.scim } : {}),
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
+    // The guest is forgotten like any other, once idle.
+    guestCame: (guest, personId) => ports.access.handOver(guest, personId),
     pages: { home: pages.home, signIn: pages.signIn, consent: pages.consent, ...auth.pages },
     ...(interfaceAddress === '' ? {} : { interfaceAddress }),
   })
@@ -181,6 +184,19 @@ export function createWica(options: WicaOptions): Hono {
   } else if (people) {
     app.route('/', peopleRoutes(authenticator, ports.auth.people, people))
   }
+  app.route(
+    '/auth/links',
+    linkRoutes({
+      stores: ports.auth,
+      authenticator,
+      guests,
+      links: ports.links,
+      access: ports.access,
+      contacts: ports.contacts,
+      orgs: ports.orgs,
+      now,
+    }),
+  )
   return app.route('/', routes)
 }
 

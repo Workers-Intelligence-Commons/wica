@@ -3,6 +3,7 @@
 // quotas around each agent's model, the Machines MCP among each agent's tools, the notification
 // channels, and Wica that serves them.
 
+import { usernames } from '../contacts/people.ts'
 import { callerText } from '../services/port.ts'
 import {
   type ModelPort,
@@ -74,13 +75,12 @@ import type { EmailSender } from '../email/port.ts'
 import type { SecretRef, Secrets } from '../secrets/port.ts'
 import type { Wake } from '../sync/port.ts'
 import { type ErasureFailure, forgetIdleGuests } from '../account/erasure.ts'
-import type { GuestsApart } from '../account/port.ts'
 import { createFiles } from '../files/files.ts'
 import type { InstanceSettings } from '../settings/port.ts'
 import { createInstanceSettings } from '../settings/settings.ts'
 import { type InstancePlatform, liveInstance } from './instance.ts'
 import type { ObjectStore, StorageUnavailable } from '../files/port.ts'
-import type { Result } from '../result.ts'
+import { ok, type Result } from '../result.ts'
 
 /**
  * How Wica counts what agents use. A single-person instance counts no spending (ADR 0003); a server of
@@ -189,11 +189,6 @@ export type AssembleWicaOptions = {
   readonly ownAddress?: (request: Request) => string
   /** The network address a request came from, as the platform's proxy tells it. */
   readonly clientAddress?: (request: Request) => string | undefined
-  /**
-   * Each guest's conversations live apart from the people's, as in their own Durable Object on
-   * Cloudflare, and this moves them to a person who signs in; absent, they live together.
-   */
-  readonly guestsApart?: GuestsApart
   /** Erases the conversations of a person, wherever they live; those of these agents when absent. */
   readonly eraseConversations?: Agents['eraseOwner']
 }
@@ -498,6 +493,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   }
 
   const decides = decidingOf(ports)
+  const names = usernames({ store: ports.contacts, people: ports.auth.people, now })
   const runtime = agentsRuntime({
     files,
     knownTo: knownOf(options),
@@ -509,6 +505,24 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     },
     wake: options.wake,
     model,
+    async usernames(ids) {
+      const found = await names.of(ids)
+      return found.ok ? found.value : new Map()
+    },
+    async apart(one, other) {
+      const between = await ports.contacts.between(one, other)
+      // What cannot be read is kept from both.
+      return !between.ok || between.value.blocked || between.value.blocks
+    },
+    async sharedRooms(personId) {
+      const viewer = await ports.orgs.viewer(personId)
+      if (!viewer.ok) return viewer
+      const shared = await ports.access.sharedWith({
+        personId,
+        organizationIds: [...viewer.value.organizations.keys()],
+      })
+      return shared.ok ? ok(new Set(shared.value.map(({ id }) => id))) : shared
+    },
     async personName(personId) {
       const person = await ports.auth.people.get(personId)
       return (person.ok && person.value?.name) || 'Someone'
@@ -699,7 +713,6 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     },
     ...(options.ownAddress ? { ownAddress: options.ownAddress } : {}),
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
-    ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),
     ...(options.eraseConversations ? { eraseConversations: options.eraseConversations } : {}),
     ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
     ...(options.sharedElsewhere ? { sharedElsewhere: options.sharedElsewhere } : {}),

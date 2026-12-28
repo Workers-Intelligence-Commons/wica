@@ -52,6 +52,8 @@ export const PREFIX = {
   code: 'wica_code',
   session: 'wica_s',
   link: 'wica_link',
+  /** A link that opens a Wicamarade or a channel (ADR 0085). */
+  open: 'wica_open',
   scim: 'wica_scim',
   guest: 'wica_guest',
   clientSecret: 'wica_cs',

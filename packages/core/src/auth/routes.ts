@@ -16,19 +16,22 @@ import {
   type Authenticator,
   GUEST_PROVIDER,
   type AuthStores,
+  type Guests,
   type Principal,
   type SignIn,
 } from './port.ts'
 import type { OrgStore } from '../orgs/port.ts'
+import { fail, ok, type Result } from '../result.ts'
 import { scimRoutes } from './scim.ts'
 import type { ScimSetting } from './port.ts'
 import { signInContext } from './sign-in.ts'
+import { placeOf } from './place.ts'
 import { hashToken, PREFIX, randomToken, sameSecret } from './tokens.ts'
 
 /**
  * How people prove who they are. A single-person instance (ADR 0003) has one person and no sign-in:
  * the command line opens it with a launch token. Any other server lets people in the one way whoever
- * hosts it chose (ADR 0081). Guests, API keys and the OAuth server exist in both.
+ * hosts it chose (ADR 0081). API keys and the OAuth server exist in both.
  */
 export type AuthMode =
   | { readonly kind: 'single-person'; readonly launchToken: string; readonly name?: string }
@@ -47,6 +50,14 @@ export type AuthOptions = {
   /** The network address a request came from, as the platform knows it. */
   readonly clientAddress?: (request: Request) => string | undefined
   readonly now: Clock
+  /**
+   * Gives an account what the guest of the same browser had by links, as someone signs in to it: a
+   * new account is the same person already (ADR 0083).
+   */
+  readonly guestCame?: (
+    guest: string,
+    personId: string,
+  ) => Promise<Result<void, { readonly _tag: string; readonly cause: unknown }>>
   readonly pages?: Partial<AuthPages>
   /** The interface's public address, when it is not at the root of Wica's origin (ADR 0041). */
   readonly interfaceAddress?: string
@@ -61,6 +72,7 @@ const failed = (c: Context) => c.json({ error: 'StorageUnavailable' }, 503)
 export function authentication(options: AuthOptions): {
   routes: Hono
   authenticator: Authenticator
+  guests: Guests
 } {
   const { stores, mode, now } = options
   const pages = { ...defaultPages, ...options.pages }
@@ -139,28 +151,6 @@ export function authentication(options: AuthOptions): {
     return c.body(null, 204)
   })
 
-  // Guests are part of every server (ADR 0016): anyone may take a guest key, which signs in a
-  // person created without an account (ADR 0040).
-  app.post('/auth/guests', async (c) => {
-    const secret = randomToken(PREFIX.guest)
-    const id = crypto.randomUUID()
-    const at = now()
-    const personId = crypto.randomUUID()
-    const person = await stores.people.createWithIdentity(
-      { id: personId, name: 'Guest', at },
-      { provider: GUEST_PROVIDER, subject: id },
-    )
-    if (!person.ok) return failed(c)
-    const secretHash = await hashToken(secret)
-    const created = await stores.guests.create({ id, personId, secretHash, at })
-    if (!created.ok) {
-      await stores.people.erase(personId)
-      return failed(c)
-    }
-    c.header('set-cookie', guestCookie(c.req.raw, { id, secret }))
-    return c.json({ id, secret }, 201)
-  })
-
   if (mode.kind === 'single-person') {
     // The command line opens the interface at this address with the launch token, which Wica
     // exchanges for a session cookie, as Jupyter does.
@@ -219,7 +209,27 @@ export function authentication(options: AuthOptions): {
   if (signIn?.way === 'sso' && options.scim)
     app.route('/scim/v2', scimRoutes(stores, now, options.scim, options.orgs))
 
-  return { routes: app, authenticator }
+  const guests: Guests = {
+    placeOf: (request) => placeOf(options.clientAddress?.(request)),
+    async make(request) {
+      const secret = randomToken(PREFIX.guest)
+      const [id, personId] = [crypto.randomUUID(), crypto.randomUUID()]
+      const at = now()
+      const person = await stores.people.createWithIdentity(
+        { id: personId, name: 'Guest', at },
+        { provider: GUEST_PROVIDER, subject: id },
+      )
+      if (!person.ok) return fail({ _tag: 'StorageUnavailable', cause: person.failure })
+      const secretHash = await hashToken(secret)
+      const kept = await stores.guests.create({ id, personId, secretHash, at })
+      if (!kept.ok) {
+        await stores.people.erase(personId)
+        return kept
+      }
+      return ok({ personId, cookie: guestCookie(request, { id, secret }) })
+    },
+  }
+  return { routes: app, authenticator, guests }
 }
 
 /** What a signed-in person sets about how they come in, which the services do (ADR 0056). */

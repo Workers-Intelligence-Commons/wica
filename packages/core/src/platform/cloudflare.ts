@@ -25,9 +25,6 @@ import { machineSocketRoutes } from '../machines/routes.ts'
 import { withEndpointLinks } from './links.ts'
 import type { AuthMode } from '../auth/routes.ts'
 import type { AccessEnded } from '../auth/ended.ts'
-import type { Item } from '@workers-intelligence-commons/harness'
-import type { Agents, Conversation, HandedConversation } from '../agents/port.ts'
-import type { GuestsApart } from '../account/port.ts'
 import { createConsents } from '../consent/consents.ts'
 import type { Instance } from '../consent/port.ts'
 import { createWica, type WicaOptions } from '../wica.ts'
@@ -112,12 +109,6 @@ const newId = () => crypto.randomUUID()
 export const ERASE_OWNER_PATH = '/.wica/erase-owner'
 
 /**
- * The path at which a person's object asks a guest's object for the guest's conversations with
- * their journals, as the guest signs in. Like `ERASE_OWNER_PATH`, the front never forwards it.
- */
-export const HAND_OVER_PATH = '/.wica/hand-over'
-
-/**
  * The path at which another person's object asks this one to look again at what is under way for its
  * person, whose rights changed (ADR 0082). The front never forwards it.
  */
@@ -175,8 +166,7 @@ export type PersonAgentsOptions = {
   /** The machines; absent, the person's agents have no Machines MCP. */
   readonly machines?: CloudflareMachines
   /**
-   * Reaches another person's or guest's object, through which a guest who signs in brings their
-   * conversations; absent, they stay with the guest.
+   * Reaches another person's object, which holds what they share; absent, nothing of it is known.
    */
   readonly forward?: Forward
   /** Wica's public address, such as `https://wica.app`; absent, the origin each request names. */
@@ -238,54 +228,6 @@ const sharedApart =
     return fail({ _tag: 'StorageUnavailable', cause: answer })
   }
 
-/** A conversation as JSON carries it, its dates as text. */
-type HandedJson = { readonly conversation: Record<string, unknown>; readonly items: Item[] }
-
-const revived = ({ conversation, items }: HandedJson): HandedConversation => ({
-  conversation: {
-    ...(conversation as unknown as Conversation),
-    createdAt: new Date(conversation['createdAt'] as string),
-    deletedAt:
-      conversation['deletedAt'] === null ? null : new Date(conversation['deletedAt'] as string),
-  },
-  items,
-})
-
-/**
- * Moves a guest's conversations from the guest's object into the person's: the guest's object
- * hands them over with their journals, the person's keeps them under the same identifiers, then
- * the guest's object erases its own. A move that stops half-way leaves the guest's conversations
- * where they were, and moving again finishes it.
- */
-function guestsApartThrough(
-  forward: Forward,
-  agents: () => Pick<Agents, 'receiveGuestConversations'>,
-): GuestsApart {
-  return {
-    async take(personId, guestOwner) {
-      const handed = await ask(forward, guestOwner, HAND_OVER_PATH)
-      if (!(handed instanceof Response) || !handed.ok)
-        return fail({
-          _tag: 'StorageUnavailable',
-          cause: 'cause' in handed ? handed.cause : handed.status,
-        })
-      const body = (await handed.json()) as { conversations: HandedJson[] }
-      const kept = await agents().receiveGuestConversations(
-        personId,
-        body.conversations.map(revived),
-      )
-      if (!kept.ok || kept.value === 0) return kept
-      const erased = await ask(forward, guestOwner, ERASE_OWNER_PATH)
-      if (!(erased instanceof Response) || !erased.ok)
-        return fail({
-          _tag: 'StorageUnavailable',
-          cause: 'cause' in erased ? erased.cause : erased.status,
-        })
-      return kept
-    },
-  }
-}
-
 /** The address a request came from, which Cloudflare writes over anything the request said. */
 const cloudflareAddress = (request: Request) => request.headers.get('cf-connecting-ip') ?? undefined
 
@@ -332,8 +274,7 @@ export function personAgents(options: PersonAgentsOptions): {
   const wica = assembleWica({
     ports,
     agentsStorage: (changed) => parted.storage(sqliteAgentsStorage(options.agentsDb)(changed)),
-    // The records are in D1 with everyone's. A guest's conversation keeps its identifier as it
-    // moves to a person, so the guest's object must not remove the files that moved with it.
+    // The records are in D1 with everyone's.
     files: { ...options.files, person: options.personId },
     wake,
     upgradeWebSocket: durableObjectUpgradeWebSocket,
@@ -364,13 +305,10 @@ export function personAgents(options: PersonAgentsOptions): {
     // The Worker reads the person from the token, to send the webhook to this object.
     newToken: () => personToken(options.personId, newId().replaceAll('-', '')),
     background: options.background,
-    // Each guest's conversations live in the guest's own object, from which a guest who signs in
-    // brings them.
     ...(options.forward
       ? {
           tellElsewhere: toldApart(options.forward, options.personId),
           sharedElsewhere: sharedApart(options.forward, options.wicaDb, options.personId),
-          guestsApart: guestsApartThrough(options.forward, () => wica.agents),
           eraseConversations: (ownerId: string) =>
             ownerId === options.personId
               ? wica.agents.eraseOwner(ownerId)
@@ -421,12 +359,6 @@ export function personAgents(options: PersonAgentsOptions): {
       if (request.method === 'POST' && path === ACCESS_ENDED_PATH) {
         await endedHere()
         return new Response(null, { status: 204 })
-      }
-      if (request.method === 'POST' && path === HAND_OVER_PATH) {
-        const handed = await wica.agents.handOverGuestConversations(options.personId)
-        return handed.ok
-          ? Response.json({ conversations: handed.value })
-          : new Response(null, { status: 503 })
       }
       if (request.method === 'POST' && path === RIGHTS_CHANGED_PATH) {
         await tellRights(wake)([options.personId])

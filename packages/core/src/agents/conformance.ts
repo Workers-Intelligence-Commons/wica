@@ -103,7 +103,6 @@ const aChannel = (overrides: Partial<Conversation> = {}): Conversation =>
     place: {
       kind: 'channel',
       members: ['a1'],
-      host: 'a1',
       between: false,
       replies: 0,
       held: null,
@@ -346,7 +345,7 @@ export function agentStoreConformance(
         for (const it of [agent(), agent({ id: 'a2' }), agent({ id: 'b1', owner: 'bob' })])
           value(await store.createConversation(it))
         const place = aChannel().place as Extract<Conversation['place'], { kind: 'channel' }>
-        const made = aChannel({ place: { ...place, members: ['b1', 'a1'], host: 'a1' } })
+        const made = aChannel({ place: { ...place, members: ['b1', 'a1'] } })
         expect(value(await store.createConversation(made))).toEqual(made)
         const other = aChannel({ id: 'ch2', createdAt: at(1) })
         value(await store.createConversation(other))
@@ -355,7 +354,7 @@ export function agentStoreConformance(
         expect(value(await store.conversation('ch1'))).toEqual(made)
         expect(await channels('a1')).toEqual(['ch1', 'ch2'])
         expect(await channels('b1')).toEqual(['ch1'])
-        const next = { ...place, members: ['b1', 'a2'], host: 'b1', replies: 2 }
+        const next = { ...place, members: ['b1', 'a2'], replies: 2 }
         const changed = value(await store.updateConversation('ch1', { place: next }))
         expect(changed.place).toEqual(next)
         expect(value(await store.agentsOf('ada', 'channel')).map((it) => it.place)).toEqual([
@@ -372,7 +371,6 @@ export function agentStoreConformance(
         expect(value(await store.conversation('ch1'))?.place).toEqual({
           ...next,
           members: ['a2'],
-          host: null,
         })
         value(await store.erase(['ch1', 'ch2']))
         expect(await channels('a2')).toEqual([])
@@ -470,7 +468,6 @@ export function agentStoreConformance(
           id: 'ch1',
           title: 'Garden meeting',
           members: ['a1'],
-          host: 'a1',
           between: false,
           held: false,
           model: null,
@@ -525,25 +522,6 @@ export function agentStoreConformance(
         value(await store.createConversation(agent()))
         value(await store.updateConversation('a1', { title: 'Papers' }))
         expect(found).toEqual([1, 2])
-        await close()
-      })
-
-      test("gives one owner's conversations without agent to another, and nothing else", async () => {
-        const { value: store, log, close } = await open()
-        value(await store.createConversation(agent({ id: 'g1', owner: 'guest:x', agent: null })))
-        value(await store.createConversation(agent({ id: 'g2', owner: 'guest:x', agent: null })))
-        value(await store.createConversation(agent({ id: 'o1', owner: 'guest:y', agent: null })))
-        value(await store.createConversation(agent({ id: 'a1', owner: 'guest:x' })))
-        expect(value(await store.giveConversations('guest:x', 'ada'))).toBe(2)
-        expect(value(await store.giveConversations('guest:x', 'ada'))).toBe(0)
-        expect(value(await store.agentsOf('ada', null)).map((a) => a.id)).toEqual(['g1', 'g2'])
-        expect(value(await store.agentsOf('guest:y', null)).map((a) => a.id)).toEqual(['o1'])
-        expect(value(await store.agentsOf('guest:x', 'agent')).map((a) => a.id)).toEqual(['a1'])
-        // Their index entries move from the former owner's index to the new one's.
-        const keys = async (owner: string) =>
-          value(await log.snapshot(indexStream(owner))).entries.map((e) => e.key)
-        expect(await keys('ada')).toEqual(['conversation:g1', 'conversation:g2'])
-        expect(await keys('guest:x')).toEqual(['agent:a1'])
         await close()
       })
 
@@ -642,6 +620,9 @@ export function agentStoreConformance(
           failure: { _tag: 'ClaimTaken', holder: 'p1' },
         })
         expect((await store.claim('a1', 'p1', at(5), at(15))).ok).toBe(true)
+        value(await store.createConversation(agent({ id: 'a2' })))
+        expect(value(await store.running(['a1', 'a2', 'gone'], at(14)))).toEqual(['a1'])
+        expect(value(await store.running(['a1'], at(15)))).toEqual([])
         expect((await store.claim('a1', 'p2', at(15), at(25))).ok).toBe(true)
         value(await store.release('a1', 'p1'))
         expect((await store.claim('a1', 'p1', at(16), at(26))).ok).toBe(false)

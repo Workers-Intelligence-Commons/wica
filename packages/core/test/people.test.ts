@@ -9,7 +9,6 @@ import {
   TIDY_FILES_PATH,
   tidyFilesOnCloudflare,
   forgetIdleGuestsOnCloudflare,
-  HAND_OVER_PATH,
   personAgents,
 } from '../src/platform/cloudflare.ts'
 import { createFiles } from '../src/files/files.ts'
@@ -18,9 +17,9 @@ import { environmentMasterKey } from '../src/platform/secrets.ts'
 import { scriptsHere } from './scripts/engine.ts'
 import { knowing } from '../src/known-rows.ts'
 import { databases } from './storage.ts'
+import { guestThrough, linkTo } from './fixtures/guests.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
 import { ALONE as mode, cloudflareLikeWica as apart, settingsOn } from './fixtures/wica-apart.ts'
-import { accountIn } from './fixtures/unzip.ts'
 
 const closing: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -67,59 +66,44 @@ test("forwards the API and the webhooks to the person's agents", async () => {
   expect(wica.alarms.length).toBeGreaterThan(0)
 })
 
-/** A guest of `wica` with one conversation and one message in it. */
-async function guestWithConversation(wica: Awaited<ReturnType<typeof cloudflareLikeWica>>) {
-  const guest = (await (await wica.front.request('/auth/guests', { method: 'POST' })).json()) as {
-    id: string
-    secret: string
-  }
-  const key = `${guest.id}.${guest.secret}`
-  const headers = { 'x-wica-guest': key, 'content-type': 'application/json' }
-  const started = await wica.front.request('/api/conversations', {
+/** A Wicamarade of the person of `wica`, and a guest whom a link brought to it. */
+async function guestOf(wica: Awaited<ReturnType<typeof cloudflareLikeWica>>) {
+  const made = await wica.front.request('/api/agents', {
     method: 'POST',
-    headers,
-    body: JSON.stringify({ title: 'Asked as a guest' }),
+    headers: { cookie: wica.cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Paperwork' }),
   })
-  expect(started.status).toBe(201)
-  const { id } = (await started.json()) as { id: string }
-  const sent = await wica.front.request(`/api/conversations/${id}/messages`, {
+  const { id } = (await made.json()) as { id: string }
+  const { links } = sqlitePorts(wica.db)
+  const { token } = await linkTo({ links }, id, 'local')
+  const cookie = await guestThrough(
+    async (request) => wica.front.fetch(request),
+    'http://localhost',
+    token,
+  )
+  const headers = { cookie, 'content-type': 'application/json', origin: 'http://localhost' }
+  const session = await wica.front.request('/auth/session', { headers })
+  const { principal } = (await session.json()) as { principal: { personId: string } }
+  return { headers, room: id, guest: principal.personId }
+}
+
+test("a guest reads and talks in the object of the link's owner, where the rest reads it", async () => {
+  const wica = await cloudflareLikeWica()
+  const { headers, room } = await guestOf(wica)
+  const sent = await wica.front.request(`/api/conversations/${room}/messages`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ parts: [{ type: 'text', text: 'Where is my parcel?' }] }),
   })
   expect(sent.status).toBeLessThan(300)
   await wica.settle()
-  const session = await wica.front.request('/auth/session', { headers })
-  const { principal } = (await session.json()) as { principal: { personId: string } }
-  return { key, headers, conversationId: id, ownerId: principal.personId }
-}
-
-test("a guest who signs in brings their conversations from the guest's object into the person's", async () => {
-  const wica = await cloudflareLikeWica()
-  const guest = await guestWithConversation(wica)
-  const take = () =>
-    wica.front.request('/api/me/guest-conversations', {
-      method: 'POST',
-      headers: { cookie: wica.cookie, 'x-wica-guest': guest.key },
-    })
-  const taken = await take()
-  expect(taken.status).toBe(200)
-  expect(await taken.json()).toEqual({ conversations: 1 })
-
-  const asPerson = { cookie: wica.cookie }
-  const listed = await wica.front.request('/api/conversations', { headers: asPerson })
-  expect(JSON.stringify(await listed.json())).toContain('Asked as a guest')
-  const exported = await wica.front.request('/api/me/export', { headers: asPerson })
-  expect(exported.status).toBe(200)
-  const journal = JSON.stringify(await accountIn(exported))
-  expect(journal).toContain('Where is my parcel?')
-  expect(journal).toContain('Noted.')
-  // The guest's object holds nothing more, and the key is gone with it.
-  expect(await wica.heldBy(guest.ownerId)).toEqual([])
-  expect((await wica.front.request('/api/conversations', { headers: guest.headers })).status).toBe(
-    401,
-  )
-  expect((await take()).status).toBe(403)
+  for (const who of [headers, { cookie: wica.cookie }]) {
+    const read = await wica.front.request(`/api/conversations/${room}/messages`, { headers: who })
+    expect(read.status).toBe(200)
+    const text = await read.text()
+    expect(text).toContain('Where is my parcel?')
+    expect(text).toContain('Noted.')
+  }
 })
 
 /** Keeps a file of `ownerId` with a conversation, as a call that returned it does. */
@@ -139,32 +123,18 @@ async function keepFile(
   return kept.value.id
 }
 
-test("a guest's files follow their conversations to the person, and stay when the guest is erased", async () => {
-  const wica = await cloudflareLikeWica()
-  const guest = await guestWithConversation(wica)
-  const id = await keepFile(wica, guest.ownerId, guest.conversationId, 'person')
-  expect((await wica.front.request(`/api/files/${id}`, { headers: guest.headers })).status).toBe(
-    200,
-  )
-  const asPerson = { cookie: wica.cookie }
-  expect((await wica.front.request(`/api/files/${id}`, { headers: asPerson })).status).toBe(404)
-  const taken = await wica.front.request('/api/me/guest-conversations', {
-    method: 'POST',
-    headers: { ...asPerson, 'x-wica-guest': guest.key },
-  })
-  expect(taken.status).toBe(200)
-  const read = await wica.front.request(`/api/files/${id}`, { headers: asPerson })
-  expect(await read.text()).toBe('hello')
-  expect([...wica.store.held.keys()]).toEqual([id])
-})
-
 test("the cron settles the files in each person's object, which alone reads what names them", async () => {
   const wica = await cloudflareLikeWica()
-  const guest = await guestWithConversation(wica)
-  const brought = await keepFile(wica, guest.ownerId, guest.conversationId, 'person')
-  await keepFile(wica, guest.ownerId, guest.conversationId, 'call')
-  await knowing(wica.db, { rooms: { erased: guest.ownerId } })
-  await keepFile(wica, guest.ownerId, 'erased', 'person')
+  const { room } = await guestOf(wica)
+  const brought = await keepFile(wica, 'local', room, 'person')
+  await wica.front.request(`/api/conversations/${room}/messages`, {
+    method: 'POST',
+    headers: { cookie: wica.cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ parts: [{ type: 'file', fileId: brought }] }),
+  })
+  await keepFile(wica, 'local', room, 'call')
+  await knowing(wica.db, { rooms: { erased: 'local' } })
+  await keepFile(wica, 'local', 'erased', 'person')
   wica.later(2 * 86_400_000)
   const tidied = await tidyFilesOnCloudflare({
     db: wica.db,
@@ -179,7 +149,7 @@ test("the cron settles the files in each person's object, which alone reads what
 
 test("the front forwards none of the paths between the people's objects", async () => {
   const wica = await cloudflareLikeWica()
-  for (const path of [HAND_OVER_PATH, TIDY_FILES_PATH, '/.wica/erase-owner']) {
+  for (const path of [TIDY_FILES_PATH, '/.wica/erase-owner']) {
     const answer = await wica.front.request(path, {
       method: 'POST',
       headers: { cookie: wica.cookie },
@@ -189,27 +159,22 @@ test("the front forwards none of the paths between the people's objects", async 
   expect(wica.forwarded).toEqual([])
 })
 
-test("the cron forgets a guest idle for 30 days, emptying the guest's object and its alarm", async () => {
+test('the cron forgets a guest idle for 30 days, and what the link had opened to them', async () => {
   const wica = await cloudflareLikeWica()
-  const guest = await guestWithConversation(wica)
-  const forget = (days: number) =>
+  const { headers, room, guest } = await guestOf(wica)
+  const forget = async (days: number) =>
     forgetIdleGuestsOnCloudflare({
       db: wica.db,
       forward: wica.forward,
       now: () => new Date(Date.now() + days * 86_400_000),
     })
-  const kept = await forget(29)
-  expect(kept.ok && kept.value).toBe(0)
-  expect((await wica.heldBy(guest.ownerId)).map((h) => h.conversation.title)).toEqual([
-    'Asked as a guest',
-  ])
-  const forgotten = await forget(31)
-  expect(forgotten.ok && forgotten.value).toBe(1)
-  expect(await wica.heldBy(guest.ownerId)).toEqual([])
-  expect(wica.lastAlarm.get(guest.ownerId)).toBeNull()
-  expect((await wica.front.request('/api/conversations', { headers: guest.headers })).status).toBe(
-    401,
-  )
+  const reads = async () =>
+    (await wica.front.request(`/api/conversations/${room}`, { headers })).status
+  expect(await forget(29)).toEqual({ ok: true, value: 0 })
+  expect(await reads()).toBe(200)
+  expect(await forget(31)).toEqual({ ok: true, value: 1 })
+  expect(await reads()).toBe(401)
+  expect(wica.lastAlarm.get(guest)).toBeNull()
 })
 
 test('answers itself a request that names no person', async () => {

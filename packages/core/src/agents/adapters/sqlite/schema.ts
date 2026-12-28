@@ -1,4 +1,3 @@
-import { sql } from 'drizzle-orm'
 import { accessColumns, accessKeys } from '../../../authz/adapters/sqlite/schema.ts'
 import {
   type AnySQLiteColumn,
@@ -264,6 +263,36 @@ export const agentJournals = sqliteTable(
   (t) => [index('agent_journals_room').on(t.roomId)],
 )
 
+/**
+ * The links that open a room to whoever has one (ADR 0085). Every access someone got by a link names
+ * it, so a link that is closed takes them all with it.
+ */
+export const links = sqliteTable(
+  'links',
+  {
+    id: text('id').primaryKey(),
+    /** What the address holds, which whoever may share the room reads again to send it. */
+    token: text('token').notNull().unique(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    /** What the room is: `agent` or `channel`. */
+    kind: text('kind', { enum: ['agent', 'channel'] }).notNull(),
+    /** `see` or `use`: a link lets nobody settle anything. */
+    level: text('level', { enum: ['see', 'use'] }).notNull(),
+    madeBy: text('made_by')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    /** Whether it was made from an access of `madeBy`, with which it ends, not for the owner. */
+    fromAccess: boolean('from_access').notNull().default(false),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [index('links_room').on(t.roomId), index('links_made_by').on(t.madeBy)],
+)
+
+/** The link an access came by; none when it was given to someone by name. */
+const linkId = () => text('link_id').references(() => links.id, { onDelete: 'cascade' })
+
 /** Who each Wicamarade is shared with, whole (ADR 0082). */
 export const agentAccess = sqliteTable(
   'agent_access',
@@ -272,8 +301,9 @@ export const agentAccess = sqliteTable(
       .notNull()
       .references(() => rooms.id, { onDelete: 'cascade' }),
     ...accessColumns(),
+    linkId: linkId(),
   },
-  (t) => accessKeys('agent_access', t.agentId, t),
+  (t) => accessKeys('agent_access', t.agentId, t, t.linkId),
 )
 
 /** Who each channel is shared with (ADR 0082). */
@@ -284,8 +314,9 @@ export const channelAccess = sqliteTable(
       .notNull()
       .references(() => rooms.id, { onDelete: 'cascade' }),
     ...accessColumns(),
+    linkId: linkId(),
   },
-  (t) => accessKeys('channel_access', t.channelId, t),
+  (t) => accessKeys('channel_access', t.channelId, t, t.linkId),
 )
 
 /**
@@ -302,14 +333,9 @@ export const channelMembers = sqliteTable(
       .notNull()
       .references(() => conversations.id, { onDelete: 'cascade' }),
     position: integer('position').notNull(),
-    /** Whether it answers a message that names nobody. */
-    host: boolean('host').notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.channelId, t.agentId] }),
     index('channel_members_agent').on(t.agentId),
-    uniqueIndex('channel_members_host')
-      .on(t.channelId)
-      .where(sql`${sql.identifier(t.host.name)}`),
   ],
 )

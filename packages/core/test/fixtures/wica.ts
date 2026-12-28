@@ -119,6 +119,9 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
   const runtime = agentsRuntime({
     files,
     personName: async (personId) => personId,
+    usernames: async () => new Map(),
+    apart: async () => false,
+    sharedRooms: async () => ok(new Set<string>()),
     authorization: ports.authorization,
     knownTo: knownTo({
       secrets: secrets ?? undefined,

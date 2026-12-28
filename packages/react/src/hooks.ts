@@ -17,16 +17,15 @@ import type {
 import { useLiveQuery } from '@tanstack/react-db'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { type ActionState, useAction } from './action.ts'
+import { useAround } from './around.ts'
 import { useWicaClient } from './context.ts'
 import { useSession } from './session.ts'
 import { type StreamSnapshot, streamStore } from './stream.ts'
 
-/** The person whose index the hooks read, once the session is known. */
+/** Whose index the hooks read, a person's or a guest's, once the session is known. */
 function usePerson(): string | null {
   const session = useSession()
-  return session.state === 'ready' && session.session.kind === 'person'
-    ? session.session.personId
-    : null
+  return session.state === 'ready' ? session.session.personId : null
 }
 
 export type AgentsState = {
@@ -82,6 +81,36 @@ export function useChannels(): ChannelsState {
     }),
     [rows, person, query.isLoading],
   )
+}
+
+/**
+ * The channels of other people, unknown to the person, where Wicamarades of theirs sit: what these
+ * ask there waits for the person all the same (ADR 0086).
+ */
+export function useSeatsElsewhere(): readonly {
+  readonly channel: string
+  readonly agent: string
+}[] {
+  const client = useWicaClient()
+  const person = usePerson()
+  const { around } = useAround()
+  const seats = useLiveQuery(() => (person === null ? undefined : client.seats(person)))
+  const own = useLiveQuery(() => (person === null ? undefined : client.channels(person)))
+  const agents = useLiveQuery(() => (person === null ? undefined : client.agents(person)))
+  return useMemo(() => {
+    // Before Wica said which channels the person has, none is known to be another's.
+    if (around === null || own.isLoading) return []
+    const known = new Set([
+      ...[...(own.data ?? [])].map(({ id }) => id),
+      ...around.rooms.map(({ id }) => id),
+    ])
+    const mine = [...(agents.data ?? [])].filter(kept).map(({ id }) => id)
+    return [...(seats.data ?? [])].flatMap(({ id }) => {
+      const agent = mine.find((it) => id.endsWith(`:${it}`))
+      const channel = agent === undefined ? '' : id.slice(0, -agent.length - 1)
+      return agent === undefined || known.has(channel) ? [] : [{ channel, agent }]
+    })
+  }, [seats.data, own.data, own.isLoading, agents.data, around])
 }
 
 /** What the person has seen on whichever device (ADR 0075), kept current from their index. */
@@ -184,7 +213,8 @@ export type ThreadState = {
 /** Where a conversation's thread stands, as its person's index says, kept current. */
 export function useThread(conversationId: string): ThreadState {
   const client = useWicaClient()
-  const owner = useOwner()
+  const { around } = useAround()
+  const owner = usePerson()
   const agents = useLiveQuery(() => (owner === null ? undefined : client.agents(owner)))
   const others = useLiveQuery(() => (owner === null ? undefined : client.conversations(owner)))
   const channels = useLiveQuery(() => (owner === null ? undefined : client.channels(owner)))
@@ -194,6 +224,8 @@ export function useThread(conversationId: string): ThreadState {
     ...(others.data ?? []),
     ...(channels.data ?? []),
     ...(seats.data ?? []),
+    // What someone shares with the person is in no list of theirs.
+    ...(around?.rooms.flatMap(({ room }) => room ?? []) ?? []),
   ].find((found) => found.id === conversationId)
   const journal = row?.journal ?? conversationId
   const earlier = row?.earlier
@@ -269,13 +301,6 @@ export function useSend(
   return useAction(send)
 }
 
-/** Whose index the conversations hook reads: a person's, or a guest's. */
-function useOwner(): string | null {
-  const session = useSession()
-  if (session.state !== 'ready') return null
-  return session.session.personId
-}
-
 export type ConversationsState = {
   /**
    * The conversations without agent out of the trash, newest first, but those led by a crab of
@@ -292,7 +317,7 @@ export type ConversationsState = {
 /** The conversations without agent of the person or the guest, kept current from their index. */
 export function useConversations(): ConversationsState {
   const client = useWicaClient()
-  const owner = useOwner()
+  const owner = usePerson()
   const query = useLiveQuery(() => (owner === null ? undefined : client.conversations(owner)))
   const rows = query.data
   return useMemo(() => {

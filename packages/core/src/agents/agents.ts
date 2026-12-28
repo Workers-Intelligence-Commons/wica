@@ -19,7 +19,11 @@ import {
   journalOf as journalOfName,
 } from '@workers-intelligence-commons/wica-client/protocol'
 import type { SeenMark, SeenStore } from '../seen/port.ts'
-import { rootOf, sameConversation } from '@workers-intelligence-commons/wica-client/api'
+import {
+  rootOf,
+  sameConversation,
+  roomGivenIn,
+} from '@workers-intelligence-commons/wica-client/api'
 import { asPerson, type Authorization, EVERY_GRANT, type Grants, union } from '../authz/port.ts'
 import type { Deciding } from '../permissions/port.ts'
 import type { Permission, PermissionStore } from '../permissions/port.ts'
@@ -57,7 +61,6 @@ import {
   type Agents,
   type AgentStore,
   type Embeddings,
-  type HandedConversation,
   isAside,
   isNewcomer,
   selfOf,
@@ -164,7 +167,7 @@ export type AgentsDeps = {
    * The files kept with the conversations (ADR 0072), which go where their conversation goes;
    * absent, the journals hold what calls return.
    */
-  readonly files?: Pick<Files, 'of' | 'copy' | 'give' | 'forget'>
+  readonly files?: Pick<Files, 'of' | 'copy' | 'forget'>
   /**
    * The shelves of the conversations (ADR 0073), which go with them; absent, no conversation has
    * one.
@@ -191,6 +194,14 @@ export type AgentsDeps = {
   readonly authorization: Authorization
   /** How a person is called, for the agents of others. */
   readonly personName: (personId: string) => Promise<string>
+  /** The username of each of the people who has one (ADR 0085). */
+  readonly usernames: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>
+  /** Whether one of the two people blocked the other (ADR 0085). */
+  readonly apart: (one: string, other: string) => Promise<boolean>
+  /** The rooms others share with the person, whose marks are the person's own too (ADR 0075). */
+  readonly sharedRooms: (
+    personId: string,
+  ) => Promise<Result<ReadonlySet<string>, { readonly _tag: string }>>
   /** Decides which calls go ahead without asking (ADR 0084), from what `answers` keeps. */
   readonly permissions: Deciding
   readonly answers: Pick<PermissionStore, 'at' | 'set'>
@@ -498,6 +509,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     newId: deps.newId,
     instructionsOf: generalNote,
     personName: deps.personName,
+    usernames: deps.usernames,
+    apart: deps.apart,
     async mayTalk(personId, agent) {
       const may = await mayTalkTo([personId], agent)
       return may.ok && may.value
@@ -969,25 +982,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
   }
 
   /**
-   * Writes `items` into the conversation's current journal once: a journal that holds them
-   * already, from a hand-over done again, keeps them.
-   */
-  async function copyJournal(
-    id: string,
-    items: readonly Item[],
-  ): Promise<Result<void, AgentFailure>> {
-    if (items.length === 0) return ok(undefined)
-    const copied = await journal
-      .append(id, null, items)
-      .then(() => null)
-      .catch((cause: unknown) => cause)
-    if (copied === null) return ok(undefined)
-    const present = await journalOf(id)
-    if (present.ok && present.value.length >= items.length) return ok(undefined)
-    return fail({ _tag: 'StorageUnavailable', cause: copied })
-  }
-
-  /**
    * The conversation and the seats that go with it (ADR 0057): those of an agent in every channel
    * it is in, or those of a channel's agents. The conversation comes first.
    */
@@ -1118,12 +1112,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return found
   }
 
-  /** Makes a channel of `members` with its host, and gives each agent its seat there. */
+  /** Makes a channel of `members`, and gives each agent its seat there. */
   async function openChannel(
     personId: string,
     title: string,
     members: readonly string[],
-    host: string | null,
     between: boolean,
     madeBy: string | null,
     askedBy: readonly string[] = [],
@@ -1136,7 +1129,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       organizationId: organizationId.value,
       agent: 'channel',
       madeBy,
-      place: { kind: 'channel', members: [...members], host, between, replies: 0, held: null },
+      place: { kind: 'channel', members: [...members], between, replies: 0, held: null },
       title,
       instructions: '',
       model: null,
@@ -1166,8 +1159,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
   }
 
   /**
-   * Takes an erased agent out of the channels it was in: the conversations stay, and another of
-   * their agents becomes the host where it was one (ADR 0057).
+   * Takes an erased agent out of the channels it was in: the conversations stay
+   * (ADR 0057).
    */
   async function leaveChannels(agent: Conversation): Promise<Result<void, AgentFailure>> {
     const all = await store.channelsWith(agent.id)
@@ -1491,6 +1484,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
     get: owned,
     find: (agentId) => store.conversation(agentId),
+    async workingIn(channel) {
+      const members = channelPlace(channel)?.members ?? []
+      const seats = new Map(members.map((id) => [seatId(channel.id, id), id]))
+      const running = await store.running([...seats.keys()], deps.now())
+      return running.ok ? ok(running.value.flatMap((id) => seats.get(id) ?? [])) : running
+    },
+    async waitingIn(channel) {
+      const place = channelPlace(channel)
+      return place === null ? [] : channels.askingIn(channel, place)
+    },
     async rename(personId, agentId, title) {
       const agent = await live(personId, agentId)
       if (!agent.ok) return agent
@@ -1601,45 +1604,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return index.ok
         ? ok(undefined)
         : fail({ _tag: 'StorageUnavailable', cause: index.failure.cause })
-    },
-
-    async takeGuestConversations(personId, guestOwner) {
-      const held = await everything(guestOwner)
-      if (!held.ok) return held
-      const given = await deps.files?.give(
-        held.value.map(({ id }) => id),
-        personId,
-      )
-      return given && !given.ok ? given : store.giveConversations(guestOwner, personId)
-    },
-    async handOverGuestConversations(guestOwner) {
-      const found = await store.agentsOf(guestOwner, null)
-      if (!found.ok) return found
-      const handed: HandedConversation[] = []
-      for (const conversation of found.value) {
-        const items = await journalOf(conversation.id)
-        if (!items.ok) return items
-        handed.push({ conversation, items: items.value })
-      }
-      return ok(handed)
-    },
-    async receiveGuestConversations(personId, handed) {
-      for (const { conversation, items } of handed) {
-        const present = await store.conversation(conversation.id)
-        if (!present.ok) return present
-        if (present.value === null) {
-          const created = await store.createConversation({ ...conversation, owner: personId })
-          if (!created.ok) return created
-        } else if (present.value.owner !== personId)
-          return fail({ _tag: 'Forbidden', conversationId: conversation.id })
-        // A journal received before, from a hand-over that stopped half-way, stays.
-        const copied = await copyJournal(conversation.id, items)
-        if (!copied.ok) return copied
-        // Until the journal names them here, the guest's own journal keeps the files.
-        const given = await deps.files?.give([conversation.id], personId)
-        if (given && !given.ok) return given
-      }
-      return ok(handed.length)
     },
 
     async startConversation(personId, title, organizationId, maker) {
@@ -1869,10 +1833,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const by = maker?.kind === 'agent' ? maker.conversationId : null
       const members = [...new Set([...(by === null ? [] : [by]), ...request.members])]
       if (members.length === 0) return fail({ _tag: 'NotAnAgent', conversationId: '' })
-      const host = request.host ?? members[0] ?? null
-      if (host !== null && !members.includes(host))
-        return fail({ _tag: 'NotAnAgent', conversationId: host })
-      return openChannel(personId, request.name.trim(), members, host, false, by)
+      return openChannel(personId, request.name.trim(), members, false, by)
     },
     async changeChannel(personId, channelId, change, askedBy = []) {
       const channel = await liveChannel(personId, channelId)
@@ -1888,16 +1849,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       )
       if (!placed.ok) return placed
       for (const id of change.remove ?? []) place = withoutMember(place, id)
-      place = {
-        ...place,
-        members: [...place.members, ...added],
-        host: place.host ?? added[0] ?? null,
-      }
-      if (change.host !== undefined) {
-        if (!place.members.includes(change.host))
-          return fail({ _tag: 'NotAnAgent', conversationId: change.host })
-        place = { ...place, host: change.host }
-      }
+      place = { ...place, members: [...place.members, ...added] }
       const title = change.name?.trim()
       const changed = await store.updateConversation(channelId, {
         place,
@@ -1937,7 +1889,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
           personId,
           `${from.value.title} and ${to.value.title}`,
           pair,
-          fromAgentId,
           true,
           fromAgentId,
           askedBy,
@@ -1963,11 +1914,20 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
     async markSeen(personId, marks) {
       const kept: SeenMark[] = []
+      /** Marks of rooms others share with them, which may live elsewhere. */
+      const theirs: { readonly mark: SeenMark; readonly room: string }[] = []
       for (const mark of marks) {
         const { conversationId, rewrites } = journalOfName(mark.journal)
         const found = await owned(personId, conversationId)
         if (found.ok && rewrites <= found.value.rewrites) kept.push(mark)
-        else if (!found.ok && found.failure._tag === 'StorageUnavailable') return found
+        else if (found.ok) continue
+        else if (found.failure._tag === 'StorageUnavailable') return found
+        else theirs.push({ mark, room: roomGivenIn(mark.journal) ?? conversationId })
+      }
+      if (theirs.length > 0) {
+        const shared = await deps.sharedRooms(personId)
+        if (!shared.ok) return fail({ _tag: 'StorageUnavailable', cause: shared.failure })
+        kept.push(...theirs.filter(({ room }) => shared.value.has(room)).map(({ mark }) => mark))
       }
       const marked = await deps.seen.mark(personId, kept)
       if (marked.ok && kept.length > 0) notifier.settle(personId)

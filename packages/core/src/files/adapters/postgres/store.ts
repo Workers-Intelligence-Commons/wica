@@ -83,11 +83,6 @@ export function postgresFileStore(db: PostgresDatabase): FileStore {
           .orderBy(asc(files.id))
           .limit(limit),
       ),
-    give: (conversationIds, person) =>
-      tried(async () => {
-        for (const ids of chunks(conversationIds))
-          await db.update(files).set({ person }).where(inArray(files.conversationId, ids))
-      }),
     missing: (place, after, limit) =>
       tried(async () =>
         db

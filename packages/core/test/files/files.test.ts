@@ -5,13 +5,12 @@ import type { ModelRequest } from '@workers-intelligence-commons/harness'
 import { scriptedModel } from '@workers-intelligence-commons/testing'
 import { Effect, Stream } from 'effect'
 import { MODEL_FILE_BYTES, withFiles } from '../../src/agents/files.ts'
-import { agentsFixture } from '../agents/fixture.ts'
 import { createFiles, UNSETTLED_MS } from '../../src/files/files.ts'
 import type { Files, StoredFile } from '../../src/files/port.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { fail, ok } from '../../src/result.ts'
 import { memoryFiles, onePlace } from '../fixtures/memory-files.ts'
-import { knowing, withCast } from '../../src/known-rows.ts'
+import { withCast } from '../../src/known-rows.ts'
 import { databases } from '../storage.ts'
 
 const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
@@ -249,62 +248,6 @@ test("the files of one person's server are that person's alone", async () => {
   t.later(UNSETTLED_MS + 1)
   value(await bobs.settle(async () => ok({ exists: false, names: new Set() })))
   expect(value(await t.files.find(file.id))).not.toBeNull()
-  // Given to Bob, it leaves Ada's.
-  value(await t.files.give(['garden'], 'bob'))
-  value(await t.of('ada').forget(['garden']))
-  expect(value(await bobs.find(file.id))?.person).toBe('bob')
-})
-
-test('a guest whose conversation could not be copied keeps its files, until the copy works', async () => {
-  const store = memoryFiles()
-  let broken = true
-  const fx = await agentsFixture({
-    script: () => [],
-    files: (db, now) => createFiles({ ...store, records: sqlitePorts(db).files, now }),
-    journal: (journal) => ({
-      ...journal,
-      read: (id) => journal.read(id),
-      append: async (...sent) => {
-        if (broken) throw new Error('the database is down')
-        await journal.append(...sent)
-      },
-    }),
-  })
-  closing.push(fx.close)
-  // The copy says whose the room is now, before the guest's files follow it.
-  await knowing(fx.db, { rooms: { c: 'ada' } })
-  const files = fx.files as Files
-  const file = value(
-    await add(files, 'hello', { person: 'guest:g', conversationId: 'c', origin: 'call' }),
-  )
-  const thread = value(await fx.agents.startConversation('bob', 'As a guest'))
-  const handed = [
-    {
-      conversation: { ...thread, id: 'c', owner: 'guest:g' },
-      items: [
-        {
-          id: 'i',
-          at: fx.clock.now.toISOString(),
-          kind: 'tool_result' as const,
-          callId: 'x',
-          output: [
-            {
-              type: 'file' as const,
-              uri: `wica-file:${file.id}`,
-              mediaType: 'text/plain',
-              sha256: '0',
-            },
-          ],
-        },
-      ],
-    },
-  ]
-  expect((await fx.agents.receiveGuestConversations('ada', handed)).ok).toBe(false)
-  // The settling of Ada's files would otherwise find a journal that names nothing.
-  expect(value(await files.find(file.id))?.person).toBe('guest:g')
-  broken = false
-  value(await fx.agents.receiveGuestConversations('ada', handed))
-  expect(value(await files.find(file.id))?.person).toBe('ada')
 })
 
 test('one call gives the model the latest files that fit, and says which it leaves out', async () => {

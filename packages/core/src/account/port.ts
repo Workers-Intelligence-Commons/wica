@@ -3,11 +3,12 @@
 // the account holds as one file. This file names what its services need from the rest of Wica,
 // which the composition gives them.
 
-import type { AgentFailure, Agents } from '../agents/port.ts'
+import type { Agents } from '../agents/port.ts'
 import type { Erasure } from './erasure.ts'
 export type { Erasure }
-import type { ApiKeyStore, Authenticator, GuestStore, PeopleStore, SignIn } from '../auth/port.ts'
+import type { ApiKeyStore, PeopleStore, SignIn } from '../auth/port.ts'
 import type { Authorization } from '../authz/port.ts'
+import type { Usernames } from '../contacts/people.ts'
 import type { ConnectorStore } from '../connectors/port.ts'
 import type { Consents } from '../consent/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
@@ -19,29 +20,16 @@ import type { Bytes, Files, StoredFile } from '../files/port.ts'
 import type { Shelf } from '../shelf/port.ts'
 import type { Result } from '../result.ts'
 
-/** Where each guest's conversations live when they live apart from the people's. */
-export type GuestsApart = {
-  /** Moves the conversations of `guestOwner` to the person; returns how many moved. */
-  readonly take: (personId: string, guestOwner: string) => Promise<Result<number, AgentFailure>>
-}
-
 export type AccountOptions = {
-  readonly authenticator: Authenticator
   /** How people come in, which may ask something of them; `null` on a Wica of one person. */
   readonly signIn: Pick<SignIn, 'awaited' | 'turnedAway'> | null
   /** Decides every call before it acts. */
   readonly authorization: Authorization
-  readonly people: Pick<PeopleStore, 'get' | 'endSetup' | 'setTheme' | 'erase'>
+  readonly people: Pick<PeopleStore, 'get' | 'endSetup' | 'setTheme'>
   readonly orgs: Pick<OrgStore, 'viewer' | 'organization' | 'instanceAdmins'>
-  readonly agents: Pick<Agents, 'everything' | 'notificationSettings' | 'takeGuestConversations'>
-  /** The guest keys, whose conversations a person takes over once signed in. */
-  readonly guests: Pick<GuestStore, 'delete'>
-  /**
-   * Moves a guest's conversations to the person when they live apart from the person's, as in the
-   * guest's own Durable Object on Cloudflare; absent, they live together and
-   * `agents.takeGuestConversations` moves them.
-   */
-  readonly guestsApart?: GuestsApart
+  readonly agents: Pick<Agents, 'everything' | 'notificationSettings'>
+  /** The username each person is found by. */
+  readonly names: Pick<Usernames, 'of'>
   /**
    * The streams' log as it leaves Wica, without the secrets of its calls (`shownLog`, ADR 0060),
    * from which the export reads each conversation.

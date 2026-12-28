@@ -107,27 +107,6 @@ describe('API keys', () => {
   })
 })
 
-describe('guests', () => {
-  test('anyone takes a guest key, which then authenticates as that guest', async () => {
-    const { fetch } = await testWica(trusting)
-    const created = await fetch(send('POST', '/auth/guests'))
-    expect(created.status).toBe(201)
-    const { id, secret } = (await created.json()) as { id: string; secret: string }
-    // A guest is a person without an account yet (ADR 0040), which the session still names a guest.
-    const seen: unknown = await principal(
-      fetch,
-      get('/auth/session', { 'x-wica-guest': `${id}.${secret}` }),
-    )
-    expect(seen).toEqual({
-      kind: 'guest',
-      personId: expect.any(String),
-    })
-    expect(await principal(fetch, get('/auth/session', { 'x-wica-guest': `${id}.wrong` }))).toBe(
-      401,
-    )
-  })
-})
-
 describe('single-person instance', () => {
   const mode = { kind: 'single-person', launchToken: 'launch-secret' } as const
 
@@ -150,12 +129,11 @@ describe('single-person instance', () => {
     })
   })
 
-  test('has no way in, and keeps guests', async () => {
+  test('has no way in', async () => {
     const { fetch } = await testWica(mode)
     expect(await (await fetch(get('/auth/way'))).json()).toEqual({ mode: 'single-person' })
     for (const path of ['/auth/wica/password/enter', '/auth/sso/start', '/scim/v2/Users'])
       expect((await fetch(send('POST', path, {}))).status).toBe(404)
-    expect((await fetch(send('POST', '/auth/guests'))).status).toBe(201)
   })
 
   test('gives an editor of this computer a token for the same launch token, and only for it', async () => {

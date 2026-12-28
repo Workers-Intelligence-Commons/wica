@@ -4,8 +4,10 @@
 import {
   INDEX_SEEN_PREFIX,
   mergeSeen,
+  roomGivenIn,
   type SeenMark,
 } from '@workers-intelligence-commons/wica-client/api'
+import { journalOf } from '@workers-intelligence-commons/wica-client/protocol'
 import type { ChangeInput } from '../../sync/port.ts'
 
 export type SeenRow = { readonly journal: string; readonly upTo: number; readonly alone: string }
@@ -15,6 +17,10 @@ export const toMark = ({ journal, upTo, alone }: SeenRow): SeenMark => ({
   upTo,
   alone: JSON.parse(alone) as number[],
 })
+
+/** The room a mark is about, whichever database holds it. */
+export const roomOf = (journal: string): string =>
+  roomGivenIn(journal) ?? journalOf(journal).conversationId
 
 export const encodeAlone = (mark: SeenMark): string => JSON.stringify(mark.alone)
 

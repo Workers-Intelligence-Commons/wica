@@ -9,10 +9,8 @@ export const seenMarks = pgTable(
     personId: text('person_id')
       .notNull()
       .references(() => people.id, { onDelete: 'cascade' }),
-    /** The room the journal is of. */
-    roomId: text('room_id')
-      .notNull()
-      .references(() => rooms.id, { onDelete: 'cascade' }),
+    /** The room it is about; `null` for a room of someone else's that another database holds. */
+    roomId: text('room_id').references(() => rooms.id, { onDelete: 'cascade' }),
     journal: text('journal').notNull(),
     /** Every item up to this place was seen, the first one at 1. */
     upTo: integer('up_to').notNull(),

@@ -18,6 +18,7 @@ import { SERVED } from '../src/services/http.ts'
 import { Refusal } from '../src/services/port.ts'
 import type { Service } from '../src/services/port.ts'
 import { WICA_MCP_TOOLS } from '../src/wica-mcp/server.ts'
+import { acquainted } from './fixtures/contacts.ts'
 import { filled, inputOf } from './fixtures/filled-wica.ts'
 import { signedIn } from './fixtures/signed-in.ts'
 import type { Whole } from './fixtures/whole-wica.ts'
@@ -44,6 +45,7 @@ const reaches = (standing: Standing, needs: Needs) => RANK[standing] >= RANK[nee
 /** The services that act on a thing someone names, by the least level that opens them. */
 const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
   see: [
+    'read_channel_now',
     'list_shelf',
     'read_from_shelf',
     'list_text_versions',
@@ -85,6 +87,8 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     'create_channel',
   ],
   manage: [
+    'make_link',
+    'close_link',
     'read_access',
     'give_access',
     'take_access',
@@ -137,6 +141,7 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
 /** The lists that name what is shared with someone, by the least level that puts it there. */
 const LISTS: Readonly<Record<string, Level>> = {
   list_shared_with_me: 'see',
+  read_around: 'see',
   list_skills: 'see',
   list_connectors: 'see',
   list_what_to_give: 'use',
@@ -173,6 +178,8 @@ type World = {
   /** Dora's own Wicamarade, which goes ahead without asking. */
   readonly hers: string
   readonly file: string
+  /** A link of Ada's to her other Wicamarade. */
+  readonly link: string
   readonly headers: Readonly<Record<string, string>>
 }
 
@@ -210,6 +217,7 @@ async function world(standing: Standing): Promise<World> {
   if (sent.status !== 201) throw new Error(await sent.text())
   const { id: file } = (await sent.json()) as { id: string }
   const dora = { with: { kind: 'person', id: 'dora' } }
+  if (standing !== 'stranger') await acquainted(t.ports, 'ada', 'dora')
   for (const [kind, id] of [
     ['agent', t.agent],
     ['agent', t.other],
@@ -225,22 +233,30 @@ async function world(standing: Standing): Promise<World> {
     await byAda('give_access', { thing: { kind, id }, ...dora, level })
     if (standing === 'taken back') await byAda('take_access', { thing: { kind, id }, ...dora })
   }
+  const { id: link } = await byAda('make_link', {
+    thing: { kind: 'agent', id: t.other },
+    level: 'see',
+  })
   const made = did(
     await t.wica.services.byPerson(asPerson('dora'), 'create_agent', { name: 'Mia' }),
   )
   await yolo(t.ports, 'dora')
+  // Everyone has their username before the walk: the first look gives it.
+  did(await t.wica.services.byPerson(asPerson('dora'), 'read_person', { person: '@bob' }))
   await t.settle()
   return {
     t,
     channel,
     hers: (made as { readonly id: string }).id,
     file,
+    link,
     headers: await signedIn(t.ports.auth, 'dora'),
   }
 }
 
 /** What names something of Ada's in an answer. */
-const marks = ({ t, channel, file }: World) => [
+const marks = ({ t, channel, file, link }: World) => [
+  link,
   t.agent,
   t.other,
   channel,
@@ -272,6 +288,8 @@ function inputs(w: World, service: Service): Record<string, unknown>[] {
     set_agent_grants: { agent: t.other, connectors: [], machines: [], skills: [], models: [] },
     give_to_agent: { agent: t.other, kind: 'skill', resource: 'skill-shown' },
     take_from_agent: { agent: t.other, kind: 'skill', resource: 'skill-mine' },
+    make_link: { thing: { kind: 'agent', id: t.other }, level: 'use' },
+    close_link: { thing: { kind: 'agent', id: t.other }, link: w.link },
     find_conversations: { text: 'tea' },
     write_to_agent: { agent: t.other, text: 'Hello.' },
     ...Object.fromEntries(
@@ -287,7 +305,7 @@ function inputs(w: World, service: Service): Record<string, unknown>[] {
   }
   const given = more[service.name]
   const input = given ?? inputOf(t, service, 'mine')
-  if (['change_channel', 'let_agents_go_on'].includes(service.name))
+  if (['change_channel', 'let_agents_go_on', 'read_channel_now'].includes(service.name))
     return [{ ...input, conversation: channel }]
   return fields.includes('conversation') ? [input, { ...input, conversation: channel }] : [input]
 }

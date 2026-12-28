@@ -8,6 +8,8 @@ import {
   indexStream,
   shelfStream,
 } from '@workers-intelligence-commons/wica-client/protocol'
+import { acquainted } from './fixtures/contacts.ts'
+import { guestThrough, linkTo, openLink } from './fixtures/guests.ts'
 import { arrive } from './fixtures/signed-in.ts'
 import {
   type Answer,
@@ -37,6 +39,7 @@ for (const [composition, compose] of Object.entries(composed))
         bob: await arrive(t.ports.auth, 'bob'),
         dora: await arrive(t.ports.auth, 'dora'),
       }
+      await acquainted(t.ports, 'ada', 'bob', 'dora')
     })
     afterEach(async () => {
       await t.settle()
@@ -278,13 +281,16 @@ for (const [composition, compose] of Object.entries(composed))
         ])
       })
 
-      test('is open to everyone who has an account, and to a guest only when shared with them', async () => {
-        const taken = await t.fetch(new Request('http://localhost/auth/guests', { method: 'POST' }))
-        const { id, secret } = (await taken.json()) as { id: string; secret: string }
+      test('is open to everyone who has an account, and to a guest only by a link', async () => {
+        const { body: other } = (await as('ada', 'POST', '/api/agents', {
+          name: 'Trips',
+        })) as unknown as Made
+        const { token } = await linkTo(t.ports, other.id, 'ada')
+        const cookie = await guestThrough(t.fetch, 'http://localhost', token)
         const asGuest = async (path: string) => {
           const response = await t.fetch(
             new Request(`http://localhost${path}`, {
-              headers: { 'x-wica-guest': `${id}.${secret}`, origin: 'http://localhost' },
+              headers: { cookie, origin: 'http://localhost' },
             }),
           )
           return { status: response.status, body: await response.json() }
@@ -301,7 +307,10 @@ for (const [composition, compose] of Object.entries(composed))
           body: { principal: { personId: string } }
         }
         const alone = { with: { kind: 'person', id: body.principal.personId }, level: 'see' }
-        expect((await as('ada', 'PUT', access(), alone)).status).toBe(204)
+        // Nobody has their name: they come to this one by a link of its own.
+        expect((await as('ada', 'PUT', access(), alone)).status).toBe(400)
+        const second = await linkTo(t.ports, t.agent, 'ada')
+        await t.fetch(openLink('http://localhost', second.token, { cookie }))
         expect((await asGuest(messages)).status).toBe(200)
       })
 

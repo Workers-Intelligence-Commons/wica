@@ -8,6 +8,7 @@ import { createWicaClient, type WicaClient } from '@workers-intelligence-commons
 import type { ConsentText, Instance } from '../src/consent/port.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
 import { recordingOpenAi } from './models/fake-net.ts'
+import { guestThrough } from './fixtures/guests.ts'
 import { accountIn } from './fixtures/unzip.ts'
 
 const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
@@ -49,6 +50,7 @@ test('the account shows its name, whether it administers the instance, and its r
   expect(value(await client.me())).toEqual({
     id: 'local',
     name: 'Ada',
+    username: 'ada',
     administrator: true,
     awaitsAdministrator: false,
     move: null,
@@ -66,6 +68,7 @@ test('the account shows its name, whether it administers the instance, and its r
   expect(value(await client.me())).toEqual({
     id: 'local',
     name: 'Ada Lovelace',
+    username: 'ada',
     administrator: true,
     awaitsAdministrator: false,
     move: null,
@@ -156,43 +159,14 @@ test("the account's answers, and everything it holds in one file", async () => {
 })
 
 test('a guest has no account to read', async () => {
-  const guest = (await (await fetch(`${wica.url}/auth/guests`, { method: 'POST' })).json()) as {
-    id: string
-    secret: string
-  }
-  const response = await fetch(`${wica.url}/api/me`, {
-    headers: { 'x-wica-guest': `${guest.id}.${guest.secret}` },
-  })
+  const agent = value(await client.createAgent({ name: 'Paperwork' }))
+  const link = value(await client.makeLink('agent', agent.id, 'see'))
+  const guest = await guestThrough(fetch, wica.url, link.token)
+  const response = await fetch(`${wica.url}/api/me`, { headers: { cookie: guest } })
   expect(response.status).toBe(403)
   const setup = await fetch(`${wica.url}/api/me/setup`, {
     method: 'POST',
-    headers: { 'x-wica-guest': `${guest.id}.${guest.secret}` },
+    headers: { cookie: guest, origin: wica.url },
   })
   expect(setup.status).toBe(403)
-})
-
-test('a guest who signs in keeps their conversations, and the guest key is gone', async () => {
-  const guest = (await (await fetch(`${wica.url}/auth/guests`, { method: 'POST' })).json()) as {
-    id: string
-    secret: string
-  }
-  const asGuest = (path: string, init: RequestInit = {}) =>
-    fetch(`${wica.url}${path}`, {
-      ...init,
-      headers: {
-        'x-wica-guest': `${guest.id}.${guest.secret}`,
-        'content-type': 'application/json',
-      },
-    })
-  const started = await asGuest('/api/conversations', {
-    method: 'POST',
-    body: JSON.stringify({ title: 'Asked as a guest' }),
-  })
-  const conversation = (await started.json()) as { id: string }
-  expect(value(await client.takeGuestConversations(guest))).toEqual({ conversations: 1 })
-  expect((await asGuest('/api/conversations')).status).toBe(401)
-  const mine = value(await client.searchConversations('guest')).conversations
-  expect(mine.map((t) => t.id)).toEqual([conversation.id])
-  const again = await client.takeGuestConversations(guest)
-  expect(again.ok ? null : again.failure._tag).toBe('Forbidden')
 })

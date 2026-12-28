@@ -9,6 +9,8 @@ import { postgresHealthStore } from '../health/adapters/postgres/store.ts'
 import { postgresSecretStore } from '../secrets/adapters/postgres/store.ts'
 import { postgresMachineStore } from '../machines/adapters/postgres/store.ts'
 import { accessStore } from '../authz/adapters/access.ts'
+import { contactStore } from '../contacts/adapters/store.ts'
+import { linkStore } from '../links/adapters/store.ts'
 import type { WicaPorts } from '../wica.ts'
 import { postgresConnectorStore } from '../connectors/adapters/postgres/store.ts'
 import { postgresModelAccessStore } from '../models/adapters/postgres/store.ts'
@@ -55,6 +57,8 @@ export function postgresPorts(
     orgs,
     authorization,
     access,
+    contacts: contactStore(db),
+    links: linkStore(db),
     ...readyStores(
       { permissions: permissionStore(db), grants: grantStore(db) },
       once(() => bringEarlierPermissions(earlier)),

@@ -1,6 +1,6 @@
 // The services of channels (ADR 0057), as an agent and the person call them through Wica: agents
-// write to one another and make channels under the default rules, and only the person chooses a
-// channel's host and lets agents go on after the limit.
+// write to one another and make channels under the default rules, and only the person lets agents go
+// on after the limit.
 
 import { afterEach, expect, test } from 'bun:test'
 import { asPerson } from '../../src/authz/port.ts'
@@ -43,7 +43,6 @@ test('an agent writes to another one, under the default rules, in a conversation
   expect(channel.value.place).toMatchObject({
     kind: 'channel',
     between: true,
-    host: t.agent,
     members: [t.agent, t.other],
   })
   expect(channel.value.title).toBe('Vie perso and Papers')
@@ -54,23 +53,23 @@ test('an agent writes to another one, under the default rules, in a conversation
   expect(JSON.stringify(read)).toContain('Sort the receipts.')
 })
 
-test('an agent makes a channel it is in, and adds agents, but the person chooses the host', async () => {
+test('an agent makes a channel it is in, and adds agents', async () => {
   const t = await world()
   const caller = await t.caller(t.agent, 'c1')
   const made = doneValue(
     await t.wica.services.call(caller, 'create_channel', { name: 'Taxes', agents: [t.other] }),
   )
-  expect(made).toMatchObject({ agent: 'channel', members: [t.agent, t.other], host: t.agent })
-  const host = await t.wica.services.call(await t.caller(t.agent, 'c2'), 'change_channel', {
+  expect(made).toMatchObject({ agent: 'channel', members: [t.agent, t.other] })
+  const alone = await t.wica.services.byPerson(ada, 'change_channel', {
     conversation: made.id,
-    host: t.other,
+    remove: [t.other],
   })
-  expect(host).toMatchObject({ type: 'refused', refusal: { error: 'Forbidden' } })
-  const byPerson = await t.wica.services.byPerson(ada, 'change_channel', {
-    conversation: made.id,
-    host: t.other,
+  expect(alone).toMatchObject({ members: [t.agent] })
+  const caller2 = await t.caller(t.agent, 'c2')
+  const back = { conversation: made.id, add: [t.other] }
+  expect(doneValue(await t.wica.services.call(caller2, 'change_channel', back))).toMatchObject({
+    members: [t.agent, t.other],
   })
-  expect(byPerson).toMatchObject({ host: t.other })
 })
 
 test('only the person lets the agents go on after the limit', async () => {

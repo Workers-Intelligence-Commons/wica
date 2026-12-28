@@ -10,6 +10,7 @@ import {
 } from '@workers-intelligence-commons/harness'
 import {
   type AgentResourcesView,
+  type ChannelNowView,
   type ConversationEntry,
   type GrantableView,
   type LastingView,
@@ -1140,6 +1141,25 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       run: withConversation('conversation.see', async (it) => conversationView(it)),
     },
     {
+      name: 'read_channel_now',
+      kind: 'read',
+      right: on('conversation.see'),
+      description:
+        'Read which agents of a channel work there now, and which wait for an answer of the person they belong to.',
+      input: object({ conversation: CONVERSATION }, ['conversation']),
+      run: withConversation('conversation.see', async (conversation) => {
+        if (conversation.agent !== 'channel')
+          return new Refusal('InvalidRequest', 'This conversation is no channel.')
+        const working = await agents.workingIn(conversation)
+        if (!working.ok) return unavailable()
+        const waiting = await agents.waitingIn(conversation)
+        return {
+          working: working.value.filter((id) => !waiting.includes(id)),
+          waiting,
+        } satisfies ChannelNowView
+      }),
+    },
+    {
       name: 'read_messages',
       kind: 'read',
       right: on('conversation.see'),
@@ -1345,16 +1365,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       right: 'conversation.start',
       own: async ({ principal }) => principal.kind === 'agent',
       description:
-        'Make a channel, a conversation of the person with several agents, where each agent answers when a message names it and the host when a message names nobody. An agent that makes one is in it.',
+        'Make a channel, a conversation of the person with several agents, where an agent answers a message that calls it with `@` and its name, and a message that calls none starts nothing. An agent that makes one is in it.',
       input: object(
         {
           name: text('Its name.'),
           agents: list(
             { type: 'string' },
             'Its agents, by id from list_agents, or from list_shared_with_me for one of someone else.',
-          ),
-          host: text(
-            'The agent that answers a message that names nobody; the first when left out.',
           ),
         },
         ['name', 'agents'],
@@ -1373,7 +1390,6 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             {
               name: input.name,
               members,
-              ...(typeof input.host === 'string' ? { host: input.host } : {}),
             },
             maker,
           ),
@@ -1384,24 +1400,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'change_channel',
       kind: 'change',
-      right: async (call, input) =>
-        call.principal.kind === 'agent' && input.host !== undefined
-          ? new Refusal('Forbidden', 'The person chooses the host of a channel.')
-          : on('conversation.manage')(call, input),
-      // An agent adds agents to a channel it is in, or takes them out; the person chooses its host.
+      right: on('conversation.manage'),
+      // An agent adds agents to a channel it is in, or takes them out.
       own: async ({ principal }, input) =>
-        principal.kind === 'agent' &&
-        input.host === undefined &&
-        (await inChannel(principal.agentId, input)),
-      description:
-        'Rename a channel, add agents to it or take them out, or make another of its agents the host.',
+        principal.kind === 'agent' && (await inChannel(principal.agentId, input)),
+      description: 'Rename a channel, add agents to it or take them out.',
       input: object(
         {
           conversation: text('The id of the channel.'),
           name: text('Its new name.'),
           add: list({ type: 'string' }, 'Agents to add, by id.'),
           remove: list({ type: 'string' }, 'Agents to take out, by id.'),
-          host: text('The agent that answers a message that names nobody.'),
         },
         ['conversation'],
       ),
@@ -1416,7 +1425,6 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
               ...(typeof input.name === 'string' ? { name: input.name } : {}),
               ...(add ? { add } : {}),
               ...(remove ? { remove } : {}),
-              ...(typeof input.host === 'string' ? { host: input.host } : {}),
             },
             askersFor(principal, channel.owner),
           ),

@@ -231,16 +231,14 @@ function mayPlace(viewer: Viewer, placement: Placement): boolean {
 }
 
 /**
- * What a guest may do, as the rules of a person without an account: start, see and talk to its own
- * conversations, which never have an agent since a guest creates none, on the instance's model.
+ * What a guest may do beside what is shared with them, as the rules of a person without an account:
+ * see what is around them, and see and talk to the conversations a guest once had of their own, on
+ * the instance's model. They start none (ADR 0085).
  */
 function guestMay(personId: string, action: Action, resource: Resource): boolean {
   switch (resource.kind) {
     case 'person':
-      return (
-        resource.id === personId &&
-        (action === 'conversation.start' || action === 'conversation.see')
-      )
+      return resource.id === personId && action === 'conversation.see'
     case 'conversation': {
       const { owner } = resource.placement
       return (

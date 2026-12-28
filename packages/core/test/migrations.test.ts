@@ -595,8 +595,8 @@ async function expectMembers(storage: Pick<AgentsStorage, 'store'>) {
   if (!channels.ok) throw new Error('unread')
   const kept = { kind: 'channel', between: false, replies: 3, held: null } as const
   expect(channels.value.map(({ place }) => place)).toEqual([
-    { ...kept, members: ['a2', 'a1'], host: 'a1' },
-    { ...kept, members: [], host: null },
+    { ...kept, members: ['a2', 'a1'] },
+    { ...kept, members: [] },
   ])
 }
 

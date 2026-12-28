@@ -11,6 +11,7 @@ import { assembleWica } from '../src/platform/assemble.ts'
 import { inProcessWake } from '../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
 import { closed } from './auth/fake-sign-in.ts'
+import { acquainted } from './fixtures/contacts.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
 import { arrive } from './fixtures/signed-in.ts'
 import { peopled } from './storage.ts'
@@ -232,6 +233,7 @@ test('what someone shares at the very moment their access is taken away is not s
   const ports = sqlitePorts(db)
   const at = new Date()
   await ports.auth.people.create({ id: 'dora', name: 'dora', at })
+  await acquainted(ports, 'bob', 'dora')
   await ports.skills.create({
     id: 's1',
     name: 'letters',

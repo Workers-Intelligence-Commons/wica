@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { reply } from '@workers-intelligence-commons/testing'
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
+import { guestThrough, linkTo } from './fixtures/guests.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
 
 let wica: RunningWica
@@ -16,11 +17,23 @@ const call = (path: string, headers: Record<string, string>, init: RequestInit =
 const asPerson = (path: string, init: RequestInit = {}) => call(path, { cookie }, init)
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) })
 
-async function newGuest(headers: Record<string, string> = {}) {
-  const taken = await fetch(`${wica.url}/auth/guests`, { method: 'POST' })
-  const { id, secret } = (await taken.json()) as { id: string; secret: string }
-  return (path: string, init: RequestInit = {}) =>
-    call(path, { 'x-wica-guest': `${id}.${secret}`, ...headers }, init)
+/** A guest whom a link brought to a new Wicamarade of the person, with what it may do there. */
+async function newGuest(level: 'see' | 'use' = 'use') {
+  const made = await asPerson('/api/agents', {
+    method: 'POST',
+    ...json({ name: crypto.randomUUID() }),
+  })
+  const room = ((await made.json()) as { id: string }).id
+  const { token } = await linkTo(wica.ports, room, 'local', { level })
+  const guest = await guestThrough(fetch, wica.url, token)
+  const asGuest = (path: string, init: RequestInit = {}) =>
+    call(path, { cookie: guest, origin: wica.url }, init)
+  const send = async (text: string) =>
+    asGuest(`/api/conversations/${room}/messages`, {
+      method: 'POST',
+      ...json({ parts: [{ type: 'text', text }] }),
+    })
+  return { asGuest, room, send }
 }
 
 beforeAll(async () => {
@@ -39,39 +52,23 @@ afterAll(async () => {
 })
 
 describe('a guest', () => {
-  test("talks in its own conversations on the instance's model, up to its daily count", async () => {
-    const asGuest = await newGuest()
-    const started = await asGuest('/api/conversations', {
-      method: 'POST',
-      ...json({ title: 'Hi' }),
-    })
-    expect(started.status).toBe(201)
-    const thread = (await started.json()) as { id: string; model: string | null }
-    // The conversation names no model of its own: it calls the instance's.
-    expect(thread.model).toBeNull()
-    const send = (text: string) =>
-      asGuest(`/api/conversations/${thread.id}/messages`, {
-        method: 'POST',
-        ...json({ parts: [{ type: 'text', text }] }),
-      })
+  test('talks to the Wicamarade a link opened, up to their daily count', async () => {
+    const { asGuest, room, send } = await newGuest()
     expect((await send('One')).status).toBe(200)
     expect((await send('Two')).status).toBe(200)
     const third = await send('Three')
     expect(third.status).toBe(429)
     expect(((await third.json()) as { error: string }).error).toBe('DailyLimitReached')
     expect(
-      (await asGuest(`/api/streams/${encodeURIComponent(`conversation:${thread.id}`)}`)).status,
+      (await asGuest(`/api/streams/${encodeURIComponent(`conversation:${room}`)}`)).status,
     ).toBe(200)
-    // Its own index lists its conversations.
-    const session = (await (await asGuest('/auth/session')).json()) as {
-      principal: { personId: string }
-    }
-    const index = await asGuest(
-      `/api/streams/${encodeURIComponent(indexStream(session.principal.personId))}`,
-    )
-    expect(index.status).toBe(200)
-    expect(JSON.stringify(await index.json())).toContain(`conversation:${thread.id}`)
     await wica.settle()
+  })
+
+  test('only reads where the link only lets them read', async () => {
+    const { asGuest, room, send } = await newGuest('see')
+    expect((await asGuest(`/api/conversations/${room}/messages`)).status).toBe(200)
+    expect((await send('Hello')).status).toBe(403)
   })
 
   test("a guest's message forgets the counts of the days before", async () => {
@@ -79,69 +76,47 @@ describe('a guest', () => {
     const { guests } = wica.ports.auth
     expect(await guests.count(['earlier'], yesterday, 1)).toEqual({ ok: true, value: true })
     expect(await guests.count(['earlier'], yesterday, 1)).toEqual({ ok: true, value: false })
-    const asGuest = await newGuest({ 'x-wica-fingerprint': 'another browser' })
-    const started = await asGuest('/api/conversations', { method: 'POST', ...json({}) })
-    const thread = (await started.json()) as { id: string }
-    const sent = await asGuest(`/api/conversations/${thread.id}/messages`, {
-      method: 'POST',
-      ...json({ parts: [{ type: 'text', text: 'Hello' }] }),
-    })
-    expect(sent.status).toBe(200)
+    const { send } = await newGuest()
+    expect((await send('Hello')).status).toBe(200)
     expect(await guests.count(['earlier'], yesterday, 1)).toEqual({ ok: true, value: true })
     await wica.settle()
   })
 
-  test('gets no more messages from a new guest key in the same browser', async () => {
-    const browser = { 'x-wica-fingerprint': 'browser-1' }
-    const sendAs = async (asGuest: Awaited<ReturnType<typeof newGuest>>) => {
-      const conversation = (await (
-        await asGuest('/api/conversations', { method: 'POST', ...json({ title: 'Hi' }) })
-      ).json()) as { id: string }
-      return (
-        await asGuest(`/api/conversations/${conversation.id}/messages`, {
-          method: 'POST',
-          ...json({ parts: [{ type: 'text', text: 'Hello' }] }),
-        })
-      ).status
-    }
-    const first = await newGuest(browser)
-    expect([await sendAs(first), await sendAs(first)]).toEqual([200, 200])
-    expect(await sendAs(await newGuest(browser))).toBe(429)
-    expect(await sendAs(await newGuest({ 'x-wica-fingerprint': 'browser-2' }))).toBe(200)
-    await wica.settle()
-  })
-
-  test('has no agent, no settings, and nothing of anyone else', async () => {
-    const asGuest = await newGuest()
+  test('starts nothing, has no settings, and sees nothing else of anyone', async () => {
+    const { asGuest, room } = await newGuest()
     const other = await newGuest()
-    const thread = (await (
-      await asGuest('/api/conversations', { method: 'POST', ...json({ title: 'Mine' }) })
-    ).json()) as { id: string }
-    const agent = (await (
-      await asPerson('/api/agents', { method: 'POST', ...json({ name: 'Private' }) })
-    ).json()) as { id: string }
+    const post = (body: unknown) => ({ method: 'POST', ...json(body) })
     const statuses = {
-      createAgent: (await asGuest('/api/agents', { method: 'POST', ...json({ name: 'X' }) }))
+      createAgent: (await asGuest('/api/agents', post({ name: 'X' }))).status,
+      startConversation: (await asGuest('/api/conversations', post({ title: 'X' }))).status,
+      changeIt: (await asGuest(`/api/agents/${room}`, { method: 'PATCH', ...json({ name: 'X' }) }))
         .status,
-      giveAgent: (
-        await asGuest(`/api/conversations/${thread.id}/agent`, {
-          method: 'PUT',
-          ...json({ name: 'X' }),
-        })
-      ).status,
+      shareIt: (await asGuest(`/api/access/agent/${room}`)).status,
+      linkIt: (await asGuest(`/api/access/agent/${room}/links`, post({ level: 'use' }))).status,
+      findSomeone: (await asGuest('/api/people/ada')).status,
+      askSomeone: (await asGuest('/api/contacts/ada', { method: 'PUT', ...json({}) })).status,
+      contacts: (await asGuest('/api/contacts')).status,
       settings: (await asGuest('/api/settings/notifications')).status,
-      someoneElsesAgent: (await asGuest(`/api/agents/${agent.id}`)).status,
-      anotherGuestsThread: (await other(`/api/conversations/${thread.id}`)).status,
+      keepOnShelf: (
+        await asGuest(`/api/conversations/${room}/shelf`, post({ name: 'x', text: 'y' }))
+      ).status,
+      anotherRoom: (await asGuest(`/api/agents/${other.room}`)).status,
       personsIndex: (await asGuest(`/api/streams/${encodeURIComponent(indexStream('local'))}`))
         .status,
       administration: (await asGuest('/api/admin/organizations')).status,
     }
     expect(statuses).toEqual({
       createAgent: 403,
-      giveAgent: 403,
+      startConversation: 403,
+      changeIt: 403,
+      shareIt: 403,
+      linkIt: 403,
+      findSomeone: 403,
+      askSomeone: 403,
+      contacts: 403,
       settings: 403,
-      someoneElsesAgent: 404,
-      anotherGuestsThread: 404,
+      keepOnShelf: 403,
+      anotherRoom: 404,
       personsIndex: 403,
       administration: 403,
     })
@@ -348,8 +323,8 @@ describe("a person's own spending", () => {
     // Not an organization the person is in.
     expect((await asPerson('/api/me/spending?organization=umbrella')).status).toBe(404)
     // A guest has no spending of a person.
-    const guest = await newGuest()
-    expect((await guest('/api/me/spending')).status).toBe(403)
+    const { asGuest } = await newGuest()
+    expect((await asGuest('/api/me/spending')).status).toBe(403)
     expect((await fetch(`${wica.url}/api/me/spending`)).status).toBe(401)
   })
 })

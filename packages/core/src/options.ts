@@ -27,7 +27,8 @@ import type { ConnectorMachines, ConnectorStore } from './connectors/port.ts'
 import type { PageServicesOptions } from './connectors/pages.ts'
 import type { SkillStore } from './skills/port.ts'
 import type { SettingAdministration, SettingStore } from './settings/port.ts'
-import type { GuestsApart } from './account/port.ts'
+import type { ContactStore } from './contacts/port.ts'
+import type { LinkStore } from './links/port.ts'
 import type { CallStore, Services } from './services/port.ts'
 import type { ModelAccess, ModelAccessStore } from './models/port.ts'
 import type { MachineStore } from './machines/port.ts'
@@ -42,6 +43,10 @@ export type WicaPorts = {
   readonly authorization: Authorization
   /** Who each thing is shared with (ADR 0082). */
   readonly access: AccessStore
+  /** The usernames, the contacts and who blocked whom (ADR 0085). */
+  readonly contacts: ContactStore
+  /** The links that open a room to whoever has one (ADR 0085). */
+  readonly links: LinkStore
   /** What may go ahead without asking a person (ADR 0084). */
   readonly permissions: PermissionStore
   /** What each agent is given of what its person may use (ADR 0084). */
@@ -164,18 +169,12 @@ export type WicaOptions = {
    */
   readonly ownAddress?: (request: Request) => string
   /**
-   * The network address a request came from, as the platform's proxy tells it. A guest's messages
-   * count under its key and under its browser's fingerprint and this address, so new guest keys
-   * do not give a browser more messages; absent, the fingerprint alone counts.
+   * The network address a request came from, as the platform's proxy tells it, by which Wica counts
+   * the tries and the guests of one place; absent, only what a try names counts.
    */
   readonly clientAddress?: (request: Request) => string | undefined
   /** How the API's Connector routes reach the servers, served with the agents. */
   readonly connectors?: ConnectorsOptions
-  /**
-   * Each guest's conversations live apart from the people's, as in their own Durable Object on
-   * Cloudflare, and this moves them to a person who signs in; absent, they live together.
-   */
-  readonly guestsApart?: GuestsApart
   /** The services, when the agents already reach them; built from these options when absent. */
   readonly services?: Services
 }

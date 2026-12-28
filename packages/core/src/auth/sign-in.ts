@@ -16,9 +16,13 @@ export function signInContext(
   options: {
     readonly orgs?: Pick<OrgStore, 'instanceAdmins'>
     readonly clientAddress?: (request: Request) => string | undefined
+    readonly guestCame?: (
+      guest: string,
+      personId: string,
+    ) => Promise<Result<void, { readonly _tag: string; readonly cause: unknown }>>
   } = {},
 ): SignInContext {
-  const { orgs, clientAddress } = options
+  const { orgs, clientAddress, guestCame } = options
   return {
     pages,
     source: (request) => placeOf(clientAddress?.(request)),
@@ -34,6 +38,13 @@ export function signInContext(
       const previous = await sessionOf(stores, request, at)
       if (previous.ok && previous.value !== null)
         await stores.sessions.close(previous.value.tokenHash)
+      // Someone who came by a link and has an account keeps what the link opened.
+      const guest = await guestOf(stores, request)
+      if (!guest.ok) return guest
+      if (guest.value !== null && guest.value !== personId && guestCame) {
+        const came = await guestCame(guest.value, personId)
+        if (!came.ok) return fail({ _tag: 'StorageUnavailable', cause: came.failure })
+      }
       // The key of someone who became this account opens nothing more.
       const forgotten = await stores.guests.delete(personId)
       if (!forgotten.ok) return forgotten

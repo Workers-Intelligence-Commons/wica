@@ -15,8 +15,12 @@ export {
   ACCESS_LEVELS,
   type AccessLevel,
   type AccessTo,
+  isLinked,
+  LINKED_KINDS,
+  type LinkedKind,
   SHARED_KINDS,
   type SharedKind,
+  wider,
 } from '../access-rows.ts'
 
 /** The person a principal acts for: a person's own id, or an agent's person. */

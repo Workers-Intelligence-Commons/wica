@@ -1,10 +1,11 @@
 import { and, asc, eq } from 'drizzle-orm'
-import { indexStream, journalOf } from '@workers-intelligence-commons/wica-client/protocol'
+import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { fail, ok } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn } from '../../../sync/port.ts'
 import type { SeenStore, StorageUnavailable } from '../../port.ts'
-import { encodeAlone, entryOf, goneEntry, grown, onePerJournal, toMark } from '../rows.ts'
+import { encodeAlone, entryOf, goneEntry, grown, onePerJournal, roomOf, toMark } from '../rows.ts'
+import { rooms } from '../../../agents/adapters/postgres/schema.ts'
 import { seenMarks } from './schema.ts'
 
 const unavailable = (cause: unknown) =>
@@ -51,11 +52,15 @@ export function postgresSeenStore(
         for (const mark of onePerJournal(marks)) {
           // The row exists, then is locked, before it is read: a write at the same time waits, and
           // reads what this one leaves.
+          const [room] = await tx
+            .select({ id: rooms.id })
+            .from(rooms)
+            .where(eq(rooms.id, roomOf(mark.journal)))
           const made = await tx
             .insert(seenMarks)
             .values({
               personId,
-              roomId: journalOf(mark.journal).conversationId,
+              roomId: room?.id ?? null,
               journal: mark.journal,
               upTo: mark.upTo,
               alone: encodeAlone(mark),

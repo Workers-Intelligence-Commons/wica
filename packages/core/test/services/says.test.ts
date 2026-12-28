@@ -5,6 +5,7 @@
 import { expect, test } from 'bun:test'
 import { asPerson } from '../../src/authz/port.ts'
 import { Refusal } from '../../src/services/port.ts'
+import { linkTo } from '../fixtures/guests.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 
 const ada = asPerson('ada')
@@ -62,6 +63,8 @@ test('each field of a change of permission is in its sentence, or is refused', a
     ),
   )
   const [garden, kitchen] = places.map(({ id }) => id)
+  await t.ports.auth.people.create({ id: 'dora', name: 'dora', at: t.now() })
+  const { id: opened } = await linkTo(t.ports, t.agent, 'ada')
   const place = { channel: 'ntfy', server: 'https://ntfy.sh', minimum: 'low' }
   const role = { organization: 'acme', person: 'bob', role: 'admin' }
   const grant = { agent: t.agent, kind: 'skill', resource: hello }
@@ -146,6 +149,22 @@ test('each field of a change of permission is in its sentence, or is refused', a
         by: 'bob',
       },
     ],
+    make_link: [
+      { thing: { kind: 'agent', id: t.agent }, level: 'see' },
+      { thing: { kind: 'agent', id: t.other }, level: 'use' },
+    ],
+    close_link: [
+      { thing: { kind: 'agent', id: t.agent }, link: opened },
+      { thing: { kind: 'agent', id: t.other }, link: 'other' },
+    ],
+    change_username: [{ username: 'ada-l' }, { username: 'ada-m' }],
+    ask_contact: [{ person: '@dora' }, { person: '@bob' }],
+    accept_contact: [{ person: '@bob' }, { person: '@dora' }],
+    refuse_contact: [{ person: '@bob' }, { person: '@dora' }],
+    withdraw_contact_request: [{ person: '@bob' }, { person: '@dora' }],
+    remove_contact: [{ person: '@bob' }, { person: '@dora' }],
+    block_person: [{ person: '@bob' }, { person: '@dora' }],
+    unblock_person: [{ person: '@bob' }, { person: '@dora' }],
     take_from_agent: [grant, { agent: t.other, kind: 'machine', resource: bye }],
   }
 

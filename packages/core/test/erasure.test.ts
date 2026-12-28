@@ -7,6 +7,7 @@ import { reply } from '@workers-intelligence-commons/testing'
 import { createWicaClient, type WicaClient } from '@workers-intelligence-commons/wica-client'
 import { forgetIdleGuests } from '../src/account/erasure.ts'
 import type { Email } from '../src/email/port.ts'
+import { guestThrough } from './fixtures/guests.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
 import { recordingOpenAi } from './models/fake-net.ts'
 import { accountIn } from './fixtures/unzip.ts'
@@ -193,28 +194,14 @@ test("deleting the account ends its machines' connections and forgets their pair
   expect(closed).toBe(true)
 })
 
-test('a guest is forgotten with its conversations after 30 days without a message', async () => {
-  const { wica } = await start()
-  const guest = (await (await fetch(`${wica.url}/auth/guests`, { method: 'POST' })).json()) as {
-    id: string
-    secret: string
-  }
-  const asGuest = (path: string, init: RequestInit = {}) =>
-    fetch(`${wica.url}${path}`, {
-      ...init,
-      headers: {
-        'x-wica-guest': `${guest.id}.${guest.secret}`,
-        'content-type': 'application/json',
-      },
-    })
-  const { principal } = (await (await asGuest('/auth/session')).json()) as {
-    principal: { personId: string }
-  }
-  const started = await asGuest('/api/conversations', {
-    method: 'POST',
-    body: JSON.stringify({ title: 'Asked as a guest' }),
-  })
-  expect(started.status).toBe(201)
+test('a guest is forgotten 30 days after their last message, with what a link had opened', async () => {
+  const { wica, client } = await start()
+  const agent = value(await client.createAgent({ name: 'Paperwork' }))
+  const link = value(await client.makeLink('agent', agent.id, 'see'))
+  const guest = await guestThrough(fetch, wica.url, link.token)
+  const reads = async () =>
+    (await fetch(`${wica.url}/api/conversations/${agent.id}`, { headers: { cookie: guest } }))
+      .status
   const forget = (days: number) =>
     forgetIdleGuests({
       guests: wica.ports.auth.guests,
@@ -224,8 +211,8 @@ test('a guest is forgotten with its conversations after 30 days without a messag
     })
 
   expect(value(await forget(29))).toBe(0)
-  expect((await asGuest('/api/conversations')).status).toBe(200)
+  expect(await reads()).toBe(200)
   expect(value(await forget(31))).toBe(1)
-  expect((await asGuest('/api/conversations')).status).toBe(401)
-  expect(value(await wica.runtime.agents.everything(principal.personId))).toEqual([])
+  expect(await reads()).toBe(401)
+  expect(value(await wica.ports.access.of('agent', agent.id))).toEqual([])
 })

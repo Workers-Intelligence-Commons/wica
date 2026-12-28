@@ -5,6 +5,7 @@ import {
   desc,
   eq,
   gte,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -18,7 +19,7 @@ import {
 import { fail, ok, type Result } from '../../../result.ts'
 import { titleWords } from '../../port.ts'
 import { heldRun } from '../../runs.ts'
-import type { PostgresDatabase } from '../../../storage.ts'
+import { chunks, type PostgresDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn } from '../../../sync/port.ts'
 import type { AgentStore, Check, Place, StorageUnavailable, Timer, Wake } from '../../port.ts'
 import {
@@ -390,28 +391,6 @@ export function postgresAgentStore(
         ? fail({ _tag: 'UnknownConversation', conversationId: id })
         : ok(result.value)
     },
-    async giveConversations(from, to) {
-      return withIndex(async (tx, index) => {
-        const theirs = and(eq(conversations.owner, from), isNull(conversations.agent))
-        const given = await tx.select(rowColumns).from(conversations).where(theirs).for('update')
-        // The owner of a conversation follows that of its room.
-        await tx
-          .update(rooms)
-          .set({ personId: to })
-          .where(
-            inArray(
-              rooms.id,
-              tx.select({ id: conversations.id }).from(conversations).where(theirs),
-            ),
-          )
-        for (const row of given) {
-          const after = toConversation({ ...row, owner: to })
-          for (const entry of indexChanges(after, { ...after, owner: from }))
-            await index(entry.stream, entry.change)
-        }
-        return given.length
-      })
-    },
     async agentByWebhook(token) {
       try {
         const [row] = await db
@@ -643,6 +622,21 @@ export function postgresAgentStore(
 
         if (current === undefined) return unavailable(`no agent ${agentId}`)
         return fail({ _tag: 'ClaimTaken', holder: current.holder ?? '' })
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async running(ids, now) {
+      try {
+        const running: string[] = []
+        for (const some of chunks(ids)) {
+          const rows = await db
+            .select({ id: conversations.id })
+            .from(conversations)
+            .where(and(inArray(conversations.id, some), gt(conversations.claimUntil, now)))
+          running.push(...rows.map(({ id }) => id))
+        }
+        return ok(running)
       } catch (cause) {
         return unavailable(cause)
       }

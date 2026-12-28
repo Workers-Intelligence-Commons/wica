@@ -19,6 +19,11 @@ export interface AccessStore {
    * several people gave the same ones is one access for each giver.
    */
   of(kind: SharedKind, id: string): Promise<Result<readonly Access[], AccessFailure>>
+  /** The same for several things of one kind, by identifier; one shared with nobody is left out. */
+  ofAll(
+    kind: SharedKind,
+    ids: readonly string[],
+  ): Promise<Result<ReadonlyMap<string, readonly Access[]>, AccessFailure>>
   /** Those of them that reach the audience: theirs, their organizations' and everyone's. */
   reaching(
     kind: SharedKind,
@@ -60,6 +65,18 @@ export interface AccessStore {
     to: AccessTo,
     by?: string | null,
   ): Promise<Result<boolean, AccessFailure>>
+  /** Those who came by a link, and still have what it opened. */
+  through(link: string): Promise<Result<readonly string[], AccessFailure>>
+  /**
+   * Gives a person what someone else got by links: a guest who signs in to their account keeps what
+   * they were reading.
+   */
+  handOver(from: string, to: string): Promise<Result<void, AccessFailure>>
+  /** Takes back everything `givenBy` gave the person, of every kind; what it was. */
+  takeAll(
+    givenBy: string,
+    personId: string,
+  ): Promise<Result<readonly { readonly kind: SharedKind; readonly id: string }[], AccessFailure>>
   /** Forgets the folders of shelves that are gone, and who they were shared with. */
   forgetFolders(ids: readonly string[]): Promise<Result<void, AccessFailure>>
 }

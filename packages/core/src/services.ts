@@ -14,11 +14,9 @@ import { AGENT_TOOLS, PAGE_MAX } from './agents/tools.ts'
 import { agentServices } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
 import { shownBytes } from './files/shown.ts'
-import { createAuthenticator } from './auth/authenticator.ts'
 import { stillHolds } from './auth/access.ts'
 import { clientName } from './auth/port.ts'
 import { authServices } from './auth/services.ts'
-import { hashToken } from './auth/tokens.ts'
 import { accessServices, type AccessServicesOptions } from './authz/access-services.ts'
 import { type Deciding, deciding, goingAhead, type ThingOf } from './permissions/deciding.ts'
 import { permissionServices } from './permissions/services.ts'
@@ -32,7 +30,20 @@ import {
   conversationResource,
   currentJournal,
 } from './agents/port.ts'
-import { asAgent, type Principal, rightsOf, union } from './authz/port.ts'
+import {
+  asAgent,
+  asPerson,
+  endWhatNoLongerHolds,
+  LINKED_KINDS,
+  type Principal,
+  rightsOf,
+  union,
+} from './authz/port.ts'
+import { conversationView } from './agents/views.ts'
+import { aroundServices } from './around/services.ts'
+import { usernames } from './contacts/people.ts'
+import { contactServices } from './contacts/services.ts'
+import { linkServices } from './links/services.ts'
 import { connectorResource } from './connectors/port.ts'
 import { machineResource } from './machines/port.ts'
 import { modelResource } from './models/access.ts'
@@ -69,7 +80,6 @@ import { requestServices } from './services/requests.ts'
 import { createServices } from './services/services.ts'
 import { servicePermission, waitingCall } from './services/tools.ts'
 import type { WicaOptions } from './options.ts'
-import { GUEST_FINGERPRINT_HEADER } from '@workers-intelligence-commons/wica-client/api'
 import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 
 const machineAt = async (machines: WicaOptions['ports']['machines'], id: string) => {
@@ -219,22 +229,29 @@ export function erasureOf({
   })
 }
 
-/**
- * The keys a limited person's message counts under: the person, and
- * their browser, named by the hash of the fingerprint the page sends and the request's network
- * address, when either is known.
- */
-async function messageKeys(
-  personId: string,
-  request: Request | undefined,
-  clientAddress: ((request: Request) => string | undefined) | undefined,
-): Promise<string[]> {
-  const own = `person:${personId}`
-  if (!request) return [own]
-  const fingerprint = request.headers.get(GUEST_FINGERPRINT_HEADER)?.trim().slice(0, 512) ?? ''
-  const address = clientAddress?.(request)?.trim() ?? ''
-  if (fingerprint === '' && address === '') return [own]
-  return [own, `browser:${await hashToken(`${fingerprint}|${address}`)}`]
+/** What a Wicamarade can reach, by the names its person gave each thing (ADR 0085). */
+export function reachOfRoom({ ports, agents }: WicaOptions): AccessServicesOptions['reachOf'] {
+  return async (id) => {
+    const found = agents ? await agents.agents.find(id) : ok(null)
+    if (!found.ok) return found
+    const agent = found.value
+    if (agent?.agent !== 'agent') return ok(null)
+    const ahead = await goingAhead(ports.permissions, agent.owner, [agent])
+    if (!ahead.ok) return ahead
+    const { connector, machine } = agent.grants
+    const yolo = ahead.value.has(id)
+    if (connector === null || machine === null) return ok({ tools: null, yolo })
+    const named = await Promise.all([
+      ...connector.map((it) => ports.connectors.get(it)),
+      ...machine.map((it) => ports.machines.machine(it)),
+    ])
+    const tools: string[] = []
+    for (const it of named) {
+      if (!it.ok) return it
+      if (it.value !== null) tools.push(it.value.name)
+    }
+    return ok({ tools, yolo })
+  }
 }
 
 /** The values of the secrets each person may use, which Wica hides in what calls show (ADR 0060). */
@@ -297,6 +314,22 @@ export function sharedThings({
   const elsewhere: AccessServicesOptions['thingOf'] = async (kind, id) =>
     (await sharedElsewhere?.(kind, id)) ?? ok(null)
   const room = async (id: string) => (agents ? agents.agents.find(id) : ok(null))
+  /** The Wicamarades of a channel; one that is gone is left out. */
+  const membersOf = async (ids: readonly string[]) => {
+    const met = await Promise.all(
+      ids.map(async (id) => {
+        const here = await room(id)
+        if (here.ok && here.value !== null)
+          return [{ id, name: here.value.title, owner: here.value.owner }]
+        const there = await elsewhere('agent', id)
+        const owner = there.ok ? there.value?.resource.placement.owner : undefined
+        return there.ok && there.value && owner?.kind === 'person'
+          ? [{ id, name: there.value.name, owner: owner.personId }]
+          : []
+      }),
+    )
+    return met.flat()
+  }
   return async (kind, id) => {
     switch (kind) {
       case 'agent':
@@ -305,7 +338,16 @@ export function sharedThings({
         if (!found.ok) return found
         if (found.value === null) return elsewhere(kind, id)
         const resource = conversationResource(found.value)
-        return ok(resource.sharedAs?.kind === kind ? { name: found.value.title, resource } : null)
+        if (resource.sharedAs?.kind !== kind) return ok(null)
+        const view = conversationView(found.value)
+        const working = kind === 'channel' ? await agents?.agents.workingIn(found.value) : undefined
+        return ok({
+          name: found.value.title,
+          resource,
+          view,
+          ...(kind === 'channel' ? { members: await membersOf(view.members ?? []) } : {}),
+          ...(working?.ok && working.value.length > 0 ? { working: working.value } : {}),
+        })
       }
       case 'machine': {
         const found = await ports.machines.machine(id)
@@ -439,6 +481,60 @@ export function wicaServices(options: WicaOptions): Services {
     )
   }
 
+  /** Makes a change of who a thing is shared with hold at once. */
+  const accessChanged: AccessServicesOptions['changed'] = async (kind, id) => {
+    if (kind === 'agent' || kind === 'channel') await agents?.accessChanged(id)
+  }
+  const names = usernames({ store: ports.contacts, people: ports.auth.people, now })
+  const people = contactServices({
+    store: ports.contacts,
+    names,
+    people: ports.auth.people,
+    rights,
+    tries: ports.auth.tries,
+    // Whoever asked shares it now, as they may do now.
+    async open(from, personId, { roomId, level }) {
+      const give = sharingServices.find(({ name }) => name === 'give_access')
+      const call = { principal: asPerson(from), person: from }
+      for (const kind of LINKED_KINDS) {
+        const found = await sharingOptions.thingOf(kind, roomId)
+        if (!found.ok || found.value === null) continue
+        const input = { thing: { kind, id: roomId }, with: { kind: 'person', id: personId }, level }
+        await give?.run(call, input)
+      }
+    },
+    async part(one, other) {
+      for (const [by, to] of [
+        [one, other],
+        [other, one],
+      ] as const) {
+        const taken = await ports.access.takeAll(by, to)
+        if (!taken.ok) return taken
+        for (const { kind, id } of taken.value) {
+          const ended = await endWhatNoLongerHolds({ access: ports.access, orgs }, kind, id)
+          if (!ended.ok) return ended
+          await accessChanged(kind, id)
+        }
+      }
+      return ok(undefined)
+    },
+    now,
+  })
+  const sharingOptions: AccessServicesOptions = {
+    rights,
+    access: ports.access,
+    orgs,
+    people: ports.auth.people,
+    links: ports.links,
+    knows: people.knows,
+    reachOf: reachOfRoom(options),
+    thingOf: sharedThings(options),
+    changed: accessChanged,
+    stillHolds: stillHolds(ports.auth, now),
+    now,
+  }
+  const sharingServices = accessServices(sharingOptions)
+
   const all: Service[] = [
     ...adminServices({
       authorization,
@@ -468,18 +564,9 @@ export function wicaServices(options: WicaOptions): Services {
       permissions: ports.permissions,
       ...(agents ? { notified: agents.agents } : {}),
     }),
-    ...accessServices({
-      rights,
-      access: ports.access,
-      orgs,
-      people: ports.auth.people,
-      thingOf: sharedThings(options),
-      changed: async (kind, id) => {
-        if (kind === 'agent' || kind === 'channel') await agents?.accessChanged(id)
-      },
-      stillHolds: stillHolds(ports.auth, now),
-      now,
-    }),
+    ...sharingServices,
+    ...linkServices({ ...sharingOptions, links: ports.links, newId }),
+    ...people.services,
     ...permissionServices({
       rights,
       store: ports.permissions,
@@ -581,13 +668,11 @@ export function wicaServices(options: WicaOptions): Services {
     all.push(
       ...accountServices({
         signIn,
-        authenticator: createAuthenticator(ports.auth, now, auth.mode.kind === 'single-person'),
         authorization,
         people: ports.auth.people,
         orgs,
         agents: agents.agents,
-        guests: ports.auth.guests,
-        ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),
+        names,
         // The export leaves Wica too, so it reads what every other reader reads (ADR 0060).
         log: shownOf(options, agents),
         files: agents.files,
@@ -607,6 +692,26 @@ export function wicaServices(options: WicaOptions): Services {
         ...(erasure ? { erasure } : {}),
         ...(secrets ? { secrets } : {}),
         ...(options.consents ? { consents: options.consents } : {}),
+      }),
+      ...aroundServices({
+        access: ports.access,
+        links: ports.links,
+        contacts: ports.contacts,
+        orgs,
+        people: ports.auth.people,
+        knows: people.knows,
+        async roomsOf(personId) {
+          const found = await agents.agents.list(personId)
+          return found.ok
+            ? ok(
+                found.value
+                  .filter((it) => it.deletedAt === null && conversationResource(it).sharedAs)
+                  .map(conversationView),
+              )
+            : found
+        },
+        thingOf: sharingOptions.thingOf,
+        now,
       }),
       ...pagesOf(options, agents),
       ...shelfServices({
@@ -719,16 +824,12 @@ export function wicaServices(options: WicaOptions): Services {
             { caller: callerText({ kind: 'agent', agentId: conversationId }), callId },
             changes,
           ),
-        async countMessage(personId, limit, request) {
+        async countMessage(personId, limit) {
           const day = now().toISOString().slice(0, 10)
           // The counts of earlier days are of no use any more. Forgetting them can fail and be done
           // at the next message: the count of today does not depend on it.
           await ports.auth.guests.forgetCountsBefore(day)
-          const counted = await ports.auth.guests.count(
-            await messageKeys(personId, request, options.clientAddress),
-            day,
-            limit,
-          )
+          const counted = await ports.auth.guests.count([`person:${personId}`], day, limit)
           if (!counted.ok || !counted.value) return counted
           const guest = await authorization.isGuest(personId)
           if (!guest.ok) return guest

@@ -7,7 +7,6 @@ import {
   apiPaths,
   type ConsentAnswerView,
   type ConversationEntry,
-  GUEST_HEADER,
   type RoleName,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
@@ -70,7 +69,7 @@ const exportedTarget = (target: ChannelTarget) => {
 }
 
 export function accountServices(options: AccountOptions): readonly Service[] {
-  const { authenticator, authorization, people, orgs, agents, now } = options
+  const { authorization, people, orgs, agents, now } = options
   const { may, denyOwn } = rightsOf(authorization, orgs)
   /** Why someone without an account yet may not do this; `null` for anyone else. */
   const refusedToGuests = async (person: string) => {
@@ -83,13 +82,14 @@ export function accountServices(options: AccountOptions): readonly Service[] {
 
   /** The account as the person sees it. */
   const account = async ({ principal, person }: ServiceCall): Promise<AccountView | null> => {
-    const [found, viewer, administrator, admins] = await Promise.all([
+    const [found, viewer, administrator, admins, named] = await Promise.all([
       people.get(person),
       orgs.viewer(person),
       may(principal, 'instance.administer', { kind: 'instance' }),
       orgs.instanceAdmins(),
+      options.names.of([person]),
     ])
-    if (!found.ok || !viewer.ok || administrator === null || !admins.ok) return null
+    if (!found.ok || !viewer.ok || administrator === null || !admins.ok || !named.ok) return null
     const awaited = options.signIn?.awaited ? await options.signIn.awaited() : null
     if (awaited?.ok === false) return null
     const turned =
@@ -106,6 +106,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
     return {
       id: person,
       name: found.value?.name ?? '',
+      username: named.value.get(person) ?? null,
       administrator,
       awaitsAdministrator: !administrator && admins.value.length === 0,
       email: found.value?.email ?? null,
@@ -178,7 +179,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       kind: 'read',
       right: 'settings.manage',
       description:
-        'Read who the person is in Wica: their name, their theme, their organizations with their role in each, and whether they administer this Wica.',
+        'Read who the person is in Wica: their name, the username others find them by, their theme, their organizations with their role in each, and whether they administer this Wica.',
       input: NOTHING,
       async run(call) {
         return (await account(call)) ?? unavailable()
@@ -211,41 +212,6 @@ export function accountServices(options: AccountOptions): readonly Service[] {
         if (!ended.ok) return unavailable()
         if (!ended.value) return new Refusal('UnknownPerson')
         return (await account(call)) ?? unavailable()
-      },
-    },
-    {
-      // A step of signing in: the page sends the guest key it held with the person's own
-      // credential, and the key is gone after.
-      name: 'take_guest_conversations',
-      kind: 'answer',
-      right: 'conversation.start',
-      description: 'Keep the conversations the person had as a guest before they signed in.',
-      input: object({}, []),
-      secrets: [{ name: 'key', label: 'Guest key' }],
-      async run({ person, secrets }) {
-        const refused = await refusedToGuests(person)
-        if (refused !== null) return refused
-        const key = secrets?.key
-        if (!key) return new Refusal('InvalidRequest', 'Send the guest key.')
-        // The key alone, as the authentication reads it, names the guest.
-        const guest = await authenticator.authenticate(
-          new Request('http://wica.invalid/', { headers: { [GUEST_HEADER]: key } }),
-        )
-        if (!guest.ok) return unavailable()
-        if (guest.value?.kind !== 'person' || guest.value.credential !== 'guest')
-          return new Refusal('Forbidden', 'This guest key is not valid.')
-        // The guest is a person without an account (ADR 0040): what they made becomes the person's.
-        const guestPerson = guest.value.personId
-        const taken = options.guestsApart
-          ? await options.guestsApart.take(person, guestPerson)
-          : await agents.takeGuestConversations(person, guestPerson)
-        if (!taken.ok) return unavailable()
-        // A key whose conversations did not move stays, so nothing of the guest is lost with it.
-        if (taken.value === 0) return { conversations: 0 }
-        const removed = await options.guests.delete(guestPerson)
-        if (!removed.ok) return unavailable()
-        const forgotten = await people.erase(guestPerson)
-        return forgotten.ok ? { conversations: taken.value } : unavailable()
       },
     },
     {
