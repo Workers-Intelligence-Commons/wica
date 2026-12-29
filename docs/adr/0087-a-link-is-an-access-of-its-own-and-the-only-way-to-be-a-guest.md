@@ -1,6 +1,6 @@
 # 0087. A link gives the same access as a name, ends for everyone at once, and is the only way to be a guest
 
-Status: enforced, 2026-12-28, by the conformance suites of the links and of the accesses on each storage, by the tests in which a stranger opens a link, talks, makes an account and keeps everything, and in which a link is closed while guests read. It replaces, in [ADR 0083](0083-a-guest-is-a-person-whose-proof-is-a-key.md), what lets someone become a guest and what is shared with a guest.
+Status: enforced, 2026-12-28, by the conformance suites of the links and of the accesses on each storage, by the tests in which a stranger opens a link, talks, makes an account and keeps everything, in which a link is closed while guests read, and in which one of them is taken out, and by the test that goes through every action a guest may take and fails when a new one is not classed as making a model answer or not. It replaces, in [ADR 0083](0083-a-guest-is-a-person-whose-proof-is-a-key.md), what lets someone become a guest and what is shared with a guest.
 
 ## Context
 

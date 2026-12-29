@@ -1,6 +1,6 @@
 # 0085. People find each other by an exact username, and share at once only when both agreed to know each other
 
-Status: enforced, 2026-12-28, by the conformance suite of the contacts on each storage, by the tests in which two people ask, accept, refuse, block and share through the API, together and apart, and by the test that gives a username to everyone who came before.
+Status: enforced, 2026-12-28, by the conformance suite of the contacts on each storage, by the tests in which two people ask, accept, refuse, block and share through the API, together and apart, by the tests that follow each door a blocked person could come back by, on every storage and across apart places, and by the test that gives a username to everyone who came before.
 
 ## Context
 
