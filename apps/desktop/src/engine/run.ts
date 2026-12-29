@@ -47,6 +47,7 @@ export function runEngine(port: Port, exit: () => void): void {
     ready: (at) => send({ t: 'ready', ...at }),
     link: (link, machineId) => send({ t: 'link', link, machineId }),
     offer: (offer) => send({ t: 'offer', offer }),
+    notify: (message) => send({ t: 'notify', message }),
     questions: {
       confirm: async ({ summary }) => {
         const answer = await question(summary, [], [])

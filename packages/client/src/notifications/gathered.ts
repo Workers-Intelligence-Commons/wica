@@ -1,6 +1,6 @@
-// What the browser shows of the notifications Wica sends (ADR 0077): one for each Wicamarade, which
+// What a device shows of the notifications Wica sends (ADR 0077): one for each Wicamarade, which
 // gathers everything it has for the person, and nothing of what they saw or answered since. Pure,
-// shared by the service worker and the page.
+// shared by Wica, the browser's service worker, the page and the application.
 
 /** One thing a Wicamarade has for the person, as Wica's server words it. */
 export type Sent = {
@@ -61,19 +61,3 @@ export function wordsOf({ items }: Gathered): { readonly title: string; readonly
         body: 'Press to open the newest.',
       }
 }
-
-/** What a page and the service worker say to each other. */
-export type ToPage =
-  /** Whether the person is in front of this page; answered with a boolean. */
-  | { readonly wica: 'here' }
-  /** Opens what the notification is about; answered with `true`. */
-  | { readonly wica: 'open'; readonly path: string }
-export type ToWorker = {
-  readonly wica: 'waiting'
-  readonly waiting: readonly string[]
-  readonly of: readonly string[]
-}
-
-/** What the notification `it` holds, when Wica's worker showed it. */
-export const heldBy = ({ data }: { readonly data: unknown }): Gathered | undefined =>
-  (data as { gathered?: Gathered } | null)?.gathered

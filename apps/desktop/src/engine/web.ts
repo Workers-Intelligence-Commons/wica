@@ -14,7 +14,8 @@ const MISSING = 'The web interface is not built. Build it with: bun run --cwd ap
 async function file(path: string): Promise<Response | null> {
   const found = await stat(path).catch(() => null)
   if (!found?.isFile()) return null
-  return new Response(Readable.toWeb(createReadStream(path)) as ReadableStream, {
+  const body: unknown = Readable.toWeb(createReadStream(path))
+  return new Response(body as ConstructorParameters<typeof Response>[0], {
     headers: {
       'content-type': getMimeType(path) ?? 'application/octet-stream',
       'content-length': String(found.size),

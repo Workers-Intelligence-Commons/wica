@@ -18,6 +18,12 @@ const CWD = text(
   'The working folder, inside a folder the machine exposes; its first folder by default',
 )
 
+/**
+ * What Wica itself calls to show the person their notifications on a computer (ADR 0094). It stands
+ * in no list, and no agent can name it: they reach only the tools of `MACHINE_TOOLS`.
+ */
+export const SHOW_NOTIFICATIONS = 'show_notifications'
+
 /** The machine's own tools. */
 export const MACHINE_TOOLS = [
   {

@@ -1,6 +1,6 @@
 # 0077. What makes a story notifies the person, until they see it
 
-Status: enforced, 2026-12-26. The tests of the agents hold what notifies and what does not, the conformance suites hold that one process alone sends a notification and that a secret made twice at once is one, and a browser test holds that what was seen on another device leaves this one. What the push service of a browser's maker does with a message is not checked.
+Status: enforced, 2026-12-26. The tests of the agents hold what notifies and what does not, the conformance suites hold that one process alone sends a notification and that a secret made twice at once is one, and a browser test holds that what was seen on another device leaves this one. What the push service of a browser's maker does with a message is not checked. [ADR 0094](0094-the-application-shows-notifications-over-its-connection.md) adds the computers where the application runs.
 
 ## Context
 

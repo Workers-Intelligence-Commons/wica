@@ -60,6 +60,7 @@ export async function runElsewhere(
       keychain,
       ...(config.computerDriver ? { computerDriver: config.computerDriver } : {}),
       ...out.questions,
+      notify: out.notify,
       onSettingsFailure: (failure) => out.log(settingsWriteFailure(failure)),
       attachPath: attachSocketPath(paths.machine.state),
       onListenFailure: (failure) => out.log(listenFailure(failure)),

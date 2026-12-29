@@ -17,7 +17,11 @@ import {
   type ToolOutcome,
 } from './outcome.ts'
 import type { Processes } from './processes.ts'
-import { FAILURE_META, MACHINE_TOOLS } from '@workers-intelligence-commons/wica-core/protocol'
+import {
+  FAILURE_META,
+  MACHINE_TOOLS,
+  SHOW_NOTIFICATIONS,
+} from '@workers-intelligence-commons/wica-core/protocol'
 
 export type MachineServices = {
   readonly guard: Guard
@@ -27,6 +31,11 @@ export type MachineServices = {
   readonly attached?: AttachedTools
   /** What uses the applications of this computer, on a machine whose program carries it. */
   readonly computer?: Computer | undefined
+  /**
+   * Shows the person the notifications of Wica, or takes them back, in a program that can (ADR
+   * 0094). It receives the message as it came, to check.
+   */
+  readonly notify?: ((message: unknown) => void) | undefined
 }
 
 type Content = { type: 'text'; text: string }
@@ -130,6 +139,12 @@ export async function callMachineTool(
         if (!called.ok) return asResult(called)
         return { content: called.value.content, ...(called.value.isError ? { isError: true } : {}) }
       }
+      case SHOW_NOTIFICATIONS:
+        if (services.notify) {
+          services.notify(input)
+          return { content: [] }
+        }
+      // falls through
       default:
         return asResult(fail({ _tag: 'NotFound', what: `the tool ${name}` } satisfies ToolFailure))
     }

@@ -88,6 +88,8 @@ export type StartOptions = {
    * machine offers none of it, whatever its settings say.
    */
   readonly computerDriver?: Omit<ComputerDriver, 'folder'>
+  /** Shows the notifications of Wica on this computer, or takes them back (ADR 0094). */
+  readonly notify?: (message: unknown) => void
   readonly keychain?: KeyStore | null
   readonly openSocket?: OpenSocket
   readonly onEvent?: (event: ConnectionEvent) => void
@@ -185,7 +187,7 @@ export async function startMachine(
     ).byKind,
     suites: options.suites,
     description: await describeMachine(),
-    services: { guard, processes, localServers, attached, computer },
+    services: { guard, processes, localServers, attached, computer, notify: options.notify },
     forward: httpForwarder(guard, options.forwarding),
     ...(options.openSocket ? { openSocket: options.openSocket } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),

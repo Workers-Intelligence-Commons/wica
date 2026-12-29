@@ -8,4 +8,6 @@ const ask = (request: WicaRequest): Promise<unknown> => ipcRenderer.invoke(CHANN
 contextBridge.exposeInMainWorld('wicaApplication', {
   showSettings: () => void ask({ do: 'show-settings' }),
   computer: () => ask({ do: 'computer' }),
+  /** Hears that this computer has just been connected to this Wica. */
+  connected: (hear: () => void) => void ipcRenderer.on(CHANNELS.connected, () => hear()),
 })

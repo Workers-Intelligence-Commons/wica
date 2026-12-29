@@ -88,5 +88,7 @@ export type FromEngine =
   | { readonly t: 'offer'; readonly offer: Offer | null }
   | { readonly t: 'changed'; readonly id: string; readonly problem: string | null }
   | { readonly t: 'question'; readonly question: Question }
+  /** The notifications Wica shows here or takes back, as it sent them. */
+  | { readonly t: 'notify'; readonly message: unknown }
   | { readonly t: 'log'; readonly line: string }
   | { readonly t: 'stopped' }

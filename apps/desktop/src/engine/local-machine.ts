@@ -38,6 +38,7 @@ export type LocalMachineOptions = {
   readonly env: Readonly<Record<string, string | undefined>>
   readonly home: string
   readonly computerDriver?: StartOptions['computerDriver']
+  readonly notify?: StartOptions['notify']
   readonly onEvent?: StartOptions['onEvent']
   /** Asks the person to confirm the actions their settings name. */
   readonly confirm?: StartOptions['confirm']
@@ -127,6 +128,7 @@ export async function startLocalMachine(
     suites: options.suites,
     keychain: options.keychain,
     ...(options.computerDriver ? { computerDriver: options.computerDriver } : {}),
+    ...(options.notify ? { notify: options.notify } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
     ...(options.confirm ? { confirm: options.confirm } : {}),
     ...(options.ask ? { ask: options.ask } : {}),

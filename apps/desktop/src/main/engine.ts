@@ -97,6 +97,8 @@ export function engineKeeper(options: {
         changes.get(message.id)?.(message.problem)
         changes.delete(message.id)
         return
+      case 'notify':
+        return options.changed(state, message)
       case 'log':
         return options.log(message.line)
       case 'stopped':

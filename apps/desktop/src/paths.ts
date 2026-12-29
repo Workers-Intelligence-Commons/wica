@@ -23,6 +23,8 @@ export type DesktopPaths = ProgramPaths & {
   readonly choices: string
   /** What the windows keep, such as cookies. */
   readonly windows: string
+  /** Which notifications this computer showed, so that none comes twice. */
+  readonly told: string
   readonly log: string
 }
 
@@ -42,6 +44,7 @@ export function desktopPaths(
     localServer: join(state, 'local-server.json'),
     choices: join(state, 'desktop', 'choices.json'),
     windows: join(state, 'desktop', 'windows'),
+    told: join(state, 'desktop', 'told.json'),
     log: join(state, 'desktop', 'log.txt'),
   }
 }

@@ -1,13 +1,8 @@
 import { importJWK, SignJWT } from 'jose'
 import { fail, ok } from '../../../result.ts'
 import type { Result } from '../../../result.ts'
-import type {
-  ChannelFailure,
-  NamedNotification,
-  NotificationChannel,
-  PushTarget,
-  Urgency,
-} from '../../port.ts'
+import type { ChannelFailure, NotificationChannel, PushTarget, Urgency } from '../../port.ts'
+import { newMessage, waitingMessage } from '../shown.ts'
 
 /** Wica's key pair (RFC 8292), as base64url: the raw public point and the private scalar. */
 export type KeyPair = { readonly publicKey: string; readonly privateKey: string }
@@ -128,31 +123,6 @@ export async function vapidAuthorization(
   return `vapid t=${jwt}, k=${vapid.publicKey}`
 }
 
-/** The identifiers one message carries at most: a push service takes about 4000 bytes. */
-const MAX_WAITING = 100
-
-/**
- * What the browser shows (ADR 0077): who needs the person and why, never what was said, since the
- * screen may be locked, or shared.
- */
-function shownWords({ who, about }: NamedNotification): { title: string; text: string } {
-  switch (about.kind) {
-    case 'news':
-      return { title: `${who.name} tells you something`, text: 'Press to read it.' }
-    case 'question':
-      return { title: `${who.name} asks you something`, text: 'Press to answer.' }
-    case 'permission':
-    case 'check':
-      return { title: `${who.name} asks for your permission`, text: 'Press to answer.' }
-    case 'held':
-      return { title: `Your Wicamarades wait in ${who.name}`, text: 'Press to let them go on.' }
-    case 'stopped':
-      return { title: `${who.name} stopped`, text: 'Press to see why.' }
-    case 'test':
-      return { title: 'Notifications work here', text: 'You asked Wica for this test.' }
-  }
-}
-
 /** Whether the browser takes a message that shows nothing: Safari ends a subscription over it. */
 const takesSilence = (endpoint: string) =>
   !/(^|\.)push\.apple\.com$/u.test(new URL(endpoint).hostname)
@@ -208,25 +178,12 @@ export function webPushChannel(options: {
   return {
     channel: 'web-push',
     send: (target, notification, waiting) =>
-      push(
-        target,
-        {
-          notification: {
-            id: notification.id,
-            from: { id: notification.who.id, name: notification.who.name },
-            kind: notification.about.kind,
-            path: notification.path,
-            ...shownWords(notification),
-          },
-          waiting: waiting.slice(-MAX_WAITING),
-        },
-        { Urgency: URGENCY[notification.urgency] },
-      ),
+      push(target, newMessage(notification, waiting), { Urgency: URGENCY[notification.urgency] }),
     async takeBack(target, waiting) {
       if (!takesSilence(target.endpoint)) return ok(false)
       // A browser that was offline needs only the last word on what still waits.
       const headers = { Urgency: 'low', Topic: 'waiting' }
-      const pushed = await push(target, { waiting: waiting.slice(-MAX_WAITING) }, headers)
+      const pushed = await push(target, waitingMessage(waiting), headers)
       return pushed.ok ? ok(true) : pushed
     },
     async publicKey() {

@@ -3,8 +3,9 @@
 // none reads what another left.
 
 import { networkInterfaces } from 'node:os'
-import { BrowserWindow, session, type Session, shell } from 'electron'
-import type { Chosen } from '../bridge.ts'
+import { BrowserWindow, powerMonitor, session, type Session, shell } from 'electron'
+import { apiPaths, type NotificationSettings } from '@workers-intelligence-commons/wica-client/api'
+import { CHANNELS, type Chosen } from '../bridge.ts'
 import { goesTo, mayReach, type Network, originsOf } from './addresses.ts'
 
 /** Where the interface is, and the session that keeps its cookies. */
@@ -23,6 +24,9 @@ const partitionOf = ({ chosen, server }: Interface) =>
 /** What a page of a Wica may use of the browser: to copy, to fill the screen, and to dictate. */
 const PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen', 'media'])
 
+/** A person who touched nothing for this long is not in front of the window. */
+const AWAY_SECONDS = 60
+
 export type WicaWindow = {
   /** Shows the window, at `path` of the interface when one is given. */
   readonly show: (path?: string) => void
@@ -31,10 +35,16 @@ export type WicaWindow = {
   /** Closes the window, whatever its place. */
   readonly close: () => void
   readonly isOpen: () => boolean
+  /** Whether the person works in this window now. */
+  readonly isInFront: () => boolean
+  /** What still waits for the person here, as this Wica says it; `null` when it does not say. */
+  readonly waiting: (computer: string) => Promise<readonly string[] | null>
   /** Reads the page again after the Wica on this computer started at another address. */
   readonly moved: (next: Interface) => void
   /** Whether `event` comes from a page of this Wica, not from one it led to. */
   readonly asks: (event: Electron.IpcMainInvokeEvent) => boolean
+  /** Tells the page that this computer is connected to its Wica. */
+  readonly connected: () => void
   readonly session: Session
 }
 
@@ -169,6 +179,28 @@ export function wicaWindow(options: {
     },
     close: () => window?.destroy(),
     isOpen: () => window !== null,
+    isInFront: () =>
+      window?.isFocused() === true && powerMonitor.getSystemIdleTime() < AWAY_SECONDS,
+    async waiting(computer) {
+      const read = async (path: string): Promise<unknown> => {
+        const answer = await kept.fetch(new URL(path, at.server).href)
+        return answer.ok ? answer.json() : null
+      }
+      try {
+        const settings = (await read(apiPaths.notifications())) as NotificationSettings | null
+        const here = settings?.targets.find(
+          (it) => it.channel === 'computer' && it.endpoint === computer,
+        )
+        if (here?.channel !== 'computer' || here.off) return null
+        const said = (await read(apiPaths.notificationsWaiting())) as { waiting?: unknown } | null
+        return Array.isArray(said?.waiting)
+          ? said.waiting.filter((it): it is string => typeof it === 'string')
+          : null
+      } catch {
+        // Signed out, or a Wica that answers something else.
+        return null
+      }
+    },
     moved(next) {
       const before = at
       at = next
@@ -182,6 +214,9 @@ export function wicaWindow(options: {
       event.senderFrame === event.sender.mainFrame &&
       onWica() &&
       isWicas(event.senderFrame.url),
+    connected() {
+      if (onWica()) window?.webContents.send(CHANNELS.connected)
+    },
     session: kept,
   }
 }

@@ -75,6 +75,7 @@ export const CHANNELS = {
   changed: 'app:changed',
   shown: 'app:shown',
   wica: 'wica:request',
+  connected: 'wica:connected',
 } as const
 
 const ANSWERS: readonly string[] = ['once', 'always', 'not-now', 'never'] satisfies Answer[]

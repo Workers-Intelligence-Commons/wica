@@ -116,6 +116,7 @@ export async function runHere(
     home: config.home,
     ...(config.computerDriver ? { computerDriver: config.computerDriver } : {}),
     ...out.questions,
+    notify: out.notify,
     onSettingsFailure: (failure: Parameters<typeof settingsWriteFailure>[0]) =>
       out.log(settingsWriteFailure(failure)),
     // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).

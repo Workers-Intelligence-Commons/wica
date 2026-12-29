@@ -10,6 +10,20 @@ export const thisApplication = (): string[] => [
   ...(app.isPackaged ? [] : [app.getAppPath()]),
 ]
 
+/**
+ * Takes out of `env` what an AppImage added for itself, which the programs that agents start would
+ * otherwise find in place of the system's.
+ */
+export function withoutAppImage(env: NodeJS.ProcessEnv): void {
+  const { APPDIR: own } = env
+  if (!own) return
+  for (const name of ['PATH', 'XDG_DATA_DIRS', 'LD_LIBRARY_PATH', 'GSETTINGS_SCHEMA_DIR']) {
+    const kept = env[name]?.split(':').filter((it) => it !== '' && !it.startsWith(own))
+    if (kept?.length) env[name] = kept.join(':')
+    else delete env[name]
+  }
+}
+
 /** The exit code of `program` run with `args`. */
 export function relayed(program: string, args: readonly string[]): Promise<number> {
   const child = spawn(process.execPath, [program, ...args], {

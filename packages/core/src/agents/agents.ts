@@ -91,7 +91,8 @@ import {
   type NotificationChannel,
   type NotificationSettings,
   MAX_TARGETS,
-  type PushTarget,
+  type DeviceTarget,
+  isDevice,
   type StillHolds,
   type Rewrite,
   type Stopper,
@@ -142,12 +143,12 @@ const callsIn = (items: readonly Item[]): string[] =>
 /** A list of resources without repeats; `null` stays every resource of the kind. */
 const unique = (list: readonly string[] | null) => (list === null ? null : [...new Set(list)])
 
-/** The browsers of the person that receive notifications, or that they turned off. */
-const devicesIn = ({ targets }: NotificationSettings): readonly PushTarget[] =>
-  targets.filter((target) => target.channel === 'web-push')
+/** The devices of the person that receive notifications, or that they turned off. */
+const devicesIn = ({ targets }: NotificationSettings): readonly DeviceTarget[] =>
+  targets.filter(isDevice)
 const samePlace = (a: ChannelTarget, b: ChannelTarget): boolean =>
-  a.channel === 'web-push'
-    ? b.channel === 'web-push' && a.endpoint === b.endpoint
+  isDevice(a)
+    ? isDevice(b) && a.endpoint === b.endpoint
     : a.channel === 'email'
       ? b.channel === 'email' && a.address === b.address
       : b.channel === 'ntfy' && a.server === b.server && a.topic === b.topic
@@ -155,7 +156,7 @@ const isAmong = (place: ChannelTarget, places: readonly ChannelTarget[]) =>
   places.some((it) => samePlace(it, place))
 const NO_DEVICES = fail({
   _tag: 'NotOffered',
-  reason: 'This server sends no notification to browsers.',
+  reason: 'This server sends no notification to this device.',
 } as const)
 
 export type AgentsDeps = {
@@ -2610,8 +2611,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const targets: ChannelTarget[] = []
       const devices = new Map(devicesIn(before.value).map((device) => [device.endpoint, device]))
       for (const target of settings.targets) {
-        if (target.channel === 'web-push') {
-          // A browser subscribes by itself (`addNotificationDevice`): the settings only choose
+        if (isDevice(target)) {
+          // A device adds itself (`addNotificationDevice`): the settings only choose
           // among those known, and what is important enough for each.
           const device = devices.get(target.endpoint)
           if (device !== undefined) targets.push({ ...device, minimum: target.minimum })
@@ -2658,8 +2659,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       targets.push(...[...devices.values()].filter(({ endpoint }) => !named.has(endpoint)))
       return addingPlaces(personId, still, (current) => ({
         ...current,
-        // A browser that left meanwhile stays gone.
-        targets: targets.filter((it) => it.channel !== 'web-push' || isAmong(it, current.targets)),
+        // A device that left meanwhile stays gone.
+        targets: targets.filter((it) => !isDevice(it) || isAmong(it, current.targets)),
         quietHours: settings.quietHours,
         confirmationsSent: sent,
       }))
@@ -2672,16 +2673,19 @@ export function createAgents(deps: AgentsDeps): Agents & {
       console.error('no key for the notifications of browsers', key.failure)
       return fail({ _tag: 'NotOffered', reason: 'Wica could not make its key for notifications.' })
     },
-    async addNotificationDevice(personId, { replaces, ...device }, still) {
-      if (!deps.channels().some((c) => c.channel === 'web-push')) return NO_DEVICES
+    async addNotificationDevice(personId, given, still) {
+      const channel = deps.channels().find((c) => c.channel === given.channel)
+      if (channel === undefined) return NO_DEVICES
+      const theirs = await channel.belongsTo?.(given.endpoint, personId)
+      if (theirs !== undefined && !(theirs.ok && theirs.value)) return NO_DEVICES
+      const { replaces, ...device } = { replaces: undefined, ...given }
       let full = false
       const added = await addingPlaces(personId, still, (settings) => {
         const { targets } = settings
         const before = devicesIn(settings).find(
           ({ endpoint }) => endpoint === device.endpoint || endpoint === replaces,
         )
-        const target: PushTarget = {
-          channel: 'web-push',
+        const target: DeviceTarget = {
           minimum: before?.minimum ?? 'low',
           addedAt: before?.addedAt ?? deps.now().toISOString(),
           ...device,
@@ -2689,12 +2693,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
         }
         const others = targets.filter(
           (it) =>
-            it.channel !== 'web-push' ||
-            (it.endpoint !== device.endpoint && it.endpoint !== before?.endpoint),
+            !isDevice(it) || (it.endpoint !== device.endpoint && it.endpoint !== before?.endpoint),
         )
         full = others.length >= MAX_TARGETS
         if (full) return settings
-        // The browser keeps its place in the list when its address changes.
+        // The device keeps its place in the list when its address changes.
         const at = before === undefined ? others.length : targets.indexOf(before)
         return { ...settings, targets: others.toSpliced(at, 0, target) }
       })
@@ -2710,7 +2713,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const turned = await store.setNotificationSettings(personId, (settings) => ({
         ...settings,
         targets: settings.targets.map((it) => {
-          if (it.channel !== 'web-push' || it.endpoint !== endpoint) return it
+          if (!isDevice(it) || it.endpoint !== endpoint) return it
           known = true
           return { ...it, off: !on }
         }),
@@ -2719,7 +2722,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
     removeNotificationPlaces: withoutPlaces,
     removeNotificationDevice: (personId, endpoint) =>
-      withoutPlaces(personId, (it) => it.channel === 'web-push' && it.endpoint === endpoint),
+      withoutPlaces(personId, (it) => isDevice(it) && it.endpoint === endpoint),
     testNotifications: (personId) => notifier.test(personId),
     waitingNotifications: (personId) => notifier.waiting(personId),
     async confirmTarget(personId, token) {

@@ -29,8 +29,9 @@ import { desktopPaths } from '../paths.ts'
 import { linkedAddress } from './addresses.ts'
 import { applicationAt, installedApplications } from './applications.ts'
 import { engineKeeper } from './engine.ts'
+import { notifications } from './notifications.ts'
 import { applicationPages, registerPages } from './pages.ts'
-import { relayed } from './relay.ts'
+import { relayed, withoutAppImage } from './relay.ts'
 import { HIDDEN, setStartsWithComputer } from './startup.ts'
 import { trayIcon } from './tray.ts'
 import { type Interface, type WicaWindow, wicaWindow } from './wica-window.ts'
@@ -39,6 +40,7 @@ import { type Interface, type WicaWindow, wicaWindow } from './wica-window.ts'
 declare const WICA_VERSION: string
 
 const { env } = process
+withoutAppImage(env)
 const home = env.HOME ?? homedir()
 const paths = desktopPaths(env, home)
 const built = app.getAppPath()
@@ -168,23 +170,42 @@ async function run() {
   /** Whether the person asked to see Wica before it was ready. */
   let awaited: string | true | null = null
 
-  function openWica(path?: string) {
-    const { chosen } = choices.now()
-    if (chosen === null) return pages.open('choose')
-    if (keeper.now().status.state === 'failed') return pages.open('settings')
+  /** The window of the chosen Wica, which may not show; `null` while its address is not known. */
+  function wicaNow(): WicaWindow | null {
     const at = interfaceNow()
-    if (at === null) {
-      awaited = path ?? true
-      return
-    }
-    awaited = null
+    if (at === null) return null
     shown ??= wicaWindow({
       at,
       preload: from('preload', 'wica.cjs'),
       icon,
       closed: () => void tellItStays(),
     })
-    shown.show(path)
+    return shown
+  }
+
+  const told = await notifications({
+    icon,
+    told: paths.told,
+    inFront: () => shown?.isInFront() === true,
+    open: (path) => openWica(path),
+  })
+  /** What came while this computer was away or off is told, or taken back, once it is connected. */
+  async function catchUp(machineId: string) {
+    const waiting = await wicaNow()?.waiting(machineId)
+    if (waiting != null && keeper.now().machineId === machineId) told.caughtUp(waiting)
+  }
+
+  function openWica(path?: string) {
+    const { chosen } = choices.now()
+    if (chosen === null) return pages.open('choose')
+    if (keeper.now().status.state === 'failed') return pages.open('settings')
+    const wica = wicaNow()
+    if (wica === null) {
+      awaited = path ?? true
+      return
+    }
+    awaited = null
+    wica.show(path)
   }
 
   async function tellItStays() {
@@ -213,6 +234,11 @@ async function run() {
           shown?.moved(at)
         }
         if (awaited !== null) openWica(awaited === true ? undefined : awaited)
+      }
+      if (message?.t === 'notify') told.take(message.message)
+      if (message?.t === 'link' && message.link.state === 'connected' && message.machineId) {
+        shown?.connected()
+        void catchUp(message.machineId)
       }
       if (message?.t === 'failed' && !startedHidden) pages.open('settings')
       // The person approves this computer in Wica itself, where they are signed in.
@@ -266,6 +292,7 @@ async function run() {
     if (JSON.stringify(before) !== JSON.stringify(chosen)) {
       shown?.close()
       shown = null
+      told.clear()
     }
     await choices.set({ chosen })
     await setStartsWithComputer(choices.now().startsWithComputer, home)
@@ -396,6 +423,7 @@ async function run() {
   async function quit() {
     if (quitting) return
     quitting = true
+    told.clear()
     await keeper.stop()
     app.exit(0)
   }

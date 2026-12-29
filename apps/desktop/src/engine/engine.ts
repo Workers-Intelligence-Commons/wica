@@ -17,5 +17,6 @@ export type EngineOutput = {
   readonly ready: (at: { readonly launch: string | null; readonly copy: string | null }) => void
   readonly link: (link: Link, machineId: string | null) => void
   readonly offer: (offer: Offer | null) => void
+  readonly notify: (message: unknown) => void
   readonly questions: { readonly confirm: Confirm; readonly ask: Ask }
 }

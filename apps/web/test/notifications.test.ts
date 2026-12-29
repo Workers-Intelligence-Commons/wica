@@ -10,7 +10,7 @@ import {
   type Message,
   type Sent,
   wordsOf,
-} from '../src/notifications/gathered.ts'
+} from '@workers-intelligence-commons/wica-client/notifications'
 
 const sent = (id: string, name: string): Sent => ({
   id,
