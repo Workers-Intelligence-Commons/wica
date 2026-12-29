@@ -2,6 +2,7 @@
 // a line under it says so and one press brings the person to it (the wica-interface skill, "The
 // whole conversation, in the order it happened").
 
+import { useWords } from '../language/i18n.ts'
 import { Button } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -63,13 +64,17 @@ export function RequestPointer(props: {
   readonly waiting: boolean
   readonly replier: string
 }) {
+  const t = useWords()
+
   const away = useOutOfSight(props.box, props.waiting)
   if (!away) return null
   return (
     <WebView role="status" style={classes('wica-pointer')}>
-      <WebText style={classes('wica-pointer-words')}>{`${props.replier} waits for you.`}</WebText>
+      <WebText style={classes('wica-pointer-words')}>
+        {t('conversation:waitsForYou', { replier: props.replier })}
+      </WebText>
       <Button
-        label="Go to the request"
+        label={t('conversation:goToTheRequest')}
         onClick={() => {
           const list = listIn(props.box.current)
           const request = list === null ? undefined : lastRequest(list)

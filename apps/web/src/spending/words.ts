@@ -10,31 +10,45 @@ import type {
   SpentUse,
   SpentView,
 } from '@workers-intelligence-commons/wica-client/api'
+import { count, dates, dollars, numbers } from '../language/format.ts'
+import { say, shownLanguage } from '../language/i18n.ts'
 
-const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+const cents = dollars()
+const whole = dollars({ maximumFractionDigits: 0 })
+/** A small amount to two digits that say something, such as "$0.0004". */
+const small = dollars({ minimumFractionDigits: 0, maximumSignificantDigits: 2 })
 
 /** An amount, such as "$18.40". What is less than a cent is never written as nothing. */
 export const amount = (value: number) =>
-  value > 0 && value < 0.005 ? 'under $0.01' : dollars.format(value)
+  value > 0 && value < 0.005 ? say('spending:underCent') : cents(value)
 
 /** The same where few letters fit, such as on the rail: "$0.40", then "$18". */
 export const shortAmount = (value: number) =>
   value > 0 && value < 0.005
-    ? '<$0.01'
+    ? say('spending:underCentShort')
     : value < 10
-      ? dollars.format(value)
+      ? cents(value)
       : value < 10_000
-        ? `$${Math.round(value).toLocaleString('en-US')}`
-        : `$${Math.round(value / 1000).toLocaleString('en-US')}k`
+        ? whole(Math.round(value))
+        : say('spending:thousands', { amount: count(Math.round(value / 1000)) })
 
-const some = (count: number, one: string, many = `${one}s`) =>
-  `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`
+/**
+ * What a text with a plural takes: the number that chooses its form, and the same as it is written.
+ * French has a form of its own for whole millions, which no text here needs.
+ */
+export const counted = (value: number, number = count(value)) => ({
+  count: Math.min(value, 2),
+  number,
+})
 
-const replies = (count: number) => some(count, 'reply', 'replies')
+export const replies = (value: number) => say('spending:replies', counted(value))
 
-const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
-export const tokens = (count: number) =>
-  `${count < 10_000 ? count.toLocaleString('en-US') : compact.format(count)} ${count === 1 ? 'token' : 'tokens'}`
+const compacted = numbers({ notation: 'compact', maximumFractionDigits: 1 })
+/** A long number in a few letters, such as "12.3K", whose letters are capitals in English. */
+const compact = (value: number) =>
+  shownLanguage() === 'en' ? compacted(value).toUpperCase() : compacted(value)
+export const tokens = (value: number) =>
+  say('spending:tokens', counted(value, value < 10_000 ? count(value) : compact(value)))
 
 /** What some calls used, in the word of what they were for, those of the voice in its own units. */
 export const units = (
@@ -44,37 +58,41 @@ export const units = (
   [
     ...(seconds + characters > 0 && used === 0
       ? []
-      : [searches ? some(calls, 'search', 'searches') : replies(calls), tokens(used)]),
-    ...(seconds === 0 ? [] : [`${some(Math.ceil(seconds / 60), 'minute')} dictated`]),
-    ...(characters === 0 ? [] : [`${some(characters, 'letter')} read aloud`]),
+      : [searches ? say('spending:searches', counted(calls)) : replies(calls), tokens(used)]),
+    ...(seconds === 0 ? [] : [say('spending:dictated', counted(Math.ceil(seconds / 60)))]),
+    ...(characters === 0 ? [] : [say('spending:readAloud', counted(characters))]),
   ].join(', ')
+
+/** An amount, beside the replies it does not hold. */
+const withUnknown = (paid: number, unknown: number) =>
+  say('spending:andUnknown', { amount: amount(paid), replies: replies(unknown) })
 
 /** What some calls cost, where a subscription and an unknown price are never an amount. */
 export function costWords(spent: SpentView, subscription: boolean): string {
-  if (subscription) return 'Included in the subscription'
+  if (subscription) return say('spending:included')
   if (spent.unknown === 0) return amount(spent.spent)
-  if (spent.unknown === spent.calls) return 'Price unknown'
-  return `${amount(spent.spent)}, and ${replies(spent.unknown)} at an unknown price`
+  if (spent.unknown === spent.calls) return say('spending:priceUnknown')
+  return withUnknown(spent.spent, spent.unknown)
 }
 
-const long = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
-const short = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const long = dates({ day: 'numeric', month: 'long', timeZone: 'UTC' })
+const short = dates({ day: 'numeric', month: 'short', timeZone: 'UTC' })
 const at = (day: string) => new Date(`${day}T00:00:00Z`)
-export const dayLong = (day: string) => long.format(at(day))
-export const dayShort = (day: string) => short.format(at(day))
+export const dayLong = (day: string) => long(at(day))
+export const dayShort = (day: string) => short(at(day))
 
 const DAY_MS = 86_400_000
 const plus = (day: string, by: number) =>
   new Date(at(day).getTime() + by * DAY_MS).toISOString().slice(0, 10)
 
-export const PERIODS = [
-  { value: 'month', label: 'This month' },
-  { value: 'last', label: 'Last month' },
-  { value: 'days30', label: '30 days' },
-  { value: 'days90', label: '90 days' },
-  { value: 'year', label: '12 months' },
-] as const
-export type PeriodName = (typeof PERIODS)[number]['value']
+export type PeriodName = 'month' | 'last' | 'days30' | 'days90' | 'year'
+export const periods = (): readonly { readonly value: PeriodName; readonly label: string }[] => [
+  { value: 'month', label: say('spending:thisMonth') },
+  { value: 'last', label: say('spending:lastMonth') },
+  { value: 'days30', label: say('spending:days30') },
+  { value: 'days90', label: say('spending:days90') },
+  { value: 'year', label: say('spending:months12') },
+]
 
 /** The first day and the last one of a period, for someone whose day is `today`. */
 export function periodDays(
@@ -135,11 +153,11 @@ export function barsOf(
   unit: Unit,
   most: number,
 ): readonly Bar[] {
-  const count = Math.round((at(to).getTime() - at(from).getTime()) / DAY_MS) + 1
-  const width = count <= most ? 1 : Math.max(7, Math.ceil(count / most))
-  const bars = Array.from({ length: Math.ceil(count / width) }, (_, i) => ({
+  const length = Math.round((at(to).getTime() - at(from).getTime()) / DAY_MS) + 1
+  const width = length <= most ? 1 : Math.max(7, Math.ceil(length / most))
+  const bars = Array.from({ length: Math.ceil(length / width) }, (_, i) => ({
     from: plus(from, i * width),
-    to: plus(from, Math.min(count, (i + 1) * width) - 1),
+    to: plus(from, Math.min(length, (i + 1) * width) - 1),
     paid: 0,
     included: 0,
     spent: NOTHING,
@@ -170,55 +188,64 @@ export function stepsOf(highest: number): readonly number[] {
 /** A step of the chart as its line is marked. */
 export const stepWords = (value: number, unit: Unit) =>
   unit === 'tokens'
-    ? compact.format(value)
-    : value === 0
-      ? '$0'
-      : value < 0.1
-        ? `$${Number(value.toPrecision(2))}`
-        : value < 100 && !Number.isInteger(value)
-          ? dollars.format(value)
-          : `$${compact.format(value)}`
+    ? compact(value)
+    : value > 0 && value < 0.1
+      ? small(value)
+      : value < 100 && !Number.isInteger(value)
+        ? cents(value)
+        : say('spending:dollarsShort', { amount: compact(value) })
 
 export const barDays = ({ from, to }: Pick<Bar, 'from' | 'to'>) =>
-  from === to ? dayLong(from) : `${dayLong(from)} to ${dayLong(to)}`
+  from === to ? dayLong(from) : say('spending:fromTo', { from: dayLong(from), to: dayLong(to) })
 
 /** What a bar holds, said whole. */
 export function barWords(bar: Bar, unit: Unit): string {
   const { spent } = bar
-  if (spent.calls === 0) return `${barDays(bar)}: nothing`
-  if (unit === 'tokens')
-    return `${barDays(bar)}: ${tokens(bar.paid + bar.included)}${bar.included > 0 && bar.paid > 0 ? `, ${tokens(bar.included)} of them in a subscription` : bar.included > 0 ? ' in a subscription' : ''}`
-  return `${barDays(bar)}: ${amount(bar.paid)}${spent.unknown > 0 ? `, and ${replies(spent.unknown)} at an unknown price` : ''}`
+  const days = barDays(bar)
+  if (spent.calls === 0) return say('spending:barNothing', { days })
+  if (unit === 'dollars') {
+    const what = spent.unknown > 0 ? withUnknown(bar.paid, spent.unknown) : amount(bar.paid)
+    return say('spending:barHolds', { days, what })
+  }
+  const used = tokens(bar.paid + bar.included)
+  if (bar.included <= 0) return say('spending:barHolds', { days, what: used })
+  return bar.paid > 0
+    ? say('spending:barSomeIncluded', { days, tokens: used, included: tokens(bar.included) })
+    : say('spending:barIncluded', { days, tokens: used })
 }
 
-const USES: Readonly<Record<SpentUse, string>> = {
-  wicamarade: 'A Wicamarade',
-  question: 'Quick questions',
-  house: 'The house crab',
-  newcomer: 'Making new Wicamarades',
-  trial: 'Trying a key',
-  voice: 'The voice',
-  erased: 'Wicamarades you erased',
-  others: 'What others asked with theirs',
+const USES: Readonly<Record<SpentUse, () => string>> = {
+  wicamarade: () => say('spending:forWicamarade'),
+  question: () => say('spending:forQuestion'),
+  house: () => say('spending:forHouse'),
+  newcomer: () => say('spending:forNewcomer'),
+  trial: () => say('spending:forTrial'),
+  voice: () => say('spending:forVoice'),
+  erased: () => say('spending:forErased'),
+  others: () => say('spending:forOthers'),
 }
-export const useWords = ({ use, name }: KeySpendingView['uses'][number]) => name ?? USES[use]
+/** What some calls were for. */
+export const purposeWords = ({ use, name }: KeySpendingView['uses'][number]) => name ?? USES[use]()
 
-const monthLong = new Intl.DateTimeFormat('en-GB', { month: 'long' })
+const monthLong = dates({ month: 'long' })
 /** The month the amounts count from, such as "December". */
-export const monthOf = (since: string) => monthLong.format(new Date(since))
+export const monthOf = (since: string) => monthLong(new Date(since))
 
-const again = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
+const again = dates({ day: 'numeric', month: 'long' })
 /** Whose limit it is, and when it starts again. */
 export function limitWords(limit: SpendingLimitView): string {
   const { kind, name, own } = limit
   const [spent, most] = [amount(limit.spent), amount(limit.limit)]
   if (kind === 'bank')
-    return `The bank ${name} has ${amount(Math.max(0, limit.limit - limit.spent))} left for you.`
-  const starts =
-    limit.again === null ? '' : ` It starts again on ${again.format(new Date(limit.again))}.`
-  return own
-    ? `You spent ${spent} of the ${most} ${name} gives you each month.${starts}`
-    : `Everyone together spent the ${most} ${name} gives each month.${starts}`
+    return say('spending:limitBank', {
+      name,
+      left: amount(Math.max(0, limit.limit - limit.spent)),
+    })
+  const said = own
+    ? say('spending:limitOwn', { spent, most, name })
+    : say('spending:limitEveryone', { most, name })
+  if (limit.again === null) return said
+  return `${said} ${say('spending:startsAgain', { date: again(new Date(limit.again)) })}`
 }
 
 /** The limit that ends first, `null` with none. */
@@ -230,13 +257,12 @@ export const fullness = ({ spent, limit }: Pick<SpendingLimitView, 'spent' | 'li
 
 /** What the meter says on hover and to a screen reader. */
 export function meterWords(view: OwnSpendingView): string {
-  const spent =
-    view.unknown === 0
-      ? `${amount(view.spent)} spent`
-      : view.spent === 0
-        ? `${replies(view.unknown)} at an unknown price`
-        : `${amount(view.spent)} spent, and ${replies(view.unknown)} at an unknown price`
-  return `${monthOf(view.since)}: ${spent}`
+  const month = monthOf(view.since)
+  if (view.unknown === 0) return say('spending:meterSpent', { month, amount: amount(view.spent) })
+  const unknown = replies(view.unknown)
+  return view.spent === 0
+    ? say('spending:meterUnknown', { month, replies: unknown })
+    : say('spending:meterSpentUnknown', { month, amount: amount(view.spent), replies: unknown })
 }
 
 /**
@@ -267,9 +293,9 @@ export function meterOf(view: OwnSpendingView): Meter {
   if (limit !== null && limit.kind !== 'organization' && spent === 0 && unknown === 0) {
     const left = Math.max(0, limit.limit - limit.spent)
     return {
-      title: `Left in ${limit.name}`,
+      title: say('spending:leftIn', { name: limit.name }),
       amount: amount(left),
-      short: `${shortAmount(left)} left`,
+      short: say('spending:left', { amount: shortAmount(left) }),
       bar: { full: 1 - fullness(limit), high: false },
     }
   }
@@ -278,9 +304,9 @@ export function meterOf(view: OwnSpendingView): Meter {
   // An unknown price is never shown as nothing.
   const nameless = spent === 0 && unknown > 0
   return {
-    title: `Spent in ${monthOf(view.since)}`,
-    amount: nameless ? 'Price unknown' : amount(spent),
-    short: nameless ? '$?' : shortAmount(spent),
+    title: say('spending:spentIn', { month: monthOf(view.since) }),
+    amount: nameless ? say('spending:priceUnknown') : amount(spent),
+    short: nameless ? say('spending:priceUnknownShort') : shortAmount(spent),
     bar: own === null ? null : { full, high: full >= 0.9 },
   }
 }

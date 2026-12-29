@@ -7,6 +7,8 @@ import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Dialog, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useWords } from '../../language/i18n.ts'
+import { Words } from '../../language/Words.tsx'
 import { LinkButton } from '../../Link.tsx'
 import { Form, useFields } from '../../signing/form.tsx'
 import {
@@ -42,32 +44,27 @@ export function PeopleSignIn(props: InstanceSection) {
 }
 
 function Way({ settings, reload }: InstanceSection) {
+  const t = useWords()
   const { signIn, email } = settings
   if (signIn === null) return null
   if (signIn.sso === null)
     return (
       <Stack>
         <Description>
-          {email === null
-            ? 'Wica lets people in itself, with a passkey or a password. It sends no email yet, so someone who loses both needs a link from you.'
-            : 'Wica lets people in itself: with a link sent by email, a passkey or a password.'}
+          {email === null ? t('instance:wayNoEmail') : t('instance:wayEmail')}
         </Description>
         {email === null ? (
           <Row>
             <LinkButton
               look="ink"
               to={{ page: 'settings', place: { group: 'wica', section: 'email' } }}
-              label="Set up emails"
+              label={t('instance:setUpEmails')}
             />
           </Row>
         ) : null}
-        <Fold title="Use the accounts of your company instead">
+        <Fold title={t('instance:companyInstead')}>
           <P>
-            Wica can leave sign-in to an SSO that speaks OpenID Connect, such as Keycloak or
-            Zitadel. Whoever runs the server sets <Ledger>WICA_SIGN_IN</Ledger> to{' '}
-            <Ledger>sso</Ledger> with its address, and starts Wica again. People keep their account
-            when both know the same confirmed email address, or with a link you give them. Once an
-            administrator came in that way, the others have two weeks to do it.
+            <Words of="instance:companyHow" parts={{ c: <Ledger /> }} />
           </P>
         </Fold>
       </Stack>
@@ -82,20 +79,18 @@ function BySso({
 }: InstanceSection & {
   readonly sso: NonNullable<NonNullable<InstanceSection['settings']['signIn']>['sso']>
 }) {
+  const t = useWords()
   const check = useCheck('sso', true, sso.url)
   return (
     <Stack>
-      <Problem check={check} meanwhile="Until then, some people or all of them cannot come in." />
-      <Description>
-        People sign in through the SSO of your company. The server of this Wica chose it when it
-        started, so it changes there, not here.
-      </Description>
+      <Problem check={check} meanwhile={t('instance:ssoMeanwhile')} />
+      <Description>{t('instance:ssoAbout')}</Description>
       <Rows>
         {(
           [
-            ['Address of the SSO', sso.url],
-            ['Client identifier', sso.clientId],
-            ['Return address, which the SSO asks for', sso.returnAddress],
+            [t('instance:ssoAddress'), sso.url],
+            [t('instance:ssoClient'), sso.clientId],
+            [t('instance:ssoReturn'), sso.returnAddress],
           ] as const
         ).map(([name, value]) => (
           <RowItem key={name}>
@@ -112,6 +107,7 @@ function BySso({
 }
 
 function Directory({ settings, reload }: InstanceSection) {
+  const t = useWords()
   const client = useWicaClient()
   const changes = useChanges(reload)
   const [token, setToken] = useState<string | null>(null)
@@ -129,27 +125,36 @@ function Directory({ settings, reload }: InstanceSection) {
   }
   return (
     <>
-      <Heading level={3}>Company directory</Heading>
-      <P>
-        Without it, Wica asks the SSO every hour whether each person still has access. With it, your
-        directory creates and removes people as they join and leave (SCIM).
-      </P>
+      <Heading level={3}>{t('instance:directory')}</Heading>
+      <P>{t('instance:directoryAbout')}</P>
       {scim === null ? (
         <Row>
-          <Button busy={changes.busy} onClick={() => void make()} label="Connect the directory" />
+          <Button
+            busy={changes.busy}
+            onClick={() => void make()}
+            label={t('instance:connectDirectory')}
+          />
         </Row>
       ) : (
         <>
           <Rows>
             <RowItem>
               <RowWords>
-                <WebText style={text.cue}>Address to give your directory</WebText>
+                <WebText style={text.cue}>{t('instance:directoryAddress')}</WebText>
                 <Ledger style={styles.long}>{scimAddress(settings)}</Ledger>
               </RowWords>
               <Spacer />
               <Row gap={space[1]}>
-                <Button variant="quiet" onClick={() => renewal.ask(true)} label="New token" />
-                <Button variant="quiet" onClick={() => removal.ask(true)} label="Disconnect" />
+                <Button
+                  variant="quiet"
+                  onClick={() => renewal.ask(true)}
+                  label={t('instance:newToken')}
+                />
+                <Button
+                  variant="quiet"
+                  onClick={() => removal.ask(true)}
+                  label={t('instance:disconnect')}
+                />
               </Row>
             </RowItem>
           </Rows>
@@ -160,28 +165,35 @@ function Directory({ settings, reload }: InstanceSection) {
       <Failure>{changes.failure}</Failure>
       <Confirm
         {...renewal.props}
-        title="Make a new token"
-        action="Make a new token"
-        question="Make a new token? The directory stops working with the former one at once, until you give it the new one."
+        title={t('instance:makeToken')}
+        action={t('instance:makeToken')}
+        question={t('instance:makeTokenAsk')}
       />
       <Confirm
         {...removal.props}
-        title="Disconnect the directory"
-        action="Disconnect"
-        question="Disconnect the directory? The people it made stay, and go on signing in through the SSO."
+        title={t('instance:disconnectDirectory')}
+        action={t('instance:disconnect')}
+        question={t('instance:disconnectDirectoryAsk')}
       />
       <Dialog
         open={token !== null}
         onClose={() => setToken(null)}
-        title="The token of your directory"
-        closeLabel="Close"
+        title={t('instance:directoryToken')}
+        closeLabel={t('common:close')}
       >
         <View style={styles.window}>
-          <P>Copy this token into your directory now. Wica will not show it again.</P>
+          <P>{t('instance:copyToken')}</P>
           <Ledger style={styles.long}>{token}</Ledger>
           <Row gap={space[2]}>
-            <Button onClick={() => void navigator.clipboard?.writeText(token ?? '')} label="Copy" />
-            <Button variant="primary" onClick={() => setToken(null)} label="I copied it" />
+            <Button
+              onClick={() => void navigator.clipboard?.writeText(token ?? '')}
+              label={t('instance:copy')}
+            />
+            <Button
+              variant="primary"
+              onClick={() => setToken(null)}
+              label={t('instance:copiedIt')}
+            />
           </Row>
         </View>
       </Dialog>
@@ -194,6 +206,7 @@ const scimAddress = ({ signIn }: InstanceSection['settings']) =>
 
 /** How Wica knows that the SSO and the directory speak of the same person. */
 function SamePerson(props: { readonly claim: string; readonly reload: () => Promise<void> }) {
+  const t = useWords()
   const client = useWicaClient()
   const changes = useChanges(props.reload)
   const [claim, setClaim] = useState(props.claim)
@@ -203,17 +216,14 @@ function SamePerson(props: { readonly claim: string; readonly reload: () => Prom
     await changes.run(() => client.setScimClaim(claim.trim()), saidBy)
   }
   return (
-    <Fold title="If people your directory sent cannot sign in" open={props.claim !== 'sub'}>
+    <Fold title={t('instance:cannotSignIn')} open={props.claim !== 'sub'}>
       <P>
-        Your directory gives each person an identifier, which it sends to Wica as{' '}
-        <Ledger>externalId</Ledger>. The SSO must say the same identifier when that person signs in.
-        Most say it in the claim <Ledger>sub</Ledger>. Some say it in another one: the page of your
-        SSO about its ID tokens names it.
+        <Words of="instance:samePerson" parts={{ c: <Ledger /> }} />
       </P>
       <Form box={fields.box}>
         <TextInput
-          label="Claim that holds the identifier"
-          hint="It has to name one person for good, unlike a name or an email address."
+          label={t('instance:claim')}
+          hint={t('instance:claimHint')}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
@@ -223,7 +233,7 @@ function SamePerson(props: { readonly claim: string; readonly reload: () => Prom
         />
         <Failure>{changes.failure}</Failure>
         <Row>
-          <Button busy={changes.busy} onClick={() => void save()} label="Save the claim" />
+          <Button busy={changes.busy} onClick={() => void save()} label={t('instance:saveClaim')} />
         </Row>
       </Form>
     </Fold>
@@ -231,16 +241,15 @@ function SamePerson(props: { readonly claim: string; readonly reload: () => Prom
 }
 
 type Role = ScimGroupView['role']
-const ROLES = (Object.keys(ROLE_TITLES) as Role[]).map((value) => ({
-  value,
-  label: ROLE_TITLES[value],
-}))
+const roles = () =>
+  (Object.keys(ROLE_TITLES) as Role[]).map((value) => ({ value, label: ROLE_TITLES[value] }))
 
 /** The role each group of the directory gives in an organization. */
 function Groups(props: {
   readonly groups: readonly ScimGroupView[]
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const changes = useChanges(props.reload)
   const [group, setGroup] = useState('')
@@ -252,8 +261,8 @@ function Groups(props: {
   const add = async () => {
     if (changes.busy) return
     const whole = fields.check({
-      group: group.trim() === '' ? 'Write the name of the group.' : null,
-      organization: organization.trim() === '' ? 'Write the organization.' : null,
+      group: group.trim() === '' ? t('instance:giveGroup') : null,
+      organization: organization.trim() === '' ? t('instance:giveOrganization') : null,
     })
     if (!whole) return
     const added = { group: group.trim(), organization: organization.trim(), role }
@@ -263,11 +272,8 @@ function Groups(props: {
     setOrganization('')
   }
   return (
-    <Fold title="What each group gives" open={props.groups.length > 0}>
-      <P>
-        A group of your directory can give its members a role in an organization. In such an
-        organization, the directory alone decides who is a member.
-      </P>
+    <Fold title={t('instance:groups')} open={props.groups.length > 0}>
+      <P>{t('instance:groupsAbout')}</P>
       {props.groups.length === 0 ? null : (
         <Rows>
           {props.groups.map((it) => (
@@ -275,7 +281,10 @@ function Groups(props: {
               <RowWords>
                 <WebText style={text.cue}>{it.group}</WebText>
                 <Help>
-                  {ROLE_TITLES[it.role]} in {it.organization}
+                  {t('instance:roleIn', {
+                    role: ROLE_TITLES[it.role],
+                    organization: it.organization,
+                  })}
                 </Help>
               </RowWords>
               <Spacer />
@@ -289,7 +298,7 @@ function Groups(props: {
                     it.group,
                   )
                 }
-                label="Remove"
+                label={t('instance:remove')}
               />
             </RowItem>
           ))}
@@ -297,7 +306,7 @@ function Groups(props: {
       )}
       <Form box={fields.box}>
         <TextInput
-          label="Group of the directory"
+          label={t('instance:group')}
           value={group}
           error={fields.wrong.group}
           onChange={(e) => {
@@ -306,8 +315,8 @@ function Groups(props: {
           }}
         />
         <TextInput
-          label="Organization"
-          hint="Its identifier, such as sales. Wica creates it if it does not exist."
+          label={t('instance:organization')}
+          hint={t('instance:organizationHint')}
           autoCapitalize="none"
           value={organization}
           error={fields.wrong.organization}
@@ -317,10 +326,10 @@ function Groups(props: {
           }}
           {...submitOnEnter(() => void add())}
         />
-        <Choice label="Role" options={ROLES} value={role} onChange={setRole} />
+        <Choice label={t('instance:role')} options={roles()} value={role} onChange={setRole} />
         <Failure>{changes.failure}</Failure>
         <Row>
-          <Button busy={changes.on('')} onClick={() => void add()} label="Add the group" />
+          <Button busy={changes.on('')} onClick={() => void add()} label={t('instance:addGroup')} />
         </Row>
       </Form>
     </Fold>

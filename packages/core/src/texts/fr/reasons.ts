@@ -69,6 +69,8 @@ export const reasons = {
   'No device of theirs has this endpoint.': 'Aucun de tes appareils n’a cette adresse.',
   'The text changed: read it again.': 'Le texte a changé : relis-le.',
 
+  'Create your account first.': 'Crée d’abord ton compte.',
+
   // Sharing, contacts and links
   'Only an administrator of this Wica shares with everyone on it.':
     'Seul un administrateur de ce Wica partage avec tous ceux qui y sont.',
@@ -221,6 +223,18 @@ export const reasons = {
     'Les notifications arrivent à {{most}} endroits au plus : supprimes-en un d’abord.',
 
   // Tools, and the pages they show
+  'Only the owner of this Wicamarade agrees to this, or someone who manages it.':
+    'Seul le propriétaire de ce Wicamarade peut donner son accord, ou quelqu’un qui le gère.',
+  'Whoever owns what this uses does not allow it: do without it, and tell the person.':
+    'Le propriétaire de ce que cette page veut utiliser ne l’autorise pas.',
+  'Wica does not allow this: do without it, or propose the change of permission to the person if they asked for something that needs it.':
+    'Wica ne l’autorise pas.',
+  'This Wica does not allow this: do without it, or propose the change of permission to the person if they asked for something that needs it.':
+    'Les permissions de ce Wica ne l’autorisent pas.',
+  'The organization does not allow this: do without it, or propose the change of permission to the person if they asked for something that needs it.':
+    'Les permissions de l’organisation ne l’autorisent pas.',
+  'The person does not allow this: do without it, or propose the change of permission to the person if they asked for something that needs it.':
+    'Tes permissions ne l’autorisent pas.',
   'No page of a Connector came with that call.':
     'Aucune page d’un outil n’est venue avec cette étape.',
   'The Wicamarade may no longer use what brought this page.':

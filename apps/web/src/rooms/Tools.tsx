@@ -11,6 +11,8 @@ import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-r
 import { Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useRef } from 'react'
 import { Pressable } from 'react-native'
+import { useWords } from '../language/i18n.ts'
+import { Words } from '../language/Words.tsx'
 import { describe } from '../failures.ts'
 import { Link } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
@@ -199,22 +201,24 @@ function Tray(props: {
   readonly hint: string
   readonly children: (connectors: readonly ConnectorView[]) => ReactNode
 }) {
+  const t = useWords()
   const list = useResource((client) => client.connectors())
   // Only a tool that works is offered: one still waiting for its sign-in is not.
   const tools = list.state === 'ready' ? list.value.connectors.filter(usable) : []
   return (
-    <WebView role="region" aria-label="Your tools" style={classes('wica-tray')}>
+    <WebView role="region" aria-label={t('rooms:yourTools')} style={classes('wica-tray')}>
       {list.state === 'loading' ? (
-        <Skeleton lines={1} label="Loading your tools" />
+        <Skeleton lines={1} label={t('rooms:loadingTools')} />
       ) : list.state === 'failed' ? (
         <Unread onRetry={list.reload}>{describe(list.failure)}</Unread>
       ) : tools.length === 0 ? (
         <WebText style={classes('wica-tray-hint')}>
-          You have no tools yet. Add one in{' '}
-          <Link to={{ page: 'settings', place: { group: 'you', section: 'connectors' } }}>
-            Settings, under Connectors
-          </Link>
-          , then give it here.
+          <Words
+            of="rooms:noTools"
+            parts={{
+              a: <Link to={{ page: 'settings', place: { group: 'you', section: 'connectors' } }} />,
+            }}
+          />
         </WebText>
       ) : (
         <>
@@ -230,19 +234,20 @@ function Tray(props: {
 
 /** The tray in the hall: a tool goes to the door it is dropped on, or to the Wicamarade chosen. */
 export function HallTray(props: { readonly receivers: readonly Receiver[] }) {
+  const t = useWords()
   const give = useGiveTool()
   return (
-    <Tray hint="Drag a tool onto a Wicamarade to give it, or press the tool to choose one.">
+    <Tray hint={t('rooms:dragHint')}>
       {(connectors) =>
         connectors.map((tool) => (
           <WebView key={tool.id} role="listitem">
             <Popover
-              label={`Give ${tool.name} to`}
+              label={t('rooms:giveTo', { tool: tool.name })}
               side="below"
               trigger={(open, toggle) => (
                 <ToolTag
                   tool={tool}
-                  label={`${tool.name}: drag it onto a Wicamarade, or press to choose one`}
+                  label={t('rooms:dragOrChoose', { tool: tool.name })}
                   expanded={open}
                   onDrop={(receiver) => void give(receiver, tool)}
                   onPress={toggle}
@@ -251,9 +256,11 @@ export function HallTray(props: { readonly receivers: readonly Receiver[] }) {
             >
               {(close) => (
                 <WebView style={classes('wic-menu')}>
-                  <WebText style={classes('wica-menu-head')}>Give {tool.name} to</WebText>
+                  <WebText style={classes('wica-menu-head')}>
+                    {t('rooms:giveTo', { tool: tool.name })}
+                  </WebText>
                   {props.receivers.length === 0 ? (
-                    <WebText style={classes('wica-tray-hint')}>No Wicamarade here yet.</WebText>
+                    <WebText style={classes('wica-tray-hint')}>{t('hall:empty')}</WebText>
                   ) : null}
                   {props.receivers.map((receiver) => (
                     <GiftChoice
@@ -285,6 +292,7 @@ function GiftChoice(props: {
   readonly tool: ConnectorView
   readonly onChoose: (take: boolean) => void
 }) {
+  const t = useWords()
   const { receiver, tool } = props
   const agent = useResource((client) => client.agent(receiver.id), receiver.id)
   const has = agent.state === 'ready' && usesNow(agent.value, 'connector', tool.id)
@@ -292,7 +300,9 @@ function GiftChoice(props: {
     <Pressable
       role="button"
       aria-pressed={has}
-      aria-label={has ? `${receiver.name} uses ${tool.name}: take it back` : receiver.name}
+      aria-label={
+        has ? t('rooms:takeBack', { name: receiver.name, tool: tool.name }) : receiver.name
+      }
       onPress={() => props.onChoose(has)}
       style={classes('wic-menu-item wica-menu-crab wic-focus')}
     >
@@ -309,6 +319,7 @@ function GiftChoice(props: {
  * of rooms goes to that row's.
  */
 export function RoomTray(props: { readonly receiver: Receiver }) {
+  const t = useWords()
   const { receiver } = props
   const give = useGiveTool()
   const agent = useResource((client) => client.agent(receiver.id), receiver.id)
@@ -316,9 +327,7 @@ export function RoomTray(props: { readonly receiver: Receiver }) {
     if (await give(to, tool, take)) void agent.reload()
   }
   return (
-    <Tray
-      hint={`Drag a tool onto the wall to give it to ${receiver.name}, or press it. A pressed tool is one ${receiver.name} uses.`}
-    >
+    <Tray hint={t('rooms:roomDragHint', { name: receiver.name })}>
       {(connectors) =>
         connectors.map((tool) => {
           const on = agent.state === 'ready' && usesNow(agent.value, 'connector', tool.id)
@@ -328,8 +337,8 @@ export function RoomTray(props: { readonly receiver: Receiver }) {
                 tool={tool}
                 label={
                   on
-                    ? `${tool.name}: ${receiver.name} uses it; press to take it back`
-                    : `${tool.name}: press to give it to ${receiver.name}, or drag it onto the wall`
+                    ? t('rooms:pressToTake', { tool: tool.name, name: receiver.name })
+                    : t('rooms:pressOrDrag', { tool: tool.name, name: receiver.name })
                 }
                 pressed={on}
                 onDrop={(to) => void change(to, tool, false)}

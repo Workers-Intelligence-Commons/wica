@@ -1,11 +1,16 @@
 // The calls that wait for the person, as services of their own (ADR 0056): an agent may look at what
 // waits, and only the person answers, from Wica's interface.
 
-import type { RequestView } from '@workers-intelligence-commons/wica-client/api'
+import {
+  type Language,
+  type RequestView,
+  waitIn,
+} from '@workers-intelligence-commons/wica-client/api'
 import type { Principal } from '../auth/port.ts'
 import { asPerson, askersIn } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 import type { Known } from '../secrets/port.ts'
+import { languageAsked } from '../texts/port.ts'
 import type { CallKey, CallRecord, Decision, Service, Services } from './contract.ts'
 import { Refusal, Waiting } from './contract.ts'
 import { namer } from './names.ts'
@@ -43,6 +48,7 @@ const viewOf = (
   names: Readonly<Record<string, string>>,
   principal: Principal,
   known: Known,
+  language: Language,
 ): RequestView[] =>
   call.wait === null
     ? []
@@ -56,7 +62,7 @@ const viewOf = (
           input: waitingSeenBy(principal, call.input, false, (it) => known.value(it)),
           names,
           ...(askedBy.length === 0 ? {} : { askedBy }),
-          wait: call.wait,
+          wait: waitIn(language, call.wait),
           at: call.createdAt.toISOString(),
         },
       ]
@@ -88,12 +94,14 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
       kind: 'read',
       right: 'conversation.see',
       input: { type: 'object', properties: {}, additionalProperties: false },
-      async run({ person, principal }) {
+      async run({ person, principal, request }) {
         const waiting = await options.services().waitingFor(person)
         if (waiting instanceof Refusal) return waiting
         const known = await options.knownTo(person)
         if (!known.ok) return new Refusal('StorageUnavailable')
         const namesOf = namer(options.services(), asPerson(person))
+        // An agent sends no request, so it reads English.
+        const language = languageAsked(request?.headers.get('accept-language'))
         const requests: RequestView[] = []
         for (const call of waiting) {
           const program = await options.programOf(call)
@@ -101,7 +109,8 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
           const check = await options.checkOf(call)
           if (check instanceof Refusal) return check
           const from = { program, check, askedBy: await options.askedBy(call) }
-          requests.push(...viewOf(call, from, await namesOf(call.input), principal, known.value))
+          const names = await namesOf(call.input)
+          requests.push(...viewOf(call, from, names, principal, known.value, language))
         }
         return { requests }
       },

@@ -8,21 +8,27 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Given, reasonsIn } from '@workers-intelligence-commons/wica-client/texts'
 import { createInstance } from 'i18next'
+import { agreements } from './en/agreements.ts'
 import { desktop } from './en/desktop.ts'
 import { emails } from './en/emails.ts'
 import { notices } from './en/notices.ts'
+import { agreements as agreementsFr } from './fr/agreements.ts'
 import { desktop as desktopFr } from './fr/desktop.ts'
 import { emails as emailsFr } from './fr/emails.ts'
+import { labels } from './fr/labels.ts'
 import { notices as noticesFr } from './fr/notices.ts'
 import { reasons } from './fr/reasons.ts'
 
-const en = { desktop, emails, notices } as const
+const en = { agreements, desktop, emails, notices } as const
 type Texts = typeof en
 
 const texts = createInstance()
 // With its texts given here and nothing to load, it is ready as soon as this returns.
 void texts.init({
-  resources: { en, fr: { desktop: desktopFr, emails: emailsFr, notices: noticesFr } },
+  resources: {
+    en,
+    fr: { agreements: agreementsFr, desktop: desktopFr, emails: emailsFr, notices: noticesFr },
+  },
   fallbackLng: SOURCE_LANGUAGE,
   ns: Object.keys(en),
   interpolation: { escapeValue: false },
@@ -44,6 +50,12 @@ export const sayIn = (language: Language): Say => {
   const say = texts.getFixedT(language) as unknown as (key: string, values?: object) => string
   return (area, key, ...[values]) => say(`${area}:${key}`, values)
 }
+
+/** The English name of a field in `language`; one that no translation knows stays as it is. */
+export const labelIn = (language: Language, label: string): string =>
+  language === SOURCE_LANGUAGE
+    ? label
+    : ((labels as Readonly<Record<string, string>>)[label] ?? label)
 
 /** The language of whoever sent a request: the page says the one it shows. */
 export const languageAsked = (header: string | null | undefined): Language =>

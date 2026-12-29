@@ -16,7 +16,7 @@ CREATE TABLE `bank_access` (
 	CONSTRAINT "bank_access_level" CHECK("level" in ('see', 'use', 'manage'))
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `bank_access_one` ON `bank_access` ("bank_id",`coalesce("person_id"`,` '')`,`coalesce("organization_id"`,` '')`,`given_by`,`coalesce("link_id"`,` '')`);--> statement-breakpoint
+CREATE UNIQUE INDEX `bank_access_one` ON `bank_access` ("bank_id",coalesce("person_id", ''),coalesce("organization_id", ''),`given_by`,coalesce("link_id", ''));--> statement-breakpoint
 CREATE INDEX `bank_access_person` ON `bank_access` (`person_id`);--> statement-breakpoint
 CREATE INDEX `bank_access_organization` ON `bank_access` (`organization_id`);--> statement-breakpoint
 CREATE TABLE `bank_people` (
@@ -185,7 +185,7 @@ CREATE TABLE `model_prices` (
 	FOREIGN KEY (`owner_organization_id`) REFERENCES `organizations`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `model_prices_one` ON `model_prices` (`coalesce("owner_person_id"`,` '')`,`coalesce("owner_organization_id"`,` '')`,`model`);--> statement-breakpoint
+CREATE UNIQUE INDEX `model_prices_one` ON `model_prices` (coalesce("owner_person_id", ''),coalesce("owner_organization_id", ''),`model`);--> statement-breakpoint
 CREATE TABLE `said_journals` (
 	`journal` text PRIMARY KEY NOT NULL,
 	`room_id` text NOT NULL,
@@ -250,15 +250,15 @@ CREATE INDEX `spendings_bank` ON `spendings` (`bank_id`,`person_id`);--> stateme
 DROP INDEX `channel_members_host`;--> statement-breakpoint
 ALTER TABLE `channel_members` DROP COLUMN `host`;--> statement-breakpoint
 DROP INDEX `agent_access_one`;--> statement-breakpoint
-ALTER TABLE `agent_access` ADD `link_id` text REFERENCES links(id);--> statement-breakpoint
+ALTER TABLE `agent_access` ADD `link_id` text REFERENCES links(id) ON DELETE cascade;--> statement-breakpoint
 ALTER TABLE `agent_access` ADD `by_bank` integer DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE `agent_access` ADD `bank_id` text REFERENCES banks(id);--> statement-breakpoint
-CREATE UNIQUE INDEX `agent_access_one` ON `agent_access` ("agent_id",`coalesce("person_id"`,` '')`,`coalesce("organization_id"`,` '')`,`given_by`,`coalesce("link_id"`,` '')`);--> statement-breakpoint
+ALTER TABLE `agent_access` ADD `bank_id` text REFERENCES banks(id) ON DELETE set null;--> statement-breakpoint
+CREATE UNIQUE INDEX `agent_access_one` ON `agent_access` ("agent_id",coalesce("person_id", ''),coalesce("organization_id", ''),`given_by`,coalesce("link_id", ''));--> statement-breakpoint
 DROP INDEX `channel_access_one`;--> statement-breakpoint
-ALTER TABLE `channel_access` ADD `link_id` text REFERENCES links(id);--> statement-breakpoint
+ALTER TABLE `channel_access` ADD `link_id` text REFERENCES links(id) ON DELETE cascade;--> statement-breakpoint
 ALTER TABLE `channel_access` ADD `by_bank` integer DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE `channel_access` ADD `bank_id` text REFERENCES banks(id);--> statement-breakpoint
-CREATE UNIQUE INDEX `channel_access_one` ON `channel_access` ("channel_id",`coalesce("person_id"`,` '')`,`coalesce("organization_id"`,` '')`,`given_by`,`coalesce("link_id"`,` '')`);--> statement-breakpoint
+ALTER TABLE `channel_access` ADD `bank_id` text REFERENCES banks(id) ON DELETE set null;--> statement-breakpoint
+CREATE UNIQUE INDEX `channel_access_one` ON `channel_access` ("channel_id",coalesce("person_id", ''),coalesce("organization_id", ''),`given_by`,coalesce("link_id", ''));--> statement-breakpoint
 PRAGMA foreign_keys=OFF;--> statement-breakpoint
 CREATE TABLE `__new_seen_marks` (
 	`person_id` text NOT NULL,

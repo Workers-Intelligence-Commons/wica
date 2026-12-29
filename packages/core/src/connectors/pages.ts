@@ -27,6 +27,7 @@ import {
   type ServiceCall,
   text,
 } from '../services/port.ts'
+import { languageAsked, reasonIn } from '../texts/port.ts'
 import { keptAddresses } from './page-addresses.ts'
 import {
   CONNECTOR_TOOL_META,
@@ -207,6 +208,7 @@ export function pageServices(options: PageServicesOptions): readonly Service[] {
         const found = await pageOf(call, input, 'conversation.talk')
         if (found instanceof Refusal) return found
         const { conversation, display, apps } = found
+        const language = languageAsked(call.request?.headers.get('accept-language'))
         if (request.method === 'tools/call') {
           // A tool the server does not offer to its pages is refused before the rules, so the
           // person is never asked about a call that could not run.
@@ -232,12 +234,14 @@ export function pageServices(options: PageServicesOptions): readonly Service[] {
             at: options.now().toISOString(),
           })
           if (answer === null) return new Refusal('StorageUnavailable')
-          if (answer.answer === 'deny') return { refused: answer.reason }
+          if (answer.answer === 'deny') return { refused: reasonIn(language, answer.reason) }
           if (answer.answer !== 'allow') {
             // Whoever agrees outside the page is one who may agree to what the agent asks (ADR 0082).
             const agrees = await conversationOf(call, input.conversation, 'conversation.approve')
             if (agrees instanceof Refusal)
-              return agrees.error === 'Forbidden' ? { refused: ONLY_ITS_OWNER } : agrees
+              return agrees.error === 'Forbidden'
+                ? { refused: reasonIn(language, ONLY_ITS_OWNER) }
+                : agrees
             if (input.agreed !== true) return { ask: { tool, input: asked } }
           }
         }

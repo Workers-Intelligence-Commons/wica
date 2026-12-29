@@ -3,6 +3,7 @@
 // The person renames and deletes either one; a deleted one shows its place in the trash (ADR 0027).
 // The same screen starts a new conversation from its first message.
 
+import { useWords } from '../language/i18n.ts'
 import type {
   AgentRow,
   ClientFailure,
@@ -26,7 +27,6 @@ import { Conversation } from '../conversation/Conversation.tsx'
 import { NEW_DRAFT } from '../conversation/kept.ts'
 import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
-import { NO_LONGER_SHARED } from '../people/LinkScreen.tsx'
 import { useIsGuest, usePeople, useRooms } from '../people/people.ts'
 import { SharedWall, TheirRows } from '../people/SharedWall.tsx'
 import { ShareWindow } from '../people/ShareWindow.tsx'
@@ -85,6 +85,8 @@ export function ConversationScreen(props: {
   /** Right above the field, such as what a guest is told. */
   readonly above?: ReactNode
 }) {
+  const t = useWords()
+
   const { conversationId } = props
   const found = useResource((client) => client.conversationInfo(conversationId), conversationId)
   const { agents } = useRooms()
@@ -118,28 +120,32 @@ export function ConversationScreen(props: {
           <Blocking
             title={
               !gone
-                ? 'This room did not open'
+                ? t('conversation:thisRoomDidNotOpen')
                 : had.current
-                  ? NO_LONGER_SHARED
-                  : 'No such conversation'
+                  ? t('people:noLongerShared')
+                  : t('conversation:noSuchConversation')
             }
             action={
               <Row>
                 {gone ? null : (
-                  <Button variant="primary" onClick={() => void found.reload()} label="Try again" />
+                  <Button
+                    variant="primary"
+                    onClick={() => void found.reload()}
+                    label={t('common:tryAgain')}
+                  />
                 )}
                 <LinkButton
                   look={gone ? 'primary' : 'quiet'}
                   to={{ page: 'home' }}
-                  label="Back to Home"
+                  label={t('conversation:backToHome')}
                 />
               </Row>
             }
           >
             {unreached
-              ? 'Wica is out of reach, and this device holds no copy of it. It opens by itself once Wica answers.'
+              ? t('conversation:wicaIsOutOfReachAnd')
               : gone && had.current
-                ? 'You could open it until now, and this ended. Nothing of it stays on this page.'
+                ? t('conversation:youCouldOpenItUntilNow')
                 : describe(found.failure)}
           </Blocking>
         </PageBody>
@@ -148,7 +154,7 @@ export function ConversationScreen(props: {
   }
   // Until Wica said whose the room is, the page would offer what only its owner may do.
   if (info === null || (!known && !unreached))
-    return <Skeleton lines={6} label="Loading the conversation" />
+    return <Skeleton lines={6} label={t('conversation:loadingTheConversation')} />
   if (info.deletedAt !== null) return <InTrash conversation={info} />
   if (info.agent === 'channel') return <ChannelRoom info={info} above={props.above} />
   return info.agent === null ? (
@@ -164,6 +170,8 @@ function WithAgent(props: {
   readonly above?: ReactNode
   readonly reread: () => Promise<unknown>
 }) {
+  const t = useWords()
+
   const { info } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -202,7 +210,7 @@ function WithAgent(props: {
     phone && account ? (
       <MenuRow
         icon="users"
-        label="Share"
+        label={t('conversation:share')}
         onPress={() => {
           close()
           setSharing(true)
@@ -212,8 +220,8 @@ function WithAgent(props: {
   const rename = (
     <Rename
       row
-      label="Name of the Wicamarade"
-      icon="Rename it"
+      label={t('conversation:nameOfTheWicamarade')}
+      icon={t('conversation:renameIt')}
       value={name}
       save={async (value) => {
         const renamed = await update.run(info.id, { name: value })
@@ -224,7 +232,7 @@ function WithAgent(props: {
   const pause = (close: () => void) => (
     <MenuRow
       icon="stop"
-      label="Pause it until you resume it"
+      label={t('conversation:pauseItUntilYouResumeIt')}
       disabled={update.pending > 0}
       onPress={() => {
         void setStopped(true)
@@ -269,7 +277,11 @@ function WithAgent(props: {
             <>
               {phone ? null : (
                 <WebView style={classes('wica-share-it')}>
-                  <Button variant="quiet" onClick={() => setSharing(true)} label="Share" />
+                  <Button
+                    variant="quiet"
+                    onClick={() => setSharing(true)}
+                    label={t('conversation:share')}
+                  />
                 </WebView>
               )}
               <ShareWindow shared={shared} open={sharing} onClose={() => setSharing(false)} />
@@ -277,7 +289,7 @@ function WithAgent(props: {
           )}
           {/* What the person does only sometimes waits in words, and the trash stands last, apart. */}
           {reads !== null || guest ? null : owner !== null ? (
-            <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
+            <Menu label={t('conversation:actionsFor', { name })} tip="down" explain="room-menu">
               {(close) => (
                 <>
                   {manages ? share(close) : null}
@@ -288,13 +300,13 @@ function WithAgent(props: {
               )}
             </Menu>
           ) : (
-            <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
+            <Menu label={t('conversation:actionsFor', { name })} tip="down" explain="room-menu">
               {(close) => (
                 <>
                   {share(close)}
                   <MenuRow
                     icon="plug"
-                    label={tools ? 'Close your tools' : 'Give it a tool'}
+                    label={tools ? t('conversation:closeYourTools') : t('conversation:giveItATool')}
                     onPress={() => {
                       setTools(!tools)
                       close()
@@ -303,7 +315,7 @@ function WithAgent(props: {
                   {rename}
                   <MenuRow
                     icon="gear"
-                    label="Its settings"
+                    label={t('conversation:itsSettings')}
                     onPress={() => {
                       close()
                       navigate({
@@ -331,7 +343,7 @@ function WithAgent(props: {
         crab={info.id}
         stopped={stopped}
         {...(manages ? { onRestart: () => setStopped(false) } : {})}
-        placeholder={`Write to ${name}`}
+        placeholder={t('conversation:writeTo', { name })}
         above={props.above}
         reread={props.reread}
         {...(reads === null
@@ -346,6 +358,8 @@ function WithAgent(props: {
 
 /** A quick question, which the person can give a Wicamarade. */
 function WithoutAgent(props: { readonly info: ConversationView }) {
+  const t = useWords()
+
   const { info } = props
   const client = useWicaClient()
   const { conversations } = useConversations()
@@ -354,7 +368,10 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
   const [giving, setGiving] = useState(false)
   // The title comes from the first message once it is sent, through the person's list.
   const title =
-    renamed || conversations.find((c) => c.id === info.id)?.title || info.title || 'Quick question'
+    renamed ||
+    conversations.find((c) => c.id === info.id)?.title ||
+    info.title ||
+    t('conversation:quickQuestion')
   const place = pathOf({ page: 'conversation', conversationId: info.id })
   const reads = useOnlyReadsFor(info.organizationId)
   return (
@@ -372,13 +389,17 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
       })}
       actions={
         reads !== null ? null : (
-          <Menu label={`Actions for ${title}`} tip="down" explain="room-menu">
+          <Menu
+            label={t('conversation:actionsFor', { name: title })}
+            tip="down"
+            explain="room-menu"
+          >
             {(close) => (
               <>
                 <Rename
                   row
-                  label="Title of the conversation"
-                  icon="Rename it"
+                  label={t('conversation:titleOfTheConversation')}
+                  icon={t('conversation:renameIt2')}
                   value={title}
                   save={async (value) => {
                     const done = await client.updateConversation(info.id, { title: value })
@@ -389,7 +410,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
                 />
                 <MenuRow
                   icon="user-circle"
-                  label="Give it a Wicamarade"
+                  label={t('conversation:giveItAWicamarade')}
                   onPress={() => {
                     setGiving(true)
                     close()
@@ -413,7 +434,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
         models={models}
         replier="Wica"
         crab={null}
-        placeholder="Write a reply"
+        placeholder={t('conversation:writeAReply')}
         {...(reads === null
           ? {}
           : {
@@ -476,28 +497,30 @@ export function useStartConversation(organizationId: string | null) {
  * message with the model chosen, and opens it.
  */
 export function NewConversation(props: { readonly organizationId?: string | null }) {
+  const t = useWords()
+
   const [organizationId, setOrganizationId] = useState<string | null>(props.organizationId ?? null)
   const models = useModels(organizationId ?? undefined)
   const value = models.state === 'ready' ? models.value : null
   const choice = useChoice(value, { model: null, reasoning: null })
   const start = useStartConversation(organizationId)
   return (
-    <Room title="New quick question" crab={null} views={[]} find={false}>
+    <Room title={t('conversation:newQuickQuestion')} crab={null} views={[]} find={false}>
       <View style={styles.body}>
-        <MessageList label="Conversation">
-          <HouseCrab>Ask anything below.</HouseCrab>
+        <MessageList label={t('conversation:conversation')}>
+          <HouseCrab>{t('conversation:askAnythingBelow')}</HouseCrab>
         </MessageList>
         <WebView style={classes('wica-works-for')}>
           <WorksFor
             value={organizationId}
             onChange={setOrganizationId}
-            hint="An organization’s models answer, within its limits."
+            hint={t('conversation:anOrganizationsModelsAnswerWithinIts')}
           />
         </WebView>
         <MessageComposer
           models={models}
           choice={choice}
-          placeholder="Ask anything"
+          placeholder={t('conversation:askAnything')}
           draft={NEW_DRAFT}
           focus="keyboard"
           attaches

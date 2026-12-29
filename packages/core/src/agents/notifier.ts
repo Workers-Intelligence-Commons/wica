@@ -19,7 +19,7 @@ import type {
 } from './port.ts'
 import { isDevice, usable } from './port.ts'
 import { route } from './routing.ts'
-import { sayIn } from '../texts/texts.ts'
+import { sayIn } from '../texts/port.ts'
 
 /** How long a notification waits for the person to see what it is about where they are. */
 export const GRACE_MS = 5000

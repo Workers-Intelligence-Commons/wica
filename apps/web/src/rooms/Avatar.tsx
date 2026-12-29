@@ -3,6 +3,7 @@
 // The dot's word is its accessible name and its tooltip.
 
 import { Crab, partsFor, PALETTES, type Pause } from '@workers-intelligence-commons/wica-crab'
+import { useWords } from '../language/i18n.ts'
 import { type Presence, PRESENCE_WORDS } from './presence.ts'
 import { useRoomState } from './watch.tsx'
 import { useYolo } from './yolo.tsx'
@@ -12,6 +13,7 @@ import { classes, WebText, WebView } from '../ui/web.ts'
 export const inkOf = (id: string): 'red' | 'ochre' => PALETTES[partsFor(id).palette]!.shell
 
 export function PresenceDot(props: { readonly presence: Presence }) {
+  useWords()
   if (props.presence === 'idle') return null
   const word = PRESENCE_WORDS[props.presence]
   return (
@@ -35,6 +37,7 @@ export function LiveCrab(props: {
   /** What it does on a break the person gave it, in place of sleeping (ADR 0057). */
   readonly pause?: Pause
 }) {
+  const t = useWords()
   const seen = useRoomState(props.id)?.crab ?? 'rest'
   const state = props.pause !== undefined && seen === 'asleep' ? props.pause : seen
   const yolo = useYolo(props.id)
@@ -46,7 +49,7 @@ export function LiveCrab(props: {
       scrap={props.scrap ?? false}
       bandana={yolo}
       // The bandana is only seen, so a screen reader hears what it says.
-      {...(yolo ? { label: 'On YOLO' } : {})}
+      {...(yolo ? { label: t('rooms:onYolo') } : {})}
     />
   )
 }

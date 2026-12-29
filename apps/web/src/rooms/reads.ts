@@ -5,14 +5,16 @@
 import type { ChannelRow } from '@workers-intelligence-commons/wica-client'
 import { useAccount } from '@workers-intelligence-commons/wica-react'
 import { useMemo } from 'react'
+import { say } from '../language/i18n.ts'
 import { useRooms } from '../people/people.ts'
 
 /** What the room says where its composer would be, when the person only reads it. */
-export const onlyReadsWords = (organizationName: string, room: string) =>
-  `Your role in ${organizationName} lets you read ${room}. An admin of it can change your role.`
+export const onlyReadsWords = (organizationName: string, room: string): string =>
+  say('rooms:onlyReads', { organization: organizationName, room })
 
 /** Who answers in a room of an organization that the person only reads. */
-export const adminOf = (organizationName: string) => `an admin of ${organizationName}`
+export const adminOf = (organizationName: string): string =>
+  say('rooms:adminOf', { organization: organizationName })
 
 /** The organizations the person may only read, as a Viewer of each. */
 export function useReadOnlyOrganizations(): ReadonlySet<string> {

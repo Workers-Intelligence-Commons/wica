@@ -2,6 +2,7 @@
 // camera, both in the field's own row; pasting; and dropping a file anywhere on the page. What was
 // added lies over the field, where one press takes it back.
 
+import { useWords } from '../language/i18n.ts'
 import { Button } from '@workers-intelligence-commons/components'
 import { Paper } from '@workers-intelligence-commons/wica-crab'
 import { type RefObject, useEffect, useRef, useState } from 'react'
@@ -14,6 +15,8 @@ const FINGER = '(pointer: coarse)'
 
 /** The buttons in the row of the field. */
 export function AttachButtons(props: { readonly place: string }) {
+  const t = useWords()
+
   const any = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
   const [finger] = useState(() => matchMedia(FINGER).matches)
@@ -38,17 +41,17 @@ export function AttachButtons(props: { readonly place: string }) {
       {input(camera, true)}
       <IconButton
         icon="paperclip"
-        label="Add a photo or a file"
+        label={t('composer:addAPhotoOrAFile')}
         onPress={() => any.current?.click()}
       />
       {finger ? (
         <WebPressable
           role="button"
-          aria-label="Take a photo"
+          aria-label={t('composer:takeAPhoto')}
           onPress={() => camera.current?.click()}
           style={classes('wica-attach-photo wic-focus')}
         >
-          <WebText style={classes('wica-attach-word')}>Photo</WebText>
+          <WebText style={classes('wica-attach-word')}>{t('composer:photo')}</WebText>
         </WebPressable>
       ) : null}
     </WebView>
@@ -59,6 +62,8 @@ const filesOf = (data: DataTransfer | null) => Array.from(data?.files ?? [])
 
 /** Takes what is pasted in `zone` and what is dropped anywhere on the page, and whether one comes. */
 export function useDropped(zone: RefObject<unknown>, place: string | undefined): boolean {
+  const t = useWords()
+
   const [comes, setComes] = useState(false)
   useEffect(() => {
     const element = zone.current as HTMLElement | null
@@ -70,7 +75,8 @@ export function useDropped(zone: RefObject<unknown>, place: string | undefined):
       event.preventDefault()
       attach(place, files)
     }
-    const isFile = (event: DragEvent) => event.dataTransfer?.types.includes('Files') === true
+    const isFile = (event: DragEvent) =>
+      event.dataTransfer?.types.includes(t('composer:files')) === true
     const over = (event: DragEvent) => {
       if (!isFile(event)) return
       event.preventDefault()
@@ -107,11 +113,17 @@ export function AttachedFiles(props: {
   /** Sends them without a word; absent while there are words, which take them along. */
   readonly onSend: (() => Promise<unknown>) | undefined
 }) {
+  const t = useWords()
+
   const [sending, setSending] = useState(false)
   if (props.files.length === 0) return null
   return (
     <WebView style={classes('wica-attached')}>
-      <WebView role="list" aria-label="Added to your message" style={classes('wica-attached-list')}>
+      <WebView
+        role="list"
+        aria-label={t('composer:addedToYourMessage')}
+        style={classes('wica-attached-list')}
+      >
         {props.files.map((one) => (
           <WebView key={one.id} role="listitem" style={classes('wica-attached-one')}>
             {one.picture === null ? (
@@ -125,7 +137,7 @@ export function AttachedFiles(props: {
             </WebView>
             <IconButton
               icon="x"
-              label="Take it off the message"
+              label={t('composer:takeItOffTheMessage')}
               onPress={() => detach(props.place, [one])}
             />
           </WebView>
@@ -139,7 +151,7 @@ export function AttachedFiles(props: {
             setSending(true)
             void props.onSend?.().finally(() => setSending(false))
           }}
-          label="Send without words"
+          label={t('composer:sendWithoutWords')}
         />
       )}
     </WebView>

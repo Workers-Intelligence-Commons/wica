@@ -2,6 +2,8 @@
 // order it happened"): the Wicamarade's crab, the line of its work that opens onto its steps, what
 // waits for the person, and the answer. The turn keeps what the person opened and closed by hand.
 
+import { say, useWords } from '../language/i18n.ts'
+import { Words } from '../language/Words.tsx'
 import {
   Exchange,
   Step,
@@ -92,6 +94,8 @@ export function TurnView(props: {
   /** Whether several people act in the room. */
   readonly several?: boolean
 }) {
+  const t = useWords()
+
   const { turn, view } = props
   const several = props.several === true
   const sought = useSought()
@@ -126,9 +130,15 @@ export function TurnView(props: {
   const worked = workLine(turn, view, props.times, props.senderName, several)
   const title =
     props.readsFor !== undefined && turn.requests.length > 0
-      ? `Waits for ${props.readsFor}`
+      ? t('conversation:waitsFor222', { readsFor: props.readsFor })
       : worked.title
-  const line = { ...worked, title: props.named === undefined ? title : `${props.named}: ${title}` }
+  const line = {
+    ...worked,
+    title:
+      props.named === undefined
+        ? title
+        : say('steps:stepAbout', { step: props.named, subject: title }),
+  }
   const open =
     turn.steps.some((step) => sought(hiddenWords(step))) ||
     folds.isOpen(turn.key, props.folded !== true && opensByItself(turn, view))
@@ -210,6 +220,8 @@ function StepRow(props: {
   /** The room of the Wicamarade the step gave a task to. */
   readonly room: string | null
 }) {
+  const t = useWords()
+
   const { step, open, entering } = props
   const fold = {
     open,
@@ -226,7 +238,7 @@ function StepRow(props: {
         <Step
           {...fold}
           icon={<Icon name="brain" size={20} />}
-          title="Thought"
+          title={t('conversation:thought')}
           note={
             step.stopped
               ? stoppedWords(step.stopped, props.senderName, props.several)
@@ -252,25 +264,28 @@ function StepRow(props: {
           <Exchange
             sides={[
               {
-                name: 'Sent',
+                name: t('conversation:sent'),
                 content: (
-                  <Said plain={plainSent(step.input)} nothing="Nothing: it sent no details." />
+                  <Said
+                    plain={plainSent(step.input)}
+                    nothing={t('conversation:nothingItSentNoDetails')}
+                  />
                 ),
               },
               ...(step.output === null
                 ? []
                 : [
                     {
-                      name: 'Received',
+                      name: t('conversation:received'),
                       content:
                         step.output.length === 0
-                          ? 'Nothing came back.'
+                          ? t('conversation:nothingCameBack')
                           : step.output.map((part, i) =>
                               part.type === 'text' ? (
                                 <Said
                                   key={i}
                                   plain={plainReceived(part.text)}
-                                  nothing="Nothing came back."
+                                  nothing={t('conversation:nothingCameBack')}
                                 />
                               ) : (
                                 <Parts key={i} parts={[part]} />
@@ -283,13 +298,17 @@ function StepRow(props: {
           <WebView style={classes('wica-step-foot')}>
             {/* The exact name, as its service gives it. */}
             <Help>
-              {timeOf(step.at)}, with the tool <Ledger>{step.tool}</Ledger>
+              <Words
+                of="conversation:withTheTool"
+                values={{ time: timeOf(step.at), tool: step.tool }}
+                parts={{ a: <Ledger /> }}
+              />
             </Help>
             {props.room === null ? null : (
               <LinkButton
                 look="quiet"
                 to={{ page: 'agent', agentId: props.room }}
-                label="Go into its room"
+                label={t('conversation:goIntoItsRoom2')}
               />
             )}
           </WebView>
@@ -302,16 +321,18 @@ function StepRow(props: {
           icon={<Icon name="question" size={20} />}
           title={
             props.several
-              ? `Asked: ${step.question || 'a question'}`
+              ? step.question === ''
+                ? t('conversation:askedAQuestion')
+                : t('conversation:asked', { question: step.question })
               : step.question === ''
-                ? 'Asked you a question'
-                : `Asked you: ${step.question}`
+                ? t('conversation:askedYouAQuestion')
+                : t('conversation:askedYou', { question: step.question })
           }
           note={beginning(plainMessage(step.text))}
         >
           <WebView style={classes('wica-answered')}>
             <WebText style={classes('wica-answered-by')}>
-              {props.several ? 'The answer' : 'You answered'}
+              {props.several ? t('conversation:theAnswer') : t('conversation:youAnswered')}
             </WebText>
             <Spoken text={step.text} />
           </WebView>
@@ -323,7 +344,7 @@ function StepRow(props: {
         <Step
           {...fold}
           icon={<Icon name="warning" size={20} />}
-          title="Could not go on"
+          title={t('conversation:couldNotGoOn')}
           note={words.text}
         >
           <P>{words.text}</P>
@@ -342,7 +363,9 @@ function StepRow(props: {
     case 'compacted':
       return (
         <StepText>
-          <Empty>{props.replier} summarized the conversation up to here.</Empty>
+          <Empty>
+            {t('conversation:summarizedTheConversationUpToHere', { replier: props.replier })}
+          </Empty>
         </StepText>
       )
   }

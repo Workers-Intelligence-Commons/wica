@@ -7,6 +7,7 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import { useConversation, useResource } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
 import { useMemo, useState } from 'react'
+import { say, useWords } from '../language/i18n.ts'
 import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
 import { useNoticeLog } from '../notices.tsx'
@@ -21,13 +22,9 @@ import { usedInAll, wholeConversation } from './whole.ts'
 
 /** Every toast of the room, with its time, so that nothing is lost when a toast leaves. */
 function Told(props: { readonly place: string }) {
+  const t = useWords()
   const toasts = useNoticeLog(props.place)
-  if (toasts.length === 0)
-    return (
-      <Empty>
-        Nothing yet. The short messages Wica shows at the top of this room are kept here.
-      </Empty>
-    )
+  if (toasts.length === 0) return <Empty>{t('rooms:nothingTold')}</Empty>
   return (
     <WebView role="list" style={classes('wica-steps')}>
       {toasts.map((toast, i) => (
@@ -49,8 +46,9 @@ function Told(props: { readonly place: string }) {
 
 /** One note of the Wicamarade, with its text (ADR 0058). */
 function NoteText(props: { readonly path: string; readonly name: string }) {
+  const t = useWords()
   const note = useResource((client) => client.note(props.path), props.path)
-  if (note.state === 'loading') return <Skeleton lines={2} label="Loading a note" />
+  if (note.state === 'loading') return <Skeleton lines={2} label={t('rooms:loadingNote')} />
   if (note.state === 'failed')
     return <Unread onRetry={note.reload}>{describe(note.failure)}</Unread>
   return (
@@ -64,14 +62,15 @@ function NoteText(props: { readonly path: string; readonly name: string }) {
 
 /** The notes of one folder of the Wicamarade, then those of the folders under it. */
 function NoteFolder(props: { readonly folder: string; readonly root: string }) {
+  const t = useWords()
   const listed = useResource((client) => client.notes(props.folder), props.folder)
-  if (listed.state === 'loading') return <Skeleton lines={3} label="Loading its notes" />
+  if (listed.state === 'loading') return <Skeleton lines={3} label={t('rooms:loadingNotes')} />
   if (listed.state === 'failed')
     return <Unread onRetry={listed.reload}>{describe(listed.failure)}</Unread>
   const notes = listed.value.notes ?? []
   const folders = listed.value.folders.filter((f): f is string => typeof f === 'string')
   if (props.folder === props.root && notes.length === 0 && folders.length === 0)
-    return <Empty>It wrote nothing to keep yet.</Empty>
+    return <Empty>{t('rooms:noNotes')}</Empty>
   return (
     <>
       {notes.map((note) => (
@@ -86,10 +85,11 @@ function NoteFolder(props: { readonly folder: string; readonly root: string }) {
 
 /** What the Wicamarade wrote to keep: its notes, its general note among them. */
 function TextsWritten(props: { readonly agentId: string }) {
+  const t = useWords()
   const root = `agent/${props.agentId}/`
   return (
     <>
-      <Help>It keeps these for itself, to remember. What you keep together is on the shelf.</Help>
+      <Help>{t('rooms:notesExplained')}</Help>
       <NoteFolder folder={root} root={root} />
     </>
   )
@@ -97,17 +97,18 @@ function TextsWritten(props: { readonly agentId: string }) {
 
 /** The person's machines, which their Wicamarades reach. */
 function Machines() {
+  const t = useWords()
   const machines = useResource((client) => client.machines())
-  if (machines.state === 'loading') return <Skeleton lines={3} label="Loading your machines" />
+  if (machines.state === 'loading') return <Skeleton lines={3} label={t('rooms:loadingMachines')} />
   if (machines.state === 'failed')
     return <Unread onRetry={machines.reload}>{describe(machines.failure)}</Unread>
   if (machines.value.machines.length === 0)
     return (
       <WebView style={classes('wica-dock-empty')}>
-        <Empty>No machine yet.</Empty>
+        <Empty>{t('rooms:noMachine')}</Empty>
         <LinkButton
           look="ink"
-          label="Add a machine"
+          label={t('rooms:addMachine')}
           to={{ page: 'settings', place: { group: 'you', section: 'machines' } }}
         />
       </WebView>
@@ -121,7 +122,9 @@ function Machines() {
             {m.name}
             {m.description ? ` · ${m.description.os}` : ''}
           </WebText>
-          <WebText style={classes('wica-step-time')}>{m.online ? 'on' : 'off'}</WebText>
+          <WebText style={classes('wica-step-time')}>
+            {m.online ? t('rooms:machineOn') : t('rooms:machineOff')}
+          </WebText>
         </WebView>
       ))}
     </WebView>
@@ -134,12 +137,17 @@ function WholeConversation(props: {
   readonly title: string
   readonly replier: string
 }) {
+  const t = useWords()
   const { items, isLoading } = useConversation(props.conversationId)
   const [copied, setCopied] = useState(false)
   const { title, replier } = props
-  const text = useMemo(() => wholeConversation({ title, replier, items }), [title, replier, items])
-  const used = useMemo(() => usedInAll(items), [items])
-  if (isLoading) return <Skeleton lines={4} label="Loading the conversation" />
+  // `t` changes with the language, in which both are written.
+  const text = useMemo(
+    () => wholeConversation({ title, replier, items }),
+    [title, replier, items, t],
+  )
+  const used = useMemo(() => usedInAll(items), [items, t])
+  if (isLoading) return <Skeleton lines={4} label={t('rooms:loadingConversation')} />
   const download = () => {
     const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }))
     const link = document.createElement('a')
@@ -154,8 +162,8 @@ function WholeConversation(props: {
       <WebView style={classes('wica-md-actions')}>
         <IconButton
           icon={copied ? 'check' : 'copy'}
-          word={copied ? 'Copied' : 'Copy'}
-          label="Copy the whole conversation"
+          word={copied ? t('rooms:copied') : t('rooms:copy')}
+          label={t('rooms:copyWhole')}
           onPress={() =>
             void navigator.clipboard.writeText(text).then(
               () => setCopied(true),
@@ -165,8 +173,8 @@ function WholeConversation(props: {
         />
         <IconButton
           icon="download-simple"
-          word="Download"
-          label="Download the whole conversation"
+          word={t('rooms:download')}
+          label={t('rooms:downloadWhole')}
           onPress={download}
         />
       </WebView>
@@ -191,15 +199,15 @@ export function backRoomViews(room: {
     {
       id: SHELF_VIEW,
       icon: 'scroll',
-      label: 'The shelf',
-      word: 'Shelf',
+      label: say('rooms:shelf'),
+      word: say('rooms:shelfWord'),
       render: () => <Shelf />,
     },
     {
       id: 'told',
       icon: 'bell',
-      label: 'What Wica told you here',
-      word: 'Notices',
+      label: say('rooms:told'),
+      word: say('rooms:toldWord'),
       render: () => <Told place={room.place} />,
     },
   ]
@@ -207,23 +215,23 @@ export function backRoomViews(room: {
     views.push({
       id: 'notes',
       icon: 'file-text',
-      label: `What ${replier} keeps in its notes`,
-      word: 'Notes',
+      label: say('rooms:notes', { name: replier }),
+      word: say('rooms:notesWord'),
       render: () => <TextsWritten agentId={agentId} />,
     })
   if (room.theirs !== true)
     views.push({
       id: 'machines',
       icon: 'desktop-tower',
-      label: 'Machines',
-      word: 'Machines',
+      label: say('rooms:machines'),
+      word: say('rooms:machines'),
       render: () => <Machines />,
     })
   views.push({
     id: 'transcript',
     icon: 'markdown-logo',
-    label: 'The whole conversation, to copy or download',
-    word: 'Transcript',
+    label: say('rooms:transcript'),
+    word: say('rooms:transcriptWord'),
     render: () => (
       <WholeConversation conversationId={conversationId} title={title} replier={replier} />
     ),

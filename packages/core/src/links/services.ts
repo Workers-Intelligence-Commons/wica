@@ -117,11 +117,18 @@ export function linkServices(options: LinkServicesOptions): readonly Service[] {
         const made = await making(call, input)
         if (made instanceof Refusal) return made
         if (made.kind === 'bank')
-          return `Make a link to the bank ${quoted(made.thing.name)}. Anyone with the link can spend what is in it, on your key, with Wicamarades of their own. They never see the key.`
+          return (say) => say('agreements', 'linkToBank', { name: quoted(made.thing.name) })
         const reach = await options.reachOf(made.id)
         if (!reach.ok) return unavailable()
         const { name } = made.thing
-        return `Make a link to ${quoted(name)}. ${sharingWords('Anyone with the link', name, made.level, reach.value)}${paidWords(made.bank)}`
+        return (say, language) => {
+          const who = say('agreements', 'anyoneWithLink')
+          const gives = [
+            sharingWords(who, name, made.level, reach.value, language),
+            ...paidWords(say, made.bank),
+          ].join(' ')
+          return say('agreements', 'linkTo', { name: quoted(name), gives })
+        }
       },
       async run(call, input) {
         const made = await making(call, input)
@@ -172,11 +179,11 @@ export function linkServices(options: LinkServicesOptions): readonly Service[] {
         const found = await closing(call, input)
         if (found instanceof Refusal) return found
         const { came } = found
-        const who =
+        const name = quoted(found.thing.name)
+        return (say) =>
           came === 0
-            ? 'Nobody came by it.'
-            : `${came === 1 ? 'The person' : `The ${came} people`} who came by it can no longer open it.`
-        return `Close the link to ${quoted(found.thing.name)}. ${who}`
+            ? say('agreements', 'closeLinkNobody', { name })
+            : say('agreements', 'closeLink', { name, count: came })
       },
       async run(call, input) {
         const found = await closing(call, input)

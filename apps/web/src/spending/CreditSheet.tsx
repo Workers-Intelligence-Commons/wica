@@ -3,6 +3,7 @@
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { LinkButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import { firstNameOf } from '../people/people.ts'
@@ -19,6 +20,7 @@ export function CreditSheet(props: {
   readonly onBank?: boolean
   readonly onDone: () => Promise<void>
 }) {
+  const t = useWords()
   const { asked } = props
   const { ask, bank, person } = asked
   const client = useWicaClient()
@@ -34,12 +36,12 @@ export function CreditSheet(props: {
     })
   return (
     <WebView style={classes('wica-result')}>
-      <WebText style={classes('wica-tape')}>Credit request</WebText>
+      <WebText style={classes('wica-tape')}>{t('spending:creditRequest')}</WebText>
       <WebText style={classes('wica-result-text')}>{why}</WebText>
       <Help>
         {ask.more > 0 && ask.credit === 0
-          ? `Adding lets ${name} spend ${money(gives)} more of the ${money(bank.left)} left in it, and their work goes on.`
-          : 'Your key pays for what they spend. Their work goes on once you add.'}
+          ? t('spending:addingLets', { name, more: money(gives), left: money(bank.left) })
+          : t('spending:addingPays')}
       </Help>
       <WebView style={classes('wica-result-actions')}>
         <Button
@@ -47,22 +49,22 @@ export function CreditSheet(props: {
           busy={busy.on('add')}
           disabled={busy.any}
           onClick={() =>
-            answer('add', { credit: ask.credit, more: ask.more }, `Added. ${name} can go on.`)
+            answer('add', { credit: ask.credit, more: ask.more }, t('spending:canGoOn', { name }))
           }
-          label={`Add ${money(gives)}` as 'Add credit'}
+          label={t('spending:add', { amount: money(gives) })}
         />
         <Button
           variant={props.second === true ? 'quiet' : 'ink'}
           busy={busy.on('no')}
           disabled={busy.any}
-          onClick={() => answer('no', {}, 'Nothing was added.')}
-          label="Not now"
+          onClick={() => answer('no', {}, t('spending:nothingAdded'))}
+          label={t('spending:notNow')}
         />
         {props.onBank === true ? null : (
           <LinkButton
             look="quiet"
             to={{ page: 'spending', of: null, bank: bank.id }}
-            label="See the bank"
+            label={t('spending:seeBank')}
           />
         )}
       </WebView>

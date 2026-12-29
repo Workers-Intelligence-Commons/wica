@@ -20,7 +20,15 @@ function perLanguage<Format>(make: (locale: string) => Format): () => Format {
 /** Writes a date in the language shown, such as `dates({ month: 'long' })(new Date())`. */
 export function dates(options: Intl.DateTimeFormatOptions): (at: Date | number) => string {
   const format = perLanguage((locale) => new Intl.DateTimeFormat(locale, options))
-  return (at) => format().format(at)
+  // French writes the first of a month "1er", which its formats leave out.
+  const first = options.day === 'numeric' && /^(long|short)$/.test(options.month ?? '')
+  return (at) => {
+    if (!first || shownLanguage() !== 'fr') return format().format(at)
+    const parts = format().formatToParts(at)
+    return parts
+      .map(({ type, value }) => (type === 'day' && value === '1' ? '1er' : value))
+      .join('')
+  }
 }
 
 /** Writes a number in the language shown. */

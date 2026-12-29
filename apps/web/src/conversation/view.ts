@@ -17,8 +17,8 @@ import {
   type WaitQuestion,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type FromAnother, fromAnother } from '@workers-intelligence-commons/wica-client/said'
-import { limitWords } from '@workers-intelligence-commons/wica-client/told'
 import { ASK_USER_TOOL, type AskUserInput } from '@workers-intelligence-commons/question-tools'
+import { say } from '../language/i18n.ts'
 import { ASK_ANOTHER, type Awaited, awaitedIn, GIVE_TASK } from './another.ts'
 import { pagesIn, type ShownPage } from '../pages/pages.ts'
 import { type RanCall, ranCallsOf } from './ran.ts'
@@ -228,28 +228,34 @@ function wakeText(item: Item, parts: readonly Part[]): string {
   )?.wake
   switch (source?.kind) {
     case 'timer':
-      return `Woken by a timer. ${textOf(parts)}`
+      return say('conversation:wokenTimer', { words: textOf(parts) })
     case 'check':
       // The first line names the check for the Wicamarade; the rest is what its script says.
       return source.answer === 'yes'
-        ? `Woken by a check it had set. ${textOf(parts).split('\n').slice(1).join('\n')}`
+        ? say('conversation:wokenCheck', {
+            words: textOf(parts).split('\n').slice(1).join('\n'),
+          })
         : source.answer === 'unknown'
-          ? 'Woken because a check it had set was stopped in the middle of something, to see how far that went.'
-          : 'Woken because a check it had set stopped working.'
+          ? say('conversation:wokenCheckCut')
+          : say('conversation:wokenCheckBroken')
     case 'webhook':
-      return 'Woken by another service, through its address.'
+      return say('conversation:wokenService')
     case 'mcp':
-      return `Woken by a notification from ${source.server ?? 'a server'}.`
+      return say('conversation:wokenServer', {
+        server: source.server ?? say('conversation:aServer'),
+      })
     case 'page':
       // The first line tells the Wicamarade where the words come from; the rest is the page's.
-      return `The page sent: ${textOf(parts).split('\n').slice(1).join('\n')}`
+      return say('conversation:pageSent', { words: textOf(parts).split('\n').slice(1).join('\n') })
     case 'limit':
-      return limitWords(source.limit ?? 0)
+      return say('conversation:wokenTooMuch', { count: source.limit ?? 0 })
     case 'background':
-      return 'Woken by the end of a background call.'
+      return say('conversation:wokenBackground')
     case 'birth':
       // A Wicamarade born earlier has a first part that tells it so, before what it was made with.
-      return `Made to know this: ${textOf(parts.length > 1 ? parts.slice(1) : parts)}`
+      return say('conversation:madeToKnow', {
+        words: textOf(parts.length > 1 ? parts.slice(1) : parts),
+      })
     default:
       return textOf(parts)
   }
@@ -265,24 +271,27 @@ export function answeredWords(items: readonly Item[], callId: string): string {
   if (call?.kind === 'tool_call' && call.tool === ASK_USER_TOOL) {
     const result = own.find((item) => item.kind === 'tool_result')
     const text = result?.kind === 'tool_result' ? textOf(result.output) : ''
-    if (text === '') return 'Answered.'
-    return `Answered: ${text.length > ANSWER_SHOWN ? `${text.slice(0, ANSWER_SHOWN).trimEnd()}…` : text}`
+    if (text === '') return say('conversation:answered')
+    return say('conversation:answeredWith', {
+      answer: text.length > ANSWER_SHOWN ? `${text.slice(0, ANSWER_SHOWN).trimEnd()}…` : text,
+    })
   }
   const decided = own.findLast((item) => item.kind === 'permission')
   // A question a tool asked while it ran comes after its permission, and its answer is a form.
   if (decided?.kind !== 'permission' || own.some((item) => item.kind === 'tool_question'))
-    return 'Answered.'
+    return say('conversation:answered')
   // A sentence is kept as a refusal the Wicamarade reads (ADR 0096), whatever it says.
   if ((decided.meta?.['wake'] as { sentence?: true } | undefined)?.sentence === true)
-    return 'You wrote instead of answering.'
+    return say('conversation:wroteInstead')
   return decided.answer === 'allow'
-    ? 'You allowed it.'
+    ? say('conversation:youAllowed')
     : decided.answer === 'deny'
-      ? 'You refused it.'
-      : 'Answered.'
+      ? say('conversation:youRefused')
+      : say('conversation:answered')
 }
 
 /** What an interrupt writes as the result of each call it stops, just before its own item. */
+// no translation: Wica writes it in the conversation, and it is compared here.
 const STOPPED = 'Interrupted.'
 
 /** The calls an interrupt stopped. */
@@ -454,8 +463,9 @@ const WRITTEN = new Set<Item['kind']>([
  * What the agent does now: the tool it runs, the reply it writes, or its thinking before either.
  */
 function doingOf(running: Entry | undefined, writing: boolean): string {
-  if (writing) return 'Writing its reply…'
-  return running?.type === 'tool' ? `${toolDoing(running.tool, running.input)}…` : 'Thinking…'
+  if (writing) return say('steps:writingReply')
+  if (running?.type !== 'tool') return say('steps:thinking')
+  return say('steps:live', { doing: toolDoing(running.tool, running.input) })
 }
 
 type Someone = { readonly personId: string; readonly name: string }
@@ -511,7 +521,7 @@ function entryOf(
         return {
           type: 'wake',
           key,
-          text: 'Before your change, these tools ran. What they did stays done.',
+          text: say('conversation:ranBeforeChange'),
           ran: ranCallsOf(textOf(item.parts)),
         }
       // What lets the house crab open its conversation is said to the model alone.

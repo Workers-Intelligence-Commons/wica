@@ -406,8 +406,8 @@ export function agentStoreConformance(
           store.writeSheet('a1', sheet('One', 2), 1),
           store.writeSheet('a1', sheet('Two', 2), 1),
         ])
-        expect(both.filter(({ ok }) => ok)).toHaveLength(1)
-        expect(both.find(({ ok }) => !ok)).toMatchObject({ failure: { _tag: 'Stale' } })
+        expect(both.filter((it) => it.ok)).toHaveLength(1)
+        expect(both.find((it) => !it.ok)).toMatchObject({ failure: { _tag: 'Stale' } })
         const { title } = value(await store.conversation('a1'))!.sheet!
         expect(await shown()).toEqual({ conversationId: 'a1', sheet: { title, steps: [] } })
         // The rest of the conversation changes without it.

@@ -13,6 +13,7 @@ import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-r
 import { Button, Dialog, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useWords } from '../language/i18n.ts'
 import { sourceWords } from '../conversation/tool-label.ts'
 import { useYoloReload } from '../rooms/yolo.tsx'
 import { useToolsUsed } from '../rooms/watch.tsx'
@@ -41,13 +42,14 @@ export function Unasked(props: {
   readonly onChange: (value: 'allow' | 'pending') => void
   readonly disabled?: boolean
 }) {
+  const t = useWords()
   return (
     <Choice
-      label="May it send messages to your Wicamarades and set timers without asking you each time?"
-      hint="You can change this later in Settings, under Connected programs."
+      label={t('settings:unasked')}
+      hint={t('settings:unaskedHint')}
       options={[
-        { value: 'pending', label: 'Ask me each time' },
-        { value: 'allow', label: 'Without asking' },
+        { value: 'pending', label: t('settings:unaskedAsk') },
+        { value: 'allow', label: t('settings:unaskedAllow') },
       ]}
       {...props}
     />
@@ -56,50 +58,45 @@ export function Unasked(props: {
 
 /** The person's own answers. */
 export function YourPermissions() {
-  return (
-    <PermissionsEditor
-      at={{ level: 'person' }}
-      description="Choose what your Wicamarades do without you. No refuses, Ask waits for your yes each time, and YOLO goes ahead. A Wicamarade can have its own answers, in its settings."
-    />
-  )
+  const t = useWords()
+  return <PermissionsEditor at={{ level: 'person' }} description={t('settings:yours')} />
 }
 
 /** This Wica's answers, which its administrators set for everyone. */
 export function InstancePermissions() {
-  return (
-    <PermissionsEditor
-      at={{ level: 'instance' }}
-      description="Choose what every Wicamarade on this Wica does without asking. Organizations and people can be stricter than what you set here, never wider."
-    />
-  )
+  const t = useWords()
+  return <PermissionsEditor at={{ level: 'instance' }} description={t('settings:ofWica')} />
 }
 
 /** An organization's answers, which its admins set for the work done for it. */
 export function OrganizationPermissions(props: { readonly organizationId: string }) {
+  const t = useWords()
   return (
     <PermissionsEditor
       at={{ level: 'organization', id: props.organizationId }}
-      description="Choose what Wicamarades that work for this organization do without asking. Its members can be stricter than what you set here, never wider."
+      description={t('settings:ofOrganization')}
     />
   )
 }
 
 /** A Wicamarade's own answers. */
 export function AgentPermissions(props: { readonly agentId: string; readonly name: string }) {
+  const t = useWords()
   return (
     <PermissionsEditor
       at={{ level: 'agent', id: props.agentId }}
-      description={`Choose what ${props.name} does without you. What you leave as above follows what you chose for all your Wicamarades.`}
+      description={t('settings:ofMate', { name: props.name })}
     />
   )
 }
 
 /** What a program the person connected does without asking. */
 export function ProgramPermissions(props: { readonly program: string; readonly name: string }) {
+  const t = useWords()
   return (
     <PermissionsEditor
       at={{ level: 'program', id: props.program }}
-      description={`Choose what ${props.name} does without asking you. YOLO for your Wicamarades does not count for a program.`}
+      description={t('settings:ofProgram', { name: props.name })}
       first={['send_to_conversation', 'set_agent_timer']}
     />
   )
@@ -126,27 +123,26 @@ export function YoloWarning(props: {
   readonly onConfirm: () => void
   readonly onCancel: () => void
 }) {
+  const t = useWords()
   return (
-    <Dialog open={props.open} onClose={props.onCancel} title="Turn YOLO on?" closeLabel="Close">
+    <Dialog
+      open={props.open}
+      onClose={props.onCancel}
+      title={t('settings:yoloTitle')}
+      closeLabel={t('common:close')}
+    >
       <View style={styles.window}>
-        <P>
-          With YOLO, nobody asks you first. What you chose is done at once, in your name: a message
-          is sent, a file is changed, something is bought. You see it afterwards in the
-          conversation.
-        </P>
-        <P>
-          Only what erases for ever still asks you: an account, a conversation, a thing on a shelf
-          or a skill. You can take YOLO back whenever you want. Wica says this once.
-        </P>
+        <P>{t('settings:yoloWhat')}</P>
+        <P>{t('settings:yoloStill')}</P>
         <Failure>{props.failure ?? null}</Failure>
         <Row gap={space[2]}>
           <Button
             variant="primary"
             busy={props.busy ?? false}
             onClick={props.onConfirm}
-            label="Turn YOLO on"
+            label={t('settings:yoloOn')}
           />
-          <Button variant="quiet" onClick={props.onCancel} label="Cancel" />
+          <Button variant="quiet" onClick={props.onCancel} label={t('common:cancel')} />
         </Row>
       </View>
     </Dialog>
@@ -160,6 +156,7 @@ function PermissionsEditor(props: {
   /** The actions shown before the folds, where they are what the person came for. */
   readonly first?: readonly string[]
 }) {
+  const t = useWords()
   const { at } = props
   const client = useWicaClient()
   const read = useResource((c) => c.permissions(at), JSON.stringify(at))
@@ -181,7 +178,7 @@ function PermissionsEditor(props: {
   return (
     <Stack>
       <Description>{props.description}</Description>
-      <Loaded resource={read} label="Loading the permissions">
+      <Loaded resource={read} label={t('settings:permissionsLoading')}>
         {(loaded) => {
           const now = saved ?? loaded
           return (
@@ -231,6 +228,7 @@ function Lines(
     readonly removing: boolean
   },
 ) {
+  const t = useWords()
   const { now, first, removing, ...setting } = props
   const { permissions } = now
   const connectors = useResource((client) => client.connectors())
@@ -256,7 +254,7 @@ function Lines(
     <>
       <Rows>
         {everything === undefined ? null : (
-          <Line {...setting} view={everything} title="Everything" />
+          <Line {...setting} view={everything} title={t('settings:everything')} />
         )}
         {everything?.answer === 'yolo' && now.stricter > 0 ? (
           <Stricter
@@ -273,7 +271,7 @@ function Lines(
       {services.length === 0 ? null : (
         <Places
           {...setting}
-          title="Services"
+          title={t('settings:services')}
           places={services}
           linesAt={(place) => linesOf(place, metAt(place.on.service), permissions)}
         />
@@ -281,12 +279,12 @@ function Lines(
       {machines.length === 0 ? null : (
         <Places
           {...setting}
-          title="Machines"
+          title={t('settings:permissionMachines')}
           places={machines}
           linesAt={(place) => linesOf(place, onMachines, permissions)}
         />
       )}
-      <Fold title="What they do in Wica, one by one" more>
+      <Fold title={t('settings:inWica')} more>
         <OneByOne
           {...setting}
           lines={own.filter((view) => !ahead.includes(view))}
@@ -330,20 +328,21 @@ function Places(
     readonly linesAt: (place: PermissionView) => readonly PermissionView[]
   },
 ) {
+  const t = useWords()
   const { title, places, linesAt, ...setting } = props
   return (
     <Stack gap={space[2]}>
       <Heading level={3}>{title}</Heading>
       <Rows>
         {places.map((place) => {
-          const name = place.name === null ? 'One that is gone' : sourceWords(place.name)
+          const name = place.name === null ? t('settings:gone') : sourceWords(place.name)
           const lines = linesAt(place)
           return (
             <RowItem key={keyOf(place)}>
               <View style={styles.place}>
                 <Answers {...setting} view={place} title={name} />
                 {lines.length === 0 ? null : (
-                  <Fold title={`${name}, one by one`} more>
+                  <Fold title={t('settings:oneByOne', { name })} more>
                     <Rows>
                       {lines.map((view) => (
                         <Line
@@ -374,6 +373,7 @@ function OneByOne(
     readonly alwaysAsked: readonly string[]
   },
 ) {
+  const t = useWords()
   const { lines, alwaysAsked, ...setting } = props
   const [sought, setSought] = useState('')
   const [all, setAll] = useState(false)
@@ -385,17 +385,14 @@ function OneByOne(
   const shown = all || sought.trim() !== '' ? found : found.slice(0, SHOWN)
   return (
     <Stack>
-      <Help>
-        A Wicamarade never changes a permission by itself: it proposes the change, and you accept or
-        refuse.
-      </Help>
+      <Help>{t('settings:proposes')}</Help>
       <TextInput
-        label="Find an action"
-        hint="For example: message, skill, key."
+        label={t('settings:findAction')}
+        hint={t('settings:findActionHint')}
         value={sought}
         onChange={(e) => setSought(e.target.value)}
       />
-      {found.length === 0 ? <Empty>Nothing has these words.</Empty> : null}
+      {found.length === 0 ? <Empty>{t('settings:noAction')}</Empty> : null}
       <Rows>
         {shown.map((view) => {
           const action = view.on.action ?? ''
@@ -403,7 +400,7 @@ function OneByOne(
             <RowItem key={keyOf(view)}>
               <View style={styles.place}>
                 <P>{actionWords(action)}</P>
-                <Help>It erases for ever, so it always asks you.</Help>
+                <Help>{t('settings:alwaysAsks')}</Help>
               </View>
             </RowItem>
           ) : (
@@ -413,7 +410,11 @@ function OneByOne(
       </Rows>
       {shown.length < found.length ? (
         <Row>
-          <Button variant="quiet" onClick={() => setAll(true)} label={`Show all ${found.length}`} />
+          <Button
+            variant="quiet"
+            onClick={() => setAll(true)}
+            label={t('settings:showAll', { all: found.length })}
+          />
         </Row>
       ) : null}
     </Stack>

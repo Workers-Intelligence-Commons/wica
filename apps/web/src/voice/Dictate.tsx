@@ -1,6 +1,7 @@
 // Dictating a message (ADR 0103): one press starts, one press ends, and the words come in the field,
 // where the person corrects them before sending. Shown only where someone's access can do it.
 
+import { useWords } from '../language/i18n.ts'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { addWords, withWordsAfter } from '../composer/field.ts'
@@ -21,6 +22,8 @@ const clock = (seconds: number) =>
 type State = 'still' | 'asking' | 'recording' | 'writing'
 
 export function Dictate(props: { readonly at: VoiceAt; readonly place: string }) {
+  const t = useWords()
+
   const { at, place } = props
   const { dictates } = useVoice(at)
   const client = useWicaClient()
@@ -42,7 +45,7 @@ export function Dictate(props: { readonly at: VoiceAt; readonly place: string })
     } catch {
       setState('still')
       notice({
-        text: 'Your browser does not let Wica use the microphone. Allow it for this page, then try again.',
+        text: t('composer:yourBrowserDoesNotLetWica'),
         warn: true,
       })
     }
@@ -56,14 +59,14 @@ export function Dictate(props: { readonly at: VoiceAt; readonly place: string })
     try {
       const said = await current.stop()
       const written = said && (await client.dictate(at.room, at.organizationId, said))
-      if (written === null) wrong('Nothing was heard. Try again, a little closer.')
+      if (written === null) wrong(t('composer:nothingWasHeardTryAgainA'))
       else if (!written.ok) wrong(describe(written.failure))
-      else if (written.value.text === '') wrong('No word was heard. Try again, a little closer.')
+      else if (written.value.text === '') wrong(t('composer:noWordWasHeardTryAgain'))
       // The person may be elsewhere by now: their words wait in the field they were for.
       else if (here.current) addWords(place, written.value.text)
       else keepDraft(place, withWordsAfter(draftOf(place), written.value.text, false))
     } catch {
-      wrong('Your browser could not read what it recorded. Try again, or write instead.')
+      wrong(t('composer:yourBrowserCouldNotReadWhat'))
     }
     setState('still')
   }, [client, at.room, at.organizationId, place, notice])
@@ -107,7 +110,7 @@ export function Dictate(props: { readonly at: VoiceAt; readonly place: string })
     <WebView style={classes('wica-dictate')}>
       <IconButton
         icon={records ? 'stop' : 'microphone'}
-        label={records ? 'Stop and write it down' : 'Dictate'}
+        label={records ? t('composer:stopAndWriteItDown') : t('composer:dictate')}
         busy={state === 'asking' || state === 'writing'}
         onPress={() => void (records ? end() : begin())}
       />
@@ -116,11 +119,15 @@ export function Dictate(props: { readonly at: VoiceAt; readonly place: string })
           <WebText style={classes('wica-dictate-time')} aria-hidden>
             {clock(seconds)}
           </WebText>
-          <IconButton icon="x" label="Forget what I said" onPress={forget} />
+          <IconButton icon="x" label={t('composer:forgetWhatISaid')} onPress={forget} />
         </>
       ) : null}
       <WebText role="status" style={classes('wica-hidden')}>
-        {records ? 'Recording' : state === 'writing' ? 'Writing down what you said' : ''}
+        {records
+          ? t('composer:recording')
+          : state === 'writing'
+            ? t('composer:writingDownWhatYouSaid')
+            : ''}
       </WebText>
     </WebView>
   )

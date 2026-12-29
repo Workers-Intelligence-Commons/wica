@@ -42,6 +42,17 @@ export const desktop = {
   coversTools: 'use the tools of {{name}}',
   coversConnect: 'connect to {{address}} from this computer',
 
+  // The microphone, for a Wica elsewhere
+  microphoneTitle: 'A Wica asks',
+  microphoneAsk: 'A Wica asks to use your microphone',
+  microphoneText:
+    'It can then listen whenever its window is open. You can change your answer in the settings of this computer.',
+  microphoneAllow: 'Allow',
+  microphoneRefuse: 'Refuse',
+  dictation: 'Dictation',
+  dictationAllow: 'Let this Wica use the microphone',
+  dictationHint: '{{address}} listens while you dictate a message. Off, you cannot dictate there.',
+
   // Quitting
   quitTitle: 'Quit Wica',
   quitElsewhere:

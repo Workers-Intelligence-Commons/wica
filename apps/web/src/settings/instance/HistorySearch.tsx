@@ -4,6 +4,7 @@
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, SecretField, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { useWords } from '../../language/i18n.ts'
 import { Stack } from '../../ui/kit.tsx'
 import { useFocusBack } from '../../ui/focus.ts'
 import { Confirm, Description, useConfirm } from '../frame.tsx'
@@ -19,6 +20,7 @@ import {
 } from './frame.tsx'
 
 export function HistorySearch({ settings, reload }: InstanceSection) {
+  const t = useWords()
   const client = useWicaClient()
   const { search } = settings
   const [changing, setChanging] = useState(false)
@@ -34,25 +36,22 @@ export function HistorySearch({ settings, reload }: InstanceSection) {
       {search === null || changing ? null : (
         <Problem
           check={check}
-          meanwhile="Until then, Wicamarades search by words only."
+          meanwhile={t('instance:searchMeanwhile')}
           onChange={() => setChanging(true)}
         />
       )}
-      <Description>
-        Wicamarades find what was said before by its words. With the service you set here, they also
-        find it when other words were used. That service receives what people and Wicamarades wrote.
-      </Description>
+      <Description>{t('instance:searchAbout')}</Description>
       {search === null || changing ? (
         <SettingForm
-          label="The service that searches by meaning"
-          saved="Wicamarades search by meaning from now on."
+          label={t('instance:searchForm')}
+          saved={t('instance:searchSaved')}
           wrong={() =>
             clean(baseUrl) === ''
-              ? 'Give the address of the service.'
+              ? t('instance:giveServiceAddress')
               : clean(model) === ''
-                ? 'Give the name of the model.'
+                ? t('instance:giveModelName')
                 : clean(price) !== '' && (numberOf(price) ?? -1) < 0
-                  ? 'The price is a number of dollars, 0 or more.'
+                  ? t('instance:priceWrong')
                   : null
           }
           save={() =>
@@ -71,20 +70,20 @@ export function HistorySearch({ settings, reload }: InstanceSection) {
           onCancel={search === null ? undefined : () => setChanging(false)}
         >
           <TextInput
-            label="Address"
+            label={t('instance:address')}
             type="url"
-            hint="Of a service that speaks OpenAI’s embeddings API, such as https://api.example.org/v1."
+            hint={t('instance:searchAddressHint')}
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
           />
           <TextInput
-            label="Embeddings model"
+            label={t('instance:searchModel')}
             value={model}
             onChange={(e) => setModel(e.target.value)}
           />
           <TextInput
-            label="What a million tokens cost, in dollars"
-            hint="Leave it empty if you do not know: it then shows as an unknown price, and never as nothing."
+            label={t('instance:searchPrice')}
+            hint={t('instance:searchPriceHint')}
             type="number"
             min={0}
             step="any"
@@ -92,23 +91,32 @@ export function HistorySearch({ settings, reload }: InstanceSection) {
             onChange={(e) => setPrice(e.target.value)}
           />
           <SecretField
-            label="API key, if it needs one"
+            label={t('instance:apiKey')}
             hint={secretHint(search?.key === true && search.baseUrl === clean(baseUrl))}
             value={key}
             onChange={(e) => setKey(e.target.value)}
           />
         </SettingForm>
       ) : (
-        <Saved title={search.model} about={`At ${search.baseUrl}.`}>
-          <Button ref={button} variant="quiet" onClick={() => setChanging(true)} label="Change" />
-          <Button variant="quiet" onClick={() => removal.ask(undefined)} label="Remove" />
+        <Saved title={search.model} about={t('instance:at', { address: search.baseUrl })}>
+          <Button
+            ref={button}
+            variant="quiet"
+            onClick={() => setChanging(true)}
+            label={t('instance:change')}
+          />
+          <Button
+            variant="quiet"
+            onClick={() => removal.ask(undefined)}
+            label={t('instance:remove')}
+          />
         </Saved>
       )}
       <Confirm
         {...removal.props}
-        title="Stop searching by meaning"
-        action="Stop searching"
-        question="Stop searching by meaning? Wicamarades go on finding what was said by its words."
+        title={t('instance:stopSearch')}
+        action={t('instance:stopSearching')}
+        question={t('instance:stopSearchAsk')}
       />
     </Stack>
   )

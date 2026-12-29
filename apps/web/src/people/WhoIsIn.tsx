@@ -6,6 +6,7 @@ import type { ClientFailure } from '@workers-intelligence-commons/wica-client'
 import { Button, Dialog, Skeleton } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { useNotice } from '../notices.tsx'
 import { inOrganization } from '../shell/organization.tsx'
 import { useBusy } from '../ui/busy.ts'
@@ -33,11 +34,16 @@ type Props = {
 }
 
 export function WhoIsIn(props: Props) {
+  const t = useWords()
   const { shared } = props
   const [sharing, setSharing] = useState(false)
   return (
     <>
-      <Dialog title={`Who is in ${shared.name}`} open={props.open} onClose={props.onClose}>
+      <Dialog
+        title={t('people:whoIsIn', { name: shared.name })}
+        open={props.open}
+        onClose={props.onClose}
+      >
         {!props.open ? null : props.manages ? (
           <Changes
             {...props}
@@ -80,18 +86,19 @@ function Crab(props: {
   readonly onRemove?: () => void
   readonly busy?: boolean
 }) {
+  const t = useWords()
   const { met, personOf, me } = usePeople()
   const { nameOf } = useRooms()
   const other = met.get(props.id)
   const owner = other === undefined || other.owner === me?.id ? null : personOf(other.owner)
-  const name = nameOf(props.id) ?? 'A Wicamarade'
+  const name = nameOf(props.id) ?? t('people:aWicamarade')
   return (
     <WebView role="listitem" style={classes('wica-member')}>
       <MateCrab id={props.id} size={38} />
       <WebView style={classes('wica-member-name')}>
         <WebText style={classes('wica-strong')}>{name}</WebText>
         <WebText style={classes('wica-handle')}>
-          {owner === null ? 'yours' : `of ${handleOf(owner)}`}
+          {owner === null ? t('people:yours') : t('people:of', { who: handleOf(owner) })}
         </WebText>
       </WebView>
       {props.onRemove === undefined ? null : (
@@ -99,8 +106,8 @@ function Crab(props: {
           variant="quiet"
           busy={props.busy === true}
           onClick={props.onRemove}
-          aria-label={`Remove ${name}`}
-          label="Remove"
+          aria-label={t('people:removeNamed', { name })}
+          label={t('people:remove')}
         />
       )}
     </WebView>
@@ -108,6 +115,7 @@ function Crab(props: {
 }
 
 function Changes(props: Props & { readonly onShare: () => void }) {
+  const t = useWords()
   const { shared, members } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -119,7 +127,7 @@ function Changes(props: Props & { readonly onShare: () => void }) {
   const { agents } = useRooms()
   const changed = useAround().reload
   const access = useResource((it) => it.access(shared.kind, shared.id), shared.id)
-  if (access.state === 'loading') return <Skeleton lines={6} label="Reading who is in it" />
+  if (access.state === 'loading') return <Skeleton lines={6} label={t('people:whoLoading')} />
   if (access.state === 'failed')
     return <Unread onRetry={access.reload}>{describe(access.failure)}</Unread>
   const reload = async () => {
@@ -170,10 +178,10 @@ function Changes(props: Props & { readonly onShare: () => void }) {
   return (
     <WebView style={classes('wica-share')}>
       {alone ? null : (
-        <Part title="Add a person">
+        <Part title={t('people:addPerson')}>
           <Faces
             people={free}
-            label="Your contacts"
+            label={t('people:contactsYours')}
             disabled={busy.any}
             onChoose={(person) =>
               run(
@@ -183,28 +191,24 @@ function Changes(props: Props & { readonly onShare: () => void }) {
                     with: { kind: 'person', id: person.id },
                     level: 'use',
                   }),
-                `${firstNameOf(person)} is now in ${shared.name}.`,
+                t('people:nowIn', { name: firstNameOf(person), room: shared.name }),
               )
             }
           />
-          <Help>The person you add reads everything said here, even before they came.</Help>
+          <Help>{t('people:addPersonReads')}</Help>
           <Row>
-            <Button variant="ink" onClick={props.onShare} label="By name or link" />
+            <Button variant="ink" onClick={props.onShare} label={t('people:byNameOrLink')} />
           </Row>
         </Part>
       )}
       {mayBring.length === 0 ? null : (
-        <Part title="Bring a Wicamarade">
-          <WebView
-            role="group"
-            aria-label="Wicamarades you can bring"
-            style={classes('wica-chips')}
-          >
+        <Part title={t('people:bring')}>
+          <WebView role="group" aria-label={t('people:canBring')} style={classes('wica-chips')}>
             {mayBring.map((agent) => (
               <WebPressable
                 key={agent.id}
                 role="button"
-                aria-label={`Bring ${agent.name}`}
+                aria-label={t('people:bringNamed', { name: agent.name })}
                 disabled={busy.any}
                 onPress={() =>
                   void busy.run(agent.id, async () => {
@@ -215,8 +219,11 @@ function Changes(props: Props & { readonly onShare: () => void }) {
                         : {
                             text:
                               done.value === 'in'
-                                ? `${agent.name} is now in ${shared.name}.`
-                                : `${host === null ? 'Its owner' : firstNameOf(host)} has to accept ${agent.name} first. Bring it once they did.`,
+                                ? t('people:nowIn', { name: agent.name, room: shared.name })
+                                : t('people:hasToAccept', {
+                                    who: host === null ? t('people:itsOwner') : firstNameOf(host),
+                                    name: agent.name,
+                                  }),
                           },
                     )
                     await reload()
@@ -231,16 +238,16 @@ function Changes(props: Props & { readonly onShare: () => void }) {
           </WebView>
           <Help>
             {alone
-              ? 'It reads what was said before it came.'
+              ? t('people:bringAlone')
               : host !== null
-                ? `The channel is ${firstNameOf(host)}’s, so what you bring is shared with ${firstNameOf(host)} too, who can then talk to it and read all its conversations. Yours answers those it is shared with, you pay for it, and what it asks comes to you.`
-                : 'Everyone here can talk to one of yours, with all it knows and all its tools. You pay for it, and what it asks comes to you. One of someone else answers those it is shared with.'}
+                ? t('people:bringToHost', { name: firstNameOf(host) })
+                : t('people:bringToYours')}
           </Help>
         </Part>
       )}
       <AlreadyIn shared={shared} access={access.value} reload={reload} />
       {members.length === 0 ? null : (
-        <Part title="The Wicamarades in it">
+        <Part title={t('people:wicamaradesIn')}>
           <WebView role="list" style={classes('wica-members')}>
             {members.map((id) => (
               <Crab
@@ -254,7 +261,7 @@ function Changes(props: Props & { readonly onShare: () => void }) {
                         run(
                           id,
                           () => client.changeChannel(shared.id, { remove: [id] }),
-                          `It is no longer in ${shared.name}.`,
+                          t('people:noLongerIn', { name: shared.name }),
                         ),
                     })}
               />

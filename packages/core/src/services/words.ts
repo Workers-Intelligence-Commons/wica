@@ -2,6 +2,45 @@
 // another person wrote is always shown as a name between quotes, which it cannot close itself, so
 // nothing in it reads as Wica's own words.
 
+import {
+  type InOthers,
+  type Language,
+  LANGUAGES,
+  type SecretField,
+  SOURCE_LANGUAGE,
+} from '@workers-intelligence-commons/wica-client/api'
+import { labelIn, type Say, sayIn } from '../texts/port.ts'
+
+/**
+ * What a person agrees to, before it is known which language they read (ADR 0098): it writes the
+ * same thing in any of them, with the same values.
+ */
+export type Phrase = (say: Say, language: Language) => string
+
+/** `phrase` in `language`, with the quotes of that language around the names. */
+export function phraseIn(language: Language, phrase: Phrase): string {
+  const said = phrase(sayIn(language), language)
+  return language === 'fr' ? said.replaceAll('“', '«\u00a0').replaceAll('”', '\u00a0»') : said
+}
+
+/** What `write` gives in each language other than English, for words kept until someone reads them. */
+export const inOthers = (write: (language: Language) => string): InOthers =>
+  Object.fromEntries(LANGUAGES.filter((it) => it !== SOURCE_LANGUAGE).map((it) => [it, write(it)]))
+
+/** A field the person fills in, with its names in every language. */
+export const fieldInAll = ({ options, ...field }: SecretField): SecretField => ({
+  ...field,
+  labelIn: inOthers((language) => labelIn(language, field.label)),
+  ...(options === undefined
+    ? {}
+    : {
+        options: options.map((it) => ({
+          ...it,
+          labelIn: inOthers((language) => labelIn(language, it.label)),
+        })),
+      }),
+})
+
 /** `name` between quotes, on one line, without any quote or invisible character of its own. */
 export const quoted = (name: string): string =>
   `“${name

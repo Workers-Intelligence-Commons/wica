@@ -2,7 +2,7 @@
 // with and its errors. Wica serves this contract and the client speaks it, so it lives in the
 // published client and Wica imports it from here, as it does the sync protocol.
 
-import { type Language, type LanguageChoice } from './language.ts'
+import { inLanguage, type InOthers, type Language, type LanguageChoice } from './language.ts'
 import type { Item, Part, ReasoningLevel, ToolMode } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
@@ -1981,7 +1981,12 @@ export type Wait =
        * The two answers the person may give when a change of permission goes with the call, such as
        * giving the agent the service it connects: both, or the call alone.
        */
-      readonly joint?: { readonly both: string; readonly alone: string }
+      readonly joint?: {
+        readonly both: string
+        readonly alone: string
+        readonly bothIn?: InOthers
+        readonly aloneIn?: InOthers
+      }
       /**
        * “Always allow” would spare the person the next calls like it (`LastingView`); absent, an
        * answer above or below theirs would still ask.
@@ -2014,6 +2019,7 @@ export type Wait =
 export type ProposalView = {
   /** What would change and for whom, in plain words that Wica writes itself. */
   readonly says: string
+  readonly saysIn?: InOthers
   /** Why the agent proposes it, in its own words. */
   readonly why?: string
   /** When the change ends by itself, as an ISO 8601 date; absent, it lasts until changed again. */
@@ -2050,10 +2056,60 @@ export type SecretField = {
   readonly name: string
   /** What the person reads beside the field. */
   readonly label: string
+  readonly labelIn?: InOthers
   /** The person may leave it empty. */
   readonly optional?: true
   /** The answers it takes, when it is a choice: the person makes it, with none chosen ahead. */
-  readonly options?: readonly { readonly value: string; readonly label: string }[]
+  readonly options?: readonly {
+    readonly value: string
+    readonly label: string
+    readonly labelIn?: InOthers
+  }[]
+}
+
+const fieldIn = (language: Language, { labelIn, options, ...field }: SecretField): SecretField => ({
+  ...field,
+  label: inLanguage(language, field.label, labelIn),
+  ...(options === undefined
+    ? {}
+    : {
+        options: options.map(({ value, label, labelIn: others }) => ({
+          value,
+          label: inLanguage(language, label, others),
+        })),
+      }),
+})
+
+/**
+ * What a call waits for, in the words of `language` alone (ADR 0098). A call waits until someone
+ * reads it, in a language nobody knew when it began, so Wica keeps its words in each of them.
+ */
+export function waitIn(language: Language, wait: Wait): Wait {
+  switch (wait.for) {
+    case 'agreement': {
+      if (wait.joint === undefined) return wait
+      const { both, alone, bothIn, aloneIn } = wait.joint
+      const joint = {
+        both: inLanguage(language, both, bothIn),
+        alone: inLanguage(language, alone, aloneIn),
+      }
+      return { ...wait, joint }
+    }
+    case 'secret':
+      return { ...wait, fields: wait.fields.map((field) => fieldIn(language, field)) }
+    case 'proposal': {
+      const { saysIn, ...proposal } = wait
+      return {
+        ...proposal,
+        says: inLanguage(language, wait.says, saysIn),
+        ...(wait.fields === undefined
+          ? {}
+          : { fields: wait.fields.map((field) => fieldIn(language, field)) }),
+      }
+    }
+    default:
+      return wait
+  }
 }
 
 /** A call of one of Wica's services that waits for the person. */

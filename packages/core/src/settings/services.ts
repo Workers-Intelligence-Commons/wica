@@ -4,7 +4,7 @@
 // work changes nothing. A saved secret is never given back, and serves only the address it was
 // saved for: another address asks for it again.
 
-import { languageAsked } from '../texts/texts.ts'
+import { languageAsked, reasonIn } from '../texts/port.ts'
 import type {
   FilesPlaceView,
   ProxyTrialView,
@@ -84,6 +84,12 @@ const LARGEST_FILE_MB = 4000
 /** A dollar for each kind of token, until an administrator says what the model costs. */
 
 const wrong = (reason: string) => new Refusal('InvalidRequest', reason)
+
+/** What is wrong with a setting, in the language the page that asks shows (ADR 0098). */
+const problemIn = ({ request }: ServiceCall, problem: string | null): string | null =>
+  problem === null
+    ? null
+    : reasonIn(languageAsked(request?.headers.get('accept-language')), problem)
 
 const textIn = (input: Input, name: string): string => {
   const value = input[name]
@@ -351,7 +357,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
           left === undefined || alone === null
             ? null
             : { place: placeView(current, left), ...alone.value },
-        problem: files.problem,
+        problem: problemIn(call, files.problem),
         missing: files.missing,
         without: files.without,
         gaveUp: files.gaveUp,
@@ -433,7 +439,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
   }
 
   /** Whether a server does not see the files, this one first, and what to do about it. */
-  async function apart(): Promise<SettingCheckView> {
+  async function apart(call: ServiceCall): Promise<SettingCheckView> {
     await administration.files.look()
     const { files } = settings.current()
     const [first, ...others] = serversApart(files, now())
@@ -447,7 +453,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
           : `The server ${first.server} does not see the files in the bucket ${bucket}. Check that the address of the service leads this server to the same bucket as the others.`
     const names = others.map(({ server }) => server).join(', ')
     return {
-      problem: names === '' ? said : `${said} The same goes for ${names}.`,
+      problem: problemIn(call, names === '' ? said : `${said} The same goes for ${names}.`),
       server: first.server,
     }
   }
@@ -880,8 +886,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       offered: offers.scim,
       kind: 'permission',
       makesSecret: true,
-      says: async () =>
-        'Give a new token to the directory behind the SSO: with it, it creates and removes people here, and the former token stops working.',
+      says: async () => (say) => say('agreements', 'scimToken'),
       description:
         'let the directory behind the SSO create and remove people (SCIM), with a new token that is shown once, to the administrator alone. A former token stops working at once.',
       async run(_call) {
@@ -922,13 +927,18 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       async says(_call, input) {
         const groups = groupsIn(input)
         if (groups instanceof Refusal) return groups
-        const given = Object.entries(groups).map(
-          ([group, { organization, role }]) =>
-            `the group ${quoted(group)} makes its members ${role} of ${quoted(organization)}`,
-        )
-        return given.length === 0
-          ? 'Have no group of the directory give a role in an organization any more.'
-          : `Let the directory alone decide who is in these organizations: ${given.join('; ')}. No other group gives a role.`
+        const each = Object.entries(groups)
+        if (each.length === 0) return (say) => say('agreements', 'noGroups')
+        return (say) => {
+          const given = each.map(([group, { organization, role }]) =>
+            say('agreements', 'groupGives', {
+              group: quoted(group),
+              role: say('agreements', role),
+              organization: quoted(organization),
+            }),
+          )
+          return say('agreements', 'groups', { given: given.join(say('agreements', 'separator')) })
+        }
       },
       async run(call, input) {
         const groups = groupsIn(input)
@@ -945,8 +955,8 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       description:
         'set the claim in which the SSO says the identifier that the directory gives each person (the externalId of SCIM), so that Wica knows that both speak of the same person. It is sub unless the directory gives another identifier than the SSO.',
       input: object({ claim: text('The name of the claim, such as sub or oid.') }, ['claim']),
-      says: async (_call, input) =>
-        `Recognize the people of the directory by the claim ${quoted(textIn(input, 'claim'))} of the SSO, which decides whose account someone signs in to.`,
+      says: async (_call, input) => (say) =>
+        say('agreements', 'scimClaim', { claim: quoted(textIn(input, 'claim')) }),
       async run(call, input) {
         const claim = textIn(input, 'claim')
         if (!/^[\w:/.-]{1,200}$/u.test(claim))
@@ -966,8 +976,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       offered: offers.scim,
       description:
         'stop the directory from creating and removing people. Those it made stay, and come in through the SSO.',
-      says: async () =>
-        'Stop the directory from creating and removing people here. Those it made stay, and come in through the SSO.',
+      says: async () => (say) => say('agreements', 'removeScim'),
       run: (call) => changed(call, 'scim', () => null),
     }),
     service({
@@ -1134,7 +1143,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         { setting: oneOf(['model', 'email', 'search', 'files', 'sso'], 'The setting to try.') },
         ['setting'],
       ),
-      async run(_call, input) {
+      async run(call, input) {
         const { model, email, search, files } = settings.current()
         const working: Trial = { ok: true, value: undefined }
         const trials: Record<string, () => Promise<Trial>> = {
@@ -1150,11 +1159,11 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
           },
         }
         const lost = lostSecret(settings.current(), idOf(input.setting))
-        if (lost !== null) return { problem: lost, server: null }
+        if (lost !== null) return { problem: problemIn(call, lost), server: null }
         const tried = await trials[idOf(input.setting)]?.()
         if (tried === undefined) return new Refusal('InvalidRequest')
-        if (!tried.ok) return { problem: tried.failure.reason, server: null }
-        return input.setting === 'files' ? apart() : { problem: null, server: null }
+        if (!tried.ok) return { problem: problemIn(call, tried.failure.reason), server: null }
+        return input.setting === 'files' ? apart(call) : { problem: null, server: null }
       },
     }),
   ]

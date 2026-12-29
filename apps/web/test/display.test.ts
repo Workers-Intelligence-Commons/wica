@@ -27,6 +27,7 @@ const client = {
     kept = theme
     return { ok: true, value: null }
   },
+  setLanguage: async () => ({ ok: true, value: null }),
 } as unknown as WicaClient
 
 beforeEach(() => {

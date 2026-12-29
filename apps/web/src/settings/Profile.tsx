@@ -5,6 +5,7 @@ import type { AccountView } from '@workers-intelligence-commons/wica-client'
 import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { Link } from '../Link.tsx'
 import { usernameIn } from '../people/ShareWindow.tsx'
 import {
@@ -30,6 +31,7 @@ export function Profile(props: {
   /** On a Wica for one person, nobody else sees the name. */
   readonly singlePerson: boolean
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { account } = props
   const [name, setName] = useState(account.name)
@@ -43,7 +45,7 @@ export function Profile(props: {
     setSaved(false)
     const trimmed = name.trim()
     if (trimmed.length < 1 || trimmed.length > 100) {
-      changes.setFailure('Your name was not saved. Use 1 to 100 characters.')
+      changes.setFailure(t('settings:nameNotSaved'))
       return
     }
     void changes
@@ -51,7 +53,7 @@ export function Profile(props: {
         () => client.rename(trimmed),
         (failure) =>
           failure._tag === 'UnexpectedResponse' && failure.status === 400
-            ? 'Your name was not saved. Use 1 to 100 characters.'
+            ? t('settings:nameNotSaved')
             : null,
       )
       .then((done) => {
@@ -61,10 +63,10 @@ export function Profile(props: {
   }
   return (
     <Stack>
-      {account.administrator ? <Help>You administer this Wica.</Help> : null}
+      {account.administrator ? <Help>{t('settings:administers')}</Help> : null}
       <TextInput
-        label="Name"
-        hint={props.singlePerson ? 'Your name in Wica.' : 'How other people on this Wica see you.'}
+        label={t('settings:name')}
+        hint={props.singlePerson ? t('settings:nameAlone') : t('settings:nameSeen')}
         value={name}
         onChange={(e) => {
           setName(e.target.value)
@@ -74,20 +76,20 @@ export function Profile(props: {
         {...submitOnEnter(save)}
       />
       <Failure>{changes.failure}</Failure>
-      <WebView role="status">{saved ? <Aside>Saved.</Aside> : null}</WebView>
+      <WebView role="status">{saved ? <Aside>{t('settings:saved')}</Aside> : null}</WebView>
       <Row>
         <Button
           variant={changed ? 'primary' : 'ink'}
           busy={changes.busy}
           disabled={!changed}
           onClick={save}
-          label="Save"
+          label={t('settings:save')}
         />
       </Row>
       {props.singlePerson ? null : <Username />}
       {account.organizations.length === 0 ? null : (
         <>
-          <Heading level={3}>Your organizations</Heading>
+          <Heading level={3}>{t('settings:yourOrganizations')}</Heading>
           <Rows>
             {account.organizations.map((organization) => (
               <RowItem key={organization.id}>
@@ -112,7 +114,7 @@ export function Profile(props: {
       )}
       {props.onSignOut === null ? null : (
         <Row>
-          <Button onClick={props.onSignOut} label="Sign out" />
+          <Button onClick={props.onSignOut} label={t('settings:signOut')} />
         </Row>
       )}
     </Stack>
@@ -121,6 +123,7 @@ export function Profile(props: {
 
 /** The name others find the person by (ADR 0085), which Wica gave and they may change. */
 function Username() {
+  const t = useWords()
   const client = useWicaClient()
   const { around, reload } = useAround()
   const [typed, setTyped] = useState<string | null>(null)
@@ -140,7 +143,7 @@ function Username() {
       )
       .then(async (done) => {
         if (done === null) return
-        setSaid(`Saved. You are @${done.username}.`)
+        setSaid(t('settings:usernameSaved', { username: done.username }))
         await reload()
         setTyped(null)
       })
@@ -148,8 +151,8 @@ function Username() {
   return (
     <>
       <TextInput
-        label="Username"
-        hint="How others find you to share something. Your email is never shown to them."
+        label={t('settings:username')}
+        hint={t('settings:usernameHint')}
         value={value}
         autoComplete="off"
         autoCapitalize="none"
@@ -169,7 +172,7 @@ function Username() {
           busy={changes.busy}
           disabled={username === '' || username === kept}
           onClick={save}
-          label="Save the username"
+          label={t('settings:usernameSave')}
         />
       </Row>
     </>

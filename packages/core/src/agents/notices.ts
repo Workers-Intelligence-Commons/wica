@@ -10,7 +10,7 @@ import {
   waitsForPerson,
 } from '@workers-intelligence-commons/wica-client/told'
 import type { SeenStore } from '../seen/port.ts'
-import type { Say } from '../texts/texts.ts'
+import type { Say } from '../texts/port.ts'
 import {
   type AgentStore,
   type Conversation,

@@ -1,5 +1,5 @@
-import type { Translated } from '@workers-intelligence-commons/wica-client/texts'
 import type { desktop as english } from '../en/desktop.ts'
+import type { Translated } from '../translated.ts'
 
 export const desktop: Translated<typeof english> = {
   chooseTitle: 'Où vit Wica',
@@ -40,6 +40,17 @@ export const desktop: Translated<typeof english> = {
   coversProgram: 'utiliser le programme {{name}}',
   coversTools: 'utiliser les outils de {{name}}',
   coversConnect: 'se connecter à {{address}} depuis cet ordinateur',
+
+  microphoneTitle: 'Un Wica te demande quelque chose',
+  microphoneAsk: 'Un Wica demande à utiliser ton micro',
+  microphoneText:
+    'Il pourra alors écouter tant que sa fenêtre est ouverte. Tu peux changer ta réponse dans les réglages de cet ordinateur.',
+  microphoneAllow: 'Autoriser',
+  microphoneRefuse: 'Refuser',
+  dictation: 'Dictée',
+  dictationAllow: 'Laisser ce Wica utiliser le micro',
+  dictationHint:
+    '{{address}} écoute pendant que tu dictes un message. Sinon, tu ne peux pas y dicter.',
 
   quitTitle: 'Quitter Wica',
   quitElsewhere:

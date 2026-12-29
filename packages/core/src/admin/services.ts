@@ -40,8 +40,9 @@ import {
   NOTHING,
   object,
   oneOf,
-  quotedAmong,
+  type Phrase,
   quoted,
+  quotedAmong,
   Refusal,
   type Service,
   type ServiceCall,
@@ -57,9 +58,9 @@ const isRole = (value: unknown): value is Role => ROLES.includes(value as Role)
 const EMAIL_MAX = 320
 
 /** What each way to sign up lets in, as the administrator reads it before they accept it. */
-const SIGN_UP_SAID: Readonly<Record<SignUpMode, string>> = {
-  open: 'Let anyone create an account on this Wica.',
-  invitation: 'Let only the people an administrator invited create an account on this Wica.',
+const SIGN_UP_SAID: Readonly<Record<SignUpMode, Phrase>> = {
+  open: (say) => say('agreements', 'signUpOpen'),
+  invitation: (say) => say('agreements', 'signUpInvited'),
 }
 
 const spendingView = (limit: Limit | undefined, spent: number): SpendingView => ({
@@ -235,7 +236,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
     input: Input,
     personId: string,
     role: Role | null,
-  ): Promise<string | Refusal> => {
+  ): Promise<Phrase | Refusal> => {
     const id = idOf(input.organization)
     const refused = await touchesOwner(principal, id, personId, role)
     if (refused) return refused
@@ -243,16 +244,16 @@ export function adminServices(options: AdminOptions): readonly Service[] {
     if (who instanceof Refusal) return who
     if (where instanceof Refusal) return where
     return role === null
-      ? `Remove ${who} from ${where}.`
-      : `Give ${who} the role of ${role} in ${where}.`
+      ? (say) => say('agreements', 'removeFrom', { who, where })
+      : (say) => say('agreements', 'giveRole', { who, role: say('agreements', role), where })
   }
   const administratorSaid =
-    (administrator: boolean) => async (_call: ServiceCall, input: Input) => {
+    (administrator: boolean) =>
+    async (_call: ServiceCall, input: Input): Promise<Phrase | Refusal> => {
       const who = await personNamed(idOf(input.person))
       if (who instanceof Refusal) return who
-      return administrator
-        ? `Make ${who} an administrator of this Wica, who manages everyone's accounts, limits and rules.`
-        : `Make ${who} no longer an administrator of this Wica.`
+      return (say) =>
+        say('agreements', administrator ? 'makeAdministrator' : 'endAdministrator', { who })
     }
   /**
    * Whether an admin gives people links by hand: always when Wica lets people in itself. Someone
@@ -450,7 +451,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       input: object({ organization: ORGANIZATION_ID }, ['organization']),
       async says(_call, input) {
         const where = await organizationNamed(idOf(input.organization))
-        return where instanceof Refusal ? where : `Leave ${where}.`
+        return where instanceof Refusal ? where : (say) => say('agreements', 'leave', { where })
       },
       async run({ person }, input) {
         const id = idOf(input.organization)
@@ -618,7 +619,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         'Make the person the first administrator of this Wica, with the code its server printed.',
       input: object({ token: text('The code the server printed in its log.') }, ['token']),
       secrets: [{ name: 'token', label: 'Setup code' }],
-      says: async () => 'Make you the first administrator of this Wica.',
+      says: async () => (say) => say('agreements', 'firstAdministrator'),
       async run({ person, secrets }) {
         const guest = await options.authorization.isGuest(person)
         if (!guest.ok) return new Refusal('StorageUnavailable')
@@ -679,8 +680,10 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       right: administers,
       description: 'For an administrator of this Wica: let an email address create an account.',
       input: object({ email: text('The email address.') }, ['email']),
-      says: async (_call, { email }) =>
-        `Let ${quoted(idOf(email))} create an account on this Wica.`,
+      says:
+        async (_call, { email }) =>
+        (say) =>
+          say('agreements', 'invite', { email: quoted(idOf(email)) }),
       async run({ person }, input) {
         const email = emailOf(input.email)
         if (email instanceof Refusal) return email
@@ -701,8 +704,10 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       description:
         'For an administrator of this Wica: withdraw the invitation of an email address.',
       input: object({ email: text('The email address.') }, ['email']),
-      says: async (_call, { email }) =>
-        `Withdraw the invitation of ${quoted(idOf(email))} to create an account on this Wica.`,
+      says:
+        async (_call, { email }) =>
+        (say) =>
+          say('agreements', 'withdrawInvitation', { email: quoted(idOf(email)) }),
       async run(_call, input) {
         const withdrawn = await signUp.withdraw(idOf(input.email))
         return withdrawn.ok ? null : new Refusal('StorageUnavailable')
@@ -786,9 +791,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         const who = await personNamed(idOf(input.person))
         return who instanceof Refusal
           ? who
-          : signIn?.ties
-            ? `Make a link that gives the account of ${who} to whoever opens it and comes in through the SSO, once, within a day.`
-            : `Make a link that lets whoever opens it in as ${who}, once, within a day.`
+          : (say) => say('agreements', signIn?.ties ? 'linkToTie' : 'linkToEnter', { who })
       },
       async run(call, input) {
         if (!signIn?.linkFor) return new Refusal('NotOffered', 'Nobody needs a link here.')
@@ -824,9 +827,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       input: object({ person: PERSON_ID }, ['person']),
       async says(_call, input) {
         const who = await personNamed(idOf(input.person))
-        return who instanceof Refusal
-          ? who
-          : `Give ${who} their access to this Wica back, with everything they had.`
+        return who instanceof Refusal ? who : (say) => say('agreements', 'accessBack', { who })
       },
       async run(_call, input) {
         if (!givesLinks()) return new Refusal('NotOffered', 'The SSO decides who has access here.')

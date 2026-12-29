@@ -3,6 +3,8 @@
 // may have cut it short: what is there is read, and the end is said to be missing. The text as it
 // came stays available beside it (`raw`). Pure.
 
+import { dates } from '../language/format.ts'
+import { say } from '../language/i18n.ts'
 import { toolWords } from './tool-label.ts'
 
 /** One line: the name of a field, its value, or both, under the line it belongs to by `level`. */
@@ -153,20 +155,20 @@ function piecesOf(
   return found ? { pieces, cut } : null
 }
 
-const MONTHS =
-  'January February March April May June July August September October November December'.split(' ')
+const monthName = dates({ month: 'long' })
 const DATE = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/u
 
 /** A date as a person writes it, on the clock it was written with. */
 function dateWords(text: string): string | null {
   const [, year, month, day, time, zone] = DATE.exec(text) ?? []
-  const name = MONTHS[Number(month) - 1]
-  if (name === undefined || Number(day) < 1 || Number(day) > 31) return null
+  if (year === undefined || Number(month) < 1 || Number(month) > 12) return null
+  if (Number(day) < 1 || Number(day) > 31) return null
+  const name = monthName(new Date(2026, Number(month) - 1, 1))
   const clock =
     time === undefined
       ? ''
       : `, ${time}${zone === undefined ? '' : zone === 'Z' ? ' UTC' : ` UTC${zone}`}`
-  return `${Number(day)} ${name} ${year}${clock}`
+  return `${say('steps:date', { day: Number(day), month: name, year })}${clock}`
 }
 
 /** The names of what a call gives by its identifier, which nobody reads. */
@@ -174,30 +176,35 @@ export type Names = Readonly<Record<string, string>>
 
 /** Who something belongs to, or who may use it, as Wica's services take it (ADR 0004). */
 function whoText(v: Readonly<Record<string, unknown>>, names: Names): string | null {
-  const of = (id: unknown) => (typeof id === 'string' ? (names[id] ?? id) : 'an organization')
+  const of = (id: unknown) =>
+    typeof id === 'string' ? (names[id] ?? id) : say('steps:anOrganization')
   switch (v['kind']) {
     case 'person':
-      return 'you'
+      return say('steps:you')
     case 'organization':
-      return `${of(v['id'])}, the organization`
+      return say('steps:theOrganization', { name: of(v['id']) })
     case 'instance':
-      return 'this whole Wica'
+      return say('steps:thisWica')
   }
   switch (v['level']) {
     case 'private':
-      return 'only who it belongs to'
+      return say('steps:onlyOwner')
     case 'organization':
-      return `everyone in ${of(v['organizationId'])}`
+      return say('steps:everyoneIn', { name: of(v['organizationId']) })
     case 'instance':
-      return 'everyone on this Wica'
+      return say('steps:everyone')
   }
   return null
 }
 
 /** The fields whose name in Wica's services says less than words do. */
 const FIELD_WORDS: Readonly<Record<string, string>> = {
-  owner: 'Belongs to',
-  visibility: 'Who can use it',
+  get owner() {
+    return say('steps:belongsTo')
+  },
+  get visibility() {
+    return say('steps:whoCanUse')
+  },
 }
 
 /**
@@ -205,8 +212,8 @@ const FIELD_WORDS: Readonly<Record<string, string>> = {
  * sends, also says the identifiers by their names and who owns or may use something in words.
  */
 function short(value: unknown, names?: Names): string | null {
-  if (value === null || value === undefined) return 'nothing'
-  if (typeof value === 'boolean') return value ? 'yes' : 'no'
+  if (value === null || value === undefined) return say('steps:nothing')
+  if (typeof value === 'boolean') return say(value ? 'steps:yes' : 'steps:no')
   if (typeof value === 'string') return names?.[value] ?? dateWords(value) ?? value
   if (names !== undefined && isObject(value)) return whoText(value, names)
   return typeof value === 'object' ? null : String(value)
@@ -257,7 +264,7 @@ function linesOf(given: unknown, level: number, keepAll: boolean, names?: Names)
       if (all.every((s) => s !== null && s.length <= LISTED && !s.includes('\n')))
         return [{ name, value: all.join(', '), level }]
     }
-    const words = isEmpty(inner) ? 'nothing' : short(inner, names)
+    const words = isEmpty(inner) ? say('steps:nothing') : short(inner, names)
     return words === null
       ? [{ name, value: '', level }, ...linesOf(inner, level + 1, keepAll, names)]
       : [{ name, value: words, level }]
@@ -277,12 +284,14 @@ function thingLines(given: unknown, level: number, keepAll: boolean): Line[] {
   const lead = leadOf(thing)
   const rest = Object.entries(thing).filter(([key, v]) => key !== lead && (keepAll || !isEmpty(v)))
   const parts = rest.map(([key, v]) => {
-    const words = isEmpty(v) ? 'nothing' : short(unwrapped(v))
-    return words === null || words.includes('\n') ? null : `${toolWords(key)}: ${words}`
+    const words = isEmpty(v) ? say('steps:nothing') : short(unwrapped(v))
+    return words === null || words.includes('\n')
+      ? null
+      : say('steps:stepAbout', { step: toolWords(key), subject: words })
   })
   const said = [...(lead === undefined ? [] : [String(thing[lead])]), ...parts]
   if (!parts.includes(null) && said.join(', ').length <= ONE_LINE)
-    return [{ name: null, value: said.join(', ') || 'nothing', level }]
+    return [{ name: null, value: said.join(', ') || say('steps:nothing'), level }]
   if (lead === undefined) return linesOf(thing, level, keepAll)
   return [
     { name: String(thing[lead]), value: '', level },
@@ -351,5 +360,11 @@ export function startingJson(
 /** The lines as one text, for the search of the room. */
 export const plainText = (plain: Plain): string =>
   plain.lines
-    .map(({ name, value }) => (name === null ? value : value === '' ? name : `${name}: ${value}`))
+    .map(({ name, value }) =>
+      name === null
+        ? value
+        : value === ''
+          ? name
+          : say('steps:stepAbout', { step: name, subject: value }),
+    )
     .join('\n')

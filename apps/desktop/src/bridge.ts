@@ -34,6 +34,8 @@ export type AppState = {
   readonly question: Question | null
   /** The address of the Wica a link leads to, while the person has not chosen it. */
   readonly linked: string | null
+  /** The Wica elsewhere, and whether it may use the microphone; `null` until the person said. */
+  readonly microphone: { readonly from: string; readonly allowed: boolean | null } | null
   readonly version: string
 }
 
@@ -60,6 +62,8 @@ export type AppRequest =
   | { readonly do: 'pick-application' }
   | { readonly do: 'refuse-application'; readonly id: string }
   | { readonly do: 'answer'; readonly id: string; readonly answer: Answer }
+  /** Lets the Wica at `from` use the microphone, or no longer. */
+  | { readonly do: 'microphone'; readonly from: string; readonly allow: boolean }
   | { readonly do: 'quit'; readonly yes: boolean }
 
 /** What a request answers: a sentence for the person when it could not be done. */
@@ -102,6 +106,7 @@ const APP_REQUESTS: Readonly<Record<AppRequest['do'], Fields>> = {
   'pick-application': {},
   'refuse-application': { id: 'string' },
   answer: { id: 'string', answer: 'string' },
+  microphone: { from: 'string', allow: 'boolean' },
   quit: { yes: 'boolean' },
 }
 const WICA_REQUESTS: Readonly<Record<WicaRequest['do'], Fields>> = {

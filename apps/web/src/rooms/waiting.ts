@@ -8,6 +8,7 @@ import {
   seatId,
   type SheetRow,
 } from '@workers-intelligence-commons/wica-client'
+import { say } from '../language/i18n.ts'
 import { storyDraft } from '../conversation/kept.ts'
 import type { Request } from '../conversation/view.ts'
 import type { Route } from '../navigation.ts'
@@ -31,7 +32,7 @@ export type Seat = {
 }
 /** The channel as the interface calls it. */
 const inChannel = ({ channel }: Seat) =>
-  channel === null ? 'a channel you are not in' : channel.title || 'Untitled'
+  channel === null ? say('rooms:otherChannel') : channel.title || say('common:untitled')
 
 /** Where something is in a journal, by which it counts as seen (ADR 0075). */
 export type Place = { readonly journal: string; readonly place: number }
@@ -124,16 +125,16 @@ export const isNews = (story: Story) => story.kind === 'result' || story.kind ==
  * Who asks, as the sheet and the line of the hall say it: where it asks too when that is a channel,
  * since its own room holds no request.
  */
-export const asksWords = (waiting: Extract<Waiting, { kind: 'request' }>) =>
+export const asksWords = (waiting: Extract<Waiting, { kind: 'request' }>): string =>
   waiting.seat === undefined
-    ? `${waiting.agent.name} asks you`
-    : `${waiting.agent.name} asks you in ${inChannel(waiting.seat)}`
+    ? say('hall:asks', { name: waiting.agent.name })
+    : say('hall:asksIn', { name: waiting.agent.name, place: inChannel(waiting.seat) })
 
 /** Who tells the person something by itself, and where when that is a channel. */
-export const tellsWords = (waiting: Extract<Waiting, { kind: 'result' }>) =>
+export const tellsWords = (waiting: Extract<Waiting, { kind: 'result' }>): string =>
   waiting.seat === undefined
-    ? `${waiting.agent.name} tells you`
-    : `${waiting.agent.name} tells you in ${inChannel(waiting.seat)}`
+    ? say('hall:tells', { name: waiting.agent.name })
+    : say('hall:tellsIn', { name: waiting.agent.name, place: inChannel(waiting.seat) })
 
 /** The seat of a channel a story comes from; `undefined` for one from a room or a program. */
 export const seatOf = (story: Story): Seat | undefined =>
@@ -355,8 +356,8 @@ export function pileWords(stories: readonly Story[]): {
 } {
   const asks = stories.filter((story) => !isNews(story)).length
   return {
-    title: stories.length === 1 ? '1 story for you' : `${stories.length} stories for you`,
-    asks: asks === 0 ? null : asks === 1 ? '1 needs your answer' : `${asks} need your answer`,
+    title: say('hall:stories', { count: stories.length }),
+    asks: asks === 0 ? null : say('hall:needAnswer', { count: asks }),
   }
 }
 

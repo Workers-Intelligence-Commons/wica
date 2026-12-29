@@ -2,6 +2,7 @@
 // name of the text and its first words: over the field of the message being written, and in the
 // messages sent. A press opens the text at the passage.
 
+import { useWords } from '../language/i18n.ts'
 import { TextArea } from '@workers-intelligence-commons/components'
 import {
   beginningOf,
@@ -20,6 +21,8 @@ import type { Comments } from './comments.ts'
 type Remove = () => void
 
 function PassagePaper(props: { readonly about: PassageRef; readonly onRemove?: Remove }) {
+  const t = useWords()
+
   const { about } = props
   const place = useShelfPlace()
   const [told, setTold] = useState(false)
@@ -32,7 +35,7 @@ function PassagePaper(props: { readonly about: PassageRef; readonly onRemove?: R
       <WebView style={classes('wica-passage')}>
         <WebPressable
           role="button"
-          aria-label={`Passage of ${about.name}: ${begins}`}
+          aria-label={t('composer:passageOf', { name: about.name, begins })}
           {...(there ? {} : { 'aria-expanded': told })}
           style={classes('wica-passage-open wic-focus')}
           onPress={() => (there ? place.point(about) : setTold(!told))}
@@ -43,7 +46,7 @@ function PassagePaper(props: { readonly about: PassageRef; readonly onRemove?: R
         {props.onRemove === undefined ? null : (
           <IconButton
             icon="x"
-            label="Remove this passage"
+            label={t('composer:removeThisPassage')}
             size={16}
             tip="left"
             onPress={props.onRemove}
@@ -54,8 +57,8 @@ function PassagePaper(props: { readonly about: PassageRef; readonly onRemove?: R
         <WebView role="status" style={classes('wica-passage-gone')}>
           <WebText style={classes('wica-passage-note')}>
             {place === null
-              ? 'This text cannot be opened here. These are the words:'
-              : 'This text is not on the shelf any more. These were the words:'}
+              ? t('composer:thisTextCannotBeOpenedHere')
+              : t('composer:thisTextIsNotOnThe')}
           </WebText>
           <WebView style={classes('wica-passage-whole')}>
             <Markdown text={about.words} />
@@ -94,6 +97,8 @@ export function PassagesWritten(props: {
   /** Goes on in the field of the message. */
   readonly onDone: () => void
 }) {
+  const t = useWords()
+
   const { before, about } = props.comments
   const list = useRef<HTMLDivElement | null>(null)
   // The last one written is the nearest to the field.
@@ -104,7 +109,7 @@ export function PassagesWritten(props: {
   return (
     <WebView
       role="group"
-      aria-label="Passages you comment on"
+      aria-label={t('composer:passagesYouCommentOn')}
       style={classes('wica-passages-written')}
     >
       {before.length === 0 ? null : (
@@ -116,7 +121,9 @@ export function PassagesWritten(props: {
               )}
               <TextArea
                 label={
-                  it.about === null ? 'The words before' : `About ${beginningOf(it.about.words)}`
+                  it.about === null
+                    ? t('composer:theWordsBefore')
+                    : t('composer:about', { words: beginningOf(it.about.words) })
                 }
                 className="wica-bare-field wica-passage-field"
                 rows={1}

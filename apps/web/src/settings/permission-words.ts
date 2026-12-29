@@ -9,12 +9,19 @@ import type {
   PermissionPlace,
   PermissionView,
 } from '@workers-intelligence-commons/wica-client/api'
+import { say } from '../language/i18n.ts'
 import { ownTool, sourceOf, toolName, toolWords } from '../conversation/tool-label.ts'
 
 export const ANSWER_WORDS: Readonly<Record<PermissionChoice, string>> = {
-  no: 'No',
-  ask: 'Ask',
-  yolo: 'YOLO',
+  get no() {
+    return say('settings:no')
+  },
+  get ask() {
+    return say('settings:ask')
+  },
+  get yolo() {
+    return say('settings:yolo')
+  },
 }
 
 /** How the names of the tools of a machine begin, which no service may take. */
@@ -34,17 +41,19 @@ export function actionWords(action: string): string {
 function whose(from: NonNullable<PermissionHeld['from']>, here: PermissionLevelName): string {
   switch (from.level) {
     case 'instance':
-      return 'from this Wica'
+      return say('settings:fromWica')
     case 'organization':
-      return `from ${from.name ?? 'the organization'}`
+      return from.name === null || from.name === undefined
+        ? say('settings:fromOrganization')
+        : say('settings:fromNamed', { name: from.name })
     case 'owner':
-      return 'from its owner'
+      return say('settings:fromOwner')
     default: {
-      if (from.level !== here) return 'from all your Wicamarades'
+      if (from.level !== here) return say('settings:fromMates')
       const { service, machine, action } = from.on
       if (service === undefined && machine === undefined)
-        return action === undefined ? 'from “Everything”' : 'from its own line'
-      return service === undefined ? 'from the machine' : 'from the service'
+        return action === undefined ? say('settings:fromEverything') : say('settings:fromItsLine')
+      return service === undefined ? say('settings:fromMachine') : say('settings:fromService')
     }
   }
 }
@@ -56,23 +65,29 @@ export function heldWords(
   on: PermissionPlace,
 ): string {
   if (answer === null)
-    return on.action === undefined
-      ? 'read freely, Ask before a change'
-      : 'YOLO on its own things, Ask on yours'
-  return `${ANSWER_WORDS[answer]}, ${from === null ? 'by default' : whose(from, here)}`
+    return on.action === undefined ? say('settings:readFreely') : say('settings:ownFreely')
+  return say('settings:held', {
+    answer: ANSWER_WORDS[answer],
+    from: from === null ? say('settings:byDefault') : whose(from, here),
+  })
 }
 
 /** The choice that leaves the answer to the levels above, with what it gives now. */
-export const aboveWords = (view: PermissionView, here: PermissionLevelName) =>
+export const aboveWords = (view: PermissionView, here: PermissionLevelName): string =>
   here === 'instance' && view.above.from === null
-    ? `By default: ${view.above.answer === null ? heldWords(view.above, here, view.on) : ANSWER_WORDS[view.above.answer]}`
-    : `As above: ${heldWords(view.above, here, view.on)}`
+    ? say('settings:defaultIs', {
+        held:
+          view.above.answer === null
+            ? heldWords(view.above, here, view.on)
+            : ANSWER_WORDS[view.above.answer],
+      })
+    : say('settings:aboveIs', { held: heldWords(view.above, here, view.on) })
 
 /** Why what is answered here is not what happens; `null` when it is. */
 export function heldBackWords(view: PermissionView, here: PermissionLevelName): string | null {
   if (view.answer === null || view.holds.answer === null || view.answer === view.holds.answer)
     return null
-  return `It stays on ${heldWords(view.holds, here, view.on)}, which nobody can widen here.`
+  return say('settings:staysOn', { held: heldWords(view.holds, here, view.on) })
 }
 
 export const samePlace = (a: PermissionPlace, b: PermissionPlace) =>
@@ -143,16 +158,10 @@ export function wicaLines(permissions: readonly PermissionView[]): readonly Perm
 }
 
 /** What still asks or refuses under a YOLO for everything, and the button that ends it. */
-export const stricterWords = (count: number) =>
-  count === 1
-    ? {
-        says: 'One answer below is stricter than YOLO, and still holds.',
-        remove: 'Remove that answer',
-      }
-    : {
-        says: `${count} answers below are stricter than YOLO, and still hold.`,
-        remove: `Remove these ${count} answers`,
-      }
+export const stricterWords = (count: number) => ({
+  says: say('settings:stricter', { count }),
+  remove: say('settings:removeStricter', { count }),
+})
 
 /** What “Always allow” names on a request: the tool as the request shows it. */
 export const lastingWords = (tool: string) => toolName(tool)

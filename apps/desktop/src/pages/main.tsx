@@ -9,6 +9,7 @@ import type { AppState } from '../bridge.ts'
 import { Choose } from './Choose.tsx'
 import { Quit } from './Quit.tsx'
 import { Asked } from './Asked.tsx'
+import { Microphone } from './Microphone.tsx'
 import { Settings } from './Settings.tsx'
 import { speak } from '../language.ts'
 import { application } from './application.ts'
@@ -61,6 +62,7 @@ function Page() {
     '/choose': () => <Choose state={state} />,
     '/settings': () => <Settings state={state} />,
     '/question': () => <Asked question={state.question} />,
+    '/microphone': () => <Microphone microphone={state.microphone} />,
     '/quit': () => <Quit chosen={state.chosen} />,
   }
   return pages[location.pathname]?.() ?? null

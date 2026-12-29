@@ -7,6 +7,7 @@ import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import type { Item } from '@workers-intelligence-commons/wica-client'
 import { useEffect, useRef, useState } from 'react'
 import { writerOf } from '../conversation/view.ts'
+import { useWords } from '../language/i18n.ts'
 import { navigate, type Route } from '../navigation.ts'
 import { Link } from '../Link.tsx'
 import { useOwnAccountRequest } from './account-requests.ts'
@@ -14,7 +15,7 @@ import { AskAccount, requestWords } from './AskAccount.tsx'
 import { MateCrab } from './Face.tsx'
 import { firstNameOf, usePeople } from './people.ts'
 import { keepRoom } from './kept.ts'
-import { HasEnded, LinkIsClosed, NO_LONGER_SHARED } from './LinkScreen.tsx'
+import { HasEnded, LinkIsClosed } from './LinkScreen.tsx'
 import { ConversationScreen } from '../screens/ConversationScreen.tsx'
 import { SignIn } from '../screens/SignIn.tsx'
 import { ConnectionLine } from '../shell/ConnectionLine.tsx'
@@ -26,6 +27,7 @@ const roomRoute = (kind: 'agent' | 'channel', id: string): Route =>
   kind === 'agent' ? { page: 'agent', agentId: id } : { page: 'conversation', conversationId: id }
 
 export function GuestPages(props: { readonly route: Route }) {
+  const t = useWords()
   const { route } = props
   const { around } = useAround()
   const people = usePeople()
@@ -54,7 +56,7 @@ export function GuestPages(props: { readonly route: Route }) {
     if (room !== undefined)
       keepRoom({
         to: roomRoute(room.kind, room.id),
-        name: room.room?.title ?? 'This conversation',
+        name: room.room?.title ?? t('people:thisConversation'),
         isNew: how === 'new',
       })
     setSigning(how)
@@ -75,42 +77,45 @@ export function GuestPages(props: { readonly route: Route }) {
       </>
     )
   if (around === null || only !== undefined)
-    return <Skeleton lines={6} label="Opening the conversation" />
+    return <Skeleton lines={6} label={t('people:opening')} />
   if (room === undefined && rooms.length === 0)
     return (
       <Standalone>
-        <PageTitle route={null} page={ended ? NO_LONGER_SHARED : 'This link is closed'} />
+        <PageTitle
+          route={null}
+          page={ended ? t('people:noLongerShared') : t('people:linkClosed')}
+        />
         <WicaMark height={56} />
         {ended ? <HasEnded /> : <LinkIsClosed />}
         <Row>
-          <Button variant="primary" onClick={() => sign('known')} label="Sign in" />
+          <Button variant="primary" onClick={() => sign('known')} label={t('people:signIn')} />
         </Row>
       </Standalone>
     )
   if (room === undefined)
     return (
       <Standalone>
-        <PageTitle route={null} page="Your conversations" />
+        <PageTitle route={null} page={t('people:yourConversations')} />
         <WicaMark height={56} />
         {ended ? <HasEnded /> : null}
-        <Heading>Where do you want to go?</Heading>
+        <Heading>{t('people:whereTo')}</Heading>
         <WebView role="list" style={classes('wica-guest-rooms')}>
           {rooms.map(({ id, kind, owner, room: view }) => (
             <WebView key={id} role="listitem">
               <Link to={roomRoute(kind, id)} classNames="wica-row wic-focus">
                 {kind === 'agent' ? <MateCrab id={id} size={34} /> : null}
                 <WebText style={classes('wica-row-title')}>
-                  {view?.title ?? 'A conversation'}
+                  {view?.title ?? t('people:aConversation')}
                 </WebText>
                 <WebText style={classes('wica-handle')}>
-                  {`of ${firstNameOf(people.personOf(owner))}`}
+                  {t('people:of', { who: firstNameOf(people.personOf(owner)) })}
                 </WebText>
               </Link>
             </WebView>
           ))}
         </WebView>
         <Row>
-          <Button variant="quiet" onClick={() => sign('known')} label="I have an account" />
+          <Button variant="quiet" onClick={() => sign('known')} label={t('people:haveAccount')} />
         </Row>
       </Standalone>
     )
@@ -119,7 +124,7 @@ export function GuestPages(props: { readonly route: Route }) {
       <RoomTitle route={route} />
       <WebView role="banner" style={classes('wica-strip')}>
         <WicaMark height={28} />
-        <Button variant="quiet" onClick={() => sign('known')} label="I have an account" />
+        <Button variant="quiet" onClick={() => sign('known')} label={t('people:haveAccount')} />
       </WebView>
       <WebView role="main" style={classes('wica-main')}>
         <ConnectionLine />
@@ -158,6 +163,7 @@ function Keep(props: {
   readonly me: string | null
   readonly onKeep: (email?: string) => void
 }) {
+  const t = useWords()
   const { items } = useConversation(props.room)
   const own = useOwnAccountRequest()
   if (props.me === null || own.state !== 'ready') return null
@@ -167,9 +173,7 @@ function Keep(props: {
     <WebView style={classes('wica-keep')}>
       {asked ? null : (
         <WebText role="status" style={classes('wica-keep-words')}>
-          {own.value.state === 'closed'
-            ? 'Create an account to keep this conversation'
-            : 'Ask an administrator for an account to keep this conversation'}
+          {own.value.state === 'closed' ? t('people:keepCreate') : t('people:keepAsk')}
         </WebText>
       )}
       <AskAccount own={own.value} onAsked={own.reload} onCreate={props.onKeep} />

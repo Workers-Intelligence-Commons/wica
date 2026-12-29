@@ -1,6 +1,7 @@
 // The one composer of Wica (ADR 0026): it writes a new conversation's first message, a reply, and
 // the edit of an earlier message, with the model and the reasoning level of that message.
 
+import { useWords } from '../language/i18n.ts'
 import type {
   AnsweringModelView,
   ModelProviderView,
@@ -147,6 +148,8 @@ export function MessageComposer(props: {
   /** What stands at the bottom of the field, such as the person's own buttons. */
   readonly buttons?: ReactNode
 }) {
+  const t = useWords()
+
   const models = props.models.state === 'ready' ? props.models.value : null
   const { draft, focus, onCancel } = props
   const zone = useRef<unknown>(null)
@@ -356,7 +359,7 @@ export function MessageComposer(props: {
         />
       )}
       <Composer
-        label={props.label ?? 'Message'}
+        label={props.label ?? t('composer:message')}
         placeholder={props.placeholder}
         key={begun.field}
         defaultValue={begun.text}
@@ -396,10 +399,12 @@ export function ModelChoice(props: {
   readonly models: ModelsView | null
   readonly choice: ChoiceState
 }) {
+  const t = useWords()
+
   const words = buttonWords(props.models, props.choice)
   return (
     <Popover
-      label="Model and reasoning"
+      label={t('composer:modelAndReasoning')}
       side="above"
       trigger={(open, toggle) => (
         <Pressable
@@ -471,6 +476,8 @@ function ModelMenus(props: {
   readonly choice: ChoiceState
   readonly onPicked: () => void
 }) {
+  const t = useWords()
+
   const { models, choice } = props
   const box = useRef<unknown>(null)
   const layout = useLayout()
@@ -557,10 +564,10 @@ function ModelMenus(props: {
   return (
     <WebView ref={box as never} style={classes('wica-model-choice')}>
       <TextInput
-        label="Filter the models"
+        label={t('composer:filterTheModels')}
         className="wica-model-filter"
         value={filter}
-        placeholder="Find a model or a provider"
+        placeholder={t('composer:findAModelOrAProvider')}
         role="combobox"
         aria-expanded
         aria-controls={listId}
@@ -576,7 +583,11 @@ function ModelMenus(props: {
       />
       <WebView style={classes('wica-model-body')}>
         {column ? (
-          <WebView role="tablist" aria-label="Providers" style={classes('wica-model-rail')}>
+          <WebView
+            role="tablist"
+            aria-label={t('composer:providers')}
+            style={classes('wica-model-rail')}
+          >
             {all.map((group) => {
               const on = group.name === shownProvider && !filtering
               return (
@@ -599,12 +610,16 @@ function ModelMenus(props: {
           </WebView>
         ) : null}
         {flat.length === 0 ? (
-          <Empty style={classes('wica-model-empty')}>Nothing matches.</Empty>
+          <Empty style={classes('wica-model-empty')}>{t('composer:nothingMatches')}</Empty>
         ) : (
           <WebView
             role="listbox"
             nativeID={listId}
-            aria-label={column && !filtering ? `${shownProvider} models` : 'Model'}
+            aria-label={
+              column && !filtering
+                ? t('composer:modelsOf', { provider: shownProvider })
+                : t('composer:model')
+            }
             style={classes('wica-model-list')}
           >
             {groups.map((group) => (
@@ -652,9 +667,9 @@ function ModelMenus(props: {
       {levels.length === 0 ? null : (
         <WebView style={classes('wica-model-levels')}>
           <Choice
-            label="Reasoning"
+            label={t('composer:reasoning')}
             options={[
-              { value: 'default', label: 'Default' },
+              { value: 'default', label: t('composer:default') },
               ...levels.map((level) => ({ value: level, label: LEVEL_CHIPS[level] })),
             ]}
             value={choice.reasoning ?? 'default'}

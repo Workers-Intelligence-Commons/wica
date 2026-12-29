@@ -3,6 +3,7 @@
 // models or a folder of a shelf. Sharing is a permission, so an agent reads it and only proposes a
 // change.
 
+import { type Say } from '../texts/port.ts'
 import type { OrgStore, Visibility } from '../orgs/port.ts'
 import type { PeopleStore, Principal } from '../auth/port.ts'
 import { ok, type Result } from '../result.ts'
@@ -11,6 +12,7 @@ import {
   type Input,
   isRecord,
   object,
+  type Phrase,
   quoted,
   Refusal,
   type Service,
@@ -77,23 +79,22 @@ const SEE: Readonly<Record<SharedKind, Action>> = {
 }
 
 /** What each kind is called where a person reads what a change would do. */
-const WORDS: Readonly<Record<SharedKind, string>> = {
-  agent: 'the Wicamarade',
-  channel: 'the channel',
-  machine: 'the machine',
-  connector: 'the service',
-  skill: 'the skill',
-  model: 'the access to models',
-  folder: 'the folder',
-  bank: 'the bank',
-}
+const thingWords = (say: Say, kind: SharedKind) => say('agreements', kind)
 
 /** What each level lets someone do with a thing that is not a room. */
-const LEVEL_WORDS: Readonly<Record<AccessLevel, string>> = {
-  see: 'see it',
-  use: 'see it and use it',
-  manage: 'see it, use it and settle everything about it, with who else has it',
+const LEVEL_WORDS: Readonly<Record<AccessLevel, (say: Say, feminine: boolean) => string>> = {
+  see: (say, feminine) => say('agreements', feminine ? 'seeHer' : 'seeIt'),
+  use: (say, feminine) => say('agreements', feminine ? 'useHer' : 'useIt'),
+  manage: (say, feminine) => say('agreements', feminine ? 'manageHer' : 'manageIt'),
 }
+/** The things whose name is feminine in a language that has genders, such as French. */
+const FEMININE: ReadonlySet<SharedKind> = new Set(['machine', 'skill'])
+
+/** A name that reads the same in every language. */
+const quotedAs =
+  (name: string): Phrase =>
+  () =>
+    quoted(name)
 
 const unavailable = () => new Refusal('StorageUnavailable')
 const NOBODY = 'Nobody here has this username. Check it with them: it must be exact.'
@@ -256,8 +257,8 @@ export function sharing(options: AccessServicesOptions) {
   }
 
   /** How those a thing is shared with are called. */
-  async function nameOf(to: AccessTo): Promise<string | Refusal> {
-    if (to.kind === 'everyone') return 'everyone who has an account on this Wica'
+  async function nameOf(to: AccessTo): Promise<Phrase | Refusal> {
+    if (to.kind === 'everyone') return (say) => say('agreements', 'everyoneHere')
     if (to.kind === 'person') {
       const [found, seen] = await Promise.all([
         people.get(to.personId),
@@ -265,17 +266,17 @@ export function sharing(options: AccessServicesOptions) {
       ])
       if (!found.ok || seen === null) return unavailable()
       const username = seen.get(to.personId)?.username
-      if (username != null) return `@${username}`
+      if (username != null) return () => `@${username}`
       return found.value === null
         ? new Refusal('UnknownPerson')
-        : quoted(found.value.name || 'Someone')
+        : quotedAs(found.value.name || 'Someone')
     }
     const all = await orgs.organizations()
     if (!all.ok) return unavailable()
     const found = all.value.find(({ id }) => id === to.organizationId)
     return found === undefined
       ? new Refusal('UnknownOrganization')
-      : `everyone in ${quoted(found.name)}`
+      : (say) => say('agreements', 'everyoneIn', { name: quoted(found.name) })
   }
 
   /** Why the thing cannot be shared so; `null` when it can. */
@@ -548,17 +549,41 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         const change = await giving(call, input)
         if (change instanceof Refusal) return change
         const { kind, id, thing, to, level, way, bank } = change
-        const who = await nameOf(to)
-        if (who instanceof Refusal) return who
+        const called = await nameOf(to)
+        if (called instanceof Refusal) return called
+        const name = quoted(thing.name)
+        const asks = (say: Say, who: string) =>
+          way === 'request' ? [say('agreements', 'onceAccepted', { who })] : []
         if (kind !== 'bank' && isLinked(kind)) {
           const reach = await options.reachOf(id)
           if (!reach.ok) return unavailable()
-          const asks = way === 'request' ? ` It opens once ${who} accepts to be your contact.` : ''
-          return `Share ${WORDS[kind]} ${quoted(thing.name)} with ${who}. ${sharingWords(who, thing.name, level, reach.value)}${paidWords(bank)}${asks}`
+          return (say, language) => {
+            const who = called(say, language)
+            const gives = [
+              sharingWords(who, thing.name, level, reach.value, language),
+              ...paidWords(say, bank),
+              ...asks(say, who),
+            ].join(' ')
+            return say('agreements', 'shareRoom', {
+              thing: thingWords(say, kind),
+              name,
+              who,
+              gives,
+            })
+          }
         }
         if (kind === 'bank')
-          return `Share the bank ${quoted(thing.name)} with ${who}, who can then spend what is in it, on your key. They never see the key.${way === 'request' ? ` It opens once ${who} accepts to be your contact.` : ''}`
-        return `Share ${WORDS[kind]} ${quoted(thing.name)} with ${who}, who can then ${LEVEL_WORDS[level]}.`
+          return (say, language) => {
+            const who = called(say, language)
+            return [say('agreements', 'shareBank', { name, who }), ...asks(say, who)].join(' ')
+          }
+        return (say, language) =>
+          say('agreements', 'shareThing', {
+            thing: thingWords(say, kind),
+            name,
+            who: called(say, language),
+            does: LEVEL_WORDS[level](say, FEMININE.has(kind)),
+          })
       },
       async run(call, input) {
         const change = await giving(call, input)
@@ -637,14 +662,27 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         const change = await taking(call, input)
         if (change instanceof Refusal) return change
         const { kind, thing, to, by } = change
-        const who = leaves(call, to) ? 'you' : await nameOf(to)
-        if (who instanceof Refusal) return who
+        const you: Phrase = (say) => say('agreements', 'you')
+        const mine = leaves(call, to)
+        const called = mine ? you : await nameOf(to)
+        if (called instanceof Refusal) return called
+        const name = quoted(thing.name)
         if (by !== undefined) {
-          const giver = by === call.person ? 'you' : await nameOf({ kind: 'person', personId: by })
+          const giver = by === call.person ? you : await nameOf({ kind: 'person', personId: by })
           if (giver instanceof Refusal) return giver
-          return `Take back what ${giver} gave ${who} of ${WORDS[kind]} ${quoted(thing.name)}, and what others got from it. What someone else gave ${who} stays.`
+          return (say, language) => {
+            const given = { giver: giver(say, language), thing: thingWords(say, kind), name }
+            return mine
+              ? say('agreements', 'takeBackFromYou', given)
+              : say('agreements', 'takeBack', { ...given, who: called(say, language) })
+          }
         }
-        return `Stop sharing ${WORDS[kind]} ${quoted(thing.name)} with ${who}, and with whoever got it from ${leaves(call, to) ? 'you' : 'them'}.`
+        return (say, language) => {
+          const shared = { thing: thingWords(say, kind), name }
+          return mine
+            ? say('agreements', 'stopSharingYou', shared)
+            : say('agreements', 'stopSharing', { ...shared, who: called(say, language) })
+        }
       },
       async run(call, input) {
         const change = await taking(call, input)

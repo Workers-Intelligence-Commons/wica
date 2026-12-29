@@ -20,9 +20,14 @@ import {
   useWayIn,
 } from '@workers-intelligence-commons/wica-react'
 import { useMemo } from 'react'
+import { say } from '../language/i18n.ts'
 
 /** Someone the page no longer finds, such as who just left. */
-const GONE = (id: string, name = 'Someone'): PersonView => ({ id, name, username: null })
+const GONE = (id: string, name: string = say('people:someone')): PersonView => ({
+  id,
+  name,
+  username: null,
+})
 
 export type People = {
   /** Whether Wica said who is around. */

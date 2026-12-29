@@ -2,6 +2,7 @@
 // they act for (ADR 0026): the person's own sections, one group per organization they belong to,
 // and this Wica for its administrators. Each section has its own address.
 
+import { say, useWords } from '../language/i18n.ts'
 import { useIsGuest } from '../people/people.ts'
 import type {
   AccountView,
@@ -17,6 +18,7 @@ import {
 import { Skeleton } from '@workers-intelligence-commons/components'
 import { useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { Words } from '../language/Words.tsx'
 import { Link } from '../Link.tsx'
 import { navigate, type Route, type SettingsPlace } from '../navigation.ts'
 import { Accounts } from '../settings/Accounts.tsx'
@@ -65,7 +67,12 @@ import { classes, WebText, WebView } from '../ui/web.ts'
 import { WICA_VERSION } from '../version.ts'
 
 /** The version of this Wica, quiet at the end of the list of sections, for a report or a question. */
-export const WicaVersion = () => <WebText style={styles.version}>Wica {WICA_VERSION}</WebText>
+export function WicaVersion() {
+  const t = useWords()
+  return (
+    <WebText style={styles.version}>{t('settings:version', { version: WICA_VERSION })}</WebText>
+  )
+}
 
 const samePlace = (a: SettingsPlace, b: SettingsPlace) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -83,6 +90,7 @@ export function Settings(props: {
   readonly menu: boolean
   readonly onSignOut: (() => void) | null
 }) {
+  const t = useWords()
   const [box, setBox] = useState<{ readonly width: number; readonly height: number } | null>(null)
   const setWidth = setBox
   const width = box?.width ?? null
@@ -133,7 +141,7 @@ export function Settings(props: {
   )
     return (
       <Frame onWidth={setWidth}>
-        <Skeleton lines={6} label="Loading your settings" />
+        <Skeleton lines={6} label={t('settings:loading')} />
       </Frame>
     )
   if (account.state === 'failed')
@@ -166,8 +174,8 @@ export function Settings(props: {
             about: ownerOf(groups, props.place),
             back: {
               to: { page: 'settings', place: first, menu: true },
-              label: 'Back to all settings',
-              word: 'Settings',
+              label: t('settings:backToAll'),
+              word: t('settings:title'),
             },
           }
         : {})}
@@ -175,7 +183,7 @@ export function Settings(props: {
       {narrow && !props.menu ? null : (
         <WebView
           role="navigation"
-          aria-label="Settings"
+          aria-label={t('settings:title')}
           ref={nav}
           {...explains('settings-list')}
           style={[
@@ -220,16 +228,16 @@ export function Settings(props: {
               </HeadingRise.Provider>
             </>
           ) : organization.state === 'loading' ? (
-            <Skeleton lines={3} label="Loading the organization" />
+            <Skeleton lines={3} label={t('settings:organizationLoading')} />
           ) : (
             <>
-              <Heading level={2}>No such section</Heading>
+              <Heading level={2}>{t('settings:noSection')}</Heading>
               <P>
-                This section is not one of yours.{' '}
-                <Link
-                  to={{ page: 'settings', place: first }}
-                >{`Go to ${titleOf(context, first)}`}</Link>
-                .
+                <Words
+                  of="settings:notYours"
+                  values={{ section: titleOf(context, first) }}
+                  parts={{ a: <Link to={{ page: 'settings', place: first }} /> }}
+                />
               </P>
             </>
           )}
@@ -326,9 +334,10 @@ function Frame(props: {
   readonly back?: { readonly to: Route; readonly label: string; readonly word: string }
   readonly children?: React.ReactNode
 }) {
+  const t = useWords()
   return (
     <Room
-      title={props.title ?? 'Settings'}
+      title={props.title ?? t('settings:title')}
       crab={null}
       icon="gear"
       views={[]}
@@ -367,6 +376,7 @@ function Section(props: {
   readonly onSignOut: (() => void) | null
   readonly onLeftAdministration: () => Promise<void>
 }) {
+  const t = useWords()
   const { place, context } = props
   const account: AccountView = context.account
   switch (place.group) {
@@ -440,7 +450,7 @@ function Section(props: {
       const { several } = context
       /** A part of the section made of the settings of this Wica, once they are read. */
       const set = (part: (section: InstanceSection) => React.ReactNode) => (
-        <Loaded resource={props.instance} label="Loading the settings of this Wica">
+        <Loaded resource={props.instance} label={t('settings:wicaLoading')}>
           {(settings) =>
             settings === null ? null : part({ settings, reload: props.instance.reload })
           }
@@ -472,15 +482,15 @@ function Section(props: {
           return several ? (
             <>
               <Connectors scope={instance} account={account} />
-              <Heading level={3}>Services to register with</Heading>
-              <P>{REGISTERED}</P>
+              <Heading level={3}>{t('settings:servicesToRegister')}</Heading>
+              <P>{registered()}</P>
               {set((it) => (
                 <RegisteredServices {...it} />
               ))}
             </>
           ) : (
             <>
-              <Description>{REGISTERED_ALONE}</Description>
+              <Description>{registeredAlone()}</Description>
               {set((it) => (
                 <RegisteredServices {...it} />
               ))}
@@ -492,16 +502,14 @@ function Section(props: {
           return several ? (
             <>
               <UsageLimits scope={instance} />
-              <Heading level={3}>Other limits</Heading>
+              <Heading level={3}>{t('settings:otherLimits')}</Heading>
               {set((it) => (
                 <Limits {...it} />
               ))}
             </>
           ) : (
             <>
-              <Description>
-                How much your Wicamarades do by themselves, and how large a file may be.
-              </Description>
+              <Description>{t('settings:aloneLimits')}</Description>
               {set((it) => (
                 <>
                   <Limits {...it} />
@@ -525,10 +533,8 @@ function Section(props: {
 }
 
 /** What the services that need a registration are, for whoever sets one up. */
-const REGISTERED =
-  'These services let people sign in only once this Wica is registered with them. You do it once, on their site, then everyone here can connect them.'
-const REGISTERED_ALONE =
-  'These services let you sign in only once this Wica is registered with them. You do it once, on their site, then you can connect them.'
+const registered = () => say('settings:registered')
+const registeredAlone = () => say('settings:registeredAlone')
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

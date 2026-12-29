@@ -5,6 +5,7 @@
 
 import { Button } from '@workers-intelligence-commons/components'
 import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { useLayout } from '../ui/useLayout.ts'
 import type { KeySpendingView } from '@workers-intelligence-commons/wica-client/api'
@@ -22,6 +23,7 @@ export function Chart(props: {
   /** What it shows, for someone who hears it. */
   readonly label: string
 }) {
+  const t = useWords()
   const { keys, from, to, unit } = props
   const most = useLayout() === 'phone' ? MOST.phone : MOST.wide
   const bars = useMemo(() => barsOf(keys, { from, to }, unit, most), [keys, from, to, unit, most])
@@ -67,11 +69,11 @@ export function Chart(props: {
         {both ? (
           <WebView style={classes('wica-chart-legend')}>
             <WebText style={classes('wica-chart-name')}>
-              <WebText style={classes('wica-chart-swatch')} aria-hidden /> Paid
+              <WebText style={classes('wica-chart-swatch')} aria-hidden /> {t('spending:paid')}
             </WebText>
             <WebText style={classes('wica-chart-name')}>
               <WebText style={classes('wica-chart-swatch wica-chart-included')} aria-hidden />{' '}
-              Subscription
+              {t('spending:subscription')}
             </WebText>
           </WebView>
         ) : null}
@@ -79,7 +81,7 @@ export function Chart(props: {
       <WebView style={classes('wica-chart-field')}>
         {highest > 0 ? null : (
           <WebText style={classes('wica-chart-empty')}>
-            {unit === 'dollars' ? 'No money spent in these days' : 'Nothing in these days'}
+            {unit === 'dollars' ? t('spending:noMoney') : t('spending:nothingShort')}
           </WebText>
         )}
         <WebView style={classes('wica-chart-steps')} aria-hidden>
@@ -126,14 +128,16 @@ export function Chart(props: {
       </WebView>
       <WebView style={classes('wica-chart-days')} aria-hidden>
         <WebText style={classes('wica-chart-mark')}>{dayShort(from)}</WebText>
-        {weekly ? <WebText style={classes('wica-chart-mark')}>Each bar is a week</WebText> : null}
+        {weekly ? (
+          <WebText style={classes('wica-chart-mark')}>{t('spending:weekly')}</WebText>
+        ) : null}
         <WebText style={classes('wica-chart-mark')}>{dayShort(to)}</WebText>
       </WebView>
       <WebView style={classes('wica-start')}>
         <Button
           variant="quiet"
           onClick={() => setTable(!table)}
-          label={table ? 'Hide the numbers' : 'Read the numbers'}
+          label={table ? t('spending:hideNumbers') : t('spending:readNumbers')}
         />
       </WebView>
       {table ? <Numbers bars={bars} unit={unit} /> : null}
@@ -143,10 +147,11 @@ export function Chart(props: {
 
 /** The same bars as rows, those with nothing left out. */
 function Numbers(props: { readonly bars: ReturnType<typeof barsOf>; readonly unit: Unit }) {
+  const t = useWords()
   const filled = props.bars.filter(({ spent }) => spent.calls > 0)
   return filled.length === 0 ? (
     <WebText role="paragraph" style={classes('wica-spent-help')}>
-      Nothing in these days.
+      {t('spending:nothing')}
     </WebText>
   ) : (
     <WebView role="list" style={classes('wica-numbers')}>

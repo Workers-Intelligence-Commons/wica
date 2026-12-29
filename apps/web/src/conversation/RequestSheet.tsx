@@ -1,7 +1,12 @@
 // What waits for the person, answered where it shows: the same sheet in the room and in the hall, and
 // in the hall alone for a program the person connected, which has no room.
 
-import type { PermissionPlace, RequestView, Wait } from '@workers-intelligence-commons/wica-client'
+import {
+  type PermissionPlace,
+  type RequestView,
+  type Wait,
+  waitIn,
+} from '@workers-intelligence-commons/wica-client'
 import { FormPlace, forgetForm } from './form.ts'
 import {
   useAction,
@@ -10,6 +15,7 @@ import {
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { useEffect, useMemo, useState } from 'react'
+import { say, shownLanguage, useWords } from '../language/i18n.ts'
 import { describe } from '../failures.ts'
 import { useNotice } from '../notices.tsx'
 import { SignInWindow } from '../settings/Models.tsx'
@@ -100,6 +106,8 @@ function KeptCall(props: {
   readonly onAnswered?: () => void
 }) {
   const { call, from } = props
+  // Shown again when the language changes.
+  useWords()
   const client = useWicaClient()
   const answer = useAction(client.answerRequest)
   const signIn = useAction(client.signInConnector)
@@ -122,7 +130,7 @@ function KeptCall(props: {
         names={names}
         {...(props.asker ? { asker: props.asker } : {})}
         whole={whole}
-        wait={call.wait}
+        wait={waitIn(shownLanguage(), call.wait)}
         onSignIn={async (connectorId, accountId, suite) => {
           const started = await signIn.run(connectorId, accountId, suite)
           if (started.ok) location.assign(started.value.url)
@@ -169,8 +177,8 @@ export function ProgramSheet(props: {
 /** Who asks: a program, by the name it was connected under, or a Wicamarade, for what it checks. */
 export const programAsks = (request: RequestView) =>
   request.check
-    ? `${request.check.agent} asks you, to check: ${request.check.note}`
-    : `${request.program ?? 'A program'} asks you`
+    ? say('conversation:asksYouToCheck', { agent: request.check.agent, note: request.check.note })
+    : say('conversation:asksYou', { program: request.program ?? say('conversation:aProgram') })
 
 /** A call that waits for the person's agreement, which the conversation alone shows as asked. */
 function Agreement(props: {
@@ -178,6 +186,8 @@ function Agreement(props: {
   readonly from: string
   readonly request: Extract<Request, { type: 'approval' }>
 }) {
+  const t = useWords()
+
   const { conversationId, from, request } = props
   const client = useWicaClient()
   const decide = useAction(client.decide)
@@ -194,12 +204,12 @@ function Agreement(props: {
     if (failure) notice({ text: describe(failure), warn: true })
   }, [failure, notice])
   const decided = async (decision: CallDecision) => {
-    const kept = await decide.run(conversationId, { callId: request.callId, decision })
-    if (!kept.ok) return
+    const done = await decide.run(conversationId, { callId: request.callId, decision })
+    if (!done.ok) return
     forgetForm(formPlace(`${AGENT_CALLER}${conversationId}`, request.callId))
     // What was agreed may be a change of permission.
     reloadYolo()
-    showOnce(kept.value.secret)
+    showOnce(done.value.secret)
   }
   // Wica says what the person would let go ahead so that the next call like this one does not ask,
   // and nothing when an answer they do not choose would still ask.
@@ -218,13 +228,18 @@ function Agreement(props: {
     setWarning(false)
     if (!set.ok) return
     reloadYolo()
+    // no translation: the model reads it.
     await decided(lasts === 'yolo' ? { answer: 'allow' } : { answer: 'deny', reason: 'Refused.' })
     // The answer outlives this call, so the person is told it now holds and where it is kept, and
     // can take back exactly this one at once.
     notice({
-      text: `“${named}” is now on ${lasts === 'yolo' ? 'YOLO' : 'No'} for your Wicamarades; change it in Settings, under ${YOUR_TITLES.permissions}.`,
+      text: t('conversation:isNowOnForYourWicamarades', {
+        named,
+        answer: lasts === 'yolo' ? 'YOLO' : say('conversation:no'),
+        permissions: YOUR_TITLES.permissions,
+      }),
       action: {
-        label: 'Undo',
+        label: t('common:undo'),
         run: async () => {
           const undone = await client.setPermission(
             { level: 'person' },
@@ -361,18 +376,23 @@ export function ReadOnlyRequest(props: {
   /** Who answers it, such as "an admin of Acme". */
   readonly who: string
 }) {
+  const t = useWords()
+
   const { request } = props
   return (
-    <Sheet from={`${props.replier} waits`} question={waitsFor(props.replier, props.who)}>
+    <Sheet
+      from={say('conversation:waits', { who: props.replier })}
+      question={waitsFor(props.replier, props.who)}
+    >
       {request.type === 'approval' || request.type === 'wait' ? (
         <Help>
           {toolAsk(request.tool, request.type === 'approval' ? request.input : undefined)}
         </Help>
       ) : request.type === 'question' ? (
-        <Help>{`It asks: ${request.input.question}`}</Help>
+        <Help>{t('conversation:itAsks', { question: request.input.question })}</Help>
       ) : (
         Object.entries(request.question.requests).map(([key, { message }]) => (
-          <Help key={key}>{`It asks: ${message}`}</Help>
+          <Help key={key}>{t('conversation:itAsks', { question: message })}</Help>
         ))
       )}
     </Sheet>
@@ -380,4 +400,5 @@ export function ReadOnlyRequest(props: {
 }
 
 /** The sentence of a request that someone else answers. */
-export const waitsFor = (replier: string, who: string) => `${replier} waits for ${who}.`
+export const waitsFor = (replier: string, who: string) =>
+  say('conversation:waitsFor22', { replier, who })

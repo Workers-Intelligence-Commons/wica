@@ -3,7 +3,7 @@ import type { Translated } from '../texts.ts'
 
 export const shell: Translated<typeof english> = {
   welcome: 'Bienvenue @{{username}}. {{name}} est dans ta liste.',
-  changeUsername: 'Changer mon pseudo',
+  changeUsername: 'Changer mon nom d’utilisateur',
   guest: 'Invité',
   toField: 'Aller au champ du message',
   toConversation: 'Aller à la conversation',

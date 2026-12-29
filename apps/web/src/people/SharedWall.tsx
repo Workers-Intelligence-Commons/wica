@@ -4,6 +4,7 @@
 import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
 import { describe } from '../failures.ts'
+import { say, useWords } from '../language/i18n.ts'
 import { navigate } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
 import { MenuRow } from '../ui/Menu.tsx'
@@ -16,8 +17,8 @@ import { type Standing, useStanding } from './standing.ts'
 /** Whose the room is, when it is not the person's, and what they may do with it. */
 export function ofWords({ owner, talks, manages }: Standing): string {
   if (owner === null) return ''
-  if (!talks) return `${handleOf(owner)} lets you read it`
-  return manages ? `Of ${handleOf(owner)}, and you manage it too` : `Of ${handleOf(owner)}`
+  if (!talks) return say('people:letsRead', { who: handleOf(owner) })
+  return say(manages ? 'people:ofManaged' : 'people:ofOwner', { who: handleOf(owner) })
 }
 
 export function SharedWall(props: {
@@ -27,6 +28,7 @@ export function SharedWall(props: {
   /** Opens who is in a channel. */
   readonly onOpen?: () => void
 }) {
+  const t = useWords()
   const { shared, onOpen } = props
   const standing = useStanding(shared.id)
   const guest = useIsGuest()
@@ -36,8 +38,8 @@ export function SharedWall(props: {
       <WebView style={classes('wica-in')}>
         <WebText style={classes('wica-handle')}>
           {standing.talks
-            ? `Everyone in this conversation, and anyone with the link, can read what you write. ${firstNameOf(standing.owner)} pays for you.`
-            : `${firstNameOf(standing.owner)} lets you read this.`}
+            ? t('people:guestTalks', { name: firstNameOf(standing.owner) })
+            : t('people:guestReads', { name: firstNameOf(standing.owner) })}
         </WebText>
       </WebView>
     )
@@ -50,7 +52,9 @@ export function SharedWall(props: {
     <WebView style={classes('wica-in')}>
       <OnTheWall mates={mates} {...(invite === undefined ? {} : { onMore: invite })} />
       {says === '' ? null : <WebText style={classes('wica-handle')}>{says}</WebText>}
-      {invite === undefined ? null : <Button variant="quiet" onClick={invite} label="Invite" />}
+      {invite === undefined ? null : (
+        <Button variant="quiet" onClick={invite} label={t('people:invite')} />
+      )}
     </WebView>
   )
 }
@@ -60,6 +64,7 @@ export function TheirRows(props: {
   readonly shared: Pick<Shareable, 'kind' | 'id' | 'name'>
   readonly close: () => void
 }) {
+  const t = useWords()
   const { shared, close } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -73,7 +78,7 @@ export function TheirRows(props: {
       with: { kind: 'person', id: me.id },
     })
     if (!left.ok) return notice({ text: describe(left.failure), warn: true })
-    notice({ text: `${shared.name} is off your list. ${firstNameOf(owner)} can share it again.` })
+    notice({ text: t('people:offList', { room: shared.name, name: firstNameOf(owner) }) })
     navigate({ page: 'home' })
     await reload()
   }
@@ -82,7 +87,7 @@ export function TheirRows(props: {
       {page === null ? null : (
         <MenuRow
           icon="user-circle"
-          label={`The page of ${firstNameOf(owner)}`}
+          label={t('people:pageOf', { name: firstNameOf(owner) })}
           onPress={() => {
             close()
             navigate(page)
@@ -91,7 +96,7 @@ export function TheirRows(props: {
       )}
       <MenuRow
         icon="sign-out"
-        label="Take it off my list"
+        label={t('people:takeOffList')}
         onPress={() => {
           close()
           void leave()

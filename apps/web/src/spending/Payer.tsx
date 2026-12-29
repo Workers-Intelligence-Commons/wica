@@ -4,6 +4,8 @@
 import type { BanksView, PayerView } from '@workers-intelligence-commons/wica-client/api'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { describe } from '../failures.ts'
+import { say, useWords } from '../language/i18n.ts'
+import { Words } from '../language/Words.tsx'
 import { Link } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import { handleOf } from '../people/people.ts'
@@ -17,20 +19,23 @@ const KEY = ''
 
 /** Two banks of one name are told apart by whose they are. */
 const optionsOf = ({ banks, lent, people }: BanksView) => [
-  { value: KEY, label: 'My own key' },
+  { value: KEY, label: say('spending:myKey') },
   ...banks.map(({ id, name }) => ({ value: id, label: name })),
   ...lent.map(({ id, name, owner }) => {
     const whose = people.find((it) => it.id === owner)
-    return { value: id, label: whose === undefined ? name : `${name}, of ${handleOf(whose)}` }
+    return {
+      value: id,
+      label: whose === undefined ? name : say('spending:bankOf', { name, owner: handleOf(whose) }),
+    }
   }),
 ]
 
 const leftWords = (paid: PayerView, name: string): string =>
   paid.gone
-    ? `The bank that paid for ${name} is gone, so nothing pays now. Choose what does.`
+    ? say('spending:payerGone', { name })
     : paid.bank === null
-      ? `Your own access to models pays for ${name}.`
-      : `${amount(paid.bank.left)} left for you there. ${name} answers with the models of that bank.`
+      ? say('spending:payerOwn', { name })
+      : say('spending:payerBank', { amount: amount(paid.bank.left), name })
 
 /**
  * What pays for a Wicamarade of the person; nothing where they have no bank to choose, unless they
@@ -41,6 +46,7 @@ export function Payer(props: {
   readonly name: string
   readonly always?: boolean
 }) {
+  const t = useWords()
   const { room, name } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -60,7 +66,7 @@ export function Payer(props: {
   return (
     <WebView>
       <Choice
-        label="What pays for it"
+        label={t('spending:whatPaysForIt')}
         options={options}
         value={paid.value.gone ? null : (paid.value.bank?.id ?? KEY)}
         onChange={choose}
@@ -71,6 +77,18 @@ export function Payer(props: {
   )
 }
 
+/** What a bank chosen for others does: what is left, which model answers, and what comes after. */
+const bankWords = (bank: BanksView['banks'][number], provider: string | undefined): string =>
+  [
+    bank.perPerson === null
+      ? say('spending:bankLeft', { amount: amount(bank.left) })
+      : say('spending:bankLeftEach', { amount: amount(bank.left), each: amount(bank.perPerson) }),
+    ...(provider === undefined || provider === bank.provider.id
+      ? []
+      : [say('spending:bankModel', { provider: bank.provider.name })]),
+    say('spending:bankRunsOut'),
+  ].join(' ')
+
 /** What pays for what others ask, on the way to sharing: `null` is the person's own access. */
 export function PaysForOthers(props: {
   /** What pays without a bank, in words. */
@@ -80,37 +98,33 @@ export function PaysForOthers(props: {
   readonly value: string | null
   readonly onChange: (bank: string | null) => void
 }) {
+  const t = useWords()
   const banks = useBanks()
   const own = banks.state === 'ready' ? banks.value.banks : []
   const chosen = own.find(({ id }) => id === props.value)
   if (own.length === 0)
     return (
       <Help>
-        {`${props.words} To say how much they may spend, `}
-        <Link to={{ page: 'spending', of: null, bank: null }}>make a bank</Link>.
+        {props.words}{' '}
+        <Words
+          of="spending:toLimit"
+          parts={{ a: <Link to={{ page: 'spending', of: null, bank: null }} /> }}
+        />
       </Help>
     )
   return (
     <>
       <Choice
-        label="What pays"
+        label={t('spending:whatPays')}
         labelHidden
         options={[
-          { value: KEY, label: 'My own access' },
+          { value: KEY, label: t('spending:myAccess') },
           ...own.map(({ id, name }) => ({ value: id, label: name })),
         ]}
         value={props.value ?? KEY}
         onChange={(bank) => props.onChange(bank === KEY ? null : bank)}
       />
-      <Help>
-        {chosen === undefined
-          ? props.words
-          : `${amount(chosen.left)} left in it${chosen.perPerson === null ? '' : `, ${amount(chosen.perPerson)} at most for each person`}.${
-              props.provider === undefined || props.provider === chosen.provider.id
-                ? ''
-                : ` It answers them with a model of ${chosen.provider.name}, which this bank is on.`
-            } When it runs out, their work stops and you are asked for more.`}
-      </Help>
+      <Help>{chosen === undefined ? props.words : bankWords(chosen, props.provider)}</Help>
     </>
   )
 }

@@ -161,11 +161,8 @@ const LIMITS: Readonly<
     },
   },
   set_agent_budget: {
-    limit: (t) =>
-      t.wica.services.byPerson(ada, 'set_agent_budget', {
-        agent: t.agent,
-        cap: { kind: 'amount', amount: 5 },
-      }),
+    // Set below the service, which refuses it while the instance pays, as it does here (ADR 0088).
+    limit: (t) => t.wica.agents.setBudget('ada', t.agent, { kind: 'amount', amount: 5 }),
     async holds(t, id) {
       // What it spends counts where its maker's does, until the person gives it its own (ADR 0057).
       const node = await spendsAt(t, id)

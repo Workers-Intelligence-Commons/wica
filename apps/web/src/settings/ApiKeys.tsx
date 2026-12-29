@@ -7,6 +7,7 @@ import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Dialog, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { say, useWords } from '../language/i18n.ts'
 import { Choice, Failure, Heading, Ledger, P, Row, submitOnEnter } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { Panel, useChanges } from './frame.tsx'
@@ -14,8 +15,12 @@ import { Unasked } from './Permissions.tsx'
 
 type Reach = 'all' | 'agents'
 const REACH: Record<Reach, string> = {
-  all: 'Everything you can do',
-  agents: 'Your Wicamarades only',
+  get all() {
+    return say('settings:reachAll')
+  },
+  get agents() {
+    return say('settings:reachMates')
+  },
 }
 /** What the rights of a program or a key let it do, in words. */
 export const reachOf = (rights: readonly string[]) =>
@@ -23,6 +28,7 @@ export const reachOf = (rights: readonly string[]) =>
 
 /** The window that creates a key, then shows it, once. */
 export function NewKey(props: { readonly onCreated: () => Promise<void> }) {
+  const t = useWords()
   const client = useWicaClient()
   const changes = useChanges(props.onCreated)
   const [name, setName] = useState('')
@@ -45,22 +51,19 @@ export function NewKey(props: { readonly onCreated: () => Promise<void> }) {
   }
   return (
     <>
-      <Panel label="Create a key">
-        <Heading level={3}>Create a key</Heading>
-        <P>
-          A key lets a script or another application use Wica as you. Anyone with the key can, so
-          keep it secret.
-        </P>
+      <Panel label={t('settings:createKey')}>
+        <Heading level={3}>{t('settings:createKey')}</Heading>
+        <P>{t('settings:createKeyWhy')}</P>
         <TextInput
-          label="Name"
-          hint="Tells this key apart, such as the script that uses it."
+          label={t('settings:name')}
+          hint={t('settings:keyNameHint')}
           value={name}
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
           {...submitOnEnter(() => void create())}
         />
         <Choice
-          label="What it can do"
+          label={t('settings:keyReach')}
           options={(['all', 'agents'] as const).map((value) => ({ value, label: REACH[value] }))}
           value={reach}
           onChange={setReach}
@@ -73,25 +76,29 @@ export function NewKey(props: { readonly onCreated: () => Promise<void> }) {
             busy={changes.busy}
             disabled={!name.trim() || unasked === null}
             onClick={() => void create()}
-            label="Create a key"
+            label={t('settings:createKey')}
           />
         </Row>
       </Panel>
       <Dialog
         open={created !== null}
         onClose={() => setCreated(null)}
-        title="Your new key"
-        closeLabel="Close"
+        title={t('settings:newKey')}
+        closeLabel={t('common:close')}
       >
         <View style={styles.window}>
-          <P>Copy this key now. Wica will not show it again.</P>
+          <P>{t('settings:copyKeyNow')}</P>
           <Ledger style={styles.token}>{created}</Ledger>
           <Row gap={space[2]}>
             <Button
               onClick={() => void navigator.clipboard?.writeText(created ?? '')}
-              label="Copy"
+              label={t('settings:copy')}
             />
-            <Button variant="primary" onClick={() => setCreated(null)} label="I copied it" />
+            <Button
+              variant="primary"
+              onClick={() => setCreated(null)}
+              label={t('settings:copiedIt')}
+            />
           </Row>
         </View>
       </Dialog>
@@ -105,6 +112,7 @@ export function RenameKey(props: {
   readonly onClose: () => void
   readonly onDone: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const [name, setName] = useState(props.apiKey.name)
   const changes = useChanges()
@@ -117,12 +125,12 @@ export function RenameKey(props: {
     <Dialog
       open
       onClose={props.onClose}
-      title={`Rename “${props.apiKey.name}”`}
-      closeLabel="Cancel"
+      title={t('settings:renameNamed', { name: props.apiKey.name })}
+      closeLabel={t('common:cancel')}
     >
       <View style={styles.window}>
         <TextInput
-          label="Name"
+          label={t('settings:name')}
           value={name}
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
@@ -135,7 +143,7 @@ export function RenameKey(props: {
             busy={changes.busy}
             disabled={!name.trim()}
             onClick={() => void save()}
-            label="Save"
+            label={t('settings:save')}
           />
         </Row>
       </View>

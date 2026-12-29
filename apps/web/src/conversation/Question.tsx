@@ -2,6 +2,8 @@
 // five forms, or to answer the question an MCP server asked while its tool ran (MCP elicitation).
 // The answer leaves through the callback; the journal then shows it settled.
 
+import { useWords } from '../language/i18n.ts'
+import { Words } from '../language/Words.tsx'
 import type { AskUserAnswer, AskUserInput } from '@workers-intelligence-commons/question-tools'
 import type {
   SecretField as SecretFieldAsked,
@@ -74,6 +76,8 @@ export function Approval(props: {
   readonly lasting?: (Lasting & { readonly named: string }) | undefined
   readonly onDecide: (decision: CallDecision) => Promise<unknown>
 }) {
+  const t = useWords()
+
   const { joint } = props
   // A change of permission goes with this one call.
   const lasting = joint ? undefined : props.lasting
@@ -100,7 +104,7 @@ export function Approval(props: {
     setFetching(false)
     if (!found.ok) notice({ text: describe(found.failure), warn: true })
     else if (found.value.call === null)
-      notice({ text: 'This request was answered while you looked.', warn: false })
+      notice({ text: t('conversation:thisRequestWasAnsweredWhileYou'), warn: false })
     else setWhole({ input: found.value.call.input })
   }
   const why = useRef<unknown>(null)
@@ -122,19 +126,29 @@ export function Approval(props: {
   }, [ways])
   return (
     <Sheet
-      from={props.from ?? 'May it go on?'}
+      from={props.from ?? t('conversation:mayItGoOn')}
       question={toolAsk(props.tool, props.input)}
       onSubmit={submitted(
         () =>
           void busy.run('why', () =>
+            // no translation: the model reads it.
             props.onDecide({ answer: 'deny', reason: reason.trim() || 'Refused.' }),
           ),
       )}
       actions={
         refusing ? (
           <>
-            <Button type="submit" variant="primary" busy={busy.on('why')} label="Refuse" />
-            <Button disabled={busy.any} onClick={() => setRefusing(false)} label="Back" />
+            <Button
+              type="submit"
+              variant="primary"
+              busy={busy.on('why')}
+              label={t('conversation:refuse')}
+            />
+            <Button
+              disabled={busy.any}
+              onClick={() => setRefusing(false)}
+              label={t('conversation:back')}
+            />
           </>
         ) : (
           <>
@@ -155,13 +169,14 @@ export function Approval(props: {
               alone={joint?.alone}
               lasting={lasting}
               onAllow={() => props.onDecide({ answer: 'allow' })}
+              // no translation: the model reads it.
               onRefuse={() => props.onDecide({ answer: 'deny', reason: 'Refused.' })}
             />
             <Button
               variant="quiet"
               disabled={waits}
               onClick={() => setRefusing(true)}
-              label="Refuse and say why"
+              label={t('conversation:refuseAndSayWhy')}
             />
           </>
         )
@@ -171,7 +186,7 @@ export function Approval(props: {
         <Sent lines={sent.lines} />
         {lasting === undefined ? null : (
           <Said>
-            <P>{`“Always” is for “${lasting.named}”, for all your Wicamarades.`}</P>
+            <P>{t('conversation:alwaysIsForForAllYour', { named: lasting.named })}</P>
           </Said>
         )}
       </WebView>
@@ -181,7 +196,7 @@ export function Approval(props: {
             <Button
               variant="quiet"
               onClick={() => setShowing(!showing)}
-              label={showing ? 'Show less' : 'Show all of it'}
+              label={showing ? t('conversation:showLess') : t('conversation:showAllOfIt')}
             />
           ) : null}
           {hides || whole !== null ? (
@@ -189,7 +204,9 @@ export function Approval(props: {
               variant="quiet"
               busy={fetching}
               onClick={() => (whole === null ? void reveals() : setWhole(null))}
-              label={whole === null ? 'Show what Wica hides' : 'Hide it again'}
+              label={
+                whole === null ? t('conversation:showWhatWicaHides') : t('conversation:hideItAgain')
+              }
             />
           ) : null}
         </WebView>
@@ -197,7 +214,11 @@ export function Approval(props: {
       {refusing ? (
         <WebView ref={why as never}>
           <TextArea
-            label={`Why, for the ${props.asker ?? 'Wicamarade'}`}
+            label={
+              props.asker === 'program'
+                ? t('conversation:whyForTheProgram')
+                : t('conversation:whyForTheWicamarade')
+            }
             value={reason}
             onChange={(e) => setReason(() => e.target.value)}
           />
@@ -243,11 +264,19 @@ export function sentShown(
 
 /** What a call would send, one line per thing, set apart from the buttons under it. */
 function Sent(props: { readonly lines: readonly SentLine[] }) {
+  const t = useWords()
+
   const { lines } = props
   return (
-    <WebView role="list" aria-label="What it would send" style={classes('wica-sent')}>
+    <WebView
+      role="list"
+      aria-label={t('conversation:whatItWouldSend')}
+      style={classes('wica-sent')}
+    >
       {lines.length === 0 ? (
-        <WebText style={classes('wica-sent-value')}>Nothing: it sends no details.</WebText>
+        <WebText style={classes('wica-sent-value')}>
+          {t('conversation:nothingItSendsNoDetails')}
+        </WebText>
       ) : (
         lines.map((line, i) => <SaidLine key={i} line={line} />)
       )}
@@ -261,6 +290,8 @@ export function AskUser(props: {
   readonly from?: string
   readonly onAnswer: (answer: AskUserAnswer) => Promise<unknown>
 }) {
+  const t = useWords()
+
   const { input } = props
   const busy = useBusy()
   const answer = (value: AskUserAnswer, key = '') => void busy.run(key, () => props.onAnswer(value))
@@ -281,13 +312,13 @@ export function AskUser(props: {
                 busy={busy.on('true')}
                 disabled={busy.any}
                 onClick={() => answer({ kind: 'confirm', yes: true }, 'true')}
-                label="Yes"
+                label={t('conversation:yes')}
               />
               <Button
                 busy={busy.on('false')}
                 disabled={busy.any}
                 onClick={() => answer({ kind: 'confirm', yes: false }, 'false')}
-                label="No"
+                label={t('conversation:no')}
               />
             </>
           }
@@ -316,7 +347,14 @@ export function AskUser(props: {
           from={props.from}
           question={input.question}
           onSubmit={submitted(() => answer({ kind: 'multiple', labels: picked }))}
-          actions={<Button type="submit" variant="primary" busy={busy.any} label="Answer" />}
+          actions={
+            <Button
+              type="submit"
+              variant="primary"
+              busy={busy.any}
+              label={t('conversation:answer')}
+            />
+          }
         >
           {input.options.map((o) => (
             <Checkbox
@@ -345,12 +383,12 @@ export function AskUser(props: {
               variant="primary"
               busy={busy.any}
               disabled={!text.trim()}
-              label="Answer"
+              label={t('conversation:answer')}
             />
           }
         >
           <TextInput
-            label="Your answer"
+            label={t('conversation:yourAnswer')}
             value={text}
             onChange={(e) => setText(() => e.target.value)}
             placeholder={input.placeholder}
@@ -363,7 +401,14 @@ export function AskUser(props: {
           from={props.from}
           question={input.question}
           onSubmit={submitted(() => answer({ kind: 'form', values }))}
-          actions={<Button type="submit" variant="primary" busy={busy.any} label="Answer" />}
+          actions={
+            <Button
+              type="submit"
+              variant="primary"
+              busy={busy.any}
+              label={t('conversation:answer')}
+            />
+          }
         >
           <Stack gap={space[4]}>
             {input.fields.map((f) =>
@@ -430,12 +475,18 @@ function SecretFields(props: {
   readonly values: Readonly<Record<string, string>>
   readonly onChange: (name: string, value: string) => void
 }) {
+  const t = useWords()
+
   return props.fields.map((field) =>
     field.options === undefined ? (
       <SecretField
         key={field.name}
         label={field.label}
-        hint={`Only Wica reads it, never the ${props.asker}.`}
+        hint={
+          props.asker === 'program'
+            ? t('conversation:onlyWicaReadsItNeverThe')
+            : t('conversation:onlyWicaReadsItNeverThe2')
+        }
         value={props.values[field.name] ?? ''}
         onChange={(e) => props.onChange(field.name, e.target.value)}
       />
@@ -470,6 +521,8 @@ export function WaitSheet(props: {
   readonly onModelSignIn: (wait: Extract<Wait, { for: 'model-sign-in' }>) => void
   readonly onAnswer: (answer: WaitAnswer) => Promise<unknown>
 }) {
+  const t = useWords()
+
   const { wait, from, asker = 'Wicamarade', names = {} } = props
   const busy = useBusy()
   const [values, setValues] = useForm<Readonly<Record<string, string>>>('secrets', {}, true)
@@ -479,8 +532,9 @@ export function WaitSheet(props: {
     <Button
       busy={busy.on('deny')}
       disabled={busy.any}
+      // no translation: the model reads it.
       onClick={() => void busy.run('deny', () => decide({ answer: 'deny', reason: 'Refused.' }))}
-      label="Refuse"
+      label={t('conversation:refuse')}
     />
   )
   switch (wait.for) {
@@ -501,7 +555,7 @@ export function WaitSheet(props: {
       return (
         <Sheet
           from={from}
-          question={`Sign in to ${wait.name} to go on`}
+          question={t('conversation:signInToToGoOn', { name: wait.name })}
           actions={
             <>
               <Button
@@ -513,14 +567,14 @@ export function WaitSheet(props: {
                     props.onSignIn(wait.connector, wait.account, wait.suite),
                   )
                 }
-                label="Sign in"
+                label={t('conversation:signIn')}
               />
               {refuse}
             </>
           }
         >
           <Said>
-            <P>The page of {wait.name} opens, then brings you back here.</P>
+            <P>{t('conversation:thePageOfOpensThenBrings', { name: wait.name })}</P>
           </Said>
         </Sheet>
       )
@@ -528,14 +582,14 @@ export function WaitSheet(props: {
       return (
         <Sheet
           from={from}
-          question={`Sign in to go on: ${wait.name}`}
+          question={t('conversation:signInToGoOn', { name: wait.name })}
           actions={
             <>
               <Button
                 variant="primary"
                 disabled={busy.any}
                 onClick={() => props.onModelSignIn(wait)}
-                label="Sign in"
+                label={t('conversation:signIn')}
               />
               {refuse}
             </>
@@ -566,7 +620,7 @@ export function WaitSheet(props: {
                 variant="primary"
                 busy={busy.on('accept')}
                 disabled={busy.any || !given(fields, values)}
-                label="Accept"
+                label={t('conversation:accept')}
               />
               {refuse}
             </>
@@ -575,10 +629,10 @@ export function WaitSheet(props: {
           <Said>
             <P>
               {wait.until === undefined
-                ? 'It lasts until you change it.'
-                : `It ends by itself on ${momentText(wait.until)}.`}
+                ? t('conversation:itLastsUntilYouChangeIt')
+                : t('conversation:itEndsByItselfOn', { when: momentText(wait.until) })}
             </P>
-            {wait.why === undefined ? null : <P>{`Why: ${wait.why}`}</P>}
+            {wait.why === undefined ? null : <P>{t('conversation:why', { why: wait.why })}</P>}
             <SecretFields fields={fields} asker={asker} values={values} onChange={change} />
           </Said>
         </Sheet>
@@ -599,7 +653,7 @@ export function WaitSheet(props: {
                 variant="primary"
                 busy={busy.on('give')}
                 disabled={busy.any || !given(wait.fields, values)}
-                label="Give it"
+                label={t('conversation:giveIt')}
               />
               {refuse}
             </>
@@ -641,6 +695,8 @@ export function ServerQuestionSheet(props: {
   readonly from?: string
   readonly onAnswer: (answers: ServerAnswers) => Promise<unknown>
 }) {
+  const t = useWords()
+
   const { question } = props
   const busy = useBusy()
   const [values, setValues] = useForm<Record<string, Record<string, string | number | boolean>>>(
@@ -667,8 +723,11 @@ export function ServerQuestionSheet(props: {
     )
   return (
     <Sheet
-      from={props.from ?? `${question.server} asks`}
-      question={requests.map(([, r]) => r.message).join('\n') || `${question.tool} needs you`}
+      from={props.from ?? t('conversation:asks', { who: question.server })}
+      question={
+        requests.map(([, r]) => r.message).join('\n') ||
+        t('conversation:needsYou', { tool: question.tool })
+      }
       onSubmit={submitted(send)}
       actions={
         <>
@@ -677,13 +736,13 @@ export function ServerQuestionSheet(props: {
             variant="primary"
             busy={busy.on('send')}
             disabled={busy.any}
-            label="Send"
+            label={t('conversation:send')}
           />
           <Button
             busy={busy.on('decline')}
             disabled={busy.any}
             onClick={() => void busy.run('decline', () => props.onAnswer(all('decline')))}
-            label="Refuse"
+            label={t('conversation:refuse')}
           />
           {/* Not now leaves the question unanswered, where Refuse says no. */}
           <Button
@@ -691,7 +750,7 @@ export function ServerQuestionSheet(props: {
             busy={busy.on('cancel')}
             disabled={busy.any}
             onClick={() => void busy.run('cancel', () => props.onAnswer(all('cancel')))}
-            label="Not now"
+            label={t('conversation:notNow')}
           />
         </>
       }
@@ -700,10 +759,11 @@ export function ServerQuestionSheet(props: {
         {requests.map(([key, request]) =>
           request.mode === 'url' ? (
             <P key={key}>
-              <OutLink href={request.url} newTab>
-                Open {new URL(request.url).host}
-              </OutLink>
-              , then send once done there.
+              <Words
+                of="conversation:openThenSendOnceDoneThere"
+                values={{ site: new URL(request.url).host }}
+                parts={{ a: <OutLink href={request.url} newTab /> }}
+              />
             </P>
           ) : (
             fieldsOf(request.schema).map(([name, field]) => {

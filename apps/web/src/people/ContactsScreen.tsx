@@ -7,6 +7,7 @@ import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-rea
 import { Button, Skeleton, TextInput } from '@workers-intelligence-commons/components'
 import { type ReactNode, useState } from 'react'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { Link } from '../Link.tsx'
 import { navigate } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
@@ -26,6 +27,7 @@ function PersonRow(props: {
   readonly says?: string
   readonly end?: ReactNode
 }) {
+  const t = useWords()
   const { person } = props
   const page = pageOf(person)
   const inside = (
@@ -41,7 +43,7 @@ function PersonRow(props: {
       ) : (
         <Link
           to={page}
-          label={`${person.name}: open their page`}
+          label={t('people:openPage', { who: person.name })}
           classNames="wica-contact wic-focus"
         >
           {inside}
@@ -53,17 +55,18 @@ function PersonRow(props: {
 }
 
 export function ContactsScreen() {
+  const t = useWords()
   const alone = useAlone()
   const people = usePeople()
   return (
-    <Room title="Contacts" crab={null} icon="users" find={false} views={[]}>
+    <Room title={t('people:contacts')} crab={null} icon="users" find={false} views={[]}>
       <Column>
         {alone ? (
-          <P>This Wica runs for you alone, on this computer, so there is nobody to add here.</P>
+          <P>{t('people:contactsAlone')}</P>
         ) : people.known ? (
           <Contacts />
         ) : (
-          <Skeleton lines={6} label="Loading your contacts" />
+          <Skeleton lines={6} label={t('people:contactsLoading')} />
         )}
       </Column>
     </Room>
@@ -71,6 +74,7 @@ export function ContactsScreen() {
 }
 
 function Contacts() {
+  const t = useWords()
   const client = useWicaClient()
   const notice = useNotice()
   const busy = useBusy()
@@ -98,7 +102,7 @@ function Contacts() {
       setFailure(null)
       const asked = await client.askContact(username)
       if (!asked.ok) return setFailure(nobodyWords(asked.failure, username))
-      notice({ text: `@${username} was asked.` })
+      notice({ text: t('people:wasAsked', { name: `@${username}` }) })
       setTyped('')
       await reload()
     })
@@ -114,7 +118,7 @@ function Contacts() {
       )}
       {others.length === 0 ? null : (
         <>
-          <Title>They would like to be in your contacts too</Title>
+          <Title>{t('people:contactsAsk')}</Title>
           <WebView role="list">
             {others.map((person) => (
               <PersonRow
@@ -128,10 +132,10 @@ function Contacts() {
                       void run(
                         person.id,
                         () => client.acceptContact(person.username ?? ''),
-                        `${firstNameOf(person)} is in your contacts.`,
+                        t('people:contactAccepted', { name: firstNameOf(person) }),
                       )
                     }
-                    label="Accept"
+                    label={t('people:accept')}
                   />
                 }
               />
@@ -141,9 +145,9 @@ function Contacts() {
       )}
       <WebView style={classes('wica-ask-contact')}>
         <TextInput
-          label="Ask someone to be your contact"
-          hint="Write their exact username: Wica has no directory of people."
-          placeholder="@sam"
+          label={t('people:contactAsk')}
+          hint={t('people:contactAskHint')}
+          placeholder={t('people:exampleUsername')}
           value={typed}
           autoComplete="off"
           autoCapitalize="none"
@@ -160,15 +164,15 @@ function Contacts() {
           busy={busy.on('ask')}
           disabled={username === ''}
           onClick={ask}
-          label="Ask"
+          label={t('people:ask')}
         />
       </WebView>
-      <Title>Your contacts</Title>
+      <Title>{t('people:contactsYours')}</Title>
       {people.contacts.length === 0 ? (
         <Help>
           {people.me?.username
-            ? `Nobody yet. Others find you by writing @${people.me.username}.`
-            : 'Nobody yet.'}
+            ? t('people:nobodyYetFind', { username: people.me.username })
+            : t('people:nobodyYet')}
         </Help>
       ) : (
         <WebView role="list">
@@ -176,20 +180,20 @@ function Contacts() {
             <PersonRow
               key={person.id}
               person={person}
-              {...(person.here ? { says: 'is here' } : {})}
+              {...(person.here ? { says: t('people:isHere') } : {})}
             />
           ))}
         </WebView>
       )}
       {people.asked.length === 0 ? null : (
         <>
-          <Title>Requests you sent</Title>
+          <Title>{t('people:requestsSent')}</Title>
           <WebView role="list">
             {people.asked.map((person) => (
               <PersonRow
                 key={person.id}
                 person={person}
-                says="no answer yet"
+                says={t('people:noAnswer')}
                 end={
                   <Button
                     variant="quiet"
@@ -197,7 +201,7 @@ function Contacts() {
                     onClick={() =>
                       void run(person.id, () => client.withdrawContact(person.username ?? ''))
                     }
-                    label="Take it back"
+                    label={t('people:takeBack')}
                   />
                 }
               />
@@ -207,7 +211,7 @@ function Contacts() {
       )}
       {blocked.length === 0 ? null : (
         <>
-          <Title>Blocked</Title>
+          <Title>{t('people:blocked')}</Title>
           <WebView role="list">
             {blocked.map((person) => (
               <PersonRow
@@ -218,7 +222,7 @@ function Contacts() {
                     variant="quiet"
                     busy={busy.on(person.id)}
                     onClick={() => void run(person.id, () => client.unblock(person.username ?? ''))}
-                    label="Unblock"
+                    label={t('people:unblock')}
                   />
                 }
               />

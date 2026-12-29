@@ -1,7 +1,7 @@
 // What every route of Wica's HTTP API shares (ADR 0040): who a request acts as, how a refusal is
 // answered, and how the API names an owner and a visibility.
 
-import { languageAsked, reasonIn } from '../texts/texts.ts'
+import { languageAsked, reasonIn } from '../texts/port.ts'
 import {
   API_ERROR_STATUS,
   type ApiError,

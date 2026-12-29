@@ -2,6 +2,7 @@
 // runs an organization or this Wica what theirs did and for whom, and whoever a key belongs to says
 // what a model costs when nobody else does. A conversation is never named to anyone but its owner.
 
+import { type Say } from '../texts/port.ts'
 import type {
   KeyCreditView,
   ModelAccessView,
@@ -327,15 +328,32 @@ export function spendingServices(options: SpendingServicesOptions): readonly Ser
         const owner = ownerIn(call, input)
         const named = await orgs.organizations()
         if (!named.ok) return unavailable()
-        const keys =
+        const keysIn = (say: Say) =>
           owner.kind === 'person'
-            ? 'your keys'
+            ? say('agreements', 'yourKeys')
             : owner.kind === 'instance'
-              ? "this Wica's keys"
-              : `the keys of ${quoted(named.value.find(({ id }) => id === owner.organizationId)?.name ?? owner.organizationId)}`
-        if (prices === null) return `Forget the price given for ${model} on ${keys}.`
-        const { input: read, output, cacheRead, cacheWrite } = prices
-        return `Count ${model} on ${keys} at $${read} a million tokens read and $${output} a million written, $${cacheRead} for those read again and $${cacheWrite} for those kept to be. Limits and banks go by it.`
+              ? say('agreements', 'wicaKeys')
+              : say('agreements', 'keysOf', {
+                  name: quoted(
+                    named.value.find(({ id }) => id === owner.organizationId)?.name ??
+                      owner.organizationId,
+                  ),
+                })
+        if (prices === null)
+          return (say) => say('agreements', 'forgetPrice', { model, keys: keysIn(say) })
+        return (say, language) => {
+          // Every digit of a price counts, however small it is.
+          const each = (price: number) =>
+            language === 'fr' ? String(price).replace('.', ',') : String(price)
+          return say('agreements', 'countPrice', {
+            model,
+            keys: keysIn(say),
+            read: each(prices.input),
+            output: each(prices.output),
+            cacheRead: each(prices.cacheRead),
+            cacheWrite: each(prices.cacheWrite),
+          })
+        }
       },
       async run(call, input) {
         const model = idOf(input.model).trim()

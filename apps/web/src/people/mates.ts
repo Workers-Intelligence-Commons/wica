@@ -2,6 +2,8 @@
 // whoever has its link. Pure.
 
 import type { PersonView, SharedRoomView } from '@workers-intelligence-commons/wica-client/api'
+import { listed } from '../language/format.ts'
+import { say } from '../language/i18n.ts'
 import { firstNameOf, handleOf, type People } from './people.ts'
 
 export type Mate =
@@ -69,21 +71,21 @@ export function matesIn(
 }
 
 export const crabWords = (name: string, owner: PersonView | null) =>
-  owner === null ? name : `${name} of ${handleOf(owner)}`
+  owner === null ? name : say('people:crabOf', { name, owner: handleOf(owner) })
 
 const wordsOf = (mate: Mate) => {
   if (mate.kind === 'link')
     return mate.guests === 0
-      ? 'anyone with the link'
-      : `${mate.guests} ${mate.guests === 1 ? 'person' : 'people'} with the link`
-  return mate.kind === 'crab'
-    ? `${crabWords(mate.name, mate.owner)}${mate.working ? ' (at work)' : ''}`
-    : `${firstNameOf(mate.person)}${mate.person.here ? ' (here)' : ''}`
+      ? say('people:anyoneWithLink')
+      : say('people:withLink', { count: mate.guests })
+  const name = mate.kind === 'crab' ? crabWords(mate.name, mate.owner) : firstNameOf(mate.person)
+  if (!isAlive(mate)) return name
+  return say(mate.kind === 'crab' ? 'people:crabAtWork' : 'people:personHere', { name })
 }
 
 /** What a screen reader hears of a room's people, and what the tooltip says in full. */
 export const matesWords = (mates: readonly Mate[]) =>
-  mates.length === 0 ? '' : `With ${mates.map(wordsOf).join(', ')}`
+  mates.length === 0 ? '' : say('people:with', { names: mates.map(wordsOf).join(', ') })
 
 export const MATES_SHOWN = 4
 
@@ -97,6 +99,6 @@ export function answeringWords(mates: readonly Mate[]): string {
     mate.kind === 'crab' && mate.working ? [crabWords(mate.name, mate.owner)] : [],
   )
   if (names.length === 0) return ''
-  if (names.length === 1) return `${names[0]} is answering`
-  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)} are answering`
+  if (names.length === 1) return say('people:answering', { name: names[0]! })
+  return say('people:answeringMany', { names: listed(names) })
 }

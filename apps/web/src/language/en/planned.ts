@@ -1,3 +1,98 @@
 // What a Wicamarade planned or watches for.
 
-export const planned = {} as const
+export const planned = {
+  /** When: these go into the sentences below. */
+  today: 'today',
+  tomorrow: 'tomorrow',
+  yesterday: 'yesterday',
+  onDate: '{{date}}',
+  moment: '{{day}}, {{time}}',
+  now: 'now',
+  waitingSince: 'waiting since {{when}}',
+  was: 'it was {{when}}',
+  wasPassed: 'its time has passed, so putting it back wakes it now',
+
+  once: 'once',
+  everyWeek_one: 'every week',
+  everyWeek_other: 'every {{count}} weeks',
+  everyDay_one: 'every day',
+  everyDay_other: 'every {{count}} days',
+  everyHour_one: 'every hour',
+  everyHour_other: 'every {{count}} hours',
+  everyMinute_one: 'every minute',
+  everyMinute_other: 'every {{count}} minutes',
+  looks: 'looks {{often}}',
+  movedOnce: 'moved this once from {{when}}',
+  inPlace: 'in {{place}}',
+  pausedPlace: '{{place}}, which is paused, though this goes on',
+  askedBy: 'asked by {{name}}',
+
+  /** The calendar on the wall, and its window. */
+  see: '{{when}}. See what {{name}} has planned',
+  seeNext: 'Next: {{when}}. See what {{name}} has planned',
+  title: 'What {{name}} has planned',
+  onlyReads:
+    'Your role in {{organization}} lets you read this, and what is planned waits meanwhile. An admin of it can change your role.',
+  pausedWatching: '{{name}} is paused, and watches for nothing until you resume it.',
+  paused:
+    '{{name}} is paused. What comes due leaves this list, and {{name}} does it once you resume it.',
+  nothingElse: 'Nothing else is planned.',
+  nothingLeft: '{{name}} has nothing planned any more.',
+
+  /** What it watches for. */
+  watching: 'watching',
+  watchedNoMore: 'no longer watching',
+  watchAsks: 'waiting for your agreement',
+  watchOnBreak: 'not watching during the break',
+  waitsForYou: 'waits for you',
+  watchStopped: 'watch stopped',
+  onBreak: 'on a break',
+  looking: 'It has not finished looking yet.',
+  lookedNothing: 'Last looked {{when}}: nothing new.',
+  lookedFound: 'Last looked {{when}}, and found: “{{found}}”',
+  lookedFailed: 'Last looked {{when}}, and that failed. It will look again.',
+  lookedFailedStopped:
+    'Last looked {{when}}, and that failed. It has stopped, and {{name}} was woken to repair it.',
+  wrong: 'What went wrong',
+  wrongOf: 'What went wrong: {{note}}',
+  answer: 'Answer',
+
+  /** Stopping a line, and putting it back. */
+  stop: 'Stop',
+  stopOf: 'Stop: {{note}}',
+  stopped: 'Stopped',
+  stoppedNote: 'Stopped: {{note}}',
+  stoppedOne: 'Stopped: “{{note}}”',
+  stoppedMany_one: '{{count}} planned things stopped',
+  stoppedMany_other: '{{count}} planned things stopped',
+  putBack: 'Put back',
+  putBackOf: 'Put back: {{note}}',
+  putBackNote: 'Put back: {{note}}',
+  putItBack: 'Put it back',
+  putThemBack: 'Put them back',
+  notBack: 'It can no longer be put back.',
+  tooMany:
+    '{{name}} already watches for as many things as it can. Stop one of them, then put this one back.',
+
+  /** Moving a line to a later moment. */
+  postpone: 'Postpone',
+  postponeOf: 'Postpone: {{note}}',
+  postponeTo: 'Postpone it to',
+  hourLater: 'One hour later',
+  dayLater: 'One day later',
+  weekLater: 'One week later',
+  withNext: 'With the next one',
+  asBefore: 'As it was before',
+  anotherDate: 'Another date',
+  youPick: 'you pick it',
+  dayAndTime: 'The day and the time',
+  moveThere: 'Move it there',
+  onlyThis: 'Only this time moves. The next one still comes {{when}}.',
+  pickBoth: 'Pick a day and a time.',
+  passed: 'This moment has passed. Pick a later one.',
+  beforeNext: 'The next one comes {{when}}. Pick a moment before it.',
+  movedTo: 'Moved to {{when}}',
+  notMovedWoken: 'It did not move: it has just woken {{name}}, or was stopped.',
+  notMovedChanged: 'It did not move: its time has just changed.',
+  notMovedChangedTo: 'It did not move: its time has just changed, to {{when}}.',
+} as const

@@ -10,11 +10,13 @@ import { useState } from 'react'
 import { Pressable } from 'react-native'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
+import { Words } from '../language/Words.tsx'
 import { Link } from '../Link.tsx'
 import { useBusy } from '../ui/busy.ts'
 import { Failure, Help, P, Row, submitOnEnter } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { amount, costWords, maybeInvented, units, useWords } from './words.ts'
+import { amount, costWords, maybeInvented, purposeWords, units } from './words.ts'
 
 /** Whose keys the page is about, as the API takes it. */
 export type Of = { readonly organization?: string; readonly instance?: true }
@@ -32,6 +34,7 @@ export function Keys(props: {
   readonly onChoose: (id: string | null) => void
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const [all, setAll] = useState(false)
   const { keys, chosen } = props
   const shown = all ? keys : keys.filter(({ id }, i) => i < SHOWN || id === chosen)
@@ -47,7 +50,7 @@ export function Keys(props: {
           <Button
             variant="quiet"
             onClick={() => setAll(true)}
-            label={`Show all ${keys.length} keys` as 'Show all keys'}
+            label={t('spending:allKeys', { number: keys.length })}
           />
         </WebView>
       )}
@@ -63,9 +66,10 @@ function KeyCard(props: {
   readonly onChoose: (id: string | null) => void
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const { view, open } = props
   const searches = view.id === 'search'
-  const spent = view.calls === 0 ? 'Not used in these days' : costWords(view, view.subscription)
+  const spent = view.calls === 0 ? t('spending:notUsed') : costWords(view, view.subscription)
   return (
     <WebView role="listitem" style={classes(`wica-key${open ? ' wica-key-open' : ''}`)}>
       <Pressable
@@ -77,13 +81,15 @@ function KeyCard(props: {
         <ProviderLogo provider={view.provider} />
         <WebView style={classes('wica-key-words')}>
           <WebText style={classes('wica-strong')}>
-            {`${view.provider.name}${view.subscription ? ', subscription' : ''}`}
+            {view.subscription
+              ? t('spending:withSubscription', { name: view.provider.name })
+              : view.provider.name}
           </WebText>
           <WebText style={classes('wica-spent-help')}>
             {[
               view.calls === 0 ? null : units(view, searches),
-              view.connected || searches || !props.settles ? null : 'no longer connected',
-              view.estimates === 0 ? null : `${view.estimates} counted at an estimate`,
+              view.connected || searches || !props.settles ? null : t('spending:notConnected'),
+              view.estimates === 0 ? null : t('spending:estimates', { number: view.estimates }),
             ]
               .filter(Boolean)
               .join(', ')}
@@ -102,6 +108,7 @@ function KeyCard(props: {
 
 /** What is left behind the key, where its provider tells it to such a key: nothing otherwise. */
 function Credit(props: { readonly provider: string; readonly of: Of }) {
+  const t = useWords()
   const { provider, of } = props
   const read = useResource(
     (client) => client.keyCredit(provider, of),
@@ -111,7 +118,9 @@ function Credit(props: { readonly provider: string; readonly of: Of }) {
   if (read.state !== 'ready' || read.value.left === null) return null
   return (
     <WebText style={classes('wica-spent-help')}>
-      {`${amount(read.value.left)} left ${read.value.of === 'key' ? 'on this key' : 'on the account'}`}
+      {t(read.value.of === 'key' ? 'spending:creditKey' : 'spending:creditAccount', {
+        amount: amount(read.value.left),
+      })}
     </WebText>
   )
 }
@@ -123,6 +132,7 @@ function Details(props: {
   readonly searches: boolean
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const { view, searches } = props
   /** The model whose price is asked, empty for one still to choose. */
   const [pricing, setPricing] = useState<string | null>(null)
@@ -134,7 +144,7 @@ function Details(props: {
     <WebView style={classes('wica-key-details')}>
       {view.calls === 0 ? null : (
         <Lines
-          title="Models"
+          title={t('spending:models')}
           subscription={view.subscription}
           searches={searches}
           lines={view.models.map((it) => ({
@@ -147,20 +157,20 @@ function Details(props: {
       )}
       {view.uses.length === 0 ? null : (
         <Lines
-          title="What it was for"
+          title={t('spending:whatFor')}
           subscription={view.subscription}
           searches={searches}
-          lines={view.uses.map((it) => ({ key: it.id, name: useWords(it), spent: it }))}
+          lines={view.uses.map((it) => ({ key: it.id, name: purposeWords(it), spent: it }))}
         />
       )}
       {view.people.length === 0 ? null : (
         <Lines
-          title="For whom"
+          title={t('spending:forWhom')}
           subscription={view.subscription}
           searches={searches}
           lines={view.people.map((it) => ({
             key: it.id ?? 'erased',
-            name: it.id === null ? 'Someone who was erased' : (it.name ?? 'Someone'),
+            name: it.id === null ? t('spending:erasedPerson') : (it.name ?? t('people:someone')),
             spent: it,
           }))}
         />
@@ -168,7 +178,7 @@ function Details(props: {
       {prices && props.of.instance && view.provider.id === 'wica' ? <MaybeInvented /> : null}
       {prices ? (
         <WebView style={classes('wica-start')}>
-          <Button variant="quiet" onClick={() => setPricing('')} label="Give a price" />
+          <Button variant="quiet" onClick={() => setPricing('')} label={t('spending:givePrice')} />
         </WebView>
       ) : null}
       {pricing === null ? null : (
@@ -186,15 +196,18 @@ function Details(props: {
 
 /** Says that the price of this Wica's own model may be one nobody chose (ADR 0088). */
 function MaybeInvented() {
+  const t = useWords()
   const read = useResource((client) => client.instanceSettings(), '', 'instance-settings')
   if (read.state !== 'ready' || !maybeInvented(read.value.model?.prices)) return null
   return (
     <Help>
-      {`Wica once wrote a price of $1 for ${read.value.model?.model ?? 'its own model'} when nobody gave one. If it is not the right one, `}
-      <Link to={{ page: 'settings', place: { group: 'wica', section: 'models' } }}>
-        change it in Settings
-      </Link>
-      .
+      <Words
+        of="spending:invented"
+        values={{ model: read.value.model?.model ?? t('spending:itsOwnModel') }}
+        parts={{
+          a: <Link to={{ page: 'settings', place: { group: 'wica', section: 'models' } }} />,
+        }}
+      />
     </Help>
   )
 }
@@ -210,6 +223,7 @@ function Lines(props: {
     readonly onPrice?: () => void
   }[]
 }) {
+  const t = useWords()
   const [all, setAll] = useState(false)
   const { lines } = props
   return (
@@ -228,7 +242,7 @@ function Lines(props: {
               {costWords(spent, props.subscription)}
             </WebText>
             {onPrice === undefined ? null : (
-              <Button variant="quiet" onClick={onPrice} label="Give its price" />
+              <Button variant="quiet" onClick={onPrice} label={t('spending:giveItsPrice')} />
             )}
           </WebView>
         ))}
@@ -238,7 +252,7 @@ function Lines(props: {
           <Button
             variant="quiet"
             onClick={() => setAll(true)}
-            label={`Show all ${lines.length}` as 'Show all'}
+            label={t('spending:allLines', { number: lines.length })}
           />
         </WebView>
       )}
@@ -257,6 +271,7 @@ function PriceWindow(props: {
   readonly onClose: () => void
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const busy = useBusy()
   const [model, setModel] = useState(props.model)
@@ -274,9 +289,8 @@ function PriceWindow(props: {
   const [failure, setFailure] = useState<string | null>(null)
   const save = (key: string, input: number, output: number) =>
     void busy.run(key, async () => {
-      if (model === '') return setFailure('Choose the model.')
-      if (!(input >= 0 && output >= 0))
-        return setFailure('Each price is a number of dollars, 0 or more.')
+      if (model === '') return setFailure(t('spending:chooseModel'))
+      if (!(input >= 0 && output >= 0)) return setFailure(t('spending:wrongPrice'))
       const set = await client.setModelPrice(
         model,
         { input, output, cacheRead: input, cacheWrite: input },
@@ -292,53 +306,51 @@ function PriceWindow(props: {
       open
       title={
         choosing
-          ? 'The price of a model'
-          : `The price of ${model.slice(props.provider.id.length + 1)}`
+          ? t('spending:priceOfAModel')
+          : t('spending:priceOf', { model: model.slice(props.provider.id.length + 1) })
       }
       onClose={props.onClose}
     >
       <WebView style={classes('wica-share')}>
-        <P>
-          {`${choosing ? 'Where nobody says what a model costs, or it is wrong, you say it.' : 'Nobody says what it costs.'} Give the price of a million tokens, which is about 750,000 words. It counts from now on: what was spent before stays as it is.`}
-        </P>
+        <P>{t(choosing ? 'spending:priceChoose' : 'spending:priceMissing')}</P>
         {choosing ? (
           <Select
-            label="The model"
+            label={t('spending:theModel')}
             value={model}
             onChange={(event) => setModel(event.target.value)}
             options={[
-              { value: '', label: 'Choose one' },
+              { value: '', label: t('common:chooseOne') },
               ...models.map(({ id, name }) => ({ value: id, label: name })),
             ]}
           />
         ) : null}
         <TextInput
-          label="What it reads, in dollars"
+          label={t('spending:priceReads')}
           inputMode="decimal"
           value={reads}
           onChange={(event) => setReads(event.target.value)}
         />
         <TextInput
-          label="What it writes, in dollars"
+          label={t('spending:priceWrites')}
           inputMode="decimal"
           value={writes}
           onChange={(event) => setWrites(event.target.value)}
           {...submitOnEnter(given)}
         />
-        <Help>Limits and banks count with it too.</Help>
+        <Help>{t('spending:priceLimits')}</Help>
         <Failure>{failure}</Failure>
         <Row>
           <Button
             variant="primary"
             busy={busy.on('give')}
             onClick={given}
-            label="Keep this price"
+            label={t('spending:keepPrice')}
           />
           <Button
             variant="ink"
             busy={busy.on('free')}
             onClick={() => save('free', 0, 0)}
-            label="It costs nothing"
+            label={t('spending:free')}
           />
         </Row>
       </WebView>

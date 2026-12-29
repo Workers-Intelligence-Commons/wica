@@ -1,7 +1,7 @@
 import { SOURCE_LANGUAGE } from '@workers-intelligence-commons/wica-client/api'
 import type { EmailSender } from '../../../email/port.ts'
 import { fail, ok } from '../../../result.ts'
-import { sayIn } from '../../../texts/texts.ts'
+import { sayIn } from '../../../texts/port.ts'
 import type { ChannelTarget, NotificationChannel } from '../../port.ts'
 
 type EmailTarget = Extract<ChannelTarget, { channel: 'email' }>

@@ -1,5 +1,5 @@
-import type { Translated } from '@workers-intelligence-commons/wica-client/texts'
 import type { notices as english } from '../en/notices.ts'
+import type { Translated } from '../translated.ts'
 
 export const notices: Translated<typeof english> = {
   newsTitle: '{{name}} a quelque chose à te dire',

@@ -37,7 +37,11 @@ import { relayed, withoutAppImage } from './relay.ts'
 import { HIDDEN, setStartsWithComputer } from './startup.ts'
 import { trayIcon } from './tray.ts'
 import { inWords, linkInWords, questionInWords } from './words.ts'
-import { type Interface, type WicaWindow, wicaWindow } from './wica-window.ts'
+import { type Interface, type Microphone, type WicaWindow, wicaWindow } from './wica-window.ts'
+
+/** What the answers about a Wica elsewhere are kept by. */
+const addressOf = (chosen: Chosen | null) =>
+  chosen?.kind === 'elsewhere' ? new URL(chosen.server).origin : null
 
 /** Set by the build from the version of the repository. */
 declare const WICA_VERSION: string
@@ -117,8 +121,53 @@ async function run() {
       // A question closed without an answer refuses this time.
       if (page === 'question')
         for (const { id } of keeper.now().questions) keeper.answer(id, 'not-now')
+      // The page would ask again at once: it is told no until the person changes it.
+      const asking = microphoneNow()
+      if (page === 'microphone' && listeners.length > 0 && asking !== null && !quitting)
+        void letListen(asking.from, false)
     },
   })
+
+  const mayListen = (address: string): boolean | null => {
+    const { microphones } = choices.now()
+    return Object.hasOwn(microphones, address) ? (microphones[address] ?? null) : null
+  }
+  /** The microphone, for the settings and the question about it; the Wica here needs no leave. */
+  function microphoneNow(): AppState['microphone'] {
+    const address = addressOf(choices.now().chosen)
+    return address === null ? null : { from: address, allowed: mayListen(address) }
+  }
+  /** The requests of the page that wait for the person. */
+  const listeners: ((may: boolean) => void)[] = []
+  const answerListeners = (may: boolean) => {
+    for (const answer of listeners.splice(0)) answer(may)
+    pages.close('microphone')
+  }
+  function microphoneOf(chosen: Chosen): Microphone {
+    const address = addressOf(chosen)
+    if (address === null) return { allowed: () => true, ask: async () => true }
+    return {
+      allowed: () => mayListen(address) === true,
+      async ask() {
+        const said = mayListen(address)
+        if (said !== null) return said
+        if (microphoneNow()?.from !== address) return false
+        return new Promise((resolve) => {
+          listeners.push(resolve)
+          pages.open('microphone', { quiet: true })
+        })
+      },
+    }
+  }
+  async function letListen(address: string, allow: boolean) {
+    const kept = choices.set({ microphones: { ...choices.now().microphones, [address]: allow } })
+    pages.tell(CHANNELS.changed, appState())
+    const waited = listeners.length > 0
+    answerListeners(allow)
+    // What it already listens to ends with its page.
+    if (!allow && !waited) shown?.reload()
+    await kept
+  }
 
   const statusLine = (): string => {
     const { status, link } = keeper.now()
@@ -157,6 +206,7 @@ async function run() {
       copy,
       question: question === undefined ? null : questionInWords(question),
       linked: linked === null ? null : new URL(linked).origin,
+      microphone: microphoneNow(),
       version: WICA_VERSION,
     }
   }
@@ -184,7 +234,11 @@ async function run() {
       at,
       preload: from('preload', 'wica.cjs'),
       icon,
-      closed: () => void tellItStays(),
+      microphone: microphoneOf(at.chosen),
+      closed() {
+        answerListeners(false)
+        void tellItStays()
+      },
     })
     return shown
   }
@@ -402,6 +456,10 @@ async function run() {
       }
       case 'answer':
         keeper.answer(request.id, request.answer)
+        return NOTHING
+      case 'microphone':
+        // An answer is about the Wica it named, which may have changed since.
+        if (microphoneNow()?.from === request.from) await letListen(request.from, request.allow)
         return NOTHING
       case 'quit':
         pages.close('quit')

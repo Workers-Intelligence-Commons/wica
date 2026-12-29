@@ -2,6 +2,7 @@
 // to read, under a large red line that gives the date and time the next one began. The person sees
 // the last one at once, and the ones before it one click at a time.
 
+import { useWords } from '../language/i18n.ts'
 import { Button, Skeleton, Turn as TurnBox } from '@workers-intelligence-commons/components'
 import { useJournalItems } from '@workers-intelligence-commons/wica-react'
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
@@ -39,6 +40,8 @@ function EarlierConversation(props: {
   /** The name of a Wicamarade by its id, such as one that stopped a reply (ADR 0060). */
   readonly senderName: (conversationId: string) => string | null
 }) {
+  const t = useWords()
+
   const { items, isLoading } = useJournalItems(props.journal)
   const view = useMemo(() => conversationView(items, new Map()), [items])
   const turns = useMemo(() => turnsOf(view), [view])
@@ -46,7 +49,8 @@ function EarlierConversation(props: {
   const box = useRef<unknown>(null)
   const folds = useFolds(box, [])
   useCame(box, { here: (journal) => journal === props.journal, settled: !isLoading, turns, folds })
-  if (isLoading) return <Skeleton lines={3} label="Loading an earlier conversation" />
+  if (isLoading)
+    return <Skeleton lines={3} label={t('conversation:loadingAnEarlierConversation')} />
   const draw = (entry: Entry) => props.draw(entry, props.journal)
   return (
     <WebView ref={box as never} dataSet={{ earlier: props.journal }}>
@@ -106,6 +110,8 @@ export function EarlierConversations(props: {
   /** The name of a Wicamarade by its id, such as one that stopped a reply (ADR 0060). */
   readonly senderName: (conversationId: string) => string | null
 }) {
+  const t = useWords()
+
   const [shown, setShown] = useState(1)
   const count = props.journals.length
   const came = props.journals.indexOf(useArrival()?.journal ?? '')
@@ -119,7 +125,10 @@ export function EarlierConversations(props: {
     <>
       {from > 0 ? (
         <WebView style={classes('wica-thread-more')}>
-          <Button onClick={() => setShown((n) => n + 1)} label="Show the conversation before" />
+          <Button
+            onClick={() => setShown((n) => n + 1)}
+            label={t('conversation:showTheConversationBefore')}
+          />
         </WebView>
       ) : null}
       {visible.map((journal, i) => (
