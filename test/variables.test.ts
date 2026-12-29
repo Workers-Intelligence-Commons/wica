@@ -14,6 +14,7 @@ const NOT_OF_WICA: Readonly<Record<string, string>> = {
   WICA_BASE_PATH: 'the build of the interface',
   WICA_SERVER_URL: 'the build of the interface',
   WICA_WEB_OUT: 'the build of the interface',
+  WICA_BUILD_FOR: 'the build of the application',
   WICA_KEYCHAIN: 'the programs of a computer, for a trial',
   WICA_APPLICATION: 'a command of the application, which gives it',
   WICA_DEMO_PUSH: 'the demonstration',

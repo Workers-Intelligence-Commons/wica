@@ -29,7 +29,7 @@ export const explain = {
     'The shelf: texts, pages and files you keep in this room. Open one, or say what to change.',
   conversation: 'The conversation, newest at the bottom. Click a line to see how it was done.',
   composer:
-    'Write here, then send. The paperclip adds a photo or a file, and the name beside it picks the model that answers.',
+    'Write here, then send. The paperclip adds a file, and the name beside it picks the model.',
   'settings-room': 'Settings, grouped by who they act for: you, your organizations, this Wica.',
   'trash-room': 'The trash: what you deleted, kept 30 days so that you can restore it.',
   'give-tool': 'Give a tool to a Wicamarade: click a tool, or drag it onto its door.',
