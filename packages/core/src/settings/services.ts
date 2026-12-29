@@ -81,7 +81,6 @@ const PORTS = { starttls: 587, tls: 465, none: 25 } as const
 /** Above it, one request to an S3 service could not carry a file, nor a ZIP file hold it simply. */
 const LARGEST_FILE_MB = 4000
 /** A dollar for each kind of token, until an administrator says what the model costs. */
-const DEFAULT_PRICES: Prices = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }
 
 const wrong = (reason: string) => new Refusal('InvalidRequest', reason)
 
@@ -117,8 +116,9 @@ const wholeIn = (value: unknown, least: number, most: number): number | null =>
     ? value
     : null
 
-function pricesIn(value: unknown, before: Prices): Prices | Refusal {
+function pricesIn(value: unknown, before: Prices | undefined): Prices | undefined | Refusal {
   if (value === undefined) return before
+  if (value === null) return undefined
   const prices = isRecord(value) ? value : {}
   const each = (name: keyof Prices) => prices[name]
   const kinds = [each('input'), each('output'), each('cacheRead'), each('cacheWrite')]
@@ -281,7 +281,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
           ? {
               baseUrl: model.baseUrl,
               model: model.model,
-              prices: model.prices,
+              prices: model.prices ?? null,
               key: Boolean(model.apiKey),
             }
           : null,
@@ -320,6 +320,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       search: search && {
         baseUrl: search.baseUrl,
         model: search.model,
+        price: search.price ?? null,
         key: Boolean(search.apiKey),
       },
       limits: current.limits,
@@ -468,9 +469,9 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
           baseUrl: text('The base address of the API, such as https://models.example.org/v1.'),
           model: text('The name of the model at that address.'),
           prices: {
-            type: 'object',
+            type: ['object', 'null'],
             description:
-              'What a million tokens cost, in US dollars, which the spending limits count; a dollar each when left out.',
+              'What a million tokens cost, in US dollars: 0 for a model that costs nothing. Left out or null, nobody knows what the model costs: its calls count for no amount, and whoever has a spending limit cannot use it.',
             properties: {
               input: number('Tokens sent.'),
               output: number('Tokens written.'),
@@ -497,11 +498,18 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         const model = needed(input, 'model', 'the name of the model')
         if (model instanceof Refusal) return model
         const before = settings.current().model
-        const prices = pricesIn(input.prices, before?.prices ?? DEFAULT_PRICES)
+        // Another model costs something else.
+        const same = before?.baseUrl === baseUrl && before.model === model
+        const prices = pricesIn(input.prices, same ? before.prices : undefined)
         if (prices instanceof Refusal) return prices
         const apiKey =
           call.secrets?.key || (before?.baseUrl === baseUrl ? before.apiKey : undefined)
-        const next: ModelSetting = { baseUrl, model, prices, ...(apiKey ? { apiKey } : {}) }
+        const next: ModelSetting = {
+          baseUrl,
+          model,
+          ...(prices ? { prices } : {}),
+          ...(apiKey ? { apiKey } : {}),
+        }
         return notWorking(await tries.model(next)) ?? (await changed(call, 'model', () => next))
       },
     }),
@@ -745,6 +753,11 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
             'The base address of an OpenAI-compatible API, such as https://api.example.org/v1.',
           ),
           model: text('The name of its embeddings model.'),
+          price: {
+            type: ['number', 'null'],
+            description:
+              'What a million tokens cost, in US dollars: 0 when it costs nothing. Left out or null, nobody knows, and whoever has a spending limit searches by words only.',
+          },
           key: text('The API key.'),
         },
         ['baseUrl', 'model'],
@@ -764,7 +777,16 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         const before = settings.current().search
         const apiKey =
           call.secrets?.key || (before?.baseUrl === baseUrl ? before.apiKey : undefined)
-        const next: SearchSetting = { baseUrl, model, ...(apiKey ? { apiKey } : {}) }
+        const same = before?.baseUrl === baseUrl && before.model === model
+        const price = input.price === undefined && same ? before.price : input.price
+        if (price != null && !(typeof price === 'number' && Number.isFinite(price) && price >= 0))
+          return wrong('The price is a number of dollars, 0 or more.')
+        const next: SearchSetting = {
+          baseUrl,
+          model,
+          ...(price == null ? {} : { price }),
+          ...(apiKey ? { apiKey } : {}),
+        }
         return notWorking(await tries.search(next)) ?? (await changed(call, 'search', () => next))
       },
     }),

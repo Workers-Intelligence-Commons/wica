@@ -83,7 +83,6 @@ async function setUp(script: Script, serverOptions: FakeServerOptions = { auth: 
     auth: { mode: { kind: 'sign-in', signIn: closed } },
     now: () => new Date(),
     defaultModel: { id: 'scripted', port: model },
-    quotas: { kind: 'none' },
     secrets,
     machines: { links },
     connectors: { fetch: nowhere },

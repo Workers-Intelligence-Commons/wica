@@ -57,14 +57,3 @@ export function adminRoutes(options: {
   app.put('/accounts/:person/access', serve('give_access_back'))
   return app
 }
-
-/** What a person spent this month, which the meter of every screen shows. */
-export function spendingRoutes(options: {
-  readonly authenticator: Authenticator
-  readonly entry: ServiceEntry
-}): Hono<AuthorizedEnv> {
-  const app = new Hono<AuthorizedEnv>()
-  app.use(authenticated(options.authenticator))
-  app.get('/', options.entry.serve('read_spending'))
-  return app
-}

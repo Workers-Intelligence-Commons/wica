@@ -414,6 +414,13 @@
       "when": 1798541624439,
       "tag": "0058_what_ends_for_good",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798548189974,
+      "tag": "0059_what_is_spent",
+      "breakpoints": true
     }
   ]
 }

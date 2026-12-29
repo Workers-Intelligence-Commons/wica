@@ -74,8 +74,8 @@ export async function whole(
     readonly channels?: readonly NotificationChannel[]
     /** How people come in; a way nobody comes through when absent. */
     readonly signIn?: SignIn
-    /** The counting a server of several people does; that of a local Wica when absent. */
-    readonly quotas?: 'none' | 'caps'
+    /** A local Wica, where one person pays for everything. */
+    readonly alone?: true
     /** This Wica has no model of its own. */
     readonly noModel?: true
     /** Writes what the server finds as it first starts. */
@@ -126,7 +126,7 @@ export async function whole(
       auth: { mode: { kind: 'sign-in', signIn: options.signIn ?? closed } },
       now,
       ...(options.noModel ? {} : { defaultModel: { id: 'scripted', port: holding(model) } }),
-      quotas: { kind: options.quotas ?? 'none' },
+      ...(options.alone ? { alone: true } : {}),
       modelFetch: options.modelFetch ?? nowhere,
       secrets,
       ...(options.tools ? { toolSources: () => [options.tools as ToolsPort] } : {}),

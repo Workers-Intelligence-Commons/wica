@@ -21,6 +21,9 @@ import type { AccessStore, Authorization } from './authz/port.ts'
 import type { GrantStore } from './grants/port.ts'
 import type { PermissionStore } from './permissions/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
+import type { SpendingStore } from './spending/port.ts'
+import type { BankStore } from './banks/port.ts'
+import type { Payings } from './banks/paying.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
 import type { ConnectorClients } from './connectors/catalog.ts'
 import type { ConnectorMachines, ConnectorStore } from './connectors/port.ts'
@@ -54,6 +57,10 @@ export type WicaPorts = {
   /** The calls of agents and programs to the services, with the person's answers (ADR 0056). */
   readonly calls: CallStore
   readonly quotas: QuotaStore
+  /** What each call that is paid for cost (ADR 0088). */
+  readonly spending: SpendingStore
+  /** What others may spend through a key of someone (ADR 0089). */
+  readonly banks: BankStore
   readonly consent: ConsentStore
   readonly secrets: SecretStore
   readonly machines: MachineStore
@@ -123,6 +130,12 @@ export type WicaOptions = {
     }
     /** The models the agents call and the access people connect to them (ADR 0022). */
     readonly models: ModelAccess
+    /** Which bank pays for what (ADR 0089). */
+    readonly paying: Payings
+    /** Tells people, wherever they are, that what they have changed. */
+    readonly tell: (people: readonly string[]) => Promise<void>
+    /** What this Wica pays by itself is paid by its one person (ADR 0088). */
+    readonly alone: boolean
   }
   /**
    * Where each person's agents live when they live apart from this server, which then authenticates

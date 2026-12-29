@@ -36,7 +36,6 @@ async function setUp(script: Script) {
     auth: { mode: { kind: 'sign-in', signIn: closed } },
     now,
     defaultModel: { id: 'scripted', port: model },
-    quotas: { kind: 'none' },
     connectors: { fetch: servers.fetch },
     interfaceAddress: 'https://wica.test/space',
     newId: () => `id-${++ids}`,

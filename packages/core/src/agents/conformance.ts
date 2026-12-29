@@ -1479,12 +1479,12 @@ export function embeddingsConformance(): void {
     describe(`Embeddings on ${name}`, () => {
       test('gives one vector per text, in the order of the texts, all of one length', async () => {
         const embeddings = adapter.working()
-        const vectors = value(await embeddings.embed(['a', 'bb', 'a']))
+        const vectors = value(await embeddings.embed(['a', 'bb', 'a'])).vectors
         expect(vectors).toHaveLength(3)
         expect(new Set(vectors.map((v) => v.length)).size).toBe(1)
         expect(vectors[0]).toEqual(vectors[2]!)
         expect(vectors[0]).not.toEqual(vectors[1]!)
-        const alone = value(await embeddings.embed(['bb']))
+        const alone = value(await embeddings.embed(['bb'])).vectors
         expect(alone).toEqual([vectors[1]!])
       })
 

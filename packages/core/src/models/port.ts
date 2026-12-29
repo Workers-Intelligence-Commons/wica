@@ -39,6 +39,10 @@ export type InstanceModel = {
   /** Its identifier at its server; the agents name it `wica/<id>`. */
   readonly id: string
   readonly port: ModelPort
+  /** The same model, which writes at most so many tokens; absent, it cannot be told. */
+  readonly shortened?: (maxOutputTokens: number) => ModelPort
+  /** The longest prompt and reply are those of its port; what it costs, when someone said it. */
+  readonly prices?: ModelPrices
 }
 
 /** The provider whose replies are written in advance: always on, for anyone, at no cost. */
@@ -120,6 +124,10 @@ export type OfferedProvider = {
   readonly signIn: ProviderSignIn | null
   /** Whether it takes an API key, the last way. */
   readonly apiKey: boolean
+  /** Its API key opens a subscription, whose calls cost nothing more. */
+  readonly subscription?: true
+  /** What it tells an ordinary key of the credit left; absent, it tells nothing of it. */
+  readonly credit?: (key: string, send: typeof fetch) => Promise<KeyCredit>
   /** The conditions of its ways that an administrator declared this instance meets (ADR 0050). */
   readonly conditionsMet: readonly ConditionId[]
   /** The model Wica takes first among those the provider reaches, when nobody chose one. */
@@ -232,6 +240,13 @@ export interface ModelAccessStore {
    * ChatGPT subscription does. The first call keeps `candidate`; every later call returns it.
    */
   installationId(candidate: string): Promise<Result<string, StorageUnavailable>>
+  /** What `owner` said a model costs, by its name; `null` when they said nothing (ADR 0088). */
+  prices(owner: Owner, model: string): Promise<Result<ModelPrices | null, StorageUnavailable>>
+  setPrices(
+    owner: Owner,
+    model: string,
+    prices: ModelPrices | null,
+  ): Promise<Result<void, StorageUnavailable>>
   /** Keeps a model server, replacing the one with the same identifier. */
   putServer(server: ModelServer): Promise<Result<void, StorageUnavailable>>
   /** The server with this identifier, or `null`. */
@@ -330,6 +345,8 @@ export type ModelsAudience = {
   readonly organizationId?: string
   /** Everyone on this Wica: only what the instance's own access reaches. */
   readonly everyone?: true
+  /** The conversation they are for, whose bank may pay (ADR 0089); a new one when absent. */
+  readonly agent?: Conversation
 }
 
 /** An access to models someone reaches: whose it is, and its provider. */
@@ -363,6 +380,17 @@ export interface ModelAccess {
   chosen(
     agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning' | 'place'>,
   ): Promise<Result<ChosenModel, ModelAccessFailure>>
+  /** The credit left behind the key of `owner`, where its provider tells it to such a key. */
+  creditOf(owner: Owner, provider: string): Promise<Result<KeyCredit, StorageUnavailable>>
+  /**
+   * What `owner` says a model costs on their key, or nothing any more with `null`. Callers ask the
+   * authorization first.
+   */
+  setPrices(
+    owner: Owner,
+    model: string,
+    prices: ModelPrices | null,
+  ): Promise<Result<void, StorageUnavailable>>
   /** The model a person, an organization or the instance set as its default, or `null`. */
   defaultModel(owner: Owner): Promise<Result<ModelChoice | null, StorageUnavailable>>
   /**
@@ -445,13 +473,12 @@ export interface ModelAccess {
    * instance's, checked and read at each call; the instance's own model when it names none.
    */
   modelOf(agent: Conversation): ModelPort
-  /**
-   * What the model `modelOf` gives the agent costs, in US dollars per million tokens of each
-   * kind (ADR 0028): a provider's model at the price its description in the multi-provider
-   * adapter gives it (ADR 0050), the instance's own model at the prices its administrators set, and a
-   * model server, a model nobody priced and the Test provider at nothing.
-   */
-  pricesOf(agent: Conversation): ModelPrices
+}
+
+/** The credit left behind a key, in US dollars, and whether it is the key's own or the account's. */
+export type KeyCredit = {
+  readonly left: number | null
+  readonly of: 'key' | 'account' | null
 }
 
 /** What a million tokens of each kind cost, in US dollars. */

@@ -315,9 +315,14 @@ describe("a person's own spending", () => {
     await orgs.createOrganization({ id: 'umbrella', name: 'Umbrella', createdAt: new Date() })
     const own = await asPerson('/api/me/spending')
     expect(own.status).toBe(200)
-    const view = (await own.json()) as { since: string; spent: number; limit: number | null }
+    const view = (await own.json()) as {
+      since: string
+      spent: number
+      keys: unknown[]
+      limits: unknown[]
+    }
     expect(view.spent).toBe(0)
-    expect(view.limit).toBeNull()
+    expect(view.limits).toEqual([])
     expect(new Date(view.since).getUTCDate()).toBe(1)
     expect((await asPerson('/api/me/spending?organization=globex')).status).toBe(200)
     // Not an organization the person is in.

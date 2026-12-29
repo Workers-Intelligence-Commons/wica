@@ -35,7 +35,6 @@ async function setUp(script: Script) {
     auth: { mode: { kind: 'sign-in', signIn: closed } },
     now,
     defaultModel: { id: 'scripted', port: model },
-    quotas: { kind: 'none' },
     newId: () => `id-${++ids}`,
     background: (work) => {
       const tracked = work.catch(() => undefined).finally(() => pending.delete(tracked))

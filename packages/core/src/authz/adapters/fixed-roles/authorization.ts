@@ -83,6 +83,7 @@ const LEVEL_ACTIONS: Readonly<Record<AccessLevel, readonly Action[]>> = {
     'skill.see',
     'model.see',
     'folder.see',
+    'bank.see',
   ],
   use: [
     'folder.write',
@@ -92,6 +93,8 @@ const LEVEL_ACTIONS: Readonly<Record<AccessLevel, readonly Action[]>> = {
     'skill.use',
     'model.use',
     'secret.use',
+    // Whoever has a bank spends from it. Everything else about it stays with whose key pays.
+    'bank.use',
   ],
   manage: [
     'access.manage',
@@ -274,6 +277,15 @@ const grantOf = (action: Action, resource: Resource): GrantedKind | null => {
   }
 }
 
+/** Whether the resource is the person as a whole, or a conversation of theirs that they pay. */
+const isTheirs = (personId: string, resource: Resource): boolean =>
+  resource.kind === 'person'
+    ? resource.id === personId
+    : resource.kind === 'conversation' &&
+      resource.madeFor === undefined &&
+      resource.placement.owner.kind === 'person' &&
+      resource.placement.owner.personId === personId
+
 const SHARED_ACTIONS: ReadonlySet<Action> = new Set(upTo('manage'))
 
 /** What a thing is shared as, or `null`: a quick question is shared with nobody. */
@@ -287,14 +299,42 @@ const sharedAs = (resource: Resource): { kind: SharedKind; id: string } | null =
     case 'skill':
     case 'model':
     case 'folder':
+    case 'bank':
       return { kind: resource.kind, id: resource.id }
     default:
       return null
   }
 }
 
-/** What a guest may do with a room shared with them: read it and talk, never settle anything. */
-const GUEST_SHARED: ReadonlySet<Action> = new Set(['conversation.see', 'conversation.talk'])
+/**
+ * What a guest may do with what is shared with them: read a room and talk there, never settle
+ * anything, and spend from a bank.
+ */
+const GUEST_SHARED: ReadonlySet<Action> = new Set([
+  'conversation.see',
+  'conversation.talk',
+  'bank.see',
+  'bank.use',
+])
+
+/**
+ * What a guest may do beside that while they have a bank to spend from (ADR 0089): make their own
+ * Wicamarades and work with them. They reach no machine, no service and no key, and share nothing.
+ */
+const GUEST_WITH_BANK: ReadonlySet<Action> = new Set([
+  'conversation.see',
+  'conversation.talk',
+  'conversation.start',
+  'conversation.approve',
+  'conversation.manage',
+  'conversation.erase',
+  'agent.create',
+  'agent.manage',
+  'agent.tools',
+  'note.read',
+  'note.write',
+  'settings.manage',
+])
 
 /** What an agent does in its own conversation, whoever asked: anyone who may talk to it has that. */
 const WITH_ITSELF: ReadonlySet<Action> = new Set([
@@ -350,6 +390,10 @@ export type FixedRolesOptions = {
   ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
   /** Whether the person is a guest, without an account yet. */
   readonly guest: (
+    personId: string,
+  ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
+  /** Whether the person has a bank to spend from; nobody does when absent. */
+  readonly hasBank?: (
     personId: string,
   ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
   /** Messages a guest may send a day now; `GUEST_DAILY_MESSAGES` when absent. */
@@ -440,6 +484,11 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
     if (!guest.ok) return guest
     if (!guest.value) return personMay(personId, action, resource)
     if (guestMay(personId, action, resource)) return ok(true)
+    if (GUEST_WITH_BANK.has(action) && isTheirs(personId, resource)) {
+      const has = await options.hasBank?.(personId)
+      if (has?.ok === false) return unavailable(has.failure.cause)
+      if (has?.value) return ok(true)
+    }
     return GUEST_SHARED.has(action)
       ? sharedMay({ personId, organizations: new Map(), guest: true }, action, resource)
       : ok(false)

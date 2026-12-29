@@ -2,6 +2,7 @@
 // provider accepts is kept, a key it refuses is not, and a provider out of reach keeps nothing.
 // The provider is OpenAI as the multi-provider adapter describes it, behind a fake network.
 
+import { uncounted } from '../fixtures/uncounted.ts'
 import { expect, test } from 'bun:test'
 import { createModelAccess } from '../../src/models/access.ts'
 import { offeredProviders } from '../../src/platform/providers.ts'
@@ -25,6 +26,7 @@ async function setUp(answer: Route) {
     now: () => new Date(),
   })
   const access = createModelAccess({
+    meter: uncounted,
     store: ports.models,
     authorization: ports.authorization,
     providers: () =>

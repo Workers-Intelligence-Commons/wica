@@ -1,5 +1,5 @@
 import { foreignKey, index, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
-import { rooms } from '../../../agents/adapters/postgres/schema.ts'
+import { paidBy, rooms } from '../../../agents/adapters/postgres/schema.ts'
 import { people } from '../../../auth/adapters/postgres/schema.ts'
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
@@ -67,6 +67,8 @@ export const contactRequestShares = pgTable(
       .notNull()
       .references(() => rooms.id, { onDelete: 'cascade' }),
     level: text('level', { enum: ['see', 'use', 'manage'] }).notNull(),
+    /** What will pay for what they ask there (ADR 0089). */
+    ...paidBy(),
   },
   (t) => [
     primaryKey({ columns: [t.fromId, t.toId, t.roomId] }),

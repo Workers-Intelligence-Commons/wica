@@ -17,6 +17,8 @@ export type Known = {
   readonly connectors?: Readonly<Record<string, string>>
   readonly skills?: Readonly<Record<string, string>>
   readonly models?: Readonly<Record<string, string>>
+  /** The person of each bank, which is a room too. */
+  readonly banks?: Readonly<Record<string, string>>
 }
 
 /** `db`, once it holds the people, organizations and rooms the rows of a suite name (ADR 0082). */
@@ -33,6 +35,7 @@ export async function knowing<Db extends PostgresDatabase | SqliteDatabase>(
     connectors = {},
     skills = {},
     models = {},
+    banks = {},
   }: Known,
 ): Promise<Db> {
   const lite = 'run' in db
@@ -49,6 +52,7 @@ export async function knowing<Db extends PostgresDatabase | SqliteDatabase>(
     ...Object.values(connectors),
     ...Object.values(skills),
     ...Object.values(models),
+    ...Object.values(banks),
   ]))
     await run(
       sql`insert into people (id, name, created_at) values (${id}, ${id}, ${at}) on conflict do nothing`,
@@ -57,7 +61,7 @@ export async function knowing<Db extends PostgresDatabase | SqliteDatabase>(
     await run(
       sql`insert into organizations (id, name, created_at) values (${id}, ${id}, ${at}) on conflict do nothing`,
     )
-  for (const [id, person] of Object.entries(rooms))
+  for (const [id, person] of Object.entries({ ...rooms, ...banks }))
     await run(
       sql`insert into rooms (id, person_id) values (${id}, ${person}) on conflict do nothing`,
     )
@@ -88,6 +92,10 @@ export async function knowing<Db extends PostgresDatabase | SqliteDatabase>(
   for (const [id, person] of Object.entries(models))
     await run(
       sql`insert into model_connections (id, provider, owner_person_id) values (${id}, ${id}, ${person}) on conflict do nothing`,
+    )
+  for (const [id, person] of Object.entries(banks))
+    await run(
+      sql`insert into banks (id, person_id, name, provider, amount, step, created_at) values (${id}, ${person}, ${id}, 'openai', 1000, 1000, ${at}) on conflict do nothing`,
     )
   return db
 }

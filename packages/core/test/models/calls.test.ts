@@ -58,7 +58,6 @@ async function assembled(options: { namedCalls?: boolean; ways?: readonly Provid
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
     now: () => new Date(),
-    quotas: { kind: 'none' },
     secrets,
     modelFetch: faux.fetch,
     settings: await savedSettings(ports.settings, secrets, { providers: waysOn(options.ways) }),

@@ -1,5 +1,5 @@
 import { accessColumns, accessKeys } from '../../../authz/adapters/sqlite/schema.ts'
-import { check, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { check, integer, sqliteTable, text, uniqueIndex, real } from 'drizzle-orm/sqlite-core'
 import { people } from '../../../auth/adapters/sqlite/schema.ts'
 import { organizations } from '../../../orgs/adapters/sqlite/schema.ts'
 import { machines } from '../../../machines/adapters/sqlite/schema.ts'
@@ -88,6 +88,31 @@ export const modelDefaults = sqliteTable(
   },
   (t) => [
     uniqueIndex('model_defaults_one').on(...distinct(t.ownerPersonId, t.ownerOrganizationId)),
+  ],
+)
+
+/** What a model costs an owner, where they said it themselves (ADR 0088): one row for each model. */
+export const modelPrices = sqliteTable(
+  'model_prices',
+  {
+    /** Who it belongs to: a person, an organization, or the instance when neither is named. */
+    ownerPersonId: text('owner_person_id').references(() => people.id, { onDelete: 'cascade' }),
+    ownerOrganizationId: text('owner_organization_id').references(() => organizations.id, {
+      onDelete: 'cascade',
+    }),
+    /** As the agents name it, `<provider>/<model>`. */
+    model: text('model').notNull(),
+    /** In dollars for a million tokens of each kind. */
+    input: real('input').notNull(),
+    output: real('output').notNull(),
+    cacheRead: real('cache_read').notNull(),
+    cacheWrite: real('cache_write').notNull(),
+  },
+  (t) => [
+    uniqueIndex('model_prices_one').on(
+      ...distinct(t.ownerPersonId, t.ownerOrganizationId),
+      t.model,
+    ),
   ],
 )
 

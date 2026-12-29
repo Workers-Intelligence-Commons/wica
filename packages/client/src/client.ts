@@ -3,6 +3,7 @@
 
 import { type Collection, createCollection } from '@tanstack/db'
 import {
+  type PricesView,
   type AccountView,
   type SetupConversationView,
   type AdminAccountView,
@@ -70,7 +71,6 @@ import {
   type IndexAgent,
   type IndexChannel,
   type InstanceLimitsView,
-  type OwnSpendingView,
   type IndexConversation,
   type IndexSeat,
   type IndexCheck,
@@ -140,6 +140,15 @@ import {
   type NoteView,
   type NotesView,
 } from './api/protocol.ts'
+import type {
+  BankPageView,
+  BanksView,
+  KeyCreditView,
+  NewBankBody,
+  OwnSpendingView,
+  PayerView,
+  SpendingAsked,
+} from './api/spending.ts'
 import type {
   AroundView,
   ChannelNowView,
@@ -1213,9 +1222,47 @@ export function createWicaClient(options: WicaClientOptions) {
       call('PUT', apiPaths.organizationCap(organizationId), { cap }, none),
     setMemberCap: (organizationId: string, personId: string, cap: Cap | null) =>
       call('PUT', apiPaths.memberCap(organizationId, personId), { cap }, none),
-    /** What the person spent this month, for their own work or for an organization of theirs. */
-    ownSpending: (organizationId: string | null) =>
-      call<OwnSpendingView>('GET', apiPaths.ownSpending(organizationId)),
+    /** What the keys of the person spent, or those of an organization or of this Wica. */
+    spending: (asked: SpendingAsked = {}) => call<OwnSpendingView>('GET', apiPaths.spending(asked)),
+    /** The credit left behind a key, where its provider tells it. */
+    keyCredit: (provider: string, asked: Pick<SpendingAsked, 'organization' | 'instance'> = {}) =>
+      call<KeyCreditView>('GET', apiPaths.keyCredit(provider, asked)),
+    /** Says what a model costs on a key, or nothing any more with `null`. */
+    setModelPrice: (
+      model: string,
+      prices: PricesView | null,
+      asked: Pick<SpendingAsked, 'organization' | 'instance'> = {},
+    ) =>
+      call(
+        'PUT',
+        apiPaths.modelPrices(),
+        {
+          model,
+          prices,
+          ...(asked.organization === undefined ? {} : { organization: asked.organization }),
+          ...(asked.instance ? { owner: 'instance' } : {}),
+        },
+        none,
+      ),
+    banks: () => call<BanksView>('GET', apiPaths.banks()),
+    bank: (id: string) => call<BankPageView>('GET', apiPaths.bank(id)),
+    makeBank: (bank: NewBankBody) => call<BankPageView>('POST', apiPaths.banks(), bank),
+    changeBank: (
+      id: string,
+      change: { readonly name?: string; readonly perPerson?: number | null },
+    ) => call<BankPageView>('PATCH', apiPaths.bank(id), change),
+    creditBank: (id: string, amount: number) =>
+      call<BankPageView>('POST', apiPaths.bankCredit(id), { amount }),
+    /** Answers someone who waits for credit; with neither amount, they are told no. */
+    answerCreditAsk: (
+      id: string,
+      personId: string,
+      given: { readonly credit?: number; readonly more?: number },
+    ) => call<BankPageView>('POST', apiPaths.creditAsk(id, personId), given),
+    removeBank: (id: string) => call('DELETE', apiPaths.bank(id), undefined, none),
+    payer: (roomId: string) => call<PayerView>('GET', apiPaths.payer(roomId)),
+    choosePayer: (roomId: string, bank: string | null) =>
+      call('PUT', apiPaths.payer(roomId), { bank }, none),
     /** The limits of this Wica and every account, and what they spent this month. */
     instanceLimits: () => call<InstanceLimitsView>('GET', apiPaths.instanceLimits()),
     setInstanceCap: (cap: Cap | null) => call('PUT', apiPaths.instanceCap(), { cap }, none),

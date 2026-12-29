@@ -3,7 +3,7 @@ import { fail, ok } from '../../../result.ts'
 import { chunks, holds, type SqliteDatabase } from '../../../storage.ts'
 import type { Cap, QuotaPath, QuotaStore } from '../../port.ts'
 import { type NodeColumns, nodeColumns, nodeKey, NODES_AT_ONCE, pathOf } from '../rows.ts'
-import { quotaCaps, quotaUsage, quotaWakeLimits, quotaWakes } from './schema.ts'
+import { quotaCaps, quotaWakeLimits, quotaWakes } from './schema.ts'
 
 const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable', cause } as const)
 
@@ -38,38 +38,6 @@ export function sqliteQuotaStore(db: SqliteDatabase): QuotaStore {
           for (const row of await db.select().from(quotaCaps).where(among(quotaCaps, some)))
             byNode.set(nodeKey(pathOf(row)), toCap(row))
         return ok(nodes.map((node) => byNode.get(nodeKey(node)) ?? null))
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async record(nodes, period, amount) {
-      try {
-        if (nodes.length === 0) return ok(undefined)
-        // A node that spent nothing yet starts at nothing, so the one statement that adds is what
-        // counts, for all of them at once.
-        await db
-          .insert(quotaUsage)
-          .values(nodes.map((node) => ({ ...nodeColumns(node), periodStart: period, amount: 0 })))
-          .onConflictDoNothing()
-        await db
-          .update(quotaUsage)
-          .set({ amount: sql`${quotaUsage.amount} + ${amount}` })
-          .where(and(among(quotaUsage, nodes), eq(quotaUsage.periodStart, period)))
-        return ok(undefined)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async usage(nodes, period) {
-      try {
-        const byNode = new Map<string, number>()
-        for (const some of chunks(nodes, NODES_AT_ONCE))
-          for (const row of await db
-            .select()
-            .from(quotaUsage)
-            .where(and(among(quotaUsage, some), eq(quotaUsage.periodStart, period))))
-            byNode.set(nodeKey(pathOf(row)), row.amount)
-        return ok(nodes.map((node) => byNode.get(nodeKey(node)) ?? 0))
       } catch (cause) {
         return unavailable(cause)
       }
@@ -127,7 +95,7 @@ export function sqliteQuotaStore(db: SqliteDatabase): QuotaStore {
         const [named] = Object.entries(nodeColumns([segment])).filter(([, id]) => id !== null)
         if (named === undefined) return ok(undefined)
         const [column, id] = named as [keyof NodeColumns, string]
-        for (const table of [quotaCaps, quotaUsage, quotaWakeLimits, quotaWakes])
+        for (const table of [quotaCaps, quotaWakeLimits, quotaWakes])
           await db.delete(table).where(eq(table[column], id))
         return ok(undefined)
       } catch (cause) {

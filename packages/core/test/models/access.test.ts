@@ -1,3 +1,4 @@
+import { uncounted } from '../fixtures/uncounted.ts'
 import { knowing } from '../../src/known-rows.ts'
 // The calls the models module makes for an agent, against fake providers (ADR 0050, 0049, 0047):
 // Anthropic's linked billing from the link to the call it bills, OpenCode Go named as a coding
@@ -83,6 +84,7 @@ async function setUp(
   }
   let ids = 0
   const access = createModelAccess({
+    meter: uncounted,
     store: ports.models,
     authorization,
     providers: () =>
@@ -335,13 +337,6 @@ test('a model server behind a machine is reached through it, for the person who 
   expect(await said(port)).toBe('From the laptop.')
   expect(through).toEqual(['person m-ada', 'person m-ada', 'agent m-ada'])
   expect(t.asked).toContain('agent model.use')
-  // A server's model is free through Wica: its owner runs it.
-  expect(t.access.pricesOf(agentOf(name))).toEqual({
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-  })
   await t.close()
 })
 

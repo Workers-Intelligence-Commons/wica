@@ -39,7 +39,8 @@ export type Prices = {
 export type ModelSetting = {
   readonly baseUrl: string
   readonly model: string
-  readonly prices: Prices
+  /** Absent, nobody said what it costs. */
+  readonly prices?: Prices
   /** Sent as a bearer token; absent, requests carry no credential. */
   readonly apiKey?: string
 }
@@ -88,6 +89,8 @@ export type EmailSetting = {
 export type SearchSetting = {
   readonly baseUrl: string
   readonly model: string
+  /** What a million tokens cost, in US dollars; absent, nobody said. */
+  readonly price?: number
   readonly apiKey?: string
 }
 

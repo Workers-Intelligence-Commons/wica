@@ -22,6 +22,9 @@ import { type Deciding, deciding, goingAhead, type ThingOf } from './permissions
 import { permissionServices } from './permissions/services.ts'
 import { consentServices } from './consent/services.ts'
 import { modelServices } from './models/services.ts'
+import { bankPlacement } from './banks/port.ts'
+import { bankServices } from './banks/services.ts'
+import { spendingServices } from './spending/services.ts'
 import { createQuotas } from './quotas/quotas.ts'
 import { asAsked, askedForPage } from './agents/asked.ts'
 import {
@@ -37,6 +40,7 @@ import {
   asPerson,
   endWhatNoLongerHolds,
   LINKED_KINDS,
+  placed,
   type SharedKind,
   type Principal,
   rightsOf,
@@ -221,7 +225,7 @@ export function erasureOf({
     machines: ports.machines,
     ...(machines ? { disconnect: (id: string) => machines.links.disconnect(id) } : {}),
     models: ports.models,
-    quotas: createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: () => 0 }),
+    quotas: createQuotas(ports.quotas, { dailyWakes: () => 0 }),
     consents: ports.consent,
     calls: ports.calls,
   })
@@ -374,6 +378,16 @@ export function sharedThings({
           resource: modelResource(owner, provider),
         })
       }
+      case 'bank': {
+        const found = await ports.banks.get(id)
+        if (!found.ok) return found
+        return ok(
+          found.value && {
+            name: found.value.name,
+            resource: placed('bank', id, bankPlacement(found.value)),
+          },
+        )
+      }
       case 'folder': {
         const found = await agents?.shelf.thing(id)
         if (!found) return ok(null)
@@ -400,7 +414,7 @@ export function wicaServices(options: WicaOptions): Services {
   const rights = rightsOf(authorization, orgs)
   const newId = agents?.newId ?? (() => crypto.randomUUID())
   // Setting a cap and forgetting a node need neither the period nor the wake-ups' default.
-  const quotas = createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: () => 0 })
+  const quotas = createQuotas(ports.quotas, { dailyWakes: () => 0 })
   const signIn = auth.mode.kind === 'sign-in' ? auth.mode.signIn : null
   const erasure = erasureOf(options)
   const known = knownOf(options)
@@ -491,13 +505,20 @@ export function wicaServices(options: WicaOptions): Services {
     rights,
     tries: ports.auth.tries,
     // Whoever asked shares it now, as they may do now.
-    async open(from, personId, { roomId, level }) {
+    async open(from, personId, { roomId, level, paidBy }) {
+      // The bank that was to pay is gone: nobody chose that the person's own key pays instead.
+      if (paidBy?.bankId === null) return
       const give = sharingServices.find(({ name }) => name === 'give_access')
       const call = { principal: asPerson(from), person: from }
       for (const kind of LINKED_KINDS) {
         const found = await sharingOptions.thingOf(kind, roomId)
         if (!found.ok || found.value === null) continue
-        const input = { thing: { kind, id: roomId }, with: { kind: 'person', id: personId }, level }
+        const input = {
+          thing: { kind, id: roomId },
+          with: { kind: 'person', id: personId },
+          level,
+          ...(paidBy === undefined ? {} : { bank: paidBy.bankId }),
+        }
         await give?.run(call, input)
       }
     },
@@ -535,6 +556,7 @@ export function wicaServices(options: WicaOptions): Services {
     orgs,
     people: ports.auth.people,
     links: ports.links,
+    banks: ports.banks,
     knows: people.knows,
     reachOf: reachOfRoom(options),
     thingOf: sharedThings(options),
@@ -560,6 +582,7 @@ export function wicaServices(options: WicaOptions): Services {
       authorization,
       orgs,
       quotas,
+      spending: ports.spending,
       now,
       people: ports.auth.people,
       signUp: ports.auth.signUp,
@@ -760,6 +783,48 @@ export function wicaServices(options: WicaOptions): Services {
       ...consentServices({
         ...(options.consents ? { consents: options.consents } : {}),
         now,
+      }),
+      ...spendingServices({
+        authorization,
+        orgs,
+        people: ports.auth.people,
+        store: ports.spending,
+        quotas,
+        access: agents.models.access,
+        async roomsOf(personId) {
+          const found = await agents.agents.list(personId)
+          return found.ok ? ok(found.value.filter(({ agent }) => agent === 'agent')) : found
+        },
+        async lentTo(personId) {
+          const lent = await agents.paying.lentTo(personId)
+          if (!lent.ok) return lent
+          const left = []
+          for (const { id, personId: owner } of lent.value) {
+            if (owner === personId) continue
+            const found = await ports.banks.left(id, personId)
+            if (!found.ok) return found
+            if (found.value !== null) left.push(found.value)
+          }
+          return ok(left)
+        },
+        setPrices: agents.models.setPrices,
+        creditOf: agents.models.creditOf,
+        alone: agents.alone,
+        now,
+      }),
+      ...bankServices({
+        store: ports.banks,
+        access: ports.access,
+        rights,
+        paying: agents.paying,
+        knows: people.knows,
+        keysOf: (personId) => agents.models.access({ kind: 'person', personId }),
+        managed: (call, id) =>
+          reachOf(agents.agents, rights)(call.principal, id, 'conversation.manage'),
+        goOn: (roomId) => agents.agents.creditCame(roomId),
+        tell: agents.tell,
+        now,
+        newId,
       }),
       ...modelServices({
         authorization,

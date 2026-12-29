@@ -46,10 +46,12 @@ export type RoomLinkView = {
   readonly by: string
   readonly since: string
   readonly people: number
+  /** The bank that pays for what they ask there; `null` once it is gone. Absent, its owner pays. */
+  readonly bank?: string | null
 }
 
 /** What opening a link leads to. */
-export type LinkOpenedView = { readonly kind: 'agent' | 'channel'; readonly id: string }
+export type LinkOpenedView = { readonly kind: 'agent' | 'channel' | 'bank'; readonly id: string }
 
 /** What a Wicamarade can reach, as whoever shares it is told before they do. */
 export type ReachView = {

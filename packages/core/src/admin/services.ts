@@ -8,7 +8,6 @@ import {
   type CandidateView,
   type InstanceAdminsView,
   type MemberView,
-  type OwnSpendingView,
   type SignInLinkView,
   type SignUpView,
   type SpendingView,
@@ -20,6 +19,7 @@ import {
   type Member,
   type Organization,
   type OrgFailure,
+  type Owner,
   ROLES,
   type Role,
   setupTokenHash,
@@ -29,9 +29,11 @@ import {
   parseCap,
   type QuotaFailure,
   type QuotaPath,
-  type Spending,
+  type Limit,
+  monthOf,
 } from '../quotas/port.ts'
 import { ok, type Result } from '../result.ts'
+import { dollars } from '../spending/port.ts'
 import {
   idOf,
   type Input,
@@ -61,13 +63,10 @@ const SIGN_UP_SAID: Readonly<Record<SignUpMode, string>> = {
   invitation: 'Let only the people an administrator invited create an account on this Wica.',
 }
 
-/** The first day of the month that holds `at`, in UTC: usage limits count by month (ADR 0028). */
-const monthOf = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1))
-
-const spendingView = (spending: Spending | undefined): SpendingView => ({
-  cap: spending?.cap ?? null,
-  limit: spending?.limit ?? null,
-  spent: spending?.used ?? 0,
+const spendingView = (limit: Limit | undefined, spent: number): SpendingView => ({
+  cap: limit?.cap ?? null,
+  limit: limit?.limit ?? null,
+  spent,
 })
 
 const organizationView = (organization: Organization) => ({
@@ -121,6 +120,23 @@ export function adminServices(options: AdminOptions): readonly Service[] {
   const everyone = async (): Promise<ReadonlyMap<string, Person> | null> => {
     const listed = await people.list()
     return listed.ok ? new Map(listed.value.map((person) => [person.id, person])) : null
+  }
+
+  /** What a key of `payer` spent since the limits started again, in all and for each person. */
+  async function spentBy(payer: Owner, at: Date) {
+    const sums = await options.spending.sums(
+      { payer },
+      [monthOf(at), new Date(at.getTime() + 1)],
+      at,
+    )
+    if (!sums.ok) return null
+    let all = 0
+    const each = new Map<string, number>()
+    for (const { personId, amount } of sums.value) {
+      all += amount
+      if (personId !== null) each.set(personId, (each.get(personId) ?? 0) + amount)
+    }
+    return { all: dollars(all), of: (personId: string) => dollars(each.get(personId) ?? 0) }
   }
 
   // The rights of this module are asked on what each call names.
@@ -504,19 +520,21 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         const listed = await people.list()
         if (!listed.ok) return new Refusal('StorageUnavailable')
         const at = now()
-        const read = await quotas.spending(
-          [[], ...listed.value.map((person) => [{ kind: 'person', id: person.id } as const])],
-          at,
-        )
+        const read = await quotas.limits([
+          [],
+          ...listed.value.map((person) => [{ kind: 'person', id: person.id } as const]),
+        ])
         if (!read.ok) return capRefusal(read.failure)
         const [instance, ...each] = read.value
+        const spent = await spentBy({ kind: 'instance' }, at)
+        if (spent === null) return new Refusal('StorageUnavailable')
         return {
           since: monthOf(at).toISOString(),
-          instance: spendingView(instance),
+          instance: spendingView(instance, spent.all),
           people: listed.value.map((person, i) => ({
             personId: person.id,
             name: person.name,
-            ...spendingView(each[i]),
+            ...spendingView(each[i], spent.of(person.id)),
           })),
         }
       },
@@ -537,25 +555,24 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         if (accounts === null) return new Refusal('StorageUnavailable')
         const at = now()
         const node = { kind: 'organization', id } as const
-        const read = await quotas.spending(
-          [
-            [node],
-            ...members.value.map((member) => [
-              node,
-              { kind: 'person', id: member.personId } as const,
-            ]),
-          ],
-          at,
-        )
+        const read = await quotas.limits([
+          [node],
+          ...members.value.map((member) => [
+            node,
+            { kind: 'person', id: member.personId } as const,
+          ]),
+        ])
         if (!read.ok) return capRefusal(read.failure)
         const [whole, ...each] = read.value
+        const spent = await spentBy({ kind: 'organization', organizationId: id }, at)
+        if (spent === null) return new Refusal('StorageUnavailable')
         return {
           since: monthOf(at).toISOString(),
-          organization: spendingView(whole),
+          organization: spendingView(whole, spent.all),
           members: members.value.map((member, i) => ({
             personId: member.personId,
             name: accounts.get(member.personId)?.name ?? '',
-            ...spendingView(each[i]),
+            ...spendingView(each[i], spent.of(member.personId)),
           })),
         }
       },
@@ -818,36 +835,6 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         const given = await people.setDeactivated(idOf(input.person), null)
         if (!given.ok) return new Refusal('StorageUnavailable')
         return given.value ? null : new Refusal('UnknownPerson')
-      },
-    },
-    {
-      name: 'read_spending',
-      kind: 'read',
-      right: 'settings.manage',
-      description:
-        'Read what the person spent on models this month and their limit, for their own work or for an organization they belong to.',
-      input: object({ organization: text('The organization; their own work when left out.') }),
-      async run({ person }, input) {
-        const { organization: named } = input
-        let path: QuotaPath = [{ kind: 'person', id: person }]
-        if (typeof named === 'string' && named !== '') {
-          const viewer = await orgs.viewer(person)
-          if (!viewer.ok) return new Refusal('StorageUnavailable')
-          if (!viewer.value.organizations.has(named)) return new Refusal('UnknownOrganization')
-          path = [
-            { kind: 'organization', id: named },
-            { kind: 'person', id: person },
-          ]
-        }
-        const at = now()
-        const read = await quotas.spending([path], at)
-        if (!read.ok) return new Refusal('StorageUnavailable')
-        const own = read.value[0]
-        return {
-          since: monthOf(at).toISOString(),
-          spent: own?.used ?? 0,
-          limit: own?.limit ?? null,
-        } satisfies OwnSpendingView
       },
     },
   ]

@@ -292,7 +292,6 @@ export function personAgents(options: PersonAgentsOptions): {
       movedAtOnce: FILES_MOVED_AT_ONCE,
       ...(options.email ? { email: options.email } : {}),
     },
-    quotas: { kind: 'caps' },
     channels: (email) =>
       notificationChannels({ now, email, secrets, address: options.publicAddress }),
     ...(secrets ? { secrets } : {}),
@@ -431,6 +430,8 @@ export async function tidyFilesOnCloudflare(options: {
     records,
     now,
     fetch: platformFetch,
+    // Only the places of the files are read here.
+    ledger: null,
     background: () => undefined,
   })
   let outcome = await createFiles({

@@ -22,10 +22,10 @@ export function accessStore(db: PostgresDatabase | SqliteDatabase): AccessStore 
     of: (kind, id) => attempt(async () => (await rows(kind).of([id])).get(id) ?? []),
     ofAll: (kind, ids) => attempt(() => rows(kind).of(ids)),
     reaching: (kind, id, audience) => attempt(() => rows(kind).reaching(audience, id)),
-    sharedWith: (audience) =>
+    sharedWith: (audience, kinds = SHARED_KINDS) =>
       attempt(async () => {
         const found = await Promise.all(
-          SHARED_KINDS.map(async (kind) =>
+          kinds.map(async (kind) =>
             (await rows(kind).reaching(audience)).map((it) => ({ kind, ...it })),
           ),
         )

@@ -236,7 +236,7 @@ export type AgentsDeps = {
   /** Decides which calls go ahead without asking (ADR 0084), from what `answers` keeps. */
   readonly permissions: Deciding
   readonly answers: Pick<PermissionStore, 'at' | 'set'>
-  readonly embeddings?: () => Embeddings | null
+  readonly embeddings?: (agent: Conversation) => Embeddings | null
   readonly live?: LiveText
   /**
    * The values of the secrets a person may use, which the note of a rewrite hides from the calls
@@ -270,6 +270,9 @@ export type AgentsDeps = {
 
 /** SHA-256 of `text`, base64url. */
 /** A journal of `base`, or the failure to read it. */
+/** Why a call failed that credit put in its bank lets through (ADR 0089). */
+const WAITS_FOR_CREDIT: ReadonlySet<string> = new Set(['bank_empty', 'bank_limit'])
+
 async function readOf(
   base: PromiseJournal,
   id: string,
@@ -1670,6 +1673,20 @@ export function createAgents(deps: AgentsDeps): Agents & {
         : fail({ _tag: 'Forbidden', conversationId: channelId })
     },
     unanswered: channels.unanswered,
+    async creditCame(id) {
+      const found = await store.conversation(id)
+      if (!found.ok) return found
+      if (found.value === null) return ok(undefined)
+      const items = await readOf(journal, id)
+      if (!items.ok) return items
+      const last = items.value.findLast(({ kind }) => kind === 'model_failed' || kind === 'message')
+      const waits =
+        last?.kind === 'model_failed' &&
+        last.failure?._tag === 'ModelFailed' &&
+        WAITS_FOR_CREDIT.has(last.failure.code ?? '')
+      if (!waits) return ok(undefined)
+      return wakeAgent(found.value, { source: { kind: 'person' }, input: { type: 'resume' } })
+    },
     async leave(channelId, agentId) {
       const channel = await store.conversation(channelId)
       if (!channel.ok) return channel
@@ -2357,6 +2374,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return agent.value.agent === 'channel'
         ? orderAway(agentId, { kind: 'stop', by })
         : ok(undefined)
+    },
+    async creditCame(id) {
+      const here = await store.conversation(id)
+      if (!here.ok) return here
+      if (here.value !== null || elsewhere === undefined) return neighbour.creditCame(id)
+      const owner = await elsewhere.ownerOf(id)
+      if (!owner.ok) return owner
+      return owner.value === null || owner.value === elsewhere.person
+        ? ok(undefined)
+        : elsewhere.of(owner.value).creditCame(id)
     },
     async resume(personId, agentId) {
       const agent = await owned(personId, agentId)

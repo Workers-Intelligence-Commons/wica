@@ -11,7 +11,10 @@ import type { Wake } from '../sync/port.ts'
 /** Tells the people named, or everyone when nobody is, that their rights may have changed. */
 export type TellRights = (people: readonly string[] | null) => Promise<void>
 
-type Told = Pick<WicaPorts, 'orgs' | 'access' | 'contacts' | 'links' | 'machines' | 'connectors'>
+type Told = Pick<
+  WicaPorts,
+  'orgs' | 'access' | 'contacts' | 'links' | 'machines' | 'connectors' | 'banks' | 'models'
+>
 
 /** `change`, which tells `who` once it is kept. */
 const then =
@@ -38,7 +41,7 @@ export function tellRights(wake: Wake, elsewhere?: TellRights): TellRights {
 
 /** The ports whose changes of rights are told. */
 export function toldPorts<P extends Told>(ports: P, tell: TellRights): P {
-  const { orgs, access, contacts, links, machines, connectors } = ports
+  const { orgs, access, contacts, links, machines, connectors, banks, models } = ports
   const all = () => tell(null)
   const those = async (to: AccessTo) => {
     if (to.kind === 'everyone') return tell(null)
@@ -78,6 +81,9 @@ export function toldPorts<P extends Told>(ports: P, tell: TellRights): P {
         return closed
       },
     },
+    // What runs on a bank or on a key ends with it.
+    banks: { ...banks, remove: then(banks.remove, all), setPayer: then(banks.setPayer, all) },
+    models: { ...models, disconnect: then(models.disconnect, all) },
     machines: {
       ...machines,
       removeMachine: then(machines.removeMachine, all),

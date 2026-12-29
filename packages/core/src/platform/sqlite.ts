@@ -22,6 +22,8 @@ import { bringEarlierPermissions, once, readyStores } from './earlier-permission
 import { grantStore } from '../grants/adapters/store.ts'
 import { permissionStore } from '../permissions/adapters/store.ts'
 import { sqliteOrgStore } from '../orgs/adapters/sqlite/store.ts'
+import { bankStore } from '../banks/adapters/store.ts'
+import { spendingStore } from '../spending/adapters/store.ts'
 import { sqliteQuotaStore } from '../quotas/adapters/sqlite/store.ts'
 import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { sqliteAgentStore as agentStoreOf } from '../agents/adapters/sqlite/store.ts'
@@ -65,6 +67,8 @@ export function sqlitePorts(
     ),
     calls: sqliteCallStore(db),
     quotas: sqliteQuotaStore(db),
+    spending: spendingStore(db),
+    banks: bankStore(db),
     consent: sqliteConsentStore(db),
     secrets: sqliteSecretStore(db),
     machines: sqliteMachineStore(db),

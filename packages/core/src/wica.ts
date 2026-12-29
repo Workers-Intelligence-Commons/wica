@@ -8,7 +8,9 @@ import { wicaMcpRoutes } from './wica-mcp/routes.ts'
 import { peopleRoutes } from './people.ts'
 import { crossOrigin, pageOrigins, sameOriginGuard } from './auth/origin.ts'
 import { interfacePagesAt } from '@workers-intelligence-commons/wica-client/api'
-import { adminRoutes, spendingRoutes } from './admin/routes.ts'
+import { adminRoutes } from './admin/routes.ts'
+import { bankRoutes } from './banks/routes.ts'
+import { spendingRoutes } from './spending/routes.ts'
 import { authentication, identityRoutes } from './auth/routes.ts'
 import { healthRoutes } from './health/routes.ts'
 import { settingRoutes } from './settings/routes.ts'
@@ -60,7 +62,10 @@ export function createWica(options: WicaOptions): Hono {
     async guestCame(guest, personId) {
       // What a link no longer opens for the guest stays closed to their account.
       const removed = await ports.links.removeToo(guest, personId)
-      return removed.ok ? ports.access.handOver(guest, personId) : removed
+      if (!removed.ok) return removed
+      // What they spent of a bank stays counted for them.
+      const spent = await ports.banks.handOver(guest, personId)
+      return spent.ok ? ports.access.handOver(guest, personId) : spent
     },
     pages: { home: pages.home, signIn: pages.signIn, consent: pages.consent, ...auth.pages },
     ...(interfaceAddress === '' ? {} : { interfaceAddress }),
@@ -105,8 +110,6 @@ export function createWica(options: WicaOptions): Hono {
     app.route('/api/admin', adminRoutes({ authenticator, entry }))
     if (options.administration)
       app.route('/api/admin/instance/settings', settingRoutes({ authenticator, entry }))
-    // Before `/api/me`, whose routes would answer first.
-    app.route('/api/me/spending', spendingRoutes({ authenticator, entry }))
     app.route(
       '/auth',
       identityRoutes({
@@ -119,7 +122,9 @@ export function createWica(options: WicaOptions): Hono {
   if (agents) {
     app.route('/agents', agentsRoutes(agents.agents, agents.newId))
     const { sockets } = agents
-    // Before `/api`, whose routes would answer first.
+    // Before `/api` and `/api/me`, whose routes would answer first.
+    app.route('/api/me/spending', spendingRoutes({ authenticator, entry }))
+    app.route('/api/banks', bankRoutes({ authenticator, entry }))
     app.route(
       '/api/connectors',
       connectorRoutes({

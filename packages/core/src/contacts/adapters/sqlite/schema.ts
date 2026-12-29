@@ -1,5 +1,5 @@
 import { foreignKey, index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import { rooms } from '../../../agents/adapters/sqlite/schema.ts'
+import { paidBy, rooms } from '../../../agents/adapters/sqlite/schema.ts'
 import { people } from '../../../auth/adapters/sqlite/schema.ts'
 
 const at = (name: string) => integer(name, { mode: 'timestamp_ms' })
@@ -67,6 +67,8 @@ export const contactRequestShares = sqliteTable(
       .notNull()
       .references(() => rooms.id, { onDelete: 'cascade' }),
     level: text('level', { enum: ['see', 'use', 'manage'] }).notNull(),
+    /** What will pay for what they ask there (ADR 0089). */
+    ...paidBy(),
   },
   (t) => [
     primaryKey({ columns: [t.fromId, t.toId, t.roomId] }),

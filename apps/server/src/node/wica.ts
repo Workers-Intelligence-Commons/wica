@@ -184,7 +184,6 @@ export async function nodeWica(
     now,
     modelFetch: outward,
     ...(config.testTools ? { testModels: { namedCalls: true } } : {}),
-    quotas: { kind: 'caps' },
     // The agents reach the machines through the Machines MCP, whichever process holds them.
     machines: {
       links: withEndpointLinks(ports.machines, sockets, { fetch: outward }),

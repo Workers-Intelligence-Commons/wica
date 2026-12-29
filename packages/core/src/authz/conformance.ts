@@ -518,6 +518,7 @@ export function accessStoreConformance(bare: ConformanceDatabases): void {
     skills: { thing: 'ada', other: 'ada' },
     models: { thing: 'ada', other: 'ada' },
     rooms: { thing: 'ada', other: 'ada' },
+    banks: { thing: 'ada', other: 'ada' },
   })
   const adapters = {
     postgres: async () => {

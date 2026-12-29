@@ -1,6 +1,7 @@
 // What Wica counts as spent (ADR 0088), over each way it is deployed, with invented providers.
 
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { responsesText } from '../models/fake-net.ts'
 import {
   callsTool,
   HOUSE,
@@ -11,7 +12,7 @@ import {
   type SpendingWorld,
   WAYS,
   type WorldOptions,
-} from './fixtures/spending-world.ts'
+} from '../fixtures/spending-world.ts'
 
 setDefaultTimeout(60_000)
 
@@ -71,7 +72,9 @@ for (const [composition, compose] of Object.entries(spendingWorlds))
     test('what a person pays with their own key counts in no limit of the instance', async () => {
       await open()
       await connect()
-      await ok('ada', 'PUT', '/api/admin/people/ada/cap', { cap: { kind: 'amount', amount: 0.001 } })
+      await ok('ada', 'PUT', '/api/admin/people/ada/cap', {
+        cap: { kind: 'amount', amount: 0.001 },
+      })
       await say()
       await say('Again.')
       expect(models()).toHaveLength(2)
@@ -117,8 +120,16 @@ for (const [composition, compose] of Object.entries(spendingWorlds))
         }),
       )
       // Each reply is as long as the call allowed it to be.
+      t.net.answer = (body) =>
+        responsesText('Hello.', {
+          input_tokens: 0,
+          output_tokens: Number(body.max_output_tokens ?? 128_000),
+        })
       const all: Promise<unknown>[] = rooms.map((id) =>
-        ok('ada', 'POST', `/api/conversations/${id}/messages`, { text: 'Hi.', model: 'wica/house' }),
+        ok('ada', 'POST', `/api/conversations/${id}/messages`, {
+          text: 'Hi.',
+          model: 'wica/house',
+        }),
       )
       await Promise.all(all)
       await t.settle()

@@ -81,7 +81,6 @@ async function queuedByBob() {
     auth: { mode: { kind: 'sign-in', signIn: closed } },
     now: () => new Date(),
     defaultModel: { id: 'scripted', port: model },
-    quotas: { kind: 'none' },
     machines: { links },
     background: (work) => {
       const tracked = work.finally(() => pending.delete(tracked))
@@ -204,7 +203,6 @@ test('nobody is asked about a command on the computer of Wica while its terminal
               : reply('Done.'),
           ),
         },
-        quotas: { kind: 'none' },
         machines: {
           links,
           routes: {

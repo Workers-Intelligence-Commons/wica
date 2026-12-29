@@ -84,7 +84,6 @@ export async function setUp(clients: ClientsSetting = GOOGLE_CLIENT) {
     auth: { mode: { kind: 'sign-in', signIn: closed } },
     now: () => new Date(),
     defaultModel: { id: 'scripted', port: scriptedModel(() => reply('Ok.')) },
-    quotas: { kind: 'none' },
     secrets,
     connectors: { fetch: google.fetch },
     settings: await savedSettings(ports.settings, secrets, { clients }),

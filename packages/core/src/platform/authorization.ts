@@ -28,6 +28,10 @@ export function wicaAuthorization(
       if (!found.ok) return found
       return ok(found.value?.deactivatedAt != null)
     },
+    async hasBank(personId) {
+      const found = await access.sharedWith({ personId, organizationIds: [] }, ['bank'])
+      return found.ok ? ok(found.value.some(({ to }) => to.kind === 'person')) : found
+    },
     ...(settings.guestDailyMessages === undefined
       ? {}
       : { guestDailyMessages: settings.guestDailyMessages }),

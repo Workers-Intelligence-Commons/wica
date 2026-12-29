@@ -20,7 +20,7 @@ export function openAiEmbeddings(options: OpenAiEmbeddingsOptions): Embeddings {
   return {
     source: `${url} ${options.model}`,
     async embed(texts) {
-      if (texts.length === 0) return ok([])
+      if (texts.length === 0) return ok({ vectors: [], tokens: 0 })
       try {
         const response = await send(url, {
           method: 'POST',
@@ -36,6 +36,7 @@ export function openAiEmbeddings(options: OpenAiEmbeddingsOptions): Embeddings {
         }
         const body = (await response.json()) as {
           data?: { index?: unknown; embedding?: unknown }[]
+          usage?: { prompt_tokens?: unknown }
         }
         const data = body.data ?? []
         const vectors: number[][] = Array.from({ length: texts.length }, () => [])
@@ -53,7 +54,8 @@ export function openAiEmbeddings(options: OpenAiEmbeddingsOptions): Embeddings {
         }
         if (vectors.some((v) => v.length === 0))
           return fail({ _tag: 'EmbeddingsUnavailable', cause: 'missing vectors' })
-        return ok(vectors)
+        const tokens = body.usage?.prompt_tokens
+        return ok({ vectors, tokens: typeof tokens === 'number' && tokens >= 0 ? tokens : null })
       } catch (cause) {
         return fail({ _tag: 'EmbeddingsUnavailable', cause })
       }

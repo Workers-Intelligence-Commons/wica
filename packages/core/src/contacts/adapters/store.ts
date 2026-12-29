@@ -140,9 +140,12 @@ export function contactStore(db: PostgresDatabase | SqliteDatabase): ContactStor
         )
         if (share !== undefined)
           await rows(
-            sql`insert into contact_request_shares (from_id, to_id, room_id, level)
-              values (${from}, ${to}, ${share.roomId}, ${share.level})
-              on conflict (from_id, to_id, room_id) do update set level = excluded.level
+            sql`insert into contact_request_shares (from_id, to_id, room_id, level, by_bank, bank_id)
+              values (${from}, ${to}, ${share.roomId}, ${share.level},
+                ${lite ? Number(share.paidBy !== undefined) : share.paidBy !== undefined},
+                ${share.paidBy?.bankId ?? null})
+              on conflict (from_id, to_id, room_id) do update set level = excluded.level,
+                by_bank = excluded.by_bank, bank_id = excluded.bank_id
               returning from_id`,
           )
       }),
@@ -153,8 +156,13 @@ export function contactStore(db: PostgresDatabase | SqliteDatabase): ContactStor
             where from_id = ${otherId} and to_id = ${personId} and withdrawn_at is null`,
         )
         if (!asked) return null
-        const shares = await rows<{ room_id: string; level: AccessLevel }>(
-          sql`select room_id, level from contact_request_shares
+        const shares = await rows<{
+          room_id: string
+          level: AccessLevel
+          by_bank: boolean | number
+          bank_id: string | null
+        }>(
+          sql`select room_id, level, by_bank, bank_id from contact_request_shares
             where from_id = ${otherId} and to_id = ${personId} order by room_id`,
         )
         // One statement, and while the request is there: nobody becomes the contact of someone who
@@ -168,7 +176,13 @@ export function contactStore(db: PostgresDatabase | SqliteDatabase): ContactStor
             on conflict do nothing returning person_id`,
         )
         await forgetRequests(personId, otherId)
-        return made ? shares.map(({ room_id, level }) => ({ roomId: room_id, level })) : null
+        return made
+          ? shares.map((it) => ({
+              roomId: it.room_id,
+              level: it.level,
+              ...(it.by_bank ? { paidBy: { bankId: it.bank_id } } : {}),
+            }))
+          : null
       }),
     refuse: (personId, otherId, when) =>
       attempt(() =>

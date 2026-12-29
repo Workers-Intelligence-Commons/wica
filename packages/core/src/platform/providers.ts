@@ -18,6 +18,7 @@ import {
   type LinkedBillingApp,
   linkedBillingSignIn,
 } from '../models/adapters/linked-billing/sign-in.ts'
+import { openRouterCredit } from '../models/adapters/openrouter/credit.ts'
 import { openRouterSignIn } from '../models/adapters/openrouter/sign-in.ts'
 import type { OfferedProvider } from '../models/port.ts'
 import type { ProvidersSetting, ProviderWay } from '../settings/port.ts'
@@ -86,6 +87,7 @@ export function everyProvider(options: OfferedProvidersOptions): OfferedProvider
       logo: 'opencode',
       signIn: null,
       apiKey: true,
+      subscription: true,
       conditionsMet: ['coding-agent'],
     })
   offered.push({
@@ -94,6 +96,7 @@ export function everyProvider(options: OfferedProvidersOptions): OfferedProvider
     signIn: openRouterSignIn(send),
     apiKey: true,
     conditionsMet: [],
+    credit: openRouterCredit,
     preferredModel: 'openrouter/mistralai/mistral-5-nano',
   })
   return offered

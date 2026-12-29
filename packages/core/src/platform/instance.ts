@@ -3,6 +3,9 @@
 // changed, so a change applies to the next use without a restart.
 
 import type { Embeddings } from '../agents/port.ts'
+import { countedEmbeddings } from '../spending/embeddings.ts'
+import type { Ledger } from '../spending/meter.ts'
+import type { SpentFor } from '../spending/port.ts'
 import { openAiEmbeddings } from '../agents/adapters/openai-embeddings/embeddings.ts'
 import {
   CLIENT_VENDORS,
@@ -29,7 +32,7 @@ import {
   type NotWorking,
   type PlaceProof,
   PROVIDER_WAYS,
-  type Prices,
+  type SearchSetting,
   type S3Setting,
   type SettingAdministration,
   type Settings,
@@ -70,13 +73,13 @@ export type InstancePlatform = {
 /** The adapters the settings choose now. */
 export type LiveInstance = {
   readonly model: () => InstanceModel | null
-  readonly prices: () => Prices
   readonly providers: () => readonly OfferedProvider[]
   /** Those of a Wica that offers all of them, left out or not. */
   readonly knownProviders: () => readonly OfferedProvider[]
   readonly clients: () => ConnectorClients
   readonly email: () => EmailSender | null
-  readonly embeddings: () => Embeddings | null
+  /** What turns texts into vectors now, counted for whoever they are searched for. */
+  readonly embeddings: (spentFor: SpentForNow) => Embeddings | null
   readonly places: Places
   readonly moves: FileMoves
   readonly administration: SettingAdministration
@@ -89,6 +92,17 @@ function kept<A, B>(make: (value: A) => B): (value: A) => B {
     if (last === null || last.value !== value) last = { value, made: make(value) }
     return last.made
   }
+}
+
+type SpentForNow = Parameters<typeof countedEmbeddings>[2]['spentFor']
+
+/** What a service that is tried is counted for: nobody's work. */
+const TRIED: SpentFor = {
+  personId: null,
+  askedBy: null,
+  roomId: null,
+  budgetId: null,
+  usedFor: 'trial',
 }
 
 const TRIAL_MS = 10_000
@@ -144,6 +158,8 @@ export function liveInstance(options: {
   readonly now: () => Date
   /** Reaches the providers' sign-ins. */
   readonly fetch: typeof fetch
+  /** Counts what a search by meaning costs (ADR 0088). */
+  readonly ledger: Ledger | null
   /** Keeps work going after a request answered. */
   readonly background: (work: Promise<unknown>) => void
 }): LiveInstance {
@@ -160,6 +176,15 @@ export function liveInstance(options: {
   const embeddingsOf = kept((setting: Settings['search']) =>
     setting ? openAiEmbeddings(setting) : null,
   )
+  /** Counts what `base` costs, or gives nothing where nothing can count it. */
+  const counted = (base: Embeddings | null, setting: SearchSetting, spentFor: SpentForNow) =>
+    base === null || options.ledger === null
+      ? null
+      : countedEmbeddings(options.ledger, base, {
+          model: setting.model,
+          price: setting.price ?? null,
+          spentFor,
+        })
   // A client whose secret cannot be read any more signs nobody in, as one that is not set.
   const clientsOf = kept((clients: Settings['clients']) =>
     Object.fromEntries(Object.entries(clients).filter(([, client]) => client.clientSecret !== '')),
@@ -245,12 +270,15 @@ export function liveInstance(options: {
 
   return {
     model: () => modelOf(current().model),
-    prices: () => current().model?.prices ?? { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
     providers: () => providersOf(current().providers)(billingOf(current().linkedBilling)),
     knownProviders: () => everyOne,
     clients: () => clientsOf(current().clients),
     email: () => senderOf(current().email),
-    embeddings: () => embeddingsOf(current().search),
+    embeddings: (spentFor) => {
+      const setting = current().search
+      const base = embeddingsOf(setting)
+      return setting === null ? null : counted(base, setting, spentFor)
+    },
     places,
     moves,
     administration: {
@@ -277,15 +305,22 @@ export function liveInstance(options: {
               : Promise.resolve({ ok: false, failure: { cause: 'this Wica sends no email' } }),
           ),
         search: (setting) =>
-          tried(`The service at ${setting.baseUrl}`, () =>
-            openAiEmbeddings({
-              ...setting,
-              fetch: ((url: string, init: RequestInit) =>
-                fetch(url, {
-                  ...init,
-                  signal: AbortSignal.timeout(trialMs),
-                })) as unknown as typeof fetch,
-            }).embed(['Wica']),
+          tried(
+            `The service at ${setting.baseUrl}`,
+            () =>
+              counted(
+                openAiEmbeddings({
+                  ...setting,
+                  fetch: ((url: string, init: RequestInit) =>
+                    fetch(url, {
+                      ...init,
+                      signal: AbortSignal.timeout(trialMs),
+                    })) as unknown as typeof fetch,
+                }),
+                setting,
+                async () => ok(TRIED),
+              )?.embed(['Wica']) ??
+              Promise.resolve({ ok: false, failure: { cause: 'nothing here can count it' } }),
           ),
         place(place) {
           const service = current().files.services[place]

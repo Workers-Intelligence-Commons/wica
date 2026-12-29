@@ -7,13 +7,16 @@ import type { Erasure } from '../account/port.ts'
 import type { Authorization } from '../authz/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Quotas } from '../quotas/port.ts'
+import type { SpendingStore } from '../spending/port.ts'
 
 export type AdminOptions = {
   /** Decides every call before it acts. */
   readonly authorization: Authorization
   readonly orgs: OrgStore
   /** Sets and reads the caps; the quotas check that a path and a cap are valid. */
-  readonly quotas: Pick<Quotas, 'setCap' | 'spending'>
+  readonly quotas: Pick<Quotas, 'setCap' | 'limits'>
+  /** What each of them spent, which the ledger counts (ADR 0088). */
+  readonly spending: Pick<SpendingStore, 'sums'>
   /** Wica's clock, which dates new organizations. */
   readonly now: () => Date
   /**

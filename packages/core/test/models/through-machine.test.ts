@@ -78,7 +78,6 @@ async function setUp() {
     now: () => new Date(),
     defaultModel: { id: 'scripted', port: scriptedModel(() => reply('Scripted.')) },
     modelFetch: nowhere,
-    quotas: { kind: 'none' },
     secrets: createSecrets({
       store: ports.secrets,
       masterKey: environmentMasterKey({ current: MASTER_KEY }),

@@ -1,5 +1,13 @@
 import { accessColumns, accessKeys } from '../../../authz/adapters/postgres/schema.ts'
-import { check, boolean, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+import {
+  check,
+  boolean,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  doublePrecision,
+} from 'drizzle-orm/pg-core'
 import { people } from '../../../auth/adapters/postgres/schema.ts'
 import { organizations } from '../../../orgs/adapters/postgres/schema.ts'
 import { machines } from '../../../machines/adapters/postgres/schema.ts'
@@ -86,6 +94,31 @@ export const modelDefaults = pgTable(
   },
   (t) => [
     uniqueIndex('model_defaults_one').on(...distinct(t.ownerPersonId, t.ownerOrganizationId)),
+  ],
+)
+
+/** What a model costs an owner, where they said it themselves (ADR 0088): one row for each model. */
+export const modelPrices = pgTable(
+  'model_prices',
+  {
+    /** Who it belongs to: a person, an organization, or the instance when neither is named. */
+    ownerPersonId: text('owner_person_id').references(() => people.id, { onDelete: 'cascade' }),
+    ownerOrganizationId: text('owner_organization_id').references(() => organizations.id, {
+      onDelete: 'cascade',
+    }),
+    /** As the agents name it, `<provider>/<model>`. */
+    model: text('model').notNull(),
+    /** In dollars for a million tokens of each kind. */
+    input: doublePrecision('input').notNull(),
+    output: doublePrecision('output').notNull(),
+    cacheRead: doublePrecision('cache_read').notNull(),
+    cacheWrite: doublePrecision('cache_write').notNull(),
+  },
+  (t) => [
+    uniqueIndex('model_prices_one').on(
+      ...distinct(t.ownerPersonId, t.ownerOrganizationId),
+      t.model,
+    ),
   ],
 )
 

@@ -1,5 +1,5 @@
 import { GUEST_PROVIDER } from '../src/auth/port.ts'
-// Wica as every platform assembles it: the quotas go around each agent's model, so a capped
+// Wica as every platform assembles it: what is counted goes around each agent's model, so a capped
 // agent stops calling its model once its budget is spent (ADR 0005).
 
 import { expect, test } from 'bun:test'
@@ -20,16 +20,14 @@ import { yolo } from './yolo.ts'
 import { keepAlone, share } from './share.ts'
 
 const MILLION = 1_000_000
+const PRICES = { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 }
 
-async function assembled(
-  quotas: 'none' | 'caps',
-  extra: Partial<Parameters<typeof assembleWica>[0]> = {},
-) {
+async function assembled(extra: Partial<Parameters<typeof assembleWica>[0]> = {}) {
   const { db, close } = await peopled.sqlite()
   const wake = inProcessWake()
   let calls = 0
   const pending = new Set<Promise<unknown>>()
-  // Each answer reports a million input tokens, which cost 1 at the prices of an instance that set none.
+  // Each answer reports a million input tokens, which cost $1.
   const model = scriptedModel(
     () => {
       calls++
@@ -46,8 +44,8 @@ async function assembled(
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
     now: () => new Date(),
-    defaultModel: { id: 'scripted', port: model },
-    quotas: quotas === 'none' ? { kind: 'none' } : { kind: 'caps' },
+    defaultModel: { id: 'scripted', port: model, prices: PRICES },
+    alone: true,
     background: (work) => {
       const tracked = work.finally(() => pending.delete(tracked))
       pending.add(tracked)
@@ -69,7 +67,7 @@ async function assembled(
 const say = (text: string) => [{ type: 'text' as const, text }]
 
 test('an agent whose budget is spent calls its model no more', async () => {
-  const wica = await assembled('caps')
+  const wica = await assembled()
   const created = await wica.agents.create('ada', { name: 'Spender' })
   if (!created.ok) throw new Error('no agent')
   const id = created.value.id
@@ -86,20 +84,6 @@ test('an agent whose budget is spent calls its model no more', async () => {
   await wica.close()
 })
 
-test('a single-person instance counts nothing', async () => {
-  const wica = await assembled('none')
-  const created = await wica.agents.create('ada', { name: 'Spender' })
-  if (!created.ok) throw new Error('no agent')
-  const id = created.value.id
-  await wica.agents.setBudget('ada', id, { kind: 'amount', amount: 1 })
-  await wica.agents.send('ada', id, say('First.'))
-  await wica.settle()
-  await wica.agents.send('ada', id, say('Second.'))
-  await wica.settle()
-  expect(wica.calls()).toBe(2)
-  await wica.close()
-})
-
 test("an agent that names a model calls it with its person's key, read at the call", async () => {
   const provider = recordingOpenAi()
   const { db, close } = await peopled.sqlite()
@@ -108,7 +92,7 @@ test("an agent that names a model calls it with its person's key, read at the ca
     masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
     now: () => new Date(),
   })
-  const wica = await assembled('none', { secrets, modelFetch: provider.fetch })
+  const wica = await assembled({ secrets, modelFetch: provider.fetch })
   await secrets.write(
     { owner: { kind: 'person', personId: 'ada' }, name: provider.secretName },
     { kind: 'key', key: 'ada-key' },
@@ -133,7 +117,7 @@ test("an agent's limit counts each call at the price of the model that answered 
     now: () => new Date(),
   })
   // The deployment's prices cost a dollar per million tokens: they are the instance model's only.
-  const wica = await assembled('caps', { secrets, modelFetch: dear.fetch })
+  const wica = await assembled({ secrets, modelFetch: dear.fetch })
   await secrets.write(
     { owner: { kind: 'person', personId: 'ada' }, name: dear.secretName },
     { kind: 'key', key: 'ada-key' },
@@ -160,7 +144,7 @@ test('an agent that spends for an organization stops calling its key once its pe
     masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
     now: () => new Date(),
   })
-  const wica = await assembled('none', { secrets, modelFetch: provider.fetch })
+  const wica = await assembled({ secrets, modelFetch: provider.fetch })
   const { orgs } = wica.ports
   await orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
   await orgs.setMember('acme', { personId: 'bob', role: 'member' })
@@ -192,7 +176,7 @@ test('an agent that spends for an organization stops calling its key once its pe
 
 test('an agent that names a model Wica does not know calls no model', async () => {
   const provider = recordingOpenAi()
-  const wica = await assembled('none', { modelFetch: provider.fetch })
+  const wica = await assembled({ modelFetch: provider.fetch })
   const created = await wica.agents.create('ada', { name: 'Unknown', model: 'nowhere/none' })
   if (!created.ok) throw new Error('no agent')
   await wica.agents.send('ada', created.value.id, say('Hello.'))
@@ -245,7 +229,7 @@ test("a person's agent reaches their machines and Connectors, a guest's thread n
     ],
     run: async () => ({ type: 'done', output: [] }),
   })
-  const wica = await assembled('none', {
+  const wica = await assembled({
     machines: { links: inProcessLinks() },
     toolSources: () => [connector],
   })
@@ -328,7 +312,6 @@ test('every source of tools asks the one authorization, and gives nothing it ref
     auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
     now: () => new Date(),
     defaultModel: { id: 'scripted', port: model },
-    quotas: { kind: 'none' },
     machines: { links: inProcessLinks() },
     toolSources: () => [source],
     background: (work) => {
@@ -388,7 +371,6 @@ test('a background call on an offline machine reaches it after Wica restarted, a
       auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
       now: () => new Date(),
       defaultModel: { id: 'scripted', port: model },
-      quotas: { kind: 'none' },
       machines: { links },
       background: (work) => {
         const tracked = work.finally(() => pending.delete(tracked))
@@ -469,7 +451,7 @@ test("a machine shared with an organization reaches its members' agents, not its
     if (last !== undefined) outcomes.set(request.conversationId, JSON.stringify(last))
     return reply('Done.')
   })
-  const wica = await assembled('none', {
+  const wica = await assembled({
     machines: { links },
     defaultModel: { id: 'scripted', port: model },
   })
@@ -522,7 +504,7 @@ test("a machine shared with an organization reaches its members' agents, not its
 })
 
 test('a single-person instance still stops an agent at its daily wake-ups', async () => {
-  const wica = await assembled('none')
+  const wica = await assembled()
   const created = await wica.agents.create('ada', { name: 'Looper' })
   if (!created.ok) throw new Error('no agent')
   const token = await wica.agents.newWebhook('ada', created.value.id)

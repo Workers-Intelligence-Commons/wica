@@ -6,7 +6,7 @@
 import { usernames } from '../contacts/people.ts'
 import { callerText } from '../services/port.ts'
 import {
-  type ModelPort,
+  ModelFailed,
   type ToolsPort,
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
@@ -23,9 +23,17 @@ import {
 } from '../agents/port.ts'
 import { ANSWERED_IN_WORDS } from '../agents/services.ts'
 import { NEWCOMER_SERVICES } from '../agents/newcomer.ts'
-import { createModelAccess } from '../models/access.ts'
+import { createModelAccess, type PayingBank } from '../models/access.ts'
+import { createPaying, type NoBank } from '../banks/paying.ts'
+import type { Bank } from '../banks/port.ts'
 import { WICA_VERSION } from '../version.ts'
-import { type InstanceModel, NO_REAL_MODEL, NOT_LENT } from '../models/port.ts'
+import {
+  type InstanceModel,
+  type ModelAccess,
+  NO_REAL_MODEL,
+  NOT_LENT,
+  TEST_PROVIDER,
+} from '../models/port.ts'
 import type { TestModelOptions } from '../models/test-provider.ts'
 import { budgetPath } from '../agents/runner.ts'
 import type { Principal } from '../auth/port.ts'
@@ -77,9 +85,10 @@ import { withGrants } from '../grants/given.ts'
 import { agentSkills } from '../skills/tools.ts'
 import { OWN_SKILLS } from '../agents/wicamarade.ts'
 import { generalNoteOf } from '../notes/services.ts'
-import { quotaModel, tokenCost } from '../quotas/model.ts'
-import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
 import { createQuotas } from '../quotas/quotas.ts'
+import { guardsOf } from '../spending/limits.ts'
+import { createLedger } from '../spending/meter.ts'
+import { spentForOf } from '../spending/spent-for.ts'
 import type { Elsewhere, Neighbour } from '../agents/elsewhere.ts'
 import { type AgentsRuntimeOptions, agentsRuntime } from '../runtime.ts'
 import type { EmailSender } from '../email/port.ts'
@@ -91,22 +100,7 @@ import type { InstanceSettings } from '../settings/port.ts'
 import { createInstanceSettings } from '../settings/settings.ts'
 import { type InstancePlatform, liveInstance } from './instance.ts'
 import type { ObjectStore, StorageUnavailable } from '../files/port.ts'
-import { ok, type Result } from '../result.ts'
-
-/**
- * How Wica counts what agents use. A single-person instance counts no spending (ADR 0003); a server of
- * several people checks every cap before a model call and records its cost after it (ADR 0005).
- * Both keep the daily limit of wake-ups, which stops an agent that wakes itself in a loop (ADR
- * 0014): it is a guard, not a spending cap.
- */
-export type QuotaSettings =
-  | { readonly kind: 'none' }
-  | {
-      readonly kind: 'caps'
-      readonly period?: QuotaPeriod
-      /** Told of a cost that went through but could not be recorded. */
-      readonly unrecorded?: (failure: QuotaFailure, path: QuotaPath, amount: number) => void
-    }
+import { fail, ok, type Result } from '../result.ts'
 
 /** The store of the files' bytes (ADR 0072). */
 export type FilesOptions = {
@@ -156,7 +150,11 @@ export type AssembleWicaOptions = {
   readonly modelFetch?: typeof fetch
   /** How the Test provider streams its replies. */
   readonly testModels?: TestModelOptions
-  readonly quotas: QuotaSettings
+  /**
+   * One person runs this Wica on their computer, so what it pays by itself is what they pay (ADR
+   * 0088).
+   */
+  readonly alone?: boolean
   /**
    * The machines, which the agents reach through the Machines MCP. With `routes`, Wica also
    * serves the machine endpoints, where machines pair; their sockets arrive in this process and go
@@ -264,6 +262,27 @@ export function tasksGoneNotices(
   }
 }
 
+const payingBank = ({ id, name, personId, provider }: Bank, asker?: string): PayingBank => ({
+  id,
+  name,
+  ownerId: personId,
+  provider,
+  ...(asker === undefined ? {} : { asker }),
+})
+
+const noBank = ({ _tag }: NoBank): ModelFailed =>
+  _tag === 'BankGone'
+    ? new ModelFailed({
+        message: 'The bank that paid for this is closed.',
+        retryable: false,
+        code: 'bank_closed',
+      })
+    : new ModelFailed({
+        message: 'Wica could not read what pays for this.',
+        retryable: true,
+        code: 'access_unavailable',
+      })
+
 export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const { now } = options
   const tell = tellRights(options.wake, options.tellElsewhere)
@@ -275,6 +294,37 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const settings =
     options.settings ??
     createInstanceSettings({ store: ports.settings, secrets: options.secrets ?? null, now })
+  const quotas = createQuotas(ports.quotas, {
+    dailyWakes: () => settings.current().limits.dailyWakes,
+  })
+  // The agents are built below with a model and tools that need them back: an agent's budget path
+  // reads the store, and a background call's outcome wakes its agent.
+  const late: {
+    agents?: Agents
+    store?: Parameters<typeof budgetPath>[0]
+    services?: Services
+    startedProgram?: () => void
+  } = {}
+  const spentFor = spentForOf(async (agent) => {
+    if (!late.store) throw new Error('the agents are not built yet')
+    return budgetPath(late.store, agent)
+  })
+  const ledger = createLedger({
+    store: ports.spending,
+    spentFor,
+    guards: guardsOf(quotas, options.alone),
+    bankRoom: ports.banks.left,
+    // Whoever's bank it is reads that someone waits, wherever they are.
+    async bankSpent(bankId, { personId }, agent) {
+      if (personId === null) return
+      const bank = await ports.banks.get(bankId)
+      if (!bank.ok || bank.value === null) return
+      const asked = await ports.banks.ask({ bankId, personId, roomId: agent.id, askedAt: now() })
+      if (asked.ok && asked.value) await tell([bank.value.personId])
+    },
+    now,
+    newId,
+  })
   const live = liveInstance({
     settings,
     platform: {
@@ -286,6 +336,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     records: ports.files,
     now,
     fetch: options.modelFetch ?? platformFetch,
+    ledger,
     background,
   })
   const files = createFiles({
@@ -296,19 +347,6 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     now,
     apart: () => live.moves.apart(),
   })
-  const counted = options.quotas
-  const quotas = createQuotas(ports.quotas, {
-    period: counted.kind === 'caps' ? (counted.period ?? { kind: 'month' }) : { kind: 'month' },
-    dailyWakes: () => settings.current().limits.dailyWakes,
-  })
-  // The agents are built below with a model and tools that need them back: an agent's budget path
-  // reads the store, and a background call's outcome wakes its agent.
-  const late: {
-    agents?: Agents
-    store?: Parameters<typeof budgetPath>[0]
-    services?: Services
-    startedProgram?: () => void
-  } = {}
   const servicesOf = (): Services => {
     if (!late.services) throw new Error('the services are not built yet')
     return late.services
@@ -364,7 +402,20 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
             ),
         }
       : null
-  const models = createModelAccess({
+  const allowedWhile = whileAllowed(options.wake)
+  const paying = createPaying({
+    banks: ports.banks,
+    access: ports.access,
+    orgs: ports.orgs,
+    authorization: ports.authorization,
+    async hasModel(personId) {
+      const reached = await models.reached({ principal: asPerson(personId) })
+      return reached.ok
+        ? ok(reached.value.some(({ provider }) => provider.id !== TEST_PROVIDER))
+        : reached
+    },
+  })
+  const models: ModelAccess = createModelAccess({
     store: ports.models,
     authorization: ports.authorization,
     providers: live.providers,
@@ -381,7 +432,18 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     },
     now,
     newId,
-    ...(counted.kind === 'caps' ? { instancePrices: live.prices } : {}),
+    meter: ledger.meter,
+    async bankOf(agent) {
+      const found = await paying.bankOf(agent)
+      return found.ok
+        ? ok(found.value && payingBank(found.value.bank, found.value.asker))
+        : fail(noBank(found.failure))
+    },
+    async bankForNew(personId) {
+      const found = await paying.bankForNew(personId)
+      return found.ok ? ok(found.value && payingBank(found.value)) : fail(noBank(found.failure))
+    },
+    whileAllowed: allowedWhile,
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.testModels ? { testModels: options.testModels } : {}),
     ...(send ? { fetch: send } : {}),
@@ -391,21 +453,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     // person or the agent, as the authorization lets them use it (ADR 0047, 0049).
     ...(reachMachines ? { machineFetch: reachMachines.fetch, machineOf: reachMachines.idOf } : {}),
   })
-  const model = (agent: Conversation): ModelPort => {
-    const base = models.modelOf(agent)
-    if (counted.kind === 'none') return base
-    return quotaModel(base, {
-      quotas,
-      pathOf: async () => {
-        if (!late.store) throw new Error('the agents are not built yet')
-        return budgetPath(late.store, agent)
-      },
-      // Read at each response, as the model is: the agent may have changed it since.
-      cost: (usage, request) => tokenCost(models.pricesOf(agent))(usage, request),
-      now,
-      unrecorded: counted.unrecorded ?? (() => undefined),
-    })
-  }
+  const model = models.modelOf
 
   /** The conversation as it is now, with what it was given: a call may outlive the one it began with. */
   const current = async ({
@@ -432,7 +480,6 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     }
     return true
   }
-  const allowedWhile = whileAllowed(options.wake)
   /** Names this process when it holds an agent or a background call. */
   const holder = newId()
   // Kept in the storage, so a call that a restart of Wica interrupted is taken up again below.
@@ -576,7 +623,8 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     storage: (changed) => {
       const storage = options.agentsStorage(changed)
       // Told outside of what keeps the grants, which is where a change of them is seen.
-      const told = toldStorage({ ...storage, store: withGrants(storage.store, ports.grants) }, tell)
+      const store = paying.withPayers(withGrants(storage.store, ports.grants))
+      const told = toldStorage({ ...storage, store }, tell)
       late.store = told.store
       return told
     },
@@ -735,7 +783,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     newToken: options.newToken ?? (() => newId().replaceAll('-', '')),
     holder: options.place ?? holder,
     background,
-    embeddings: live.embeddings,
+    embeddings: (agent) => live.embeddings(() => spentFor(agent, { kind: 'instance' })),
   })
   late.agents = runtime.agents
   if (backgroundCalls) {
@@ -787,6 +835,9 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       log: runtime.log,
       sockets: { server: runtime.server, upgradeWebSocket: options.upgradeWebSocket },
       models,
+      paying,
+      tell,
+      alone: options.alone === true,
     },
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.consents ? { consents: options.consents } : {}),

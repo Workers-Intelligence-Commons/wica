@@ -308,8 +308,8 @@ export type AgentToolsDeps = {
    */
   readonly readJournalAt?: (journal: string) => Promise<readonly Item[]>
   readonly notifier: Notifier
-  /** What turns texts into vectors now; `null` to search by words alone. */
-  readonly embeddings?: () => Embeddings | null
+  /** What turns texts into vectors now for this agent; `null` to search by words alone. */
+  readonly embeddings?: (agent: Conversation) => Embeddings | null
   /** Gives new data to the page kept from a call (ADR 0073); absent, no page is kept. */
   readonly keptPage?: Shelf['pageData']
   /** The checks of the agent (ADR 0076); absent, it sets none. */
@@ -386,7 +386,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       conversations.flatMap((items, n) => items.map((item) => [item.id, n + 1] as const)),
     )
     const items = conversations.flat()
-    const embeddings = deps.embeddings?.() ?? null
+    const embeddings = deps.embeddings?.(agent) ?? null
     const meaning = embeddings ? await vectors(items, query, embeddings) : undefined
     const hits = searchItems(items, query, { limit, ...(meaning ? { meaning } : {}) })
     if (hits.length === 0) return done('Nothing in the conversations of this thread matches.')
@@ -416,7 +416,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
     const missing = searchable(items).filter((i) => !stored.value.has(i.id))
     const embedded = await embeddings.embed([query, ...missing.map((i) => i.text)])
     if (!embedded.ok) return undefined
-    const [queryVector, ...itemVectors] = embedded.value
+    const [queryVector, ...itemVectors] = embedded.value.vectors
     if (queryVector === undefined) return undefined
     const added = new Map(missing.map((m, i) => [m.id, itemVectors[i] ?? []] as const))
     // A failed store only means embedding them again next time.

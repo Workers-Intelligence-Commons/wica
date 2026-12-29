@@ -96,9 +96,10 @@ export type SpendingWorld = {
   readonly close: () => Promise<void>
 }
 
+const now = () => new Date()
+
 /** Writes settings of the instance before it first starts. */
 async function set({ settings: store, secrets }: WicaPorts, values: Partial<Settings>) {
-  const now = () => new Date()
   const settings = createInstanceSettings({
     store,
     secrets: createSecrets({ store: secrets, masterKey: MASTER_KEY, now }),
@@ -177,7 +178,7 @@ const oneServer = (on: 'sqlite' | 'postgres') => (options: WorldOptions) =>
       on,
       modelFetch,
       noModel: true,
-      quotas: options.local ? 'none' : 'caps',
+      ...(options.local ? { alone: true } : {}),
       before: (ports) => set(ports, options.settings ?? {}),
     })
     return { ...t, fetch: (request) => t.wica.app.fetch(request) }
@@ -185,15 +186,11 @@ const oneServer = (on: 'sqlite' | 'postgres') => (options: WorldOptions) =>
 
 const apart = (options: WorldOptions) =>
   made(options, async () => {
-    const wica = await cloudflareLikeWica(
-      { kind: 'sign-in', signIn: closed },
-      null,
-      async (db) => {
-        const ports = sqlitePorts(db)
-        await people(ports)
-        await set(ports, options.settings ?? {})
-      },
-    )
+    const wica = await cloudflareLikeWica({ kind: 'sign-in', signIn: closed }, null, async (db) => {
+      const ports = sqlitePorts(db)
+      await people(ports)
+      await set(ports, options.settings ?? {})
+    })
     return { ...wica, ports: sqlitePorts(wica.db), fetch: (request) => wica.front.fetch(request) }
   })
 

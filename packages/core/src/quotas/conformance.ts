@@ -16,7 +16,6 @@ const adam: QuotaSegment = { kind: 'person', id: 'adam' }
 const INSTANCE: QuotaPath = []
 const O: QuotaPath = [acme]
 const OP: QuotaPath = [acme, ada]
-const X: QuotaPath = [{ kind: 'organization', id: 'other' }]
 const PA: QuotaPath = [ada, { kind: 'agent', id: 'a1' }]
 const A: QuotaPath = [{ kind: 'agent', id: 'a1' }]
 const B: QuotaPath = [{ kind: 'agent', id: 'a2' }]
@@ -54,20 +53,6 @@ export function quotaStoreConformance(bare: ConformanceDatabases): void {
         })
         await store.setCap(O, null)
         expect(await store.caps([O])).toEqual({ ok: true, value: [null] })
-        await close()
-      })
-
-      test('adds usage to every node given, within its period only', async () => {
-        const { store, close } = await open()
-        expect(await store.usage([INSTANCE, O], monday)).toEqual({ ok: true, value: [0, 0] })
-        await store.record([INSTANCE, O, OP], monday, 1.5)
-        await store.record([INSTANCE, O], monday, 2.25)
-        await store.record([INSTANCE], nextMonday, 7)
-        expect(await store.usage([OP, O, INSTANCE, X], monday)).toEqual({
-          ok: true,
-          value: [1.5, 3.75, 3.75, 0],
-        })
-        expect(await store.usage([INSTANCE], nextMonday)).toEqual({ ok: true, value: [7] })
         await close()
       })
 
@@ -119,7 +104,6 @@ export function quotaStoreConformance(bare: ConformanceDatabases): void {
           await store.setWakeLimit(node, 3)
           await store.takeWake(node, monday, 10)
         }
-        await store.record(nodes, monday, 2)
         expect(await store.forgetNodesWith(ada)).toEqual({ ok: true, value: undefined })
         const caps = await store.caps(nodes)
         expect(caps.ok && caps.value.map((cap) => cap !== null)).toEqual([
@@ -130,7 +114,6 @@ export function quotaStoreConformance(bare: ConformanceDatabases): void {
           true,
           true,
         ])
-        expect(await store.usage(nodes, monday)).toEqual({ ok: true, value: [0, 0, 0, 2, 2, 2] })
         expect(await store.wakeLimit([ada, { kind: 'agent', id: 'a1' }])).toEqual({
           ok: true,
           value: null,
@@ -144,7 +127,7 @@ export function quotaStoreConformance(bare: ConformanceDatabases): void {
       test('fails with StorageUnavailable when the database is gone', async () => {
         const { store, close } = await open()
         await close()
-        const result = await store.record([INSTANCE], monday, 1)
+        const result = await store.setCap(INSTANCE, null)
         expect(result.ok ? undefined : result.failure._tag).toBe('StorageUnavailable')
       })
     })

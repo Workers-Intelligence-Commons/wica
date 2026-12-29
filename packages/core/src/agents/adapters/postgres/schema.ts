@@ -266,6 +266,42 @@ export const agentJournals = pgTable(
 )
 
 /**
+ * The banks (ADR 0089): what others may spend through a key of a person, in billionths of a dollar.
+ * Its identifier is also one of `rooms`, since a link opens what is there.
+ */
+export const banks = pgTable(
+  'banks',
+  {
+    id: text('id')
+      .primaryKey()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** The provider whose key of the person pays. */
+    provider: text('provider').notNull(),
+    /** Everything that was put in it: what is left is this less what its rows of spending took. */
+    amount: bigint('amount', { mode: 'number' }).notNull(),
+    /** The most each person may spend of it; `null` for no such limit. */
+    perPerson: bigint('per_person', { mode: 'number' }),
+    /** What was put in it last, which one click puts in it again. */
+    step: bigint('step', { mode: 'number' }).notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [index('banks_person').on(t.personId)],
+)
+
+/**
+ * The bank that pays for a share of a room: `by_bank` stays when the bank is gone, so that a key
+ * nobody chose never pays in its place.
+ */
+export const paidBy = () => ({
+  byBank: boolean('by_bank').notNull().default(false),
+  bankId: text('bank_id').references(() => banks.id, { onDelete: 'set null' }),
+})
+
+/**
  * The links that open a room to whoever has one (ADR 0085). Every access someone got by a link names
  * it, so a link that is closed takes them all with it.
  */
@@ -278,8 +314,8 @@ export const links = pgTable(
     roomId: text('room_id')
       .notNull()
       .references(() => rooms.id, { onDelete: 'cascade' }),
-    /** What the room is: `agent` or `channel`. */
-    kind: text('kind', { enum: ['agent', 'channel'] }).notNull(),
+    /** What it opens: `agent`, `channel` or `bank`. */
+    kind: text('kind', { enum: ['agent', 'channel', 'bank'] }).notNull(),
     /** `see` or `use`: a link lets nobody settle anything. */
     level: text('level', { enum: ['see', 'use'] }).notNull(),
     madeBy: text('made_by')
@@ -288,6 +324,7 @@ export const links = pgTable(
     /** Whether it was made from an access of `madeBy`, with which it ends, not for the owner. */
     fromAccess: boolean('from_access').notNull().default(false),
     createdAt: at('created_at').notNull(),
+    ...paidBy(),
   },
   (t) => [index('links_room').on(t.roomId), index('links_made_by').on(t.madeBy)],
 )
@@ -321,6 +358,7 @@ export const agentAccess = pgTable(
       .references(() => rooms.id, { onDelete: 'cascade' }),
     ...accessColumns(),
     linkId: linkId(),
+    ...paidBy(),
   },
   (t) => accessKeys('agent_access', t.agentId, t, t.linkId),
 )
@@ -334,8 +372,57 @@ export const channelAccess = pgTable(
       .references(() => rooms.id, { onDelete: 'cascade' }),
     ...accessColumns(),
     linkId: linkId(),
+    ...paidBy(),
   },
   (t) => accessKeys('channel_access', t.channelId, t, t.linkId),
+)
+
+/** Who may spend from each bank (ADR 0089). */
+export const bankAccess = pgTable(
+  'bank_access',
+  {
+    bankId: text('bank_id')
+      .notNull()
+      .references(() => banks.id, { onDelete: 'cascade' }),
+    ...accessColumns(),
+    linkId: linkId(),
+  },
+  (t) => accessKeys('bank_access', t.bankId, t, t.linkId),
+)
+
+/** What a bank keeps of someone who spends from it: what was added to their limit, and what they ask. */
+export const bankPeople = pgTable(
+  'bank_people',
+  {
+    bankId: text('bank_id')
+      .notNull()
+      .references(() => banks.id, { onDelete: 'cascade' }),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    /** What was added to the limit of each person for this one. */
+    extra: bigint('extra', { mode: 'number' }).notNull().default(0),
+    /** The room whose work waits for credit, and since when; `null` when they ask for none. */
+    roomId: text('room_id').references(() => rooms.id, { onDelete: 'set null' }),
+    askedAt: at('asked_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.bankId, t.personId] }),
+    index('bank_people_person').on(t.personId),
+    index('bank_people_room').on(t.roomId),
+  ],
+)
+
+/** The bank of someone else that pays for a room of a person; one that is gone leaves none to pay. */
+export const roomPayers = pgTable(
+  'room_payers',
+  {
+    roomId: text('room_id')
+      .primaryKey()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    bankId: text('bank_id').references(() => banks.id, { onDelete: 'set null' }),
+  },
+  (t) => [index('room_payers_bank').on(t.bankId)],
 )
 
 /**

@@ -1,6 +1,6 @@
 // What keeps who each thing is shared with (ADR 0082).
 
-import type { Access, AccessTo, SharedKind } from '../access-rows.ts'
+import type { Access, AccessTo, Reaching, SharedKind } from '../access-rows.ts'
 import type { Audience } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
@@ -33,15 +33,9 @@ export interface AccessStore {
   /** Everything shared with the audience, by kind, then by identifier. */
   sharedWith(
     audience: Audience,
-  ): Promise<
-    Result<
-      readonly ({ readonly kind: SharedKind; readonly id: string } & Pick<
-        Access,
-        'to' | 'level'
-      >)[],
-      AccessFailure
-    >
-  >
+    /** Only of these kinds, when given. */
+    kinds?: readonly SharedKind[],
+  ): Promise<Result<readonly ({ readonly kind: SharedKind } & Reaching)[], AccessFailure>>
   /** The things the person shared with someone from an access of theirs, not for the owner. */
   givenFromAccess(
     personId: string,

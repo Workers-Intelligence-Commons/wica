@@ -70,6 +70,12 @@ export const ACTIONS = [
   'resource.place',
   /** Remove a thing for good, which stays with its owner whoever manages it (ADR 0082). */
   'resource.erase',
+  // A bank: what others may spend through a key of a person (ADR 0089).
+  'bank.see',
+  /** Have it pay for the work of one's own agents. */
+  'bank.use',
+  /** Make it, put credit in it, see who spent what, and remove it. */
+  'bank.manage',
   // The things in a folder of a shelf, for those the folder alone is shared with (ADR 0082).
   'folder.see',
   'folder.write',
@@ -105,6 +111,7 @@ export type PlacedKind =
   | 'connector'
   | 'skill'
   | 'folder'
+  | 'bank'
 
 /**
  * What an action is done on. A person stands for what is theirs before it exists or as a whole:

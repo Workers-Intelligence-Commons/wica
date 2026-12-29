@@ -7,6 +7,7 @@ import type {
   ModelAccessStore,
   ModelChoice,
   ModelConnection,
+  ModelPrices,
   ModelServer,
   PendingModelSignIn,
   StorageUnavailable,
@@ -15,6 +16,7 @@ import {
   modelConnections,
   modelDefaults,
   modelInstallation,
+  modelPrices,
   modelServers,
   modelSignIns,
   modelWarnings,
@@ -142,6 +144,30 @@ export function sqliteModelAccessStore(db: SqliteDatabase): ModelAccessStore {
             .update(modelDefaults)
             .set(set)
             .where(holds(modelDefaults, ownerColumns(owner)))
+      }),
+    prices: (owner, model) =>
+      attempt(async (): Promise<ModelPrices | null> => {
+        const [row] = await db
+          .select()
+          .from(modelPrices)
+          .where(and(holds(modelPrices, ownerColumns(owner)), eq(modelPrices.model, model)))
+        if (row === undefined) return null
+        const { input, output, cacheRead, cacheWrite } = row
+        return { input, output, cacheRead, cacheWrite }
+      }),
+    setPrices: (owner, model, prices) =>
+      attempt(async () => {
+        const one = and(holds(modelPrices, ownerColumns(owner)), eq(modelPrices.model, model))
+        if (prices === null) {
+          await db.delete(modelPrices).where(one)
+          return
+        }
+        const added = await db
+          .insert(modelPrices)
+          .values({ ...ownerColumns(owner), model, ...prices })
+          .onConflictDoNothing()
+          .returning({ model: modelPrices.model })
+        if (added.length === 0) await db.update(modelPrices).set(prices).where(one)
       }),
     putServer: (added) =>
       attempt(async () => {

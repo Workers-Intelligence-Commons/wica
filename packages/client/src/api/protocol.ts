@@ -6,6 +6,7 @@ import type { Item, Part, ReasoningLevel, ToolMode } from '@workers-intelligence
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
 import type { Change, Entry } from '../sync/protocol.ts'
+import type { SpendingAsked } from './spending.ts'
 export { asleepAt, SLEEP_AFTER_MS, sleepsAt, waitsForSomething } from './sleep.ts'
 import type { BranchRecord } from './branches.ts'
 export {
@@ -73,6 +74,7 @@ export const API_PREFIX = '/api'
  * - `NotInTrash` (409): only a conversation in the trash can be erased at once;
  * - `SignInAgain` (403): the action needs a sign-in of the last minutes, such as deleting the
  *   account: the person signs in again first;
+ * - `UnknownBank` (404): no such bank is the person's, or is there for them to spend from;
  * - `UnknownPerson` (404): no account on this Wica signs in with this email address;
  * - `LastWayIn` (409): the passkey or the password is the only way the person has to come in, so
  *   they keep it;
@@ -157,6 +159,7 @@ export type ApiErrorTag =
   | 'NotInTrash'
   | 'SignInAgain'
   | 'UnknownPerson'
+  | 'UnknownBank'
   | 'LastWayIn'
   | 'WrongPassword'
   | 'PasskeyRefused'
@@ -231,6 +234,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   NotInTrash: 409,
   SignInAgain: 403,
   UnknownPerson: 404,
+  UnknownBank: 404,
   LastWayIn: 409,
   WrongPassword: 401,
   PasskeyRefused: 401,
@@ -525,6 +529,8 @@ export type ModelsView = {
   /** The level that chose `default`. */
   readonly defaultLevel: ModelChoiceLevel
   readonly models: readonly ModelView[]
+  /** The bank that pays for them (ADR 0089), whose models are the only ones here. */
+  readonly bank?: { readonly id: string; readonly name: string }
 }
 
 /** A model used by default, with its thinking level (ADR 0065). */
@@ -588,12 +594,19 @@ export type ProviderAccessView = ModelProviderView & {
   readonly apiKey: {
     readonly name: string
     readonly settings: readonly ProviderSettingView[]
+    /** The key opens a subscription, whose calls cost nothing more. */
+    readonly subscription?: true
   } | null
   /**
    * Present when the provider offers a sign-in, the way people prefer to an API key (ADR 0050),
    * with its name; `subscription` when it opens a subscription, such as a ChatGPT plan.
    */
-  readonly signIn: { readonly name: string; readonly subscription: boolean } | null
+  readonly signIn: {
+    readonly name: string
+    readonly subscription: boolean
+    /** It ends in an API key, which pays as any key of the person does. */
+    readonly key?: true
+  } | null
   readonly connection: ModelConnectionView
 }
 
@@ -798,17 +811,6 @@ export type InstanceLimitsView = {
   readonly since: string
   readonly instance: SpendingView
   readonly people: readonly (SpendingView & { readonly personId: string; readonly name: string })[]
-}
-
-/**
- * What the person spent on models this month, for their own work or for one organization, and the
- * most they may spend there, `null` for no limit; in US dollars (ADR 0028).
- */
-export type OwnSpendingView = {
-  /** An ISO 8601 date: the start of the month the amount spent counts from. */
-  readonly since: string
-  readonly spent: number
-  readonly limit: number | null
 }
 
 /** The usage limits of an organization and of each of its members, since the start of the month. */
@@ -1041,7 +1043,8 @@ export type InstanceSettingsView = {
   readonly model: {
     readonly baseUrl: string
     readonly model: string
-    readonly prices: PricesView
+    /** `null` when nobody said what it costs. */
+    readonly prices: PricesView | null
     readonly key: boolean
   } | null
   readonly providers: readonly {
@@ -1087,6 +1090,8 @@ export type InstanceSettingsView = {
   readonly search: {
     readonly baseUrl: string
     readonly model: string
+    /** What a million tokens cost, in US dollars; `null` when nobody said. */
+    readonly price: number | null
     readonly key: boolean
   } | null
   /** How people come in, which the variables of the server set; `null` on a Wica of one person. */
@@ -1350,6 +1355,7 @@ export type SharedKindView =
   | 'skill'
   | 'model'
   | 'folder'
+  | 'bank'
 
 /** Whom a thing is shared with. */
 export type SharedWithView =
@@ -1368,6 +1374,8 @@ export type AccessView = {
   readonly since: string
   /** The link they came by, with which it ends. */
   readonly link?: string
+  /** The bank that pays for what they ask there; `null` once it is gone. Absent, its owner pays. */
+  readonly bank?: string | null
 }
 
 /**
@@ -2321,6 +2329,10 @@ export const SAID_IN_CHANNEL_META = 'channel'
 // Paths
 
 const segment = encodeURIComponent
+const withQuery = (path: string, asked: Readonly<Record<string, string>>) => {
+  const query = new URLSearchParams(asked).toString()
+  return query === '' ? path : `${path}?${query}`
+}
 
 const modelAccessOf = (owner: ModelAccessOwner) =>
   owner.kind === 'person'
@@ -2725,9 +2737,30 @@ export const apiPaths = {
     `${API_PREFIX}/admin/organizations/${segment(organizationId)}/cap`,
   memberCap: (organizationId: string, personId: string) =>
     `${API_PREFIX}/admin/organizations/${segment(organizationId)}/members/${segment(personId)}/cap`,
-  /** What the person spent this month, for their own work or for an organization. */
-  ownSpending: (organizationId: string | null) =>
-    `${API_PREFIX}/me/spending${organizationId === null ? '' : `?organization=${encodeURIComponent(organizationId)}`}`,
+  /** What the keys of the person, of an organization or of this Wica spent. */
+  spending: (asked: SpendingAsked) =>
+    withQuery(`${API_PREFIX}/me/spending`, {
+      ...(asked.organization === undefined ? {} : { organization: asked.organization }),
+      ...(asked.instance ? { owner: 'instance' } : {}),
+      ...(asked.from === undefined ? {} : { from: asked.from }),
+      ...(asked.to === undefined ? {} : { to: asked.to }),
+      ...(asked.zone === undefined ? {} : { zone: asked.zone }),
+    }),
+  /** The credit left behind a key, where its provider tells it. */
+  keyCredit: (provider: string, asked: Pick<SpendingAsked, 'organization' | 'instance'>) =>
+    withQuery(`${API_PREFIX}/me/spending/credit/${segment(provider)}`, {
+      ...(asked.organization === undefined ? {} : { organization: asked.organization }),
+      ...(asked.instance ? { owner: 'instance' } : {}),
+    }),
+  modelPrices: () => `${API_PREFIX}/me/spending/prices`,
+  banks: () => `${API_PREFIX}/banks`,
+  bank: (id: string) => `${API_PREFIX}/banks/${segment(id)}`,
+  bankCredit: (id: string) => `${API_PREFIX}/banks/${segment(id)}/credit`,
+  /** Someone who waits for credit on a bank. */
+  creditAsk: (id: string, personId: string) =>
+    `${API_PREFIX}/banks/${segment(id)}/asks/${segment(personId)}`,
+  /** What pays for a Wicamarade or a question of the person. */
+  payer: (roomId: string) => `${API_PREFIX}/banks/payers/${segment(roomId)}`,
   /** The usage limits of the instance and every account, and what they spent this month. */
   instanceLimits: () => `${API_PREFIX}/admin/instance/limits`,
   instanceCap: () => `${API_PREFIX}/admin/instance/cap`,

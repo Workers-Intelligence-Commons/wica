@@ -40,7 +40,6 @@ async function assembled() {
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
     now: () => new Date(),
-    quotas: { kind: 'none' },
     secrets,
     defaultModel: { id: 'lent', port: lent },
     modelFetch: faux.fetch,

@@ -18,6 +18,7 @@ import {
 } from '../services/port.ts'
 import { type ReachView, sharingWords } from '@workers-intelligence-commons/wica-client/api'
 import type { Knowing } from '../contacts/port.ts'
+import type { Bank, BankStore } from '../banks/port.ts'
 import { type LinkStore, linkView } from '../links/port.ts'
 import {
   type Access,
@@ -28,6 +29,7 @@ import {
   type Action,
   asPerson,
   isLinked,
+  isPaid,
   levelFor,
   SHARED_KINDS,
   type SharedKind,
@@ -45,6 +47,8 @@ export type AccessServicesOptions = {
   /** How the person of the call finds someone, and what they are to each other (ADR 0085). */
   readonly knows: Knowing
   readonly links: Pick<LinkStore, 'of' | 'close' | 'madeFromAccess' | 'remove'>
+  /** The banks, one of which may pay for what is asked of a room (ADR 0089). */
+  readonly banks: Pick<BankStore, 'get'>
   /** What a Wicamarade can reach; `null` for a channel, whose Wicamarades each reach their own. */
   readonly reachOf: (id: string) => Promise<Result<ReachView | null, { readonly _tag: string }>>
   /** The thing of this kind and identifier; `null` when there is none that can be shared. */
@@ -69,6 +73,7 @@ const SEE: Readonly<Record<SharedKind, Action>> = {
   skill: 'skill.see',
   model: 'model.see',
   folder: 'folder.see',
+  bank: 'bank.see',
 }
 
 /** What each kind is called where a person reads what a change would do. */
@@ -80,6 +85,7 @@ const WORDS: Readonly<Record<SharedKind, string>> = {
   skill: 'the skill',
   model: 'the access to models',
   folder: 'the folder',
+  bank: 'the bank',
 }
 
 /** What each level lets someone do with a thing that is not a room. */
@@ -92,13 +98,16 @@ const LEVEL_WORDS: Readonly<Record<AccessLevel, string>> = {
 const unavailable = () => new Refusal('StorageUnavailable')
 const NOBODY = 'Nobody here has this username. Check it with them: it must be exact.'
 
+/** A bank is money of its owner, who alone settles anything about it. */
+const ONLY_TO_SPEND = 'A bank is shared with people one by one or by a link, to `use`.'
+
 /** Said of someone the owner blocked, which it does not say. */
 const NOT_WITH_THEM = 'Only its owner can share it with them.'
 
 const THING = {
   type: 'object',
   description:
-    'What is shared: its kind and its id. An `agent` is a Wicamarade, shared whole; a `model` is an access to models, by the id list_what_to_give shows.',
+    'What is shared: its kind and its id. An `agent` is a Wicamarade, shared whole; a `model` is an access to models, by the id list_what_to_give shows; a `bank` is credit on a key of the person, by the id list_banks shows, shared at the level `use`.',
   properties: { kind: { type: 'string', enum: [...SHARED_KINDS] }, id: { type: 'string' } },
   required: ['kind', 'id'],
   additionalProperties: false,
@@ -114,6 +123,20 @@ const WITH = {
   required: ['kind'],
   additionalProperties: false,
 } as const
+
+export const PAID_BY = {
+  type: ['string', 'null'],
+  description:
+    'What pays for what they ask there: the id of a bank of the person, from list_banks, or null for the key of the person. Left out, nothing changes, and for someone new it is the key.',
+} as const
+
+/** Said once what pays was chosen. */
+export const paidWords = (bank: Bank | null | undefined): string =>
+  bank === undefined
+    ? ''
+    : bank === null
+      ? ' Your own key pays for what they ask there.'
+      : ` Your bank ${quoted(bank.name)} pays for what they ask there.`
 
 function readTo(value: unknown): AccessTo | null {
   if (!isRecord(value)) return null
@@ -149,12 +172,13 @@ const same = (a: AccessTo, b: AccessTo) => {
   return one.kind === other.kind && one.id === other.id
 }
 
-const accessView = ({ to, level, givenBy, givenAt, link }: Access) => ({
+const accessView = ({ to, level, givenBy, givenAt, link, paidBy }: Access) => ({
   with: toView(to),
   level,
   by: givenBy,
   since: givenAt.toISOString(),
   ...(link === undefined ? {} : { link }),
+  ...(paidBy === undefined ? {} : { bank: paidBy.bankId }),
 })
 
 /** Whether a call names someone by their username, which starts with `@`. */
@@ -276,6 +300,8 @@ export function sharing(options: AccessServicesOptions) {
     level: AccessLevel,
   ): Promise<Refusal | null> {
     const { owner } = thing.resource.placement
+    if (kind === 'bank' && (to.kind !== 'person' || level !== 'use'))
+      return new Refusal('InvalidRequest', ONLY_TO_SPEND)
     if (to.kind === 'person') {
       if (owner.kind === 'person' && owner.personId === to.personId)
         return new Refusal('InvalidRequest', 'It is theirs already.')
@@ -306,6 +332,32 @@ export function sharing(options: AccessServicesOptions) {
     return rights.placementRefusal(call.principal, placed, id, { owner: by, visibility })
   }
 
+  /**
+   * The bank that pays for what is asked of a room: one of the person's own, on a room of theirs
+   * that they pay. `undefined` when the call says nothing of it, and `null` for the person's key.
+   */
+  async function paying(
+    call: ServiceCall,
+    { kind, thing }: Named,
+    asked: unknown,
+  ): Promise<Bank | null | undefined | Refusal> {
+    if (asked === undefined || asked === null) return asked
+    const { placement, madeFor } = thing.resource
+    const own = placement.owner.kind === 'person' && placement.owner.personId === call.person
+    if (typeof asked !== 'string' || !isPaid(kind))
+      return new Refusal('InvalidRequest', 'A bank pays for a Wicamarade or a channel.')
+    if (!own || madeFor !== undefined)
+      return new Refusal(
+        'InvalidRequest',
+        'Only a Wicamarade or a channel of the person, that no organization pays for, can be paid by a bank of theirs.',
+      )
+    const found = await options.banks.get(asked)
+    if (!found.ok) return unavailable()
+    return found.value === null || found.value.personId !== call.person
+      ? new Refusal('UnknownBank', 'The person has no such bank.')
+      : found.value
+  }
+
   /** A change of access a call asks for, once its caller may make it. */
   async function giving(call: ServiceCall, input: Input) {
     const { level } = input
@@ -320,7 +372,9 @@ export function sharing(options: AccessServicesOptions) {
     if (way instanceof Refusal) return way
     const kept = await keptFrom(found, to)
     if (kept === null) return unavailable()
-    return kept ? new Refusal('Forbidden', NOT_WITH_THEM) : { ...found, to, level, way }
+    if (kept) return new Refusal('Forbidden', NOT_WITH_THEM)
+    const bank = await paying(call, found, input.bank)
+    return bank instanceof Refusal ? bank : { ...found, to, level, way, bank }
   }
   async function taking(call: ServiceCall, input: Input) {
     const { by } = input
@@ -384,7 +438,7 @@ export function sharing(options: AccessServicesOptions) {
       : rights.may(asPerson(call.person), 'access.manage', found.value.resource)
   }
 
-  return { shareable, nameOf, giving, taking, settle, fromAccess, stillShares, keptFrom }
+  return { shareable, nameOf, giving, taking, paying, settle, fromAccess, stillShares, keptFrom }
 }
 
 export function accessServices(options: AccessServicesOptions): readonly Service[] {
@@ -500,31 +554,47 @@ export function accessServices(options: AccessServicesOptions): readonly Service
           thing: THING,
           with: WITH,
           level: { type: 'string', enum: [...ACCESS_LEVELS] },
+          bank: PAID_BY,
         },
         ['thing', 'with', 'level'],
       ),
       async says(call, input) {
         const change = await giving(call, input)
         if (change instanceof Refusal) return change
-        const { kind, id, thing, to, level, way } = change
+        const { kind, id, thing, to, level, way, bank } = change
         const who = await nameOf(to)
         if (who instanceof Refusal) return who
-        if (isLinked(kind)) {
+        if (kind !== 'bank' && isLinked(kind)) {
           const reach = await options.reachOf(id)
           if (!reach.ok) return unavailable()
           const asks = way === 'request' ? ` It opens once ${who} accepts to be your contact.` : ''
-          return `Share ${WORDS[kind]} ${quoted(thing.name)} with ${who}. ${sharingWords(who, thing.name, level, reach.value)}${asks}`
+          return `Share ${WORDS[kind]} ${quoted(thing.name)} with ${who}. ${sharingWords(who, thing.name, level, reach.value)}${paidWords(bank)}${asks}`
         }
+        if (kind === 'bank')
+          return `Share the bank ${quoted(thing.name)} with ${who}, who can then spend what is in it, on your key. They never see the key.${way === 'request' ? ` It opens once ${who} accepts to be your contact.` : ''}`
         return `Share ${WORDS[kind]} ${quoted(thing.name)} with ${who}, who can then ${LEVEL_WORDS[level]}.`
       },
       async run(call, input) {
         const change = await giving(call, input)
         if (change instanceof Refusal) return change
-        const { kind, id, thing, to, level, way } = change
+        const { kind, id, thing, to, level, way, bank } = change
         const from = await fromAccess(call, change)
         if (from instanceof Refusal) return from
+        // What pays stays as it was when the call says nothing of it.
+        const before = bank === undefined ? await access.of(kind, id) : ok([])
+        if (!before.ok) return unavailable()
+        const paidBy =
+          bank == null
+            ? before.value.find(
+                (it) => same(it.to, to) && it.givenBy === call.person && it.link === undefined,
+              )?.paidBy
+            : { bankId: bank.id }
         if (way === 'request' && to.kind === 'person') {
-          const asked = await knows.ask(call.person, to.personId, { roomId: id, level })
+          const asked = await knows.ask(call.person, to.personId, {
+            roomId: id,
+            level,
+            ...(paidBy === undefined ? {} : { paidBy }),
+          })
           if (asked instanceof Refusal) return asked
           if (asked === 'asked') return { asked: true }
         }
@@ -537,6 +607,7 @@ export function accessServices(options: AccessServicesOptions): readonly Service
             givenBy: call.person,
             givenAt: now(),
             ...(from ? { fromAccess: true as const } : {}),
+            ...(paidBy === undefined ? {} : { paidBy }),
           },
           thing.room,
         )

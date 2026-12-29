@@ -69,6 +69,16 @@ beforeAll(async () => {
     body: JSON.stringify({ name: 'Letter', text: 'Dear all' }),
   })
   thingId = ((await thing.json()) as { id: string }).id
+  await wica.ports.banks.make({
+    id: bankId,
+    personId: 'local',
+    name: 'Friends',
+    provider: 'openai',
+    amount: 1_000,
+    perPerson: null,
+    step: 1_000,
+    createdAt: new Date(),
+  })
   await wica.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
   await wica.ports.orgs.setMember('acme', { personId: 'local', role: 'owner' })
   await wica.ports.orgs.setInstanceAdmin('local', true)
@@ -79,6 +89,8 @@ afterAll(async () => {
   await wica.settle()
   await wica.stop()
 })
+
+const bankId = 'bank'
 
 /** A path of a route with its parameters filled with things that exist. */
 function filled(path: string): string {
@@ -93,6 +105,9 @@ function filled(path: string): string {
     .replace(':timer', 'timer-1')
     .replace(':org', 'acme')
     .replace(':person', 'local')
+    .replace(':bank', bankId)
+    .replace(':room', threadId)
+    .replace(':provider', 'openai')
     .replace(':stream', encodeURIComponent(indexStream('local')))
 }
 

@@ -369,7 +369,6 @@ export async function startDemoWica(
       : { defaultModel: { id: 'demo', port: demoModel(options.delayMs, options.script) } }),
     // No provider is reached: a key typed here goes nowhere.
     modelFetch: pretendOpenRouter(notion.fetch),
-    quotas: { kind: 'none' },
     toolSources: () => [demoTools(options.delayMs)],
     connectors: { fetch: connectorsFetch },
     settings,

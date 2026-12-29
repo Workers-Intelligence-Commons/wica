@@ -264,7 +264,7 @@ export function localServer(options: LocalServerOptions): LocalServer {
     now,
     ...(options.model ? { defaultModel: options.model } : {}),
     // A single-person instance has no quota (ADR 0003).
-    quotas: { kind: 'none' },
+    alone: true,
     channels: (email) => notificationChannels({ now, email, secrets }),
     ...(secrets ? { secrets } : {}),
     scripts: localScripts(),

@@ -1,61 +1,37 @@
 import { fail, ok } from '../result.ts'
-import type { Cap, QuotaPath, QuotaPeriod, QuotaStore, Quotas, Room, Spending } from './port.ts'
+import type { Cap, Limit, QuotaPath, QuotaStore, Quotas } from './port.ts'
 
 export type QuotaOptions = {
-  readonly period: QuotaPeriod
   /** Wake-ups an agent may take now per UTC day when it has no limit of its own. */
   readonly dailyWakes: () => number
 }
 
 const DAY = 86_400_000
 
-/** The quotas of Wica over `store`, with the period and default wake-up limit of Wica. */
+/** The quotas of Wica over `store`, with the default wake-up limit of Wica. */
 export function createQuotas(store: QuotaStore, options: QuotaOptions): Quotas {
   return {
-    async check(path, at) {
-      if (!validPath(path)) return fail({ _tag: 'InvalidPath', path })
-      const chain = prefixes(path)
-      const caps = await store.caps(chain)
-      if (!caps.ok) return caps
-      const usage = await store.usage(chain, periodStart(options.period, at))
-      if (!usage.ok) return usage
-      const rooms = roomsOf(chain, caps.value, usage.value)
-      const full = rooms.find((room) => room.limit !== null && room.used >= room.limit)
-      if (full !== undefined && full.limit !== null)
-        return fail({ _tag: 'QuotaExceeded', path: full.path, limit: full.limit, used: full.used })
-      return ok(rooms)
-    },
-    async spending(paths, at) {
+    async limits(paths) {
       const invalid = paths.find((path) => !validPath(path))
       if (invalid !== undefined) return fail({ _tag: 'InvalidPath', path: invalid })
       // Every node of every chain, read at once.
       const nodes = new Map<string, QuotaPath>()
       for (const path of paths)
         for (const prefix of prefixes(path)) nodes.set(nodeKey(prefix), prefix)
-      const keys = [...nodes.keys()]
-      const every = [...nodes.values()]
-      const caps = await store.caps(every)
+      const caps = await store.caps([...nodes.values()])
       if (!caps.ok) return caps
-      const usage = await store.usage(every, periodStart(options.period, at))
-      if (!usage.ok) return usage
-      const capOf = new Map(keys.map((key, i) => [key, caps.value[i] ?? null]))
-      const usedOf = new Map(keys.map((key, i) => [key, usage.value[i] ?? 0]))
+      const capOf = new Map([...nodes.keys()].map((key, i) => [key, caps.value[i] ?? null]))
       return ok(
-        paths.map((path): Spending => {
-          const chain = prefixes(path).map(nodeKey)
-          const rooms = roomsOf(
-            prefixes(path),
-            chain.map((key) => capOf.get(key) ?? null),
-            chain.map((key) => usedOf.get(key) ?? 0),
-          )
-          const room = rooms[rooms.length - 1] as Room
-          return { ...room, cap: capOf.get(nodeKey(path)) ?? null }
+        paths.map((path): Limit => {
+          const chain = prefixes(path).map((it) => ({
+            cap: capOf.get(nodeKey(it)) ?? null,
+            // Everyone under the instance or an organization spends the key of that level. An
+            // organization and a Wicamarade each have a key of their own to pay with.
+            sameKey: it.at(-1)?.kind === 'person',
+          }))
+          return { path, cap: chain.at(-1)?.cap ?? null, limit: limitOf(chain) }
         }),
       )
-    },
-    async record(path, amount, at) {
-      if (!validPath(path)) return fail({ _tag: 'InvalidPath', path })
-      return store.record(prefixes(path), periodStart(options.period, at), amount)
     },
     async setCap(path, cap) {
       if (!validPath(path)) return fail({ _tag: 'InvalidPath', path })
@@ -96,46 +72,28 @@ export function createQuotas(store: QuotaStore, options: QuotaOptions): Quotas {
   }
 }
 
-/** Start of the period that holds `at`, at midnight UTC. */
-export function periodStart(period: QuotaPeriod, at: Date): Date {
-  const midnight = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate())
-  switch (period.kind) {
-    case 'day':
-      return new Date(midnight)
-    case 'week':
-      return new Date(midnight - ((at.getUTCDay() - period.startsOn + 7) % 7) * DAY)
-    case 'month':
-      return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1))
-  }
-}
-
 /**
- * The limit and usage of each node from the instance down. A node's limit is its own cap, or its
- * share of its parent's limit, and never more than its parent's limit, since all it spends counts
- * at its parent too.
+ * The limit of the last node of a chain of caps, from the instance down. It is its own cap, or its
+ * share of the limit above it. A limit holds for the key of whoever set it (ADR 0088), so what is
+ * above bounds a node only when both spend the same key.
  */
-function roomsOf(
-  chain: readonly QuotaPath[],
-  caps: readonly (Cap | null)[],
-  usage: readonly number[],
-): Room[] {
-  const rooms: Room[] = []
-  let parent: number | null = null
-  chain.forEach((path, i) => {
-    const cap = caps[i] ?? null
-    const own =
+function limitOf(
+  chain: readonly { readonly cap: Cap | null; readonly sameKey: boolean }[],
+): number | null {
+  let limit: number | null = null
+  for (const { cap, sameKey } of chain) {
+    const above: number | null = limit
+    const own: number | null =
       cap === null
         ? null
         : cap.kind === 'amount'
           ? cap.amount
-          : parent === null
+          : above === null
             ? null
-            : parent * cap.share
-    const limit = own === null ? parent : parent === null ? own : Math.min(own, parent)
-    rooms.push({ path, limit, used: usage[i] ?? 0 })
-    parent = limit
-  })
-  return rooms
+            : above * cap.share
+    limit = !sameKey || above === null ? own : own === null ? above : Math.min(own, above)
+  }
+  return limit
 }
 
 const prefixes = (path: QuotaPath): QuotaPath[] =>

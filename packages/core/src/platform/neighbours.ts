@@ -23,6 +23,7 @@ const QUESTIONS = [
   'say',
   'unanswered',
   'leave',
+  'creditCame',
 ] as const
 type Question = (typeof QUESTIONS)[number]
 
@@ -69,6 +70,7 @@ function neighbourAt(send: (request: Request) => Promise<Response>): Neighbour {
     say: (channelId, said) => ask('say', channelId, said),
     unanswered: (channelId, said, agentId) => ask('unanswered', channelId, said, agentId),
     leave: (channelId, agentId) => ask('leave', channelId, agentId),
+    creditCame: (id) => ask('creditCame', id),
   }
 }
 

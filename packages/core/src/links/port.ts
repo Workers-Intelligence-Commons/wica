@@ -1,8 +1,8 @@
-// The contract of the links module (ADR 0087): the addresses that open a Wicamarade or a channel to
-// whoever has them. What a link gives is in the accesses, each of which names its link, so this
+// The contract of the links module (ADR 0087): the addresses that open a Wicamarade, a channel or a
+// bank to whoever has them. What a link gives is in the accesses, each of which names its link, so this
 // module only says which links there are.
 
-import type { LinkedKind } from '../access-rows.ts'
+import type { LinkedKind, PaidBy } from '../access-rows.ts'
 import type { Result } from '../result.ts'
 import type { RoomLinkView } from '@workers-intelligence-commons/wica-client/api'
 
@@ -23,6 +23,8 @@ export type Link = {
   /** Whether it was made from an access of `madeBy`, with which it ends. */
   readonly fromAccess: boolean
   readonly createdAt: Date
+  /** The bank that pays for what those who come by it ask (ADR 0089). */
+  readonly paidBy?: PaidBy
 }
 
 export interface LinkStore {
@@ -63,4 +65,5 @@ export const linkView = (link: Link, came: number): RoomLinkView => ({
   by: link.madeBy,
   since: link.createdAt.toISOString(),
   people: came,
+  ...(link.paidBy === undefined ? {} : { bank: link.paidBy.bankId }),
 })

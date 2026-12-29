@@ -47,17 +47,16 @@ export function parseCap(value: unknown): Cap | null {
   return null
 }
 
-/** The window usage counts in, in UTC. Every node of a tree shares it. */
-export type QuotaPeriod =
-  | { readonly kind: 'day' }
-  /** Starts at midnight of `startsOn`, 0 being Sunday. */
-  | { readonly kind: 'week'; readonly startsOn: 0 | 1 | 2 | 3 | 4 | 5 | 6 }
-  | { readonly kind: 'month' }
+/** The first day of the month that holds `at`, in UTC, when the limits start again. */
+export const monthOf = (at: Date): Date =>
+  new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1))
+export const nextMonth = (at: Date): Date =>
+  new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1))
 
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 
 /**
- * Storage of caps, usage and wake-ups, by node, each node named by an opaque key. On failure
+ * Storage of caps and wake-ups, by node, each node named by an opaque key. On failure
  * nothing has changed.
  */
 export interface QuotaStore {
@@ -65,17 +64,6 @@ export interface QuotaStore {
   setCap(node: QuotaPath, cap: Cap | null): Promise<Result<void, StorageUnavailable>>
   /** The cap of each node, in the order given; `null` for a node without one. */
   caps(nodes: readonly QuotaPath[]): Promise<Result<readonly (Cap | null)[], StorageUnavailable>>
-  /** Adds `amount` to the usage of every node in the period that starts at `period`, at once. */
-  record(
-    nodes: readonly QuotaPath[],
-    period: Date,
-    amount: number,
-  ): Promise<Result<void, StorageUnavailable>>
-  /** The usage of each node in the period that starts at `period`, in the order given. */
-  usage(
-    nodes: readonly QuotaPath[],
-    period: Date,
-  ): Promise<Result<readonly number[], StorageUnavailable>>
   /** Sets the daily limit of wake-ups of a node, or removes it with `null`. */
   setWakeLimit(node: QuotaPath, daily: number | null): Promise<Result<void, StorageUnavailable>>
   wakeLimit(node: QuotaPath): Promise<Result<number | null, StorageUnavailable>>
@@ -89,7 +77,7 @@ export interface QuotaStore {
     limit: number,
   ): Promise<Result<number, StorageUnavailable | { readonly _tag: 'WakeLimitReached' }>>
   /**
-   * Forgets the caps, usage, wake-up limits and wake-ups of every node whose path holds `segment`.
+   * Forgets the caps, wake-up limits and wake-ups of every node whose path holds `segment`.
    */
   forgetNodesWith(segment: QuotaSegment): Promise<Result<void, StorageUnavailable>>
 }
@@ -99,48 +87,24 @@ export type QuotaFailure =
   | { readonly _tag: 'InvalidPath'; readonly path: QuotaPath }
   | { readonly _tag: 'InvalidCap'; readonly cap: Cap }
   | { readonly _tag: 'InvalidWakeLimit'; readonly daily: number }
-  /** The node at `path` has spent `used` of its `limit` in the current period. */
-  | {
-      readonly _tag: 'QuotaExceeded'
-      readonly path: QuotaPath
-      readonly limit: number
-      readonly used: number
-    }
   /** The node at `path` woke up `limit` times today. */
   | { readonly _tag: 'WakeLimitReached'; readonly path: QuotaPath; readonly limit: number }
 
-/** A node's limit in the current period, `null` when nothing above or at it caps it. */
-export type Room = {
+/** What a node may spend in a month: its own cap, and its limit once the levels above it count. */
+export type Limit = {
   readonly path: QuotaPath
+  readonly cap: Cap | null
+  /** `null` when nothing at it or above it caps it. */
   readonly limit: number | null
-  readonly used: number
 }
 
 /**
- * What a node may spend and spent: its own cap, its limit once the levels above it count, and its
- * usage in the current period.
- */
-export type Spending = Room & { readonly cap: Cap | null }
-
-/**
- * The quotas of Wica, as other modules use them. A model call passes only if `check` finds
- * room at every level, and its cost is then recorded at every level with `record`. The check and
- * the record are two steps, so calls that run at the same time may together overshoot a cap by
- * what they cost.
+ * The limits of Wica, as other modules use them. What was spent is in the ledger of spending, which
+ * holds each call to the limits of the key that pays for it (ADR 0088).
  */
 export interface Quotas {
-  /** The room of every node from the instance down to `path`, or the first node without room. */
-  check(path: QuotaPath, at: Date): Promise<Result<readonly Room[], QuotaFailure>>
-  /** Adds `amount` to the usage of every node from the instance down to `path`. */
-  record(path: QuotaPath, amount: number, at: Date): Promise<Result<void, QuotaFailure>>
-  /**
-   * The spending of the node at each of `paths`, in the order given, in the period that holds
-   * `at`, as an administrator reads it; unlike `check`, a node without room is no failure.
-   */
-  spending(
-    paths: readonly QuotaPath[],
-    at: Date,
-  ): Promise<Result<readonly Spending[], QuotaFailure>>
+  /** The limit of the node at each of `paths`, in the order given. */
+  limits(paths: readonly QuotaPath[]): Promise<Result<readonly Limit[], QuotaFailure>>
   /** Sets the cap of the node at `path`; a share needs a parent, so the instance has none. */
   setCap(path: QuotaPath, cap: Cap | null): Promise<Result<void, QuotaFailure>>
   /** The cap and the daily limit of wake-ups set on the node at `path` itself; `null` for none. */
@@ -153,7 +117,7 @@ export interface Quotas {
   setWakeLimit(path: QuotaPath, daily: number | null): Promise<Result<void, QuotaFailure>>
   /**
    * Forgets every node whose path holds the segment `segment`, and the nodes under them, such as
-   * a person's once they are erased (ADR 0027). Their parents keep what they recorded.
+   * a person's once they are erased (ADR 0027).
    */
   forget(segment: QuotaSegment): Promise<Result<void, QuotaFailure>>
 }

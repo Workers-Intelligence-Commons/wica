@@ -35,6 +35,20 @@ export type Access = {
   readonly fromAccess?: true
   /** The link they came by, with which it ends (ADR 0085); absent when it was given to them by name. */
   readonly link?: string
+  /** The bank that pays for what they ask there (ADR 0089); absent, whoever it belongs to pays. */
+  readonly paidBy?: PaidBy
+}
+
+/** A bank that pays, `null` once it is gone: nothing then pays in its place. */
+export type PaidBy = { readonly bankId: string | null }
+
+/** What reaches someone, as the one who gave it decided it. */
+export type Reaching = {
+  readonly id: string
+  readonly to: AccessTo
+  readonly level: AccessLevel
+  readonly givenBy: string | null
+  readonly paidBy?: PaidBy
 }
 
 /** The rooms of a person, whose folders are in `shelf_folders`. */
@@ -47,6 +61,7 @@ const rooms = (owner: string) => sql`select id from rooms where person_id = ${ow
 export const ACCESS_TABLES = {
   agent: { table: 'agent_access', thing: 'agent_id', ownedBy: rooms },
   channel: { table: 'channel_access', thing: 'channel_id', ownedBy: rooms },
+  bank: { table: 'bank_access', thing: 'bank_id', ownedBy: rooms },
   machine: {
     table: 'machine_access',
     thing: 'machine_id',
@@ -82,7 +97,12 @@ export const ACCESS_TABLES = {
 >
 export type SharedKind = keyof typeof ACCESS_TABLES
 /** The kinds a link opens, whose accesses name the link they came by. */
-export const LINKED_KINDS = ['agent', 'channel'] as const satisfies readonly SharedKind[]
+export const LINKED_KINDS = ['agent', 'channel', 'bank'] as const satisfies readonly SharedKind[]
+/** The kinds whose accesses say what pays for the work asked there (ADR 0089): the rooms. */
+export const PAID_KINDS = ['agent', 'channel'] as const satisfies readonly LinkedKind[]
+export type PaidKind = (typeof PAID_KINDS)[number]
+export const isPaid = (kind: unknown): kind is PaidKind =>
+  (PAID_KINDS as readonly unknown[]).includes(kind)
 export type LinkedKind = (typeof LINKED_KINDS)[number]
 export const isLinked = (kind: unknown): kind is LinkedKind =>
   (LINKED_KINDS as readonly unknown[]).includes(kind)
@@ -98,7 +118,12 @@ type Row = {
   /** A database without booleans says 0 or 1. */
   readonly from_access: boolean | number
   readonly link_id?: string | null
+  readonly by_bank?: boolean | number
+  readonly paying?: string | null
 }
+
+const paidByOf = (row: Pick<Row, 'by_bank' | 'paying'>) =>
+  row.by_bank ? { paidBy: { bankId: row.paying ?? null } } : {}
 
 const toOf = (row: Pick<Row, 'person_id' | 'organization_id'>): AccessTo =>
   row.person_id !== null
@@ -150,6 +175,8 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
   const table = sql.identifier(name)
   const thing = sql.identifier(column)
   const linked = isLinked(kind)
+  const paid = isPaid(kind)
+  const bank = paid ? sql`, by_bank, bank_id as paying` : sql``
   const lite = 'run' in db
   const read = <R>(query: SQL) => rowsFrom<R>(db, query)
   /** Whether whoever shared the room of a row, or its owner, blocked the person. */
@@ -172,7 +199,8 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
   const write = async (id: string, access: Access): Promise<void> => {
     const { person, organization } = columnsOf(access.to)
     const at = lite ? access.givenAt.getTime() : access.givenAt.toISOString()
-    const from = lite ? Number(access.fromAccess === true) : access.fromAccess === true
+    const flag = (value: boolean) => (lite ? Number(value) : value)
+    const from = flag(access.fromAccess === true)
     // No two rows without a giver are ever the same one to the database.
     if (access.givenBy === null)
       await read(
@@ -181,10 +209,16 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
         } returning level`,
       )
     await read(
-      sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at, from_access${linked ? sql`, link_id` : sql``})
-        values (${id}, ${person}, ${organization}, ${access.level}, ${access.givenBy}, ${at}, ${from}${linked ? sql`, ${access.link ?? null}` : sql``})
+      sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at, from_access${linked ? sql`, link_id` : sql``}${paid ? sql`, by_bank, bank_id` : sql``})
+        values (${id}, ${person}, ${organization}, ${access.level}, ${access.givenBy}, ${at}, ${from}${linked ? sql`, ${access.link ?? null}` : sql``}${
+          paid
+            ? sql`, ${flag(access.paidBy !== undefined)}, ${access.paidBy?.bankId ?? null}`
+            : sql``
+        })
         on conflict (${thing}, coalesce(person_id, ''), coalesce(organization_id, ''), given_by${linked ? sql`, coalesce(link_id, '')` : sql``})
-        do update set level = excluded.level, given_at = excluded.given_at, from_access = excluded.from_access
+        do update set level = excluded.level, given_at = excluded.given_at, from_access = excluded.from_access${
+          paid ? sql`, by_bank = excluded.by_bank, bank_id = excluded.bank_id` : sql``
+        }
         returning level`,
     )
   }
@@ -199,7 +233,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
       const found = new Map<string, Access[]>()
       for (const some of chunks(ids)) {
         const rows = await read<Row>(
-          sql`select ${thing} as thing, person_id, organization_id, level, given_by, given_at, from_access${linked ? sql`, link_id` : sql``} from ${table}
+          sql`select ${thing} as thing, person_id, organization_id, level, given_by, given_at, from_access${linked ? sql`, link_id` : sql``}${bank} from ${table}
             where ${thing} in (${sql.join(
               some.map((id) => sql`${id}`),
               sql`, `,
@@ -213,6 +247,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
             givenAt: new Date(row.given_at),
             ...(row.from_access ? { fromAccess: true as const } : {}),
             ...(row.link_id == null ? {} : { link: row.link_id }),
+            ...paidByOf(row),
           }
           found.set(row.thing, [...(found.get(row.thing) ?? []), access])
         }
@@ -226,18 +261,19 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
     },
 
     /** Everything of this kind that is shared with the audience, by identifier. */
-    async reaching(
-      audience: Audience,
-      id?: string,
-    ): Promise<
-      readonly { readonly id: string; readonly to: AccessTo; readonly level: AccessLevel }[]
-    > {
+    async reaching(audience: Audience, id?: string): Promise<readonly Reaching[]> {
       const one = id === undefined ? sql`` : sql` and ${thing} = ${id}`
-      const rows = await read<Pick<Row, 'thing' | 'person_id' | 'organization_id' | 'level'>>(
-        sql`select ${thing} as thing, person_id, organization_id, level from ${table}
+      const rows = await read<Row>(
+        sql`select ${thing} as thing, person_id, organization_id, level, given_by${bank} from ${table}
           where ${reaches(audience)}${one} order by ${thing}`,
       )
-      return rows.map((row) => ({ id: row.thing, to: toOf(row), level: row.level }))
+      return rows.map((row) => ({
+        id: row.thing,
+        to: toOf(row),
+        level: row.level,
+        givenBy: row.given_by,
+        ...paidByOf(row),
+      }))
     },
 
     /** The things someone gave from an access of theirs, by identifier. */
@@ -278,8 +314,8 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
     async handOver(from: string, to: string): Promise<void> {
       if (!linked) return
       await read(
-        sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at, from_access, link_id)
-          select ${thing}, cast(${to} as text), organization_id, level, given_by, given_at, from_access, link_id
+        sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at, from_access, link_id${paid ? sql`, by_bank, bank_id` : sql``})
+          select ${thing}, cast(${to} as text), organization_id, level, given_by, given_at, from_access, link_id${paid ? sql`, by_bank, bank_id` : sql``}
           from ${table} where person_id = ${from} and link_id is not null and not ${keptFrom(to)}
             and not exists (select 1 from link_removals
               where link_removals.link_id = ${table}.link_id and link_removals.person_id = ${to})

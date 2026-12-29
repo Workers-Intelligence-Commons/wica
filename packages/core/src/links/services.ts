@@ -7,10 +7,13 @@ import type { Result } from '../result.ts'
 import {
   type AccessStore,
   isLinked,
+  LINKED_KINDS,
   type LinkedKind,
   type SharedKind,
   type SharedThing,
 } from '../authz/port.ts'
+import { PAID_BY, paidWords } from '../authz/access-services.ts'
+import type { Bank } from '../banks/port.ts'
 import { newOpenToken } from '../auth/port.ts'
 import {
   type Input,
@@ -36,6 +39,12 @@ export type LinkServicesOptions = {
   readonly shareable: (call: ServiceCall, input: Input) => Promise<Shared | Refusal>
   /** Whether the caller shares it by an access of theirs, which the link then follows. */
   readonly fromAccess: (call: ServiceCall, shared: Shared) => Promise<boolean | Refusal>
+  /** The bank that pays for what is asked of a room, when the call names one of the person's. */
+  readonly paying: (
+    call: ServiceCall,
+    shared: Shared,
+    bank: unknown,
+  ) => Promise<Bank | null | undefined | Refusal>
   /** What a Wicamarade can reach; `null` for a channel. */
   readonly reachOf: (id: string) => Promise<Result<ReachView | null, { readonly _tag: string }>>
   /** Closes what whoever made it may no longer share. */
@@ -50,8 +59,9 @@ const unavailable = () => new Refusal('StorageUnavailable')
 
 const ROOM = {
   type: 'object',
-  description: 'What the link opens: a Wicamarade, as `agent`, or a `channel`, by its id.',
-  properties: { kind: { type: 'string', enum: ['agent', 'channel'] }, id: { type: 'string' } },
+  description:
+    'What the link opens: a Wicamarade, as `agent`, a `channel` or a `bank`, by its id. A bank opens at the level `use`.',
+  properties: { kind: { type: 'string', enum: [...LINKED_KINDS] }, id: { type: 'string' } },
   required: ['kind', 'id'],
   additionalProperties: false,
 } as const
@@ -66,7 +76,7 @@ export function linkServices(options: LinkServicesOptions): readonly Service[] {
     if (found instanceof Refusal) return found
     const { kind } = found
     if (!isLinked(kind))
-      return new Refusal('InvalidRequest', 'A link opens a Wicamarade or a channel.')
+      return new Refusal('InvalidRequest', 'A link opens a Wicamarade, a channel or a bank.')
     // Who they came from an access of theirs may not always share further.
     const from = await fromAccess(call, found)
     return from instanceof Refusal ? from : { ...found, kind: kind as LinkedKind, from }
@@ -75,9 +85,12 @@ export function linkServices(options: LinkServicesOptions): readonly Service[] {
     const found = await room(call, input)
     if (found instanceof Refusal) return found
     const level = LINK_LEVELS.find((it) => it === input.level)
-    return level === undefined
-      ? new Refusal('InvalidRequest', 'By a link, people read, or read and talk.')
-      : { ...found, level: level as LinkLevel }
+    if (level === undefined)
+      return new Refusal('InvalidRequest', 'By a link, people read, or read and talk.')
+    if (found.kind === 'bank' && level !== 'use')
+      return new Refusal('InvalidRequest', 'A bank is shared at the level `use`.')
+    const bank = await options.paying(call, found, input.bank)
+    return bank instanceof Refusal ? bank : { ...found, level: level as LinkLevel, bank }
   }
   const closing = async (call: ServiceCall, input: Input) => {
     const found = await shareable(call, input)
@@ -96,27 +109,31 @@ export function linkServices(options: LinkServicesOptions): readonly Service[] {
       kind: 'permission',
       right: async (call, input) => refusalOf(await making(call, input)),
       description:
-        'Make a link that opens a Wicamarade or a channel to anyone who has it, even without an account: to read it, `see`, or to talk there too, `use`. It gives as much as sharing it by name.',
-      input: object({ thing: ROOM, level: oneOf(LINK_LEVELS, 'What it lets people do.') }, [
-        'thing',
-        'level',
-      ]),
+        'Make a link that opens a Wicamarade or a channel to anyone who has it, even without an account: to read it, `see`, or to talk there too, `use`. It gives as much as sharing it by name. A link to a bank lets anyone who has it spend from the bank, with Wicamarades of their own.',
+      input: object(
+        { thing: ROOM, level: oneOf(LINK_LEVELS, 'What it lets people do.'), bank: PAID_BY },
+        ['thing', 'level'],
+      ),
       async says(call, input) {
         const made = await making(call, input)
         if (made instanceof Refusal) return made
+        if (made.kind === 'bank')
+          return `Make a link to the bank ${quoted(made.thing.name)}. Anyone with the link can spend what is in it, on your key, with Wicamarades of their own. They never see the key.`
         const reach = await options.reachOf(made.id)
         if (!reach.ok) return unavailable()
         const { name } = made.thing
-        return `Make a link to ${quoted(name)}. ${sharingWords('Anyone with the link', name, made.level, reach.value)}`
+        return `Make a link to ${quoted(name)}. ${sharingWords('Anyone with the link', name, made.level, reach.value)}${paidWords(made.bank)}`
       },
       async run(call, input) {
         const made = await making(call, input)
         if (made instanceof Refusal) return made
-        const { id: roomId, kind, level, from } = made
+        const { id: roomId, kind, level, from, bank } = made
         const open = await links.of([roomId])
         if (!open.ok) return unavailable()
         // One of theirs that does the same is the one they mean.
-        const same = open.value.find((it) => it.madeBy === call.person && it.level === level)
+        const same = open.value.find(
+          (it) => it.madeBy === call.person && it.level === level && it.paidBy?.bankId === bank?.id,
+        )
         if (same) {
           const came = await access.through(same.id)
           return came.ok ? linkView(same, came.value.length) : unavailable()
@@ -132,6 +149,7 @@ export function linkServices(options: LinkServicesOptions): readonly Service[] {
           madeBy: call.person,
           fromAccess: from,
           createdAt: now(),
+          ...(bank == null ? {} : { paidBy: { bankId: bank.id } }),
         }
         const kept = await links.make(link)
         if (!kept.ok)

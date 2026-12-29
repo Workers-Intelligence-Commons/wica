@@ -1049,9 +1049,14 @@ export type EmbeddingsFailure = { readonly _tag: 'EmbeddingsUnavailable'; readon
 export interface Embeddings {
   /** Names what makes the vectors: those of two sources cannot be compared. */
   readonly source: string
-  embed(
-    texts: readonly string[],
-  ): Promise<Result<readonly (readonly number[])[], EmbeddingsFailure>>
+  embed(texts: readonly string[]): Promise<Result<Embedded, EmbeddingsFailure>>
+}
+
+export type Embedded = {
+  /** One for each text, in their order. */
+  readonly vectors: readonly (readonly number[])[]
+  /** What the texts counted for, when the service said it. */
+  readonly tokens: number | null
 }
 
 /** Whether what asks for a change still has access, asked once the change is written. */
@@ -1593,6 +1598,11 @@ export interface Agents {
   ): Promise<Result<void, AgentFailure>>
   /** Goes on with unfinished work, after a failed model call or a paused turn. */
   resume(personId: string, conversationId: string): Promise<Result<void, AgentFailure>>
+  /**
+   * Has a conversation go on, wherever it lives, when it stopped because the bank that pays for it
+   * had no credit (ADR 0089). Asked of any other one, it changes nothing.
+   */
+  creditCame(conversationId: string): Promise<Result<void, AgentFailure>>
 
   /** Sets a timer, which wakes the agent with the words of whoever set it, the person by default. */
   setTimer(

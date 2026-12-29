@@ -349,7 +349,6 @@ test('where only the Test provider would answer, nothing is said and the page is
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', signIn: closed } },
     now: t.now,
-    quotas: { kind: 'none' },
   })
   const opened = await bare.agents.openNewcomer('bob', { organizationId: null })
   expect(opened.ok && opened.value.talks).toBe(false)

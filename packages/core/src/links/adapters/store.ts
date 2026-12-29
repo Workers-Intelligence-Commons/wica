@@ -22,6 +22,8 @@ type Row = {
   readonly made_by: string
   readonly from_access: boolean | number
   readonly created_at: number | string | Date
+  readonly by_bank: boolean | number
+  readonly bank_id: string | null
 }
 
 const linkOf = (row: Row): Link => ({
@@ -33,6 +35,7 @@ const linkOf = (row: Row): Link => ({
   madeBy: row.made_by,
   fromAccess: Boolean(row.from_access),
   createdAt: new Date(row.created_at),
+  ...(row.by_bank ? { paidBy: { bankId: row.bank_id } } : {}),
 })
 
 const attempt = async <T>(run: () => Promise<T>): Promise<Result<T, LinksFailure>> => {
@@ -51,14 +54,15 @@ export function linkStore(db: PostgresDatabase | SqliteDatabase): LinkStore {
     ).map(linkOf)
   const one = (condition: SQL) => attempt(async () => (await where(condition))[0] ?? null)
   return {
-    async make({ id, token, roomId, kind, level, madeBy, fromAccess, createdAt }) {
+    async make({ id, token, roomId, kind, level, madeBy, fromAccess, createdAt, paidBy }) {
       const made = await attempt(() =>
         rowsFrom(
           db,
-          sql`insert into links (id, token, room_id, kind, level, made_by, from_access, created_at)
+          sql`insert into links (id, token, room_id, kind, level, made_by, from_access, created_at, by_bank, bank_id)
             values (${id}, ${token}, ${roomId}, ${kind}, ${level}, ${madeBy},
               ${lite ? Number(fromAccess) : fromAccess},
-              ${lite ? createdAt.getTime() : createdAt.toISOString()}) returning id`,
+              ${lite ? createdAt.getTime() : createdAt.toISOString()},
+              ${lite ? Number(paidBy !== undefined) : paidBy !== undefined}, ${paidBy?.bankId ?? null}) returning id`,
         ),
       )
       if (made.ok) return ok(undefined)

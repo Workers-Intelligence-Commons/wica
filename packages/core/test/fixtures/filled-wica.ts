@@ -90,6 +90,18 @@ export async function filled(options: Parameters<typeof whole>[0] = {}): Promise
            VALUES (?, 'ada', ?, 'ed25519', 'key', 1)`,
         [id, name],
       )
+      did(
+        await ports.banks.make({
+          id: `bank-${name}`,
+          personId: 'ada',
+          name: `bank-${name}`,
+          provider: 'anthropic',
+          amount: 1_000_000_000,
+          perPerson: null,
+          step: 1_000_000_000,
+          createdAt: at,
+        }),
+      )
       const { visibility } = placement
       if (visibility.level !== 'private')
         did(
@@ -172,6 +184,9 @@ export function inputOf(
     machine: service.name.endsWith('_connector') ? undefined : `machine-${place}`,
     endpoint: 'endpoint-mine',
     server: `server-${place}`,
+    bank: `bank-${place}`,
+    room: t.other,
+    amount: 5,
     provider: service.name === 'remove_sign_in_method' ? 'google' : 'anthropic',
     subject: 's',
     service: 'github',

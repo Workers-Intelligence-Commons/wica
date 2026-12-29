@@ -92,6 +92,7 @@ export function linkRoutes(options: OpenLinksOptions): Hono {
       givenAt: now(),
       link: link.id,
       ...(link.fromAccess ? { fromAccess: true as const } : {}),
+      ...(link.paidBy === undefined ? {} : { paidBy: link.paidBy }),
     })
     // A link closed meanwhile is gone, so nothing can name it.
     if (!given.ok)

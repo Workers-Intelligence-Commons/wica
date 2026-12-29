@@ -64,6 +64,17 @@ test('each field of a change of permission is in its sentence, or is refused', a
   )
   const [garden, kitchen] = places.map(({ id }) => id)
   await t.ports.auth.people.create({ id: 'dora', name: 'dora', at: t.now() })
+  for (const id of ['garden-bank', 'kitchen-bank'])
+    await t.ports.banks.make({
+      id,
+      personId: 'ada',
+      name: id,
+      provider: 'openai',
+      amount: 1_000,
+      perPerson: null,
+      step: 1_000,
+      createdAt: t.now(),
+    })
   const { id: opened } = await linkTo(t.ports, t.agent, 'ada')
   const place = { channel: 'ntfy', server: 'https://ntfy.sh', minimum: 'low' }
   const role = { organization: 'acme', person: 'bob', role: 'admin' }
@@ -134,11 +145,12 @@ test('each field of a change of permission is in its sentence, or is refused', a
     renew_agent_webhook: [{ agent: t.agent }, { agent: t.other }],
     close_terminal: [{}, {}],
     give_access: [
-      { thing: { kind: 'agent', id: t.agent }, with: { kind: 'person', id: 'bob' }, level: 'see' },
+      { thing: { kind: 'agent', id: t.agent }, with: { kind: 'person', id: 'bob' }, level: 'use' },
       {
         thing: { kind: 'agent', id: t.other },
         with: { kind: 'organization', id: 'acme' },
         level: 'manage',
+        bank: 'garden-bank',
       },
     ],
     take_access: [
@@ -150,12 +162,36 @@ test('each field of a change of permission is in its sentence, or is refused', a
       },
     ],
     make_link: [
-      { thing: { kind: 'agent', id: t.agent }, level: 'see' },
-      { thing: { kind: 'agent', id: t.other }, level: 'use' },
+      { thing: { kind: 'agent', id: t.agent }, level: 'use' },
+      { thing: { kind: 'agent', id: t.other }, level: 'see', bank: 'garden-bank' },
     ],
     close_link: [
       { thing: { kind: 'agent', id: t.agent }, link: opened },
       { thing: { kind: 'agent', id: t.other }, link: 'other' },
+    ],
+    make_bank: [
+      { name: 'Friends', provider: 'openai', amount: 10 },
+      { name: 'Family', provider: 'openrouter', amount: 20, perPerson: 1 },
+    ],
+    change_bank: [
+      { bank: 'garden-bank', name: 'Friends' },
+      { bank: 'kitchen-bank', name: 'Family', perPerson: 3 },
+    ],
+    credit_bank: [
+      { bank: 'garden-bank', amount: 10 },
+      { bank: 'kitchen-bank', amount: 20 },
+    ],
+    answer_credit_request: [
+      { bank: 'garden-bank', person: 'bob' },
+      { bank: 'kitchen-bank', person: 'dora', credit: 10, more: 2 },
+    ],
+    choose_payer: [
+      { room: t.agent, bank: 'garden-bank' },
+      { room: t.other, bank: null },
+    ],
+    set_model_price: [
+      { model: 'openai/luna', prices: { input: 1, output: 2 } },
+      { model: 'openai/sol', prices: null, owner: { kind: 'organization', id: 'acme' } },
     ],
     change_username: [{ username: 'ada-l' }, { username: 'ada-m' }],
     ask_contact: [{ person: '@dora' }, { person: '@bob' }],

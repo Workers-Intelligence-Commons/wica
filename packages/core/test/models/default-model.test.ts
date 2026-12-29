@@ -1,3 +1,4 @@
+import { uncounted } from '../fixtures/uncounted.ts'
 import { knowing } from '../../src/known-rows.ts'
 // The model a conversation uses when nobody names one for its message (ADR 0065). The expected
 // results come from the record: a Wicamarade's own model first; then its person's for a Wicamarade
@@ -67,6 +68,7 @@ async function levels(
     now: () => new Date(),
   })
   const access = createModelAccess({
+    meter: uncounted,
     store: ports.models,
     authorization: { may: async () => ok(true), isGuest: async () => ok(false) },
     providers: () =>

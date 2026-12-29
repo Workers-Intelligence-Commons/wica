@@ -1,6 +1,8 @@
+import { createPaying } from '../../src/banks/paying.ts'
 // A real server in single-person mode on a local port: SQLite storage, Bun's WebSocket, the agents
 // with a scripted model. Nothing here reaches outside this computer.
 
+import { uncounted } from './uncounted.ts'
 import type { ModelPort, ToolsPort } from '@workers-intelligence-commons/harness'
 import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket, websocket } from 'hono/bun'
@@ -172,6 +174,7 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
     },
   })
   const models = createModelAccess({
+    meter: uncounted,
     store: ports.models,
     authorization: ports.authorization,
     providers: () =>
@@ -209,6 +212,15 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
       log: runtime.log,
       sockets: { server: runtime.server, upgradeWebSocket },
       models,
+      paying: createPaying({
+        banks: ports.banks,
+        access: ports.access,
+        orgs: ports.orgs,
+        authorization: ports.authorization,
+        hasModel: async () => ok(true),
+      }),
+      tell: async () => undefined,
+      alone: true,
     },
   })
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', websocket, fetch: wica.fetch })

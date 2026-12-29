@@ -71,7 +71,6 @@ async function served(script: Parameters<typeof scriptedModel>[0]) {
     auth: { mode: { kind: 'sign-in', signIn: closed } },
     now: () => new Date(),
     defaultModel: { id: 'scripted', port: scriptedModel(script) },
-    quotas: { kind: 'none' },
     machines: {
       links,
       routes: { host: links, suites: {} as never, suite: { id: 's' } as never },
@@ -270,7 +269,6 @@ test('what someone shares at the very moment their access is taken away is not s
       auth: { mode: { kind: 'sign-in', signIn: closed } },
       now: () => new Date(),
       defaultModel: { id: 'scripted', port: scriptedModel(() => reply('ok')) },
-      quotas: { kind: 'none' },
     })
     const answer = await wica.app.request('http://localhost/api/access/skill/s1', {
       method: 'PUT',

@@ -34,8 +34,8 @@ import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
 import { machineCalls } from '../src/machines/calls.ts'
 import type { MachineStore } from '../src/machines/port.ts'
 import { machinesTools } from '../src/machines/tools.ts'
-import { quotaModel, tokenCost } from '../src/quotas/model.ts'
-import type { Quotas } from '../src/quotas/port.ts'
+import { knowing } from '../src/known-rows.ts'
+import { metered } from './fixtures/metered.ts'
 import { deciding } from '../src/permissions/deciding.ts'
 import type { Answer } from '../src/permissions/port.ts'
 import { fail, ok } from '../src/result.ts'
@@ -66,33 +66,12 @@ function scenarioModel(scenario: ModelScenario): ModelPort {
   }
 }
 
-/** Quotas with room left at every level, which record what they are given. */
-const roomyQuotas: Quotas = {
-  check: async () => ok([]),
-  spending: async () => ok([]),
-  record: async () => ok(undefined),
-  setCap: async () => ok(undefined),
-  ownLimits: async () => ok({ cap: null, dailyWakes: null }),
-  takeWake: async () => ok(1),
-  setWakeLimit: async () => ok(undefined),
-  forget: async () => ok(undefined),
-}
-
-const prices = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }
+const counted = metered(await knowing((await databases.sqlite()).db, { rooms: { a1: 'ada' } }))
 
 runSuite(
-  modelConformance('quotaModel', (scenario) =>
-    quotaModel(scenarioModel(scenario), {
-      quotas: roomyQuotas,
-      pathOf: async () => ({ ok: true, value: [{ kind: 'person', id: 'ada' }] }),
-      cost: tokenCost(prices),
-      now: () => new Date(),
-      unrecorded: () => undefined,
-    }),
-  ),
+  modelConformance('the meter', (scenario) => counted.through(scenarioModel(scenario))),
   { describe, test },
 )
-
 runSuite(
   modelConformance('withPinnedMemory', (scenario) =>
     withPinnedMemory(scenarioModel(scenario), async () => 'The person is Ada.'),

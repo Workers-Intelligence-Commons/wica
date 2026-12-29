@@ -114,7 +114,6 @@ async function start(
       },
     },
     now,
-    quotas: { kind: 'none' },
     secrets,
     background: (work) => {
       const tracked = work.finally(() => pending.delete(tracked))

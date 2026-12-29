@@ -11,9 +11,9 @@ import type {
 import {
   type AccessLevel,
   type AccessStore,
-  isLinked,
+  isPaid,
   levelFor,
-  type LinkedKind,
+  type PaidKind,
   type SharedThing,
   wider,
 } from '../authz/port.ts'
@@ -39,7 +39,7 @@ export type AroundOptions = {
     personId: string,
   ) => Promise<Result<readonly ConversationView[], { readonly _tag: string }>>
   readonly thingOf: (
-    kind: LinkedKind,
+    kind: PaidKind,
     id: string,
   ) => Promise<Result<SharedThing | null, { readonly _tag: string }>>
   readonly now: () => Date
@@ -77,11 +77,11 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
         ])
         if (!shared.ok || !circle.ok) return unavailable()
 
-        const levels = new Map<string, { kind: LinkedKind; level: AccessLevel }>()
+        const levels = new Map<string, { kind: PaidKind; level: AccessLevel }>()
         const { organizations } = viewer.value
         for (const { kind, id, ...given } of shared.value) {
           const level = levelFor({ guest: guest.value, organizations }, given)
-          if (!isLinked(kind) || level === null) continue
+          if (!isPaid(kind) || level === null) continue
           levels.set(id, { kind, level: wider(levels.get(id)?.level ?? null, level) ?? level })
         }
         for (const { id } of own.value) levels.delete(id)
@@ -95,7 +95,7 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
         )
         const ownRooms = await Promise.all(
           own.value.map(async (view) => {
-            const kind: LinkedKind = view.agent === 'channel' ? 'channel' : 'agent'
+            const kind: PaidKind = view.agent === 'channel' ? 'channel' : 'agent'
             // Only the members of a channel may be someone else's.
             const thing = kind === 'channel' ? await options.thingOf(kind, view.id) : null
             const { members = [], working = [] } = (thing?.ok && thing.value) || {}
@@ -112,7 +112,7 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
         })
         if (found.some(({ thing }) => !thing.ok)) return unavailable()
 
-        const ids = (kind: LinkedKind) =>
+        const ids = (kind: PaidKind) =>
           [...ownRooms, ...theirs].filter((it) => it.kind === kind).map(({ id }) => id)
         const [agents, channels, open] = await Promise.all([
           access.ofAll('agent', ids('agent')),
@@ -129,7 +129,7 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
         const add = (
           room: {
             id: string
-            kind: LinkedKind
+            kind: PaidKind
             members: readonly MetAgent[]
             working: readonly string[]
           },

@@ -22,6 +22,8 @@ import { bringEarlierPermissions, once, readyStores } from './earlier-permission
 import { grantStore } from '../grants/adapters/store.ts'
 import { permissionStore } from '../permissions/adapters/store.ts'
 import { postgresOrgStore } from '../orgs/adapters/postgres/store.ts'
+import { bankStore } from '../banks/adapters/store.ts'
+import { spendingStore } from '../spending/adapters/store.ts'
 import { postgresQuotaStore } from '../quotas/adapters/postgres/store.ts'
 import type { PostgresDatabase } from '../storage.ts'
 import { postgresAgentStore as agentStoreOf } from '../agents/adapters/postgres/store.ts'
@@ -65,6 +67,8 @@ export function postgresPorts(
     ),
     calls: postgresCallStore(db),
     quotas: postgresQuotaStore(db),
+    spending: spendingStore(db),
+    banks: bankStore(db),
     consent: postgresConsentStore(db),
     secrets: postgresSecretStore(db),
     machines: postgresMachineStore(db),

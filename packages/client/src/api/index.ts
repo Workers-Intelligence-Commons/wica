@@ -3,3 +3,4 @@
 export * from './people.ts'
 export * from './protocol.ts'
 export * from './mentions.ts'
+export * from './spending.ts'

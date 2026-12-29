@@ -65,6 +65,8 @@ export type Neighbour = {
   hand(channel: ChannelNamed, agentId: string, wake: Wake): Promise<Result<void, AgentFailure>>
   /** Where the seat stands; `null` when the agent has none there. */
   seat(id: string, said: string): Promise<Result<SeatState | null, AgentFailure>>
+  /** Has a conversation go on, when it stopped because the bank that pays for it had no credit. */
+  creditCame(id: string): Promise<Result<void, AgentFailure>>
   /** What the seat does now. */
   doing(id: string): Promise<Result<SeatDoing, AgentFailure>>
   /**

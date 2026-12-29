@@ -100,6 +100,7 @@ const ERASES_FOR_EVER = [
   'erase_account',
   'erase_conversation',
   'erase_from_shelf',
+  'remove_bank',
 ]
 /**
  * The other services that end or take away something, each with why it erases nothing of the

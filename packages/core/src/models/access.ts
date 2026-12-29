@@ -38,6 +38,7 @@ import {
   modelAccessId,
   placed,
   type Resource,
+  type WhileAllowed,
 } from '../authz/port.ts'
 import { type SecretWithheld, secretWithheldReason } from '../machines/port.ts'
 import { ownerKey, ownVisibility, sameOwner } from '../orgs/port.ts'
@@ -54,10 +55,10 @@ import {
   withoutEcho,
 } from '../secrets/port.ts'
 import {
-  FREE,
   INSTANCE_PROVIDER,
   type ChosenModel,
   type InstanceModel,
+  type KeyCredit,
   type ModelAccess,
   type ModelChoice,
   type ModelAccessFailure,
@@ -76,6 +77,8 @@ import {
   type ReachedAccess,
 } from './port.ts'
 import { serverAddressProblem, serverBase, serverProvider, sizeServerModels } from './servers.ts'
+import type { Meter } from '../spending/port.ts'
+import { longPromptOf } from './long-prompts.ts'
 import { wayOf } from './sign-in.ts'
 import { isTestModel, testModel, type TestModelOptions, testModelViews } from './test-provider.ts'
 import { type ModelLevels, nearestLevel, reachableModel, TEST_DEFAULT } from './choice.ts'
@@ -92,8 +95,14 @@ export type ModelAccessOptions = {
   readonly known?: () => readonly OfferedProvider[]
   /** The instance's own model now, which its access reaches; `null` when it has none. */
   readonly instanceModel?: () => InstanceModel | null
-  /** What the instance's own model costs now; nothing when absent. */
-  readonly instancePrices?: () => ModelPrices
+  /** Counts each call that is paid for (ADR 0088), and makes it. */
+  readonly meter: Meter
+  /** The bank that pays for the agent's next call (ADR 0089); none of them does when absent. */
+  readonly bankOf?: (agent: Conversation) => Promise<Result<PayingBank | null, ModelFailed>>
+  /** The bank that would pay for a new conversation of the person; none does when absent. */
+  readonly bankForNew?: (personId: string) => Promise<Result<PayingBank | null, ModelFailed>>
+  /** Stops a call that runs as soon as `may` says no, for the person it is for (ADR 0082). */
+  readonly whileAllowed?: WhileAllowed
   /** The accesses of others that are shared with `payer` to be used (ADR 0082); none when absent. */
   readonly sharedWith?: (
     payer: Owner,
@@ -133,11 +142,22 @@ export type ModelAccessOptions = {
   readonly userAgent?: string
 }
 
+/** The bank that pays for a call: whose key it is on, and the one provider it pays. */
+export type PayingBank = {
+  readonly id: string
+  readonly name: string
+  readonly ownerId: string
+  readonly provider: string
+  /** Whom it pays for, when it is for one of those who asked (ADR 0089). */
+  readonly asker?: string
+}
+
 const ANSWER_POLL_MS = 1000
 /** How often the page the browser comes back to looks whether its sign-in ended. */
 const END_POLL_MS = 250
 /** How long a provider's list of models is kept, and how long Wica waits for it. */
 const LIST_KEPT_MS = 10 * 60_000
+const CREDIT_KEPT_MS = 60_000
 const SERVER_LIST_KEPT_MS = 60_000
 const LIST_TIMEOUT_MS = 15_000
 /** The context size of a provider's model that no description nor list sized yet. */
@@ -174,14 +194,32 @@ const providerOf = (name: string): string => name.slice(0, Math.max(0, name.inde
 const INSTANCE: Owner = { kind: 'instance' }
 
 /** A model that refuses every call with `reason`, which the agent shows. */
-export function refusingModel(reason: string): ModelPort {
+export const refusingModel = (reason: string): ModelPort =>
+  failingModel(new ModelFailed({ message: reason, retryable: false }))
+
+function failingModel(failure: ModelFailed): ModelPort {
   return modelFromPromise({
     contextSize: 128_000,
     reasoningLevels: [],
     stream: () => {
-      throw new ModelFailed({ message: reason, retryable: false })
+      throw failure
     },
   })
+}
+
+/** Who can say what a model costs, for whoever is refused because nobody did. */
+const PRICED_BY: Readonly<Record<Owner['kind'], string>> = {
+  person: 'Whoever it belongs to can give its price on the page of spending.',
+  organization: 'Whoever runs the organization can give its price on the page of spending.',
+  instance: 'An administrator of this Wica can give its price.',
+}
+
+/** A credential that pays a call, with whose it is and the bank it is spent through. */
+type Funded = Usage & {
+  readonly owner: Owner
+  readonly bankId: string | null
+  /** Whom the bank pays for, when it is one of those who asked. */
+  readonly asker?: string
 }
 
 /**
@@ -288,8 +326,20 @@ function accessView(offered: OfferedProvider, info: SecretInfo | undefined): Pro
     id: provider.id,
     name: provider.name,
     logo: offered.logo,
-    apiKey: offered.apiKey ? { name: `${provider.name} API key`, settings: [] } : null,
-    signIn: signIn ? { name: signIn.name, subscription: signIn.subscription } : null,
+    apiKey: offered.apiKey
+      ? {
+          name: `${provider.name} API key`,
+          settings: [],
+          ...(offered.subscription ? { subscription: true as const } : {}),
+        }
+      : null,
+    signIn: signIn
+      ? {
+          name: signIn.name,
+          subscription: signIn.subscription,
+          ...(signIn.way === 'api-key' && !signIn.subscription ? { key: true as const } : {}),
+        }
+      : null,
     connection: connectionOf(info),
   }
 }
@@ -331,6 +381,8 @@ const always = (id: string, name: string): ProviderAccessView => ({
 /** What a call sends for a stored credential, or `null` when this deployment cannot use it. */
 type Usage = {
   readonly way: string
+  /** Whether it is a subscription, whose calls cost nothing more. */
+  readonly subscription: boolean
   readonly credential: () => Promise<string | { secret: string; headers?: Record<string, string> }>
   readonly context: Readonly<Record<string, string>>
 }
@@ -341,11 +393,17 @@ function usageOf(offered: OfferedProvider, material: SecretMaterial): Usage | nu
   if (signIn && signIn.way === way)
     return {
       way,
+      subscription: signIn.subscription,
       credential: () => signIn.credential(material),
       context: signIn.context?.(material) ?? {},
     }
   if (way === 'api-key' && offered.apiKey && material.kind === 'key')
-    return { way, credential: async () => material.key, context: {} }
+    return {
+      way,
+      subscription: offered.subscription === true,
+      credential: async () => material.key,
+      context: {},
+    }
   return null
 }
 
@@ -412,6 +470,8 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   }
   /** The models each owner's access listed, by `ownerKey|provider`, until `until`. */
   const listed = new Map<string, { until: number; models: readonly ModelInfo[] }>()
+  /** The credit left behind each key, by `ownerKey|provider`, until `until`. */
+  const credits = new Map<string, { until: number; credit: KeyCredit }>()
   /** Every model a list described, by `provider/model`, for its size and prices. */
   const seen = new Map<string, ModelInfo>()
 
@@ -478,6 +538,102 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       : null
   }
 
+  /** The bank that pays for the agent, never for the house crab, whose words its person pays. */
+  const bankFor = async (agent: Conversation) =>
+    isHouse(agent) ? ok(null) : ((await options.bankOf?.(agent)) ?? ok(null))
+
+  /** The key behind a bank, which pays for the models of its provider only. */
+  async function fromBank(
+    bank: PayingBank,
+    offered: OfferedProvider,
+  ): Promise<Result<Funded, ModelFailed>> {
+    const { provider } = offered
+    if (provider.id !== bank.provider) return fail(otherModel(bank))
+    const owner: Owner = { kind: 'person', personId: bank.ownerId }
+    const material = await materialOf(owner, provider.id, null)
+    if (!material.ok && material.failure._tag !== 'SecretNotFound')
+      return fail(useFailureMessage(provider.name, material.failure))
+    const usage = material.ok && offered.apiKey ? usageOf(offered, material.value) : null
+    // What it was made on may have become a sign-in since: a bank rests on an API key only.
+    return usage === null || usage.way !== 'api-key' || usage.subscription
+      ? fail(keyGone(bank))
+      : ok({
+          ...usage,
+          owner,
+          bankId: bank.id,
+          ...(bank.asker === undefined ? {} : { asker: bank.asker }),
+        })
+  }
+  const keyGone = (bank: PayingBank) =>
+    new ModelFailed({
+      message: `The ${knownNow(bank.provider)?.provider.name ?? bank.provider} key behind the bank ${bank.name} is gone.`,
+      retryable: false,
+      code: 'bank_key_gone',
+    })
+  const otherModel = (bank: PayingBank) =>
+    new ModelFailed({
+      message: `The bank ${bank.name} pays only for models of ${knownNow(bank.provider)?.provider.name ?? bank.provider}. Choose one of them.`,
+      retryable: false,
+      code: 'bank_other_model',
+    })
+
+  /** What `owner` pays for a model: what they said, else what is known of it; `null` for neither. */
+  async function pricesFor(
+    owner: Owner,
+    model: string,
+    known: ModelPrices | undefined,
+  ): Promise<Result<ModelPrices | null, ModelFailed>> {
+    const said = await store.prices(owner, model)
+    return said.ok
+      ? ok(said.value ?? known ?? null)
+      : fail(new ModelFailed({ message: 'Wica could not read its storage.', retryable: true }))
+  }
+
+  /**
+   * `stream`, which ends as soon as `still` says no: what pays was taken away, or no longer
+   * belongs to it. The meter is inside, so what was already spent is counted.
+   */
+  function whilePaid(
+    agent: Conversation,
+    stream: ReturnType<ModelPort['stream']>,
+    still: () => Promise<boolean | null>,
+  ): ReturnType<ModelPort['stream']> {
+    const allowed = options.whileAllowed
+    if (allowed === undefined) return stream
+    return Stream.unwrap(
+      Effect.sync(() => {
+        const over = new AbortController()
+        const lost = Effect.promise(() =>
+          allowed(
+            agent.owner,
+            still,
+            undefined,
+            () =>
+              new Promise<void>((resolve) =>
+                over.signal.addEventListener('abort', () => resolve(), { once: true }),
+              ),
+          ),
+        ).pipe(
+          Effect.flatMap(({ kind }) =>
+            kind === 'lost'
+              ? Effect.fail(
+                  new ModelFailed({
+                    message: 'What paid for this was taken away while it was written.',
+                    retryable: false,
+                    code: 'access_ended',
+                  }),
+                )
+              : Effect.never,
+          ),
+        )
+        return stream.pipe(
+          Stream.interruptWhen(lost),
+          Stream.ensuring(Effect.sync(() => over.abort())),
+        )
+      }),
+    )
+  }
+
   /**
    * The credential that pays the agent's next call to `providerId`: its payer's, otherwise the
    * instance's, which the house crab's conversation never borrows. A payer whose access the agent
@@ -486,9 +642,12 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   async function fund(
     agent: Conversation,
     offered: OfferedProvider,
-  ): Promise<Result<Usage, ModelFailed>> {
+  ): Promise<Result<Funded, ModelFailed>> {
     const { provider } = offered
     if (!secrets) return fail(new ModelFailed({ message: 'no secrets', retryable: false }))
+    const bank = await bankFor(agent)
+    if (!bank.ok) return bank
+    if (bank.value !== null) return fromBank(bank.value, offered)
     const payer = payerOf(agent)
     // What someone shared comes after what the payer connected, and before what everyone has.
     const shared = isHouse(agent) ? ok([]) : await sharedWith(payer)
@@ -522,7 +681,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
             code: 'access_unreadable',
           }),
         )
-      return ok(usage)
+      return ok({ ...usage, owner, bankId: null })
     }
     return fail(
       new ModelFailed({
@@ -534,7 +693,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   }
 
   /** The context of a call: its conversation, Wica's name, and what the credential adds. */
-  const contextOf = (usage: Usage) => (request: ModelRequest) => ({
+  const contextOf = (usage: Pick<Usage, 'context'>) => (request: ModelRequest) => ({
     conversationId: request.conversationId,
     ...(options.userAgent === undefined ? {} : { userAgent: options.userAgent }),
     ...usage.context,
@@ -544,9 +703,10 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   function callPort(
     provider: Provider,
     model: ModelInfo,
-    usage: Usage,
+    usage: Pick<Usage, 'way' | 'credential' | 'context'>,
     fetchFn: typeof fetch,
     offered: OfferedProvider | null,
+    maxOutputTokens?: number,
   ): ModelPort | ModelFailed {
     const port = multiProviderModel({
       provider,
@@ -556,6 +716,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       fetch: fetchFn,
       context: contextOf(usage),
       conditionsMet: offered?.conditionsMet ?? [],
+      ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     })
     if ('_tag' in port)
       return new ModelFailed({
@@ -580,13 +741,39 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       reasoningLevels: model.reasoningLevels,
       stream: (request) =>
         Stream.unwrap(
-          Effect.promise(() => fund(agent, offered)).pipe(
-            Effect.map((funded) => {
-              if (!funded.ok) return Stream.fail(funded.failure)
-              const port = callPort(provider, model, funded.value, send, offered)
-              return port instanceof ModelFailed ? Stream.fail(port) : port.stream(request)
-            }),
-          ),
+          Effect.promise(async () => {
+            const funded = await fund(agent, offered)
+            if (!funded.ok) return Stream.fail(funded.failure)
+            const { owner, bankId, subscription, asker } = funded.value
+            const name = `${provider.id}/${modelId}`
+            const prices = subscription ? ok(null) : await pricesFor(owner, name, info.prices)
+            if (!prices.ok) return Stream.fail(prices.failure)
+            const longPrompt = longPromptOf(name)
+            const call = options.meter(
+              {
+                agent: asker === undefined ? agent : { ...agent, askedBy: [asker] },
+                payer: owner,
+                bankId,
+                provider: provider.id,
+                model: name,
+                prices: prices.value,
+                subscription,
+                contextSize: model.contextSize,
+                ...(info.maxOutput === undefined ? {} : { maxOutput: info.maxOutput }),
+                ...(longPrompt === undefined ? {} : { longPrompt }),
+                pricedBy: PRICED_BY[owner.kind],
+              },
+              (longest) => {
+                const port = callPort(provider, model, funded.value, send, offered, longest)
+                return port instanceof ModelFailed ? failingModel(port) : port
+              },
+            )
+            return whilePaid(agent, call(request), async () => {
+              const still = await fund(agent, offered)
+              if (!still.ok) return still.failure.retryable ? null : false
+              return sameOwner(still.value.owner, owner) && still.value.bankId === bankId
+            })
+          }),
         ),
     }
   }
@@ -606,7 +793,13 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   function serverModel(agent: Conversation, serverId: string, modelId: string): ModelPort {
     const known = described(serverId, modelId)
     const contextSize = known?.contextSize ?? UNSIZED_CONTEXT
-    const run = async (): Promise<Result<ModelPort, ModelFailed>> => {
+    const name = `${serverId}/${modelId}`
+    const run = async (): Promise<
+      Result<{ readonly owner: Owner; readonly stream: ModelPort['stream'] }, ModelFailed>
+    > => {
+      const bank = await bankFor(agent)
+      if (!bank.ok) return bank
+      if (bank.value !== null) return fail(otherModel(bank.value))
       const found = await store.server(serverId)
       if (!found.ok)
         return fail(
@@ -633,23 +826,42 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       const fetchFn = serverFetch(server, asAgent(agent), secret !== null)
       if (fetchFn === null)
         return fail(new ModelFailed({ message: 'This Wica reaches no machine.', retryable: false }))
-      const port = callPort(
-        serverProvider(server, secret !== null),
+      const prices = await pricesFor(owner, name, known?.prices)
+      if (!prices.ok) return prices
+      const stream = options.meter(
         {
-          id: modelId,
-          api: server.api,
+          agent,
+          payer: owner,
+          bankId: null,
+          provider: server.id,
+          model: name,
+          prices: prices.value,
+          subscription: false,
           contextSize,
-          reasoningLevels: known?.reasoningLevels ?? [],
+          pricedBy: PRICED_BY[owner.kind],
         },
-        {
-          way: 'default',
-          credential: async () => secret ?? '',
-          context: {},
+        (longest) => {
+          const port = callPort(
+            serverProvider(server, secret !== null),
+            {
+              id: modelId,
+              api: server.api,
+              contextSize,
+              reasoningLevels: known?.reasoningLevels ?? [],
+            },
+            {
+              way: 'default',
+              credential: async () => secret ?? '',
+              context: {},
+            },
+            fetchFn,
+            null,
+            longest,
+          )
+          return port instanceof ModelFailed ? failingModel(port) : port
         },
-        fetchFn,
-        null,
       )
-      return port instanceof ModelFailed ? fail(port) : ok(port)
+      return ok({ owner, stream })
     }
     return {
       contextSize,
@@ -658,7 +870,68 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         Stream.unwrap(
           Effect.promise(run).pipe(
             Effect.map((made) =>
-              made.ok ? made.value.stream(request) : Stream.fail(made.failure),
+              made.ok
+                ? whilePaid(agent, made.value.stream(request), async () => {
+                    const still = await run()
+                    if (!still.ok) return still.failure.retryable ? null : false
+                    return sameOwner(still.value.owner, made.value.owner)
+                  })
+                : Stream.fail(made.failure),
+            ),
+          ),
+        ),
+    }
+  }
+
+  /**
+   * A model of the Test provider, which costs nothing. It never answers in the place of a bank that
+   * is gone, or that has lost its key: nobody would learn why the answers changed.
+   */
+  const testedModel = (agent: Conversation, model: ModelPort): ModelPort => ({
+    contextSize: model.contextSize,
+    reasoningLevels: model.reasoningLevels,
+    stream: (request) =>
+      Stream.unwrap(
+        Effect.promise(async () => {
+          const bank = await bankFor(agent)
+          if (!bank.ok) return Stream.fail(bank.failure)
+          return bank.value !== null && (await bankModels(bank.value)).length === 0
+            ? Stream.fail(keyGone(bank.value))
+            : model.stream(request)
+        }),
+      ),
+  })
+
+  /** The instance's own model, which the instance pays, never where a bank does. */
+  function instanceModel(agent: Conversation, instance: InstanceModel, name: string): ModelPort {
+    const { contextSize, reasoningLevels } = instance.port
+    const metered = options.meter(
+      {
+        agent,
+        payer: INSTANCE,
+        bankId: null,
+        provider: INSTANCE_PROVIDER,
+        model: name,
+        prices: instance.prices ?? null,
+        subscription: false,
+        contextSize,
+        pricedBy: PRICED_BY.instance,
+      },
+      (longest) =>
+        longest === undefined ? instance.port : (instance.shortened?.(longest) ?? instance.port),
+    )
+    return {
+      contextSize,
+      reasoningLevels,
+      stream: (request) =>
+        Stream.unwrap(
+          Effect.promise(() => bankFor(agent)).pipe(
+            Effect.map((bank) =>
+              !bank.ok
+                ? Stream.fail(bank.failure)
+                : bank.value === null
+                  ? metered(request)
+                  : Stream.fail(otherModel(bank.value)),
             ),
           ),
         ),
@@ -906,6 +1179,41 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       : ok({ model: first.id, reasoning: null, level: 'reachable' })
   }
 
+  /**
+   * The models a bank pays for, for whoever spends from it: those the key behind it reaches. None is
+   * there once the key is gone, and the call then says so.
+   */
+  async function bankModels(bank: PayingBank): Promise<readonly ModelView[]> {
+    const offered = offeredNow(bank.provider)
+    if (offered === undefined) return []
+    const views = (await providerModels({ kind: 'person', personId: bank.ownerId }, offered)).map(
+      (model) => modelView(offered.provider, offered.logo, model, 'shared'),
+    )
+    const first = offered.preferredModel
+    return views.toSorted((a, b) => Number(b.id === first) - Number(a.id === first))
+  }
+
+  /** The model of a conversation a bank pays for: the one named when the bank pays for it. */
+  async function chooseInBank(
+    bank: PayingBank,
+    named: ModelChoice | null,
+    payer: Owner | null,
+  ): Promise<Result<ChosenModel, ModelAccessFailure>> {
+    const models = await bankModels(bank)
+    const pays = (choice: ModelChoice | null) =>
+      choice !== null && models.some(({ id }) => id === choice.model)
+    if (named !== null && pays(named)) return ok({ ...named, level: 'wicamarade' })
+    const set = payer === null ? ok(null) : await store.defaultModel(payer)
+    if (!set.ok) return set
+    if (set.value !== null && pays(set.value)) return ok({ ...set.value, level: 'person' })
+    const [first] = models
+    return ok(
+      first === undefined
+        ? { ...(named ?? { model: TEST_DEFAULT, reasoning: null }), level: 'reachable' }
+        : { model: first.id, reasoning: null, level: 'reachable' },
+    )
+  }
+
   /** The payer, or `null` for a guest, who has no access of their own. */
   const ownPayer = async (personId: string, payer: Owner) => {
     const guest = await authorization.isGuest(personId)
@@ -915,7 +1223,37 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   }
 
   return {
-    async models({ principal, organizationId, everyone }) {
+    async models({ principal, organizationId, everyone, agent }) {
+      const bank =
+        agent !== undefined
+          ? await bankFor(agent)
+          : everyone || organizationId !== undefined
+            ? ok(null)
+            : ((await options.bankForNew?.(principal.personId)) ?? ok(null))
+      // A bank that is gone pays for no model, and what the conversation asks says so.
+      if (!bank.ok)
+        return bank.failure.retryable
+          ? fail({ _tag: 'StorageUnavailable', cause: bank.failure })
+          : ok({
+              default: TEST_DEFAULT,
+              defaultReasoning: null,
+              defaultLevel: 'reachable',
+              models: [],
+            })
+      if (bank.value !== null) {
+        const chosen = await chooseInBank(bank.value, null, {
+          kind: 'person',
+          personId: principal.personId,
+        })
+        if (!chosen.ok) return chosen
+        return ok({
+          default: chosen.value.model,
+          defaultReasoning: chosen.value.reasoning,
+          defaultLevel: chosen.value.level,
+          models: await bankModels(bank.value),
+          bank: { id: bank.value.id, name: bank.value.name },
+        })
+      }
       const paying = everyone
         ? ok(INSTANCE)
         : await ownPayer(principal.personId, payerFor(principal, organizationId))
@@ -952,6 +1290,12 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       if (!paying.ok) return paying
       const payer = paying.value
       const own = agent.model === null ? null : { model: agent.model, reasoning: agent.reasoning }
+      const bank = await bankFor(agent as Conversation)
+      if (!bank.ok)
+        return bank.failure.retryable
+          ? fail({ _tag: 'StorageUnavailable', cause: bank.failure })
+          : ok({ ...(own ?? { model: TEST_DEFAULT, reasoning: null }), level: 'reachable' })
+      if (bank.value !== null) return chooseInBank(bank.value, own, payer)
       const found = await choose(own, payer, () =>
         usableModels(payer, asAgent(agent as Conversation)),
       )
@@ -961,6 +1305,24 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         : found
     },
 
+    async creditOf(owner, provider) {
+      const none: KeyCredit = { left: null, of: null }
+      const offered = offeredNow(provider)
+      if (offered?.credit === undefined) return ok(none)
+      const key = `${ownerKey(owner)}|${provider}`
+      const kept = credits.get(key)
+      if (kept && kept.until > now().getTime()) return ok(kept.credit)
+      const material = await materialOf(owner, provider, null)
+      const usage = material.ok ? usageOf(offered, material.value) : null
+      if (usage === null || usage.way !== 'api-key' || usage.subscription) return ok(none)
+      const secret = await usage.credential()
+      const credit = await offered.credit(typeof secret === 'string' ? secret : secret.secret, send)
+      credits.set(key, { until: now().getTime() + CREDIT_KEPT_MS, credit })
+      return ok(credit)
+    },
+
+    setPrices: (owner, model, prices) => store.setPrices(owner, model, prices),
+
     defaultModel: (owner) => store.defaultModel(owner),
 
     setDefaultModel: (owner, choice) => store.setDefaultModel(owner, choice),
@@ -969,6 +1331,10 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       const paying = await ownPayer(agent.owner, payerOf(agent))
       if (!paying.ok) return paying
       const payer = paying.value
+      const bank = await bankFor(agent as Conversation)
+      if (!bank.ok) return fail({ _tag: 'StorageUnavailable', cause: bank.failure })
+      if (bank.value !== null)
+        return ok((await bankModels(bank.value)).some(({ id }) => id === model))
       const found = await modelList(payer, asAgent(agent as Conversation))
       if (!found.ok) return found
       // The house crab's conversation takes no model its payer does not pay for.
@@ -1067,13 +1433,12 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         if (material.ok && wayOf(material.value) === signIn.way)
           await signIn.revoke(material.value).catch(nothing)
       }
-      const forgotten = await store.disconnect(owner, providerId)
-      if (!forgotten.ok) return forgotten
+      // The secret goes first: what runs on it is told once the connection is gone, and asks then.
       const removed = await secrets.remove({ owner, name: modelSecretName(providerId) })
       listed.delete(`${ownerKey(owner)}|${providerId}`)
-      return removed.ok
-        ? ok(undefined)
-        : fail({ _tag: 'SecretsUnavailable', cause: removed.failure })
+      credits.delete(`${ownerKey(owner)}|${providerId}`)
+      if (!removed.ok) return fail({ _tag: 'SecretsUnavailable', cause: removed.failure })
+      return store.disconnect(owner, providerId)
     },
 
     async signIn(owner, providerId, personId, signal, mayManage, redirectUrl) {
@@ -1368,9 +1733,9 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       )
         return refusingModel(NOT_LENT)
       if (split.provider === INSTANCE_PROVIDER && instance && split.model === instance.id)
-        return gate(instance.port)
+        return gate(instanceModel(agent, instance, name))
       if (split.provider === TEST_PROVIDER && isTestModel(split.model))
-        return gate(testModel(split.model, options.testModels))
+        return gate(testedModel(agent, testModel(split.model, options.testModels)))
       if (split.provider.startsWith(SERVER_PREFIX))
         return serverModel(agent, split.provider, split.model)
       const offered = offeredNow(split.provider)
@@ -1380,18 +1745,6 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         )
       if (!secrets) return refusingModel(`This server keeps no secrets, so it cannot call ${name}.`)
       return paidModel(agent, offered, split.model)
-    },
-
-    pricesOf(agent) {
-      const name = agent.model ?? defaultName()
-      const instance = instanceNow()
-      const split = splitName(name)
-      if (split === null) return FREE
-      if (split.provider === INSTANCE_PROVIDER && instance && split.model === instance.id)
-        return options.instancePrices?.() ?? FREE
-      // A provider's description gives its prices in US dollars per million tokens, as Wica
-      // counts them (ADR 0050); a model server costs its owner nothing through Wica.
-      return described(split.provider, split.model)?.prices ?? FREE
     },
   }
 }

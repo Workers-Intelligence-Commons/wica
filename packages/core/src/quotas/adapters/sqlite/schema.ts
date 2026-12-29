@@ -22,6 +22,7 @@ export const quotaCaps = sqliteTable(
   (t) => [uniqueIndex('quota_caps_node').on(...distinct(t.organizationId, t.personId, t.agentId))],
 )
 
+/** The totals of before each call had a row (ADR 0088): nothing is added to them. */
 export const quotaUsage = sqliteTable(
   'quota_usage',
   {

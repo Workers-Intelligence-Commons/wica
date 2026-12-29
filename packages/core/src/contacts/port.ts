@@ -2,7 +2,7 @@
 // whom, who asked, who blocked whom, and who has Wica open now. What people share with each other is
 // the authorization's.
 
-import type { AccessLevel } from '../access-rows.ts'
+import type { AccessLevel, PaidBy } from '../access-rows.ts'
 import type { Result } from '../result.ts'
 import type { Refusal } from '../services/port.ts'
 import type { PersonView } from '@workers-intelligence-commons/wica-client/api'
@@ -25,7 +25,12 @@ export type Between = {
 }
 
 /** A Wicamarade or a channel that opens to someone once they accept the request. */
-export type RequestShare = { readonly roomId: string; readonly level: AccessLevel }
+export type RequestShare = {
+  readonly roomId: string
+  readonly level: AccessLevel
+  /** The bank that is to pay for what they ask there (ADR 0089). */
+  readonly paidBy?: PaidBy
+}
 
 export type Circle = {
   readonly contacts: readonly string[]
