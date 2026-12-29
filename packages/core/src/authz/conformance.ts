@@ -670,7 +670,11 @@ export function accessStoreConformance(bare: ConformanceDatabases): void {
         const nothing = await store.part('cy', 'bob')
         expect(nothing).toEqual({ ok: true, value: [] })
         const taken = await store.part('ada', 'bob')
-        expect(taken).toEqual({ ok: true, value: SHARED.map((kind) => ({ kind, id: 'thing' })) })
+        // What is shared with many stays, and is named: the person may have reached it too.
+        const other = { kind: 'skill', id: 'other' } as const
+        const things = SHARED.map((kind) => ({ kind, id: 'thing' }))
+        expect(taken).toMatchObject({ ok: true, value: { length: things.length + 1 } })
+        expect(taken).toMatchObject({ value: expect.arrayContaining([...things, other]) })
         for (const kind of SHARED)
           expect(await store.of(kind, 'thing')).toEqual({ ok: true, value: [] })
         expect(await store.of('skill', 'other')).toMatchObject({ value: [{ to: acme }] })

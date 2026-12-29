@@ -90,8 +90,9 @@ export function linkStore(db: PostgresDatabase | SqliteDatabase): LinkStore {
         const known =
           personId === null
             ? sql``
-            : sql` and not exists (select 1 from blocks where blocked_id = ${personId}
+            : sql` and not exists (select 1 from blocks where (blocked_id = ${personId}
                   and person_id in (links.made_by, rooms.person_id))
+                  or (person_id = ${personId} and blocked_id = rooms.person_id))
                 and not exists (select 1 from link_removals
                   where link_id = links.id and person_id = ${personId})`
         const found = await rowsFrom(

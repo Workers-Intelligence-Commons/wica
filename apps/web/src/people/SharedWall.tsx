@@ -33,11 +33,13 @@ export function SharedWall(props: {
   const mates = useMates(shared.id, props.members)
   if (guest)
     return standing.owner === null ? null : (
-      <WebText style={classes('wica-handle')}>
-        {standing.talks
-          ? `Everyone in this conversation, and anyone with the link, can read what you write. ${firstNameOf(standing.owner)} pays for you.`
-          : `${firstNameOf(standing.owner)} lets you read this.`}
-      </WebText>
+      <WebView style={classes('wica-in')}>
+        <WebText style={classes('wica-handle')}>
+          {standing.talks
+            ? `Everyone in this conversation, and anyone with the link, can read what you write. ${firstNameOf(standing.owner)} pays for you.`
+            : `${firstNameOf(standing.owner)} lets you read this.`}
+        </WebText>
+      </WebView>
     )
   const says = ofWords(standing)
   const invite = standing.manages ? onOpen : undefined

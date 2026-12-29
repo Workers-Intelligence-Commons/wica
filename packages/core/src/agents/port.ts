@@ -1537,6 +1537,11 @@ export interface Agents {
     >
   >
   /**
+   * Whether a model has something to answer when the conversation goes on: a turn that is not over,
+   * or, when `callId` names a call, one that nothing came of yet. What cannot be read counts as so.
+   */
+  goesOn(conversationId: string, callId?: string): Promise<boolean>
+  /**
    * Whether the call still waits for a permission that would get something done: it is not over, and
    * whoever asked for it may still talk to the conversation (ADR 0082). A call the conversation does
    * not hold is not known to be over.

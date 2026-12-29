@@ -22,6 +22,7 @@ const QUESTIONS = [
   'order',
   'say',
   'unanswered',
+  'accessChanged',
   'leave',
   'creditCame',
 ] as const
@@ -69,6 +70,7 @@ function neighbourAt(send: (request: Request) => Promise<Response>): Neighbour {
     order: (id, order) => ask('order', id, order),
     say: (channelId, said) => ask('say', channelId, said),
     unanswered: (channelId, said, agentId) => ask('unanswered', channelId, said, agentId),
+    accessChanged: (id) => ask('accessChanged', id),
     leave: (channelId, agentId) => ask('leave', channelId, agentId),
     creditCame: (id) => ask('creditCame', id),
   }

@@ -1364,7 +1364,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'resume_conversation',
       kind: 'change',
-      modelAnswers: true,
+      modelAnswers: (_call, input) => agents.goesOn(idOf(input.conversation)),
       inEditor: true,
       right: on('conversation.talk'),
       own: madeByCaller('conversation'),
@@ -1489,7 +1489,12 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'let_agents_go_on',
       kind: 'change',
-      modelAnswers: true,
+      modelAnswers: async (_call, input) => {
+        const found = await agents.find(idOf(input.conversation))
+        return (
+          !found.ok || (found.value?.place?.kind === 'channel' && found.value.place.held !== null)
+        )
+      },
       // No agent answers this question for the person (ADR 0057), whatever the rules allow.
       right: async (call, input) =>
         call.principal.kind === 'agent'
@@ -1576,7 +1581,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'answer_question',
       kind: 'change',
-      modelAnswers: true,
+      modelAnswers: (_call, input) => agents.goesOn(idOf(input.conversation), idOf(input.callId)),
       inEditor: true,
       right: on('conversation.talk'),
       description: 'Answer a question an agent asked the person in its conversation.',
@@ -1604,7 +1609,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'answer_tool_question',
       kind: 'change',
-      modelAnswers: true,
+      modelAnswers: (_call, input) => agents.goesOn(idOf(input.conversation), idOf(input.callId)),
       inEditor: true,
       right: on('conversation.talk'),
       description:
@@ -1633,7 +1638,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'decide_call',
       kind: 'answer',
-      modelAnswers: true,
+      modelAnswers: (_call, input) => agents.goesOn(idOf(input.conversation), idOf(input.callId)),
       inEditor: true,
       right: on('conversation.approve'),
       description:

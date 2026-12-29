@@ -68,7 +68,7 @@ export function toldPorts<P extends Told>(ports: P, tell: TellRights): P {
     },
     contacts: {
       ...contacts,
-      block: then(contacts.block, (_, blocked) => tell([blocked])),
+      block: then(contacts.block, (personId, blocked) => tell([personId, blocked])),
     },
     links: {
       ...links,

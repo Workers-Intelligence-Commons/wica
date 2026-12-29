@@ -31,7 +31,7 @@ test('a service a guest may call counts in their day, unless no model answers fo
   const { denyOwn } = rightsOf(t.ports.authorization, t.ports.orgs)
   const open: string[] = []
   for (const { name, kind, right, modelAnswers } of t.wica.services.all.values()) {
-    if (kind === 'read' || modelAnswers === true) continue
+    if (kind === 'read' || modelAnswers !== undefined) continue
     const refusal =
       typeof right === 'function' ? await right(call, input) : await denyOwn(principal, right)
     if (refusal === null) open.push(name)

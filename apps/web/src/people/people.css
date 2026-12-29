@@ -304,6 +304,10 @@
   padding: var(--space-2) var(--space-2) var(--space-4);
   background: var(--paper-raised);
 }
+#root .wica-share-button {
+  display: flex;
+  flex-direction: row;
+}
 #root .wica-levels {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -400,6 +404,17 @@
   #root .wica-says {
     font-size: 17px;
     line-height: 23px;
+  }
+  /* Only the button stays in sight: the sentence over it would hide what was chosen. */
+  #root .wica-share-act {
+    display: contents;
+  }
+  #root .wica-share-button {
+    position: sticky;
+    bottom: calc(-1 * var(--space-6));
+    z-index: 1;
+    padding-block: var(--space-2) var(--space-4);
+    background: var(--paper-raised);
   }
   #root .wica-level {
     flex-direction: row;

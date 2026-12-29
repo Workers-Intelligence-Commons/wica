@@ -15,6 +15,7 @@ import {
   type Resource,
   UNKNOWN_ASKER,
 } from '../authz/port.ts'
+import type { ContactStore } from '../contacts/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import { type Bank, bankPlacement, type BankStore } from './port.ts'
@@ -33,6 +34,7 @@ export const bankResource = (bank: Pick<Bank, 'id' | 'personId'>): Resource =>
 export type PayingOptions = {
   readonly banks: Pick<BankStore, 'get' | 'among' | 'payerOf' | 'setPayer'>
   readonly access: Pick<AccessStore, 'of' | 'sharedWith'>
+  readonly contacts: Pick<ContactStore, 'between'>
   readonly orgs: Pick<OrgStore, 'viewer'>
   readonly authorization: Pick<Authorization, 'may' | 'isGuest'>
   /** Whether a model answers the person by what they reach without a bank. */
@@ -50,7 +52,7 @@ const oneOf = (named: readonly PaidBy[]): PaidBy =>
   named.find(({ bankId }) => bankId !== null) ?? { bankId: null }
 
 export function createPaying(options: PayingOptions) {
-  const { banks, access, orgs, authorization } = options
+  const { banks, access, contacts, orgs, authorization } = options
 
   const audienceOf = async (personId: string) => {
     const [viewer, guest] = await Promise.all([
@@ -112,6 +114,10 @@ export function createPaying(options: PayingOptions) {
       if (chosen === null) return unread
       if (chosen === 'key') continue
       if (chosen.bankId === null) return gone
+      // Someone apart from the owner spends nothing of theirs, whoever else the room is shared with.
+      const between = await contacts.between(agent.owner, asker)
+      if (!between.ok) return unread
+      if (between.value.blocks || between.value.blocked) return gone
       const found = await banks.get(chosen.bankId)
       if (!found.ok) return unread
       // A bank pays with the key of whoever the agent belongs to, or not at all.

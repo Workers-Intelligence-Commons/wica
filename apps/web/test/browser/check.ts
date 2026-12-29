@@ -30,6 +30,7 @@ import { installMeasures, type Measures } from '@workers-intelligence-commons/ch
 import { out } from '../../scripts/out.ts'
 import { startCheckServer } from './server.ts'
 import { press, ready } from './ready.ts'
+import { settled } from './settled.ts'
 
 const WIDTHS = [360, 768, 1280, 1920] as const
 /** The height of the window at each width: a phone's, then a laptop's. */
@@ -92,22 +93,6 @@ const rule = (page: Page, name: keyof Rules | Exclude<keyof Measures, 'all'>) =>
 async function measured(page: Page) {
   report(await page.evaluate(() => globalThis.wicMeasures.all()))
   report(await rule(page, 'replies'))
-}
-
-/** Waits until the page has drawn and nothing moves: fonts loaded, no animation running. */
-async function settled(page: Page) {
-  await page.waitForLoadState('load')
-  await page.evaluate(async () => {
-    await document.fonts.ready
-    // An animation that never ends, such as a working crab's, or that follows the scrolling, such as
-    // a step leaving under a line, is not waited for.
-    const ending = document
-      .getAnimations()
-      .filter((a) => a.timeline instanceof DocumentTimeline)
-      .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
-    await Promise.all(ending.map((a) => a.finished.catch(() => undefined)))
-  })
-  await page.waitForTimeout(150)
 }
 
 async function shoot(page: Page, name: string) {

@@ -595,6 +595,8 @@ export interface GuestStore {
     day: string,
     limit: number,
   ): Promise<Result<boolean, StorageFailure>>
+  /** Takes one message of `day` off the count of `key`, when it has one. */
+  giveBack(key: string, day: string): Promise<Result<void, StorageFailure>>
   /** Forgets the counts of the days before `day`. */
   forgetCountsBefore(day: string): Promise<Result<void, StorageFailure>>
 }

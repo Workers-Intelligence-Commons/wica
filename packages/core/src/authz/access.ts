@@ -73,8 +73,8 @@ export interface AccessStore {
   ): Promise<Result<readonly { readonly kind: SharedKind; readonly id: string }[], AccessFailure>>
   /**
    * Takes back what the person has of the things `owner` owns, whoever gave it, and what they gave
-   * of them to others; which things those were. What an organization or everyone was given by
-   * someone else stays.
+   * of them to others. What an organization or everyone was given by someone else stays. Returns
+   * the things this took back, and those shared with many, which the person may have reached too.
    */
   part(
     owner: string,

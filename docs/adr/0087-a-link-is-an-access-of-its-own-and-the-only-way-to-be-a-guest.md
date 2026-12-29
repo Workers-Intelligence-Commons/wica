@@ -30,11 +30,11 @@ Closing a link ends, in one act, the access of everyone who came by it. Someone 
 
 ### Someone who came by a link can be taken out of the room
 
-Whoever may share the room sees who came by a link, and takes one of them out without closing it for the others. That person does not come back by the same link, also once they have an account. Wica knows a stranger only by the key their browser holds, so with another browser they could come back. The one who takes them out is told that closing the link is the only sure way. Someone who leaves by themself may come back.
+Whoever may share the room sees who came by a link, and takes one of them out without closing it for the others. That person comes back by none of the links open at that moment, whatever way they had come, also once they have an account. Wica knows a stranger only by the key their browser holds, so with another browser they could come back. The one who takes them out is told that closing the link is the only sure way. Someone who leaves by themself may come back.
 
 ### Nobody is a guest except by a link
 
-There is no other way to be a guest. A guest has no conversation of their own, no Wicamarade, no contact and no username. Everything they do that makes a model answer counts within the daily limits the instance sets for guests: a message, a new try, a request they answer, and what they had asked for later, which waits for the next day once the limit is reached. One place counts it all, because an action left out would let a guest spend without limit. An action counts even when it fails. Besides, the number of guests that one place and one link can make in a period is limited.
+There is no other way to be a guest. A guest has no conversation of their own, no Wicamarade, no contact and no username. Everything they do that makes a model answer counts within the daily limits the instance sets for guests: a message, a new try, a request they answer, and what they had asked for later, which waits for the next day once the limit is reached. One place counts it all, because an action left out would let a guest spend without limit. A call that left for a model counts even when it fails. An action refused before any call, or that leaves a model nothing to answer, takes nothing. Besides, the number of guests that one place and one link can make in a period is limited.
 
 A guest from before this record keeps reading what they had.
 

@@ -4,7 +4,14 @@
 
 import type { PermissionAnswer, ToolRun } from '@workers-intelligence-commons/harness'
 import { isEditor, isInterface, type Principal } from '../auth/port.ts'
-import { asPerson, askersIn, type CountAnswer, type Rights, union } from '../authz/port.ts'
+import {
+  asPerson,
+  askersIn,
+  type CountAnswer,
+  type GiveBackAnswer,
+  type Rights,
+  union,
+} from '../authz/port.ts'
 import type { Placement } from '../orgs/port.ts'
 import { askerOf, type Deciding, harnessAnswer } from '../permissions/port.ts'
 import type { Permission, PermissionTarget } from '../permissions/port.ts'
@@ -42,6 +49,7 @@ export type ServicesDeps = {
   readonly rights: Pick<Rights, 'denyOwn'>
   /** Counts one answer of a model for whoever has a daily count of them. */
   readonly countAnswer: CountAnswer
+  readonly giveBackAnswer?: GiveBackAnswer
   /** The answers people set (ADR 0084). */
   readonly permissions: Deciding
   /** Why the call could not run whatever was answered, so that nobody is asked; `null` for none. */
@@ -246,6 +254,7 @@ export function createServices({
   calls,
   rights,
   countAnswer,
+  giveBackAnswer,
   permissions,
   closed,
   callerOf,
@@ -304,19 +313,26 @@ export function createServices({
       : refusal
   }
 
-  /** `null` when the caller may have one more answer of a model today, or needs none for this. */
-  const spent = async (service: Service, { principal }: ServiceCall) => {
-    if (service.modelAnswers !== true) return null
-    const counted = await countAnswer(principal)
+  /**
+   * Does what the service does, for a caller who has the right it needs. An answer of a model is
+   * counted before, so that several at once cannot pass the limit, and given back when the service
+   * refuses. What the storage failed at may have called one already: it stays counted.
+   */
+  const perform = async (service: Service, call: ServiceCall, input: Input): Promise<unknown> => {
+    const refusal = await unfit(service, call, input)
+    if (refusal) return refusal
+    const { modelAnswers = false } = service
+    const answers =
+      typeof modelAnswers === 'function' ? await modelAnswers(call, input) : modelAnswers
+    if (!answers) return service.run(call, input)
+    const counted = await countAnswer(call.principal)
     if (!counted.ok) return unavailable()
-    return counted.value
-      ? null
-      : new Refusal('DailyLimitReached', 'Come back tomorrow, or sign in.')
+    if (!counted.value) return new Refusal('DailyLimitReached', 'Come back tomorrow, or sign in.')
+    const done = await service.run(call, input)
+    if (done instanceof Refusal && done.error !== 'StorageUnavailable')
+      await giveBackAnswer?.(call.principal)
+    return done
   }
-
-  /** Does what the service does, for a caller who has the right it needs. */
-  const perform = async (service: Service, call: ServiceCall, input: Input): Promise<unknown> =>
-    (await unfit(service, call, input)) ?? (await spent(service, call)) ?? service.run(call, input)
 
   /** What the permissions and the kind of the service say of a call, before the person is asked. */
   async function ruled(

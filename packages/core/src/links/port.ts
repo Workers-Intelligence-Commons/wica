@@ -40,7 +40,7 @@ export interface LinkStore {
   ): Promise<Result<readonly { readonly kind: LinkedKind; readonly id: string }[], LinksFailure>>
   /**
    * Whether the link opens now: not while whoever made it or the owner of its room is deactivated,
-   * nor for someone one of the two blocked or who was taken out of the room. `personId` is `null` for
+   * nor for someone one of the two blocked, who blocked the owner, or who was taken out of the room. `personId` is `null` for
    * someone nobody knows yet.
    */
   opensTo(id: string, personId: string | null): Promise<Result<boolean, LinksFailure>>

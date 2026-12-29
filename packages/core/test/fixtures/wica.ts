@@ -215,6 +215,7 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
       paying: createPaying({
         banks: ports.banks,
         access: ports.access,
+        contacts: ports.contacts,
         orgs: ports.orgs,
         authorization: ports.authorization,
         hasModel: async () => ok(true),

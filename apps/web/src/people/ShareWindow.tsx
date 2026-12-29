@@ -406,15 +406,17 @@ function WithPerson(props: Shown) {
       {level === 'see' ? null : <Pays shared={shared} />}
       <WebView style={classes('wica-share-act')}>
         <Says>{sharingWords(called, shared.name, level, access.reach)}</Says>
-        <Button
-          variant="primary"
-          busy={busy.on('share')}
-          disabled={nobody || already}
-          onClick={() => void share()}
-          label={
-            nobody ? 'Share' : direct ? (`Share with ${called}` as 'Share') : 'Send the request'
-          }
-        />
+        <WebView style={classes('wica-share-button')}>
+          <Button
+            variant="primary"
+            busy={busy.on('share')}
+            disabled={nobody || already}
+            onClick={() => void share()}
+            label={
+              nobody ? 'Share' : direct ? (`Share with ${called}` as 'Share') : 'Send the request'
+            }
+          />
+        </WebView>
       </WebView>
     </>
   )
@@ -492,17 +494,19 @@ function ByLink(props: Shown) {
           <Failure>{failure}</Failure>
           <WebView style={classes('wica-share-act')}>
             <Says>{sharingWords('Anyone with the link', shared.name, level, access.reach)}</Says>
-            <Button
-              variant="primary"
-              busy={busy.on('make')}
-              onClick={() =>
-                void run('make', async () => {
-                  const made = await client.makeLink(shared.kind, shared.id, level)
-                  return made.ok ? { ok: true, value: undefined } : made
-                })
-              }
-              label="Make the link"
-            />
+            <WebView style={classes('wica-share-button')}>
+              <Button
+                variant="primary"
+                busy={busy.on('make')}
+                onClick={() =>
+                  void run('make', async () => {
+                    const made = await client.makeLink(shared.kind, shared.id, level)
+                    return made.ok ? { ok: true, value: undefined } : made
+                  })
+                }
+                label="Make the link"
+              />
+            </WebView>
           </WebView>
         </>
       )}
@@ -633,7 +637,20 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
         </WebView>
       </Part>
     )
-  if (came.length === 0) return byName
+  const noReturn =
+    access.links.length === 0 || named.length + came.length === 0 ? null : (
+      <Help>
+        Someone you remove cannot come back by a link that is open now, but could with another
+        browser. Closing the link is the only sure way to keep them out.
+      </Help>
+    )
+  if (came.length === 0)
+    return (
+      <>
+        {byName}
+        {noReturn}
+      </>
+    )
   return (
     <>
       {byName}
@@ -660,11 +677,8 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
             )
           })}
         </WebView>
-        <Help>
-          Someone you remove cannot come back by the same link, but could with another browser.
-          Closing the link is the only sure way to keep them out.
-        </Help>
       </Part>
+      {noReturn}
     </>
   )
 }

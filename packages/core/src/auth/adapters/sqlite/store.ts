@@ -783,6 +783,14 @@ function guestStore(db: SqliteDatabase): GuestStore {
         }
         return ok(true)
       }),
+    giveBack: (key, day) =>
+      attempt(async () => {
+        await db
+          .update(guestCounts)
+          .set({ count: sql`${guestCounts.count} - 1` })
+          .where(and(eq(guestCounts.key, key), eq(guestCounts.day, day), gt(guestCounts.count, 0)))
+        return ok(undefined)
+      }),
     forgetCountsBefore: (day) =>
       attempt(async () => {
         await db.delete(guestCounts).where(lt(guestCounts.day, day))

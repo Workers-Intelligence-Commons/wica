@@ -179,10 +179,15 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
   const bank = paid ? sql`, by_bank, bank_id as paying` : sql``
   const lite = 'run' in db
   const read = <R>(query: SQL) => rowsFrom<R>(db, query)
-  /** Whether whoever shared the room of a row, or its owner, blocked the person. */
-  const keptFrom = (personId: string): SQL =>
-    sql`exists (select 1 from blocks where blocks.blocked_id = ${personId} and (blocks.person_id = ${table}.given_by
-      or blocks.person_id = (select rooms.person_id from rooms where rooms.id = ${table}.${thing})))`
+  /**
+   * Whether whoever shared the room of a row blocked the person, or whether the person and its owner
+   * are apart, whichever of the two blocked the other.
+   */
+  const keptFrom = (personId: string): SQL => {
+    const owner = sql`(select rooms.person_id from rooms where rooms.id = ${table}.${thing})`
+    return sql`exists (select 1 from blocks where (blocks.blocked_id = ${personId} and blocks.person_id in (${table}.given_by, ${owner}))
+      or (blocks.person_id = ${personId} and blocks.blocked_id = ${owner}))`
+  }
   /** The rows that reach the audience: theirs, their organizations' and everyone's. */
   const reaches = ({ personId, organizationIds }: Audience): SQL => {
     const theirs =
@@ -192,7 +197,8 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
             organizationIds.map((id) => sql`${id}`),
             sql`, `,
           )})`
-    // A room opens to nobody whom its owner or whoever shared it blocked, however it is shared (ADR 0085).
+    // A room opens to nobody apart from its owner, or whom whoever shared it blocked, however it is
+    // shared (ADR 0085).
     const apart = linked ? sql` and not ${keptFrom(personId)}` : sql``
     return sql`(${table}.person_id = ${personId}${theirs} or (${table}.person_id is null and ${table}.organization_id is null))${apart}`
   }
@@ -309,7 +315,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
 
     /**
      * Gives a person what someone else got by links, whom it leaves with none of it. What a link no
-     * longer opens for them stays closed, and so do the rooms of whoever blocked them.
+     * longer opens for them stays closed, and so do the rooms of whoever they are apart from.
      */
     async handOver(from: string, to: string): Promise<void> {
       if (!linked) return
@@ -336,14 +342,19 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
 
     /**
      * Takes back what the person has of the things `owner` owns, whoever gave it, and what they gave
-     * of them; which things those were.
+     * of them; which things those were, and which are shared with many, so that the person may have
+     * reached them too.
      */
     async part(owner: string, personId: string): Promise<readonly string[]> {
       const rows = await read<{ readonly thing: string }>(
         sql`delete from ${table} where ${thing} in (${ownedBy(owner)})
           and (person_id = ${personId} or given_by = ${personId}) returning ${thing} as thing`,
       )
-      return [...new Set(rows.map((row) => row.thing))]
+      const many = await read<{ readonly thing: string }>(
+        sql`select distinct ${thing} as thing from ${table}
+          where ${thing} in (${ownedBy(owner)}) and person_id is null`,
+      )
+      return [...new Set([...rows, ...many].map((row) => row.thing))]
     },
 
     /** Shares a thing just made with those it is made for: nobody but its owner when private. */

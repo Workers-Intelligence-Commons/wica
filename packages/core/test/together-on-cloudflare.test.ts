@@ -78,6 +78,13 @@ test('they write to each other, and share a channel until Bob takes his access b
   expect(await left()).toEqual([hers])
 })
 
+test('blocking Bob takes his out of a channel of Ada, though another object keeps it', async () => {
+  const { id } = await does('ada', 'POST', '/api/channels', { name: 'Garden', agents: [hers, his] })
+  await does('ada', 'PUT', '/api/blocks/bob', {})
+  const renamed = await does('ada', 'PATCH', `/api/channels/${id as string}`, { name: 'Garden' })
+  expect(renamed.members).toEqual([hers])
+})
+
 test('what the objects ask each other is closed to whoever comes from outside', async () => {
   const init = { method: 'POST', body: JSON.stringify([his]) }
   for (const who of [headers.ada, headers.bob, {}]) {
