@@ -5,7 +5,8 @@
 import { useWords } from '../language/i18n.ts'
 import { Button } from '@workers-intelligence-commons/components'
 import { Paper } from '@workers-intelligence-commons/wica-crab'
-import { type RefObject, useEffect, useRef, useState } from 'react'
+import { type RefObject, useEffect, useState } from 'react'
+import { Image, type ImageStyle } from 'react-native'
 import { IconButton } from '../ui/IconButton.tsx'
 import { sizeWords } from '../ui/size-words.ts'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
@@ -13,42 +14,35 @@ import { type Attached, attach, detach } from './attached.ts'
 
 const FINGER = '(pointer: coarse)'
 
+/** Has the person choose files, or take a photo, for the message of `place`. */
+function choose(place: string, photo: boolean) {
+  const input = document.createElement('input')
+  input.type = 'file'
+  if (photo) {
+    input.accept = 'image/*'
+    input.setAttribute('capture', 'environment')
+  } else input.multiple = true
+  input.addEventListener('change', () => attach(place, input.files ?? []))
+  input.click()
+}
+
 /** The buttons in the row of the field. */
 export function AttachButtons(props: { readonly place: string }) {
   const t = useWords()
 
-  const any = useRef<HTMLInputElement>(null)
-  const camera = useRef<HTMLInputElement>(null)
   const [finger] = useState(() => matchMedia(FINGER).matches)
-  const input = (ref: RefObject<HTMLInputElement | null>, photo: boolean) => (
-    <input
-      ref={ref}
-      type="file"
-      hidden
-      aria-hidden
-      tabIndex={-1}
-      {...(photo ? { accept: 'image/*', capture: 'environment' as const } : { multiple: true })}
-      onChange={(event) => {
-        attach(props.place, event.target.files ?? [])
-        // The same file can be chosen again after it was taken back.
-        event.target.value = ''
-      }}
-    />
-  )
   return (
     <WebView style={classes('wica-attach')}>
-      {input(any, false)}
-      {input(camera, true)}
       <IconButton
         icon="paperclip"
         label={t('composer:addAPhotoOrAFile')}
-        onPress={() => any.current?.click()}
+        onPress={() => choose(props.place, false)}
       />
       {finger ? (
         <WebPressable
           role="button"
           aria-label={t('composer:takeAPhoto')}
-          onPress={() => camera.current?.click()}
+          onPress={() => choose(props.place, true)}
           style={classes('wica-attach-photo wic-focus')}
         >
           <WebText style={classes('wica-attach-word')}>{t('composer:photo')}</WebText>
@@ -62,8 +56,6 @@ const filesOf = (data: DataTransfer | null) => Array.from(data?.files ?? [])
 
 /** Takes what is pasted in `zone` and what is dropped anywhere on the page, and whether one comes. */
 export function useDropped(zone: RefObject<unknown>, place: string | undefined): boolean {
-  const t = useWords()
-
   const [comes, setComes] = useState(false)
   useEffect(() => {
     const element = zone.current as HTMLElement | null
@@ -75,8 +67,8 @@ export function useDropped(zone: RefObject<unknown>, place: string | undefined):
       event.preventDefault()
       attach(place, files)
     }
-    const isFile = (event: DragEvent) =>
-      event.dataTransfer?.types.includes(t('composer:files')) === true
+    // no translation: the browser names what is dragged so.
+    const isFile = (event: DragEvent) => event.dataTransfer?.types.includes('Files') === true
     const over = (event: DragEvent) => {
       if (!isFile(event)) return
       event.preventDefault()
@@ -129,7 +121,12 @@ export function AttachedFiles(props: {
             {one.picture === null ? (
               <Paper kind="file" className="wica-attached-paper" />
             ) : (
-              <img src={one.picture} alt="" className="wica-attached-picture" />
+              <Image
+                source={{ uri: one.picture }}
+                style={classes('wica-attached-picture') as ImageStyle}
+                resizeMode="contain"
+                accessibilityIgnoresInvertColors
+              />
             )}
             <WebView style={classes('wica-attached-words')}>
               <WebText style={classes('wica-attached-name')}>{one.file.name}</WebText>

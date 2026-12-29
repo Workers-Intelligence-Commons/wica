@@ -25,7 +25,6 @@ export const composer = {
   addAPhotoOrAFile: 'Add a photo or a file',
   takeAPhoto: 'Take a photo',
   photo: 'Photo',
-  files: 'Files',
   addedToYourMessage: 'Added to your message',
   takeItOffTheMessage: 'Take it off the message',
   sendWithoutWords: 'Send without words',
