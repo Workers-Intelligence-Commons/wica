@@ -1297,7 +1297,8 @@ describe('what the person has seen, on two devices of one account', () => {
       expect(await pile(page).count()).toBe(0)
       await page.goto(`${url}/c/${id}`)
       await page.mouse.move(300, 300)
-      await other.getByRole('link', { name: /^House$/u }).waitFor()
+      // Who is in it stays in the name of its row; the count is gone.
+      await other.getByRole('link', { name: /^House(?!.*unread)/u }).waitFor()
     }))
 })
 
