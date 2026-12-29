@@ -702,6 +702,7 @@ export function wicaServices(options: WicaOptions): Services {
         store: ports.notes,
         orgs,
         now,
+        scripts: agents.scripts,
         async conversation(id) {
           const found = await agents.agents.find(id)
           return found.ok ? found.value : null

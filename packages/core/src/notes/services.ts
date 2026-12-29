@@ -21,7 +21,9 @@ import {
   type ServiceCall,
   text,
 } from '../services/port.ts'
+import type { Scripts } from '../scripts/port.ts'
 import { type Note, type NoteRoot, type NoteStore, sameRoot } from './port.ts'
+import { type SearchedLine, searchLines } from './search.ts'
 
 /** The note every conversation of an agent starts with, at the root of its own notes. */
 export const GENERAL_NOTE = 'general.md'
@@ -40,6 +42,8 @@ export type NoteServicesOptions = {
   readonly store: NoteStore
   readonly orgs: Pick<OrgStore, 'viewer'>
   readonly now: () => Date
+  /** Runs a search apart from the rest of Wica; absent, no one searches the notes. */
+  readonly scripts?: Scripts | undefined
   /** The conversation of that id, to know an agent and its person. */
   readonly conversation: (id: string) => Promise<Conversation | null>
   /** The person's agents, whose roots a person lists. */
@@ -112,7 +116,7 @@ const failed = <A>(result: Result<A, { readonly _tag: string }>): Refusal | null
   result.ok ? null : new Refusal('StorageUnavailable')
 
 export function noteServices(options: NoteServicesOptions): readonly Service[] {
-  const { store, now } = options
+  const { store, now, scripts } = options
 
   /** The agent that calls, with its conversation; `null` for a person or a program. */
   const callingAgent = async (call: ServiceCall): Promise<Conversation | null> =>
@@ -372,54 +376,86 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         return { notes, folders: [...folders] }
       },
     },
-    {
-      name: 'search_notes',
-      direct: true,
-      kind: 'read',
-      right: rightFor('read'),
-      description:
-        'Search the notes of a folder, or one note, for a regular expression. Gives each matching line with its note and line number.',
-      input: object(
-        {
-          pattern: text('A JavaScript regular expression, such as `invoice|receipt`.'),
-          path: text('The folder or the note to search, such as own/ or person/garden.md.'),
-          ignore_case: flag('Whether upper and lower case match each other.'),
-        },
-        ['pattern', 'path'],
-      ),
-      run: async (call, input) => {
-        if (typeof input.pattern !== 'string') return new Refusal('InvalidRequest')
-        let pattern: RegExp
-        try {
-          pattern = new RegExp(input.pattern, input.ignore_case === true ? 'iu' : 'u')
-        } catch {
-          return new Refusal('InvalidRequest', 'This regular expression does not read.')
-        }
-        const place = await placeOf(call, input.path, 'read')
-        if (place instanceof Refusal) return place
-        const one = await store.read(place.root, place.path)
-        if (!one.ok) return new Refusal('StorageUnavailable')
-        const listed =
-          one.value !== null
-            ? [one.value.path]
-            : await store
-                .list(place.root, place.path === '' ? '' : `${place.path}/`)
-                .then((r) =>
-                  r.ok ? r.value.map((n) => n.path).filter((p) => !p.startsWith(TRASH)) : null,
+    ...(scripts === undefined
+      ? []
+      : [
+          {
+            name: 'search_notes',
+            direct: true,
+            kind: 'read',
+            right: rightFor('read'),
+            description:
+              'Search the notes of a folder, or one note, for a regular expression. Gives each matching line with its note and line number.',
+            input: object(
+              {
+                pattern: text('A JavaScript regular expression, such as `invoice|receipt`.'),
+                path: text('The folder or the note to search, such as own/ or person/garden.md.'),
+                ignore_case: flag('Whether upper and lower case match each other.'),
+              },
+              ['pattern', 'path'],
+            ),
+            run: async (call, input) => {
+              if (typeof input.pattern !== 'string') return new Refusal('InvalidRequest')
+              const flags = input.ignore_case === true ? 'iu' : 'u'
+              try {
+                void new RegExp(input.pattern, flags)
+              } catch {
+                return new Refusal('InvalidRequest', 'This regular expression does not read.')
+              }
+              const place = await placeOf(call, input.path, 'read')
+              if (place instanceof Refusal) return place
+              const { root, prefix } = place
+              const one = await store.read(root, place.path)
+              if (!one.ok) return new Refusal('StorageUnavailable')
+              const listed =
+                one.value !== null
+                  ? [one.value.path]
+                  : await store
+                      .list(place.root, place.path === '' ? '' : `${place.path}/`)
+                      .then((r) =>
+                        r.ok
+                          ? r.value.map((n) => n.path).filter((p) => !p.startsWith(TRASH))
+                          : null,
+                      )
+              if (listed === null) return new Refusal('StorageUnavailable')
+              let unread = false
+              async function* lines(
+                paths: readonly string[],
+              ): AsyncGenerator<readonly SearchedLine[]> {
+                for (const path of paths) {
+                  const note =
+                    one.ok && one.value?.path === path ? one : await store.read(root, path)
+                  if (!note.ok) {
+                    unread = true
+                    return
+                  }
+                  const shownPath = `${prefix}${path}`
+                  yield (note.value?.text ?? '')
+                    .split('\n')
+                    .map((said, i) => ({ path: shownPath, line: i + 1, text: said }))
+                }
+              }
+              const searched = await searchLines(
+                scripts,
+                { pattern: input.pattern, flags, most: MATCHES },
+                lines(listed),
+              )
+              if (unread) return new Refusal('StorageUnavailable')
+              if (!searched.ok) {
+                const { kind, message } = searched.failure
+                if (kind === 'engine') throw new Error(message)
+                if (kind === 'threw' || kind === 'syntax')
+                  return new Refusal('InvalidRequest', 'This regular expression does not read.')
+                return new Refusal(
+                  'InvalidRequest',
+                  'This search took too long and was stopped. Search with a simpler regular expression, or in fewer notes.',
                 )
-        if (listed === null) return new Refusal('StorageUnavailable')
-        const matches: { path: string; line: number; text: string }[] = []
-        for (const path of listed) {
-          const note = one.value?.path === path ? one : await store.read(place.root, path)
-          if (!note.ok) return new Refusal('StorageUnavailable')
-          note.value?.text.split('\n').forEach((line, i) => {
-            if (matches.length < MATCHES && pattern.test(line))
-              matches.push({ path: `${place.prefix}${path}`, line: i + 1, text: line })
-          })
-        }
-        return { matches, ...(matches.length === MATCHES ? { more: true } : {}) }
-      },
-    },
+              }
+              const matches = searched.found
+              return { matches, ...(matches.length === MATCHES ? { more: true } : {}) }
+            },
+          } satisfies Service,
+        ]),
     {
       name: 'read_note',
       direct: true,

@@ -152,7 +152,7 @@ export type PersonAgentsOptions = {
   readonly model?: InstanceModel
   /** How emails leave, once an administrator set their address (ADR 0021); absent, none leaves. */
   readonly email?: InstancePlatform['email']
-  /** Runs the scripts agents write to be woken (ADR 0076); absent, agents set no check. */
+  /** Runs the scripts agents write to be woken (ADR 0076) and the searches of the notes; absent, there are neither. */
   readonly scripts?: Scripts
   /** Encrypts the data keys of the secrets; absent, Wica keeps no secret. */
   readonly masterKey?: MasterKey

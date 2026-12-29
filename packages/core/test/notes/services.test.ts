@@ -203,3 +203,32 @@ test('a conversation without agent has no tool for notes', async () => {
   expect(await toolsOf(t.agent)).toEqual(expect.arrayContaining(six))
   expect((await toolsOf(created.id)).filter((name) => six.includes(name))).toEqual([])
 })
+
+test('a search that would take for ever is stopped, and leaves the notes searchable', async () => {
+  t = await whole()
+  done(await asAgent(t.agent, 'save_note', { path: 'own/a.md', text: `${'a'.repeat(60)}!` }))
+  const slow = await asAgent(t.agent, 'search_notes', { pattern: '(a+)+$', path: 'own/' })
+  expect(refused(slow)).toBe('InvalidRequest')
+  expect(JSON.stringify(slow)).toContain('took too long')
+  const found = done(await asAgent(t.agent, 'search_notes', { pattern: 'a!$', path: 'own/' }))
+  expect(found.matches).toHaveLength(1)
+}, 20_000)
+
+test('a search looks through long notes to the end, and gives no more lines than it may', async () => {
+  t = await whole()
+  const filler = `${'é'.repeat(99)}\n`.repeat(7_000)
+  done(await asAgent(t.agent, 'save_note', { path: 'own/a.md', text: `First\n${filler}Second` }))
+  done(await asAgent(t.agent, 'save_note', { path: 'own/b.md', text: 'Third' }))
+  const search = async (pattern: string) =>
+    done(await asAgent(t.agent, 'search_notes', { pattern, path: 'own/', ignore_case: true }))
+  expect(await search('first|second|third')).toEqual({
+    matches: [
+      { path: 'own/a.md', line: 1, text: 'First' },
+      { path: 'own/a.md', line: 7_002, text: 'Second' },
+      { path: 'own/b.md', line: 1, text: 'Third' },
+    ],
+  })
+  const many = await search('É')
+  expect(many.matches).toHaveLength(200)
+  expect(many.more).toBe(true)
+}, 20_000)

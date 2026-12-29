@@ -6,6 +6,7 @@ import type { Files, FileStore } from './files/port.ts'
 import type { SaidSearch } from './said/search.ts'
 import type { Shelf } from './shelf/port.ts'
 import type { UpgradeWebSocket } from 'hono/ws'
+import type { Scripts } from './scripts/port.ts'
 import type { Agents } from './agents/port.ts'
 import type { StreamServer } from './api/port.ts'
 import type { PeopleOptions } from './people.ts'
@@ -130,6 +131,8 @@ export type WicaOptions = {
     readonly said: SaidSearch
     /** The streams' log, which the API and the Wica MCP read. */
     readonly log: SyncLog
+    /** Runs what an agent wrote apart from the rest of Wica; absent, no one searches the notes. */
+    readonly scripts?: Scripts | undefined
     /** Absent, the API serves streams over HTTP only. */
     readonly sockets?: {
       readonly server: StreamServer

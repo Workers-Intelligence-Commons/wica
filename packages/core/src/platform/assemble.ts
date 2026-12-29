@@ -191,7 +191,8 @@ export type AssembleWicaOptions = {
   readonly notifyAfterMs?: number
   readonly secrets?: Secrets
   /**
-   * Runs the scripts agents write to be woken (ADR 0076), whose runs `secrets` seals: without
+   * Runs the searches of the notes (ADR 0058): without it, no one searches them. Also runs the
+   * scripts agents write to be woken (ADR 0076), whose runs `secrets` seals: without
    * either, agents set no check.
    */
   readonly scripts?: Scripts
@@ -864,6 +865,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       shelf: runtime.shelf,
       said: runtime.said,
       log: runtime.log,
+      scripts: options.scripts,
       sockets: { server: runtime.server, upgradeWebSocket: options.upgradeWebSocket },
       models,
       voice,
