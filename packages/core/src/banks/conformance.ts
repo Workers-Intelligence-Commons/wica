@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { withCast } from '../known-rows.ts'
-import { spendingStore } from '../spending/adapters/store.ts'
-import type { ConformanceDatabases } from '../storage.ts'
+import type { SpendingStore } from '../spending/port.ts'
+import type { ConformanceDatabases, PostgresDatabase, SqliteDatabase } from '../storage.ts'
 import { bankStore } from './adapters/store.ts'
 import type { Bank, BankStore } from './port.ts'
 
@@ -27,14 +27,20 @@ const value = <A>(result: { ok: true; value: A } | { ok: false }): A => {
 
 type Spend = (bankId: string, personId: string, amount: number) => Promise<void>
 
-/** Runs the behavior `BankStore` promises against every adapter of the port. */
-export function bankConformance(bare: ConformanceDatabases): void {
+/**
+ * Runs the behavior `BankStore` promises against every adapter of the port. What was spent from a bank
+ * is in the ledger, which `ledgerOn` opens on the same database.
+ */
+export function bankConformance(
+  bare: ConformanceDatabases,
+  ledgerOn: (db: PostgresDatabase | SqliteDatabase) => SpendingStore,
+): void {
   const databases = withCast(bare)
   for (const name of ['postgres', 'sqlite', 'd1'] as const) {
     const on = async (run: (store: BankStore, spend: Spend) => Promise<void>) => {
       const { db, close } = await databases[name]()
       let calls = 0
-      const spendings = spendingStore(db)
+      const spendings = ledgerOn(db)
       const spend: Spend = async (bankId, personId, amount) => {
         const id = `call${++calls}`
         value(

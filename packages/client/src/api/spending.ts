@@ -3,15 +3,6 @@
 
 import type { PersonView } from './people.ts'
 
-/** Whose keys, and which days: `from` and `to` are days such as `2026-12-29`, in the zone named. */
-export type SpendingAsked = {
-  readonly organization?: string
-  readonly instance?: true
-  readonly from?: string
-  readonly to?: string
-  readonly zone?: string
-}
-
 /** What some calls add up to. A subscription and an unknown price are never in `spent`. */
 export type SpentView = {
   /** Money really spent. */

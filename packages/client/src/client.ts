@@ -139,6 +139,7 @@ import {
   type NoteHeadView,
   type NoteView,
   type NotesView,
+  type SpendingAsked,
 } from './api/protocol.ts'
 import type {
   BankPageView,
@@ -147,7 +148,6 @@ import type {
   NewBankBody,
   OwnSpendingView,
   PayerView,
-  SpendingAsked,
 } from './api/spending.ts'
 import type {
   AroundView,

@@ -3,6 +3,7 @@
 
 import type { Result } from '../result.ts'
 import type { Placement } from '../orgs/port.ts'
+import { quoted } from '../services/port.ts'
 
 export type Bank = {
   readonly id: string
@@ -99,3 +100,18 @@ export const bankPlacement = (bank: Pick<Bank, 'personId'>): Placement => ({
   owner: { kind: 'person', personId: bank.personId },
   visibility: { level: 'private' },
 })
+
+/** The input of a tool that shares, by which a bank pays for what the others ask. */
+export const PAID_BY = {
+  type: ['string', 'null'],
+  description:
+    'What pays for what they ask there: the id of a bank of the person, from list_banks, or null for the key of the person. Left out, nothing changes, and for someone new it is the key.',
+} as const
+
+/** Said once what pays was chosen. */
+export const paidWords = (bank: Bank | null | undefined): string =>
+  bank === undefined
+    ? ''
+    : bank === null
+      ? ' Your own key pays for what they ask there.'
+      : ` Your bank ${quoted(bank.name)} pays for what they ask there.`

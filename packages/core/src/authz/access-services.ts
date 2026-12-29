@@ -18,7 +18,7 @@ import {
 } from '../services/port.ts'
 import { type ReachView, sharingWords } from '@workers-intelligence-commons/wica-client/api'
 import type { Knowing } from '../contacts/port.ts'
-import type { Bank, BankStore } from '../banks/port.ts'
+import { type Bank, type BankStore, PAID_BY, paidWords } from '../banks/port.ts'
 import { type LinkStore, linkView } from '../links/port.ts'
 import {
   type Access,
@@ -123,20 +123,6 @@ const WITH = {
   required: ['kind'],
   additionalProperties: false,
 } as const
-
-export const PAID_BY = {
-  type: ['string', 'null'],
-  description:
-    'What pays for what they ask there: the id of a bank of the person, from list_banks, or null for the key of the person. Left out, nothing changes, and for someone new it is the key.',
-} as const
-
-/** Said once what pays was chosen. */
-export const paidWords = (bank: Bank | null | undefined): string =>
-  bank === undefined
-    ? ''
-    : bank === null
-      ? ' Your own key pays for what they ask there.'
-      : ` Your bank ${quoted(bank.name)} pays for what they ask there.`
 
 function readTo(value: unknown): AccessTo | null {
   if (!isRecord(value)) return null

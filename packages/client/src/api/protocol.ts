@@ -6,7 +6,6 @@ import type { Item, Part, ReasoningLevel, ToolMode } from '@workers-intelligence
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
 import type { Change, Entry } from '../sync/protocol.ts'
-import type { SpendingAsked } from './spending.ts'
 export { asleepAt, SLEEP_AFTER_MS, sleepsAt, waitsForSomething } from './sleep.ts'
 import type { BranchRecord } from './branches.ts'
 export {
@@ -2514,6 +2513,15 @@ export type TextVersionView = {
 }
 
 export type ShelfView = { readonly things: readonly ThingView[] }
+
+/** Whose keys, and which days: `from` and `to` are days such as `2026-12-29`, in the zone named. */
+export type SpendingAsked = {
+  readonly organization?: string
+  readonly instance?: true
+  readonly from?: string
+  readonly to?: string
+  readonly zone?: string
+}
 
 export const apiPaths = {
   /** Who a thing is shared with (ADR 0082). */

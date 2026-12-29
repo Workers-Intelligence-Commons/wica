@@ -12,8 +12,7 @@ import {
   type SharedKind,
   type SharedThing,
 } from '../authz/port.ts'
-import { PAID_BY, paidWords } from '../authz/access-services.ts'
-import type { Bank } from '../banks/port.ts'
+import { type Bank, PAID_BY, paidWords } from '../banks/port.ts'
 import { newOpenToken } from '../auth/port.ts'
 import {
   type Input,
