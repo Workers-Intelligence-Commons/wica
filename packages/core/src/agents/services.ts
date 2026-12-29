@@ -473,6 +473,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       options.models.chosen(conversation),
       options.models.models({
         principal: asPerson(owner),
+        agent: conversation,
         ...(organizationId === null ? {} : { organizationId }),
       }),
     ])
@@ -1093,8 +1094,6 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         ),
       }),
       async run({ person }, input) {
-        const guest = await refusedToGuests(person)
-        if (guest !== null) return guest
         const { organizationId, chosen, language, of } = input
         const opened = agents.openNewcomer(person, {
           organizationId: typeof organizationId === 'string' ? organizationId : null,
@@ -1985,7 +1984,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       ),
       run: withAgent('agent.manage', async (agent, _call, input) => {
         const read = readCap(input)
-        return read === null ? invalid() : given(agents.setBudget(agent.owner, agent.id, read.cap))
+        if (read === null) return invalid()
+        // A limit holds for the key of whoever sets it (ADR 0088), and this one spends another's.
+        if (read.cap !== null && agent.organizationId !== null)
+          return invalid(
+            'An organization pays for this agent, so only those who manage the organization limit what it spends.',
+          )
+        return given(agents.setBudget(agent.owner, agent.id, read.cap))
       }),
     },
     {

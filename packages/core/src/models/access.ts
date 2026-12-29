@@ -18,6 +18,7 @@ import {
   multiProviderModel,
   type Provider,
 } from '@workers-intelligence-commons/multi-provider'
+import { SPENDING_STOPS } from '@workers-intelligence-commons/wica-client/api'
 import type {
   ModelAccessLevel,
   ModelConnectionView,
@@ -618,7 +619,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
             kind === 'lost'
               ? Effect.fail(
                   new ModelFailed({
-                    message: 'What paid for this was taken away while it was written.',
+                    message: SPENDING_STOPS.takenAway,
                     retryable: false,
                     code: 'access_ended',
                   }),

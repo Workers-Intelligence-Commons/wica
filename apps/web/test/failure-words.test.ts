@@ -147,13 +147,14 @@ describe('the page a provider sends the browser back to', () => {
   })
 
   test('says what stopped on a limit or a bank, and what makes it go on', () => {
-    const { quota, bankEmpty, bankLimit, bankClosed } = SPENDING_STOPS
+    const { quota, bankEmpty, bankLimit, bankClosed, takenAway } = SPENDING_STOPS
     expect(failureWords(quota).todo).toContain('starts again on')
     for (const error of [bankEmpty, bankLimit])
       expect(failureWords(error)).toMatchObject({ text: error, fix: 'resume', detail: null })
     expect(failureWords(bankEmpty).todo).toContain('goes on by itself')
     // Nobody can resume what a closed bank paid for.
-    expect(failureWords(bankClosed).fix).toBe('none')
+    for (const error of [bankClosed, takenAway])
+      expect(failureWords(error)).toMatchObject({ text: error, fix: 'none' })
     expect(
       failureWords(
         'Nobody told Wica what test/new costs, so it cannot be held to a limit. Whoever it belongs to can give its price on the page of spending.',

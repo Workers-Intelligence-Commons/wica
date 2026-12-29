@@ -76,6 +76,26 @@ for (const [name, world] of Object.entries(spendingWorlds)) {
       expect(t.answers.join('\n')).not.toContain(KEY)
     })
 
+    test('a stranger makes a Wicamarade by talking when a bank pays, and only then', async () => {
+      t = await world({})
+      const bank = await bankOf(0.5)
+      const opening = (who: string) => t.as(who, 'POST', '/api/agents/new/conversation', {})
+      await t.opens('stranger', await linkOf('bank', bank.id))
+      const opened = (await ok('stranger', 'POST', '/api/agents/new/conversation', {})) as {
+        conversation: { id: string }
+        talks: boolean
+      }
+      expect(opened.talks).toBe(true)
+      await say('stranger', opened.conversation.id)
+      expect(models()).toHaveLength(1)
+      expect((await page(bank)).spent).toBeCloseTo(PRICED_COST, 9)
+      // Someone who came by the link of a room has nothing that pays for them.
+      const room = await made('ada')
+      await t.opens('visitor', await linkOf('agent', room))
+      expect((await opening('visitor')).status).toBe(403)
+      expect(await ok('visitor', 'GET', '/api/banks')).toMatchObject({ banks: [], lent: [] })
+    })
+
     test('an empty bank stops the work, asks its owner, and one answer has the work go on', async () => {
       t = await world({})
       const bank = await bankOf(0.2)
@@ -201,6 +221,27 @@ for (const [name, world] of Object.entries(spendingWorlds)) {
       await say('ada', t.agent)
       expect(await failureIn('ada', t.agent)).toBeUndefined()
       expect(models()).toHaveLength(calls + 1)
+    })
+
+    test('blocking someone stops what they spend, also where the organization shares what the bank pays for', async () => {
+      t = await world({})
+      const bank = await bankOf(1)
+      await t.ports.access.give('agent', t.agent, {
+        to: { kind: 'organization', organizationId: 'acme' },
+        level: 'use',
+        givenBy: 'ada',
+        givenAt: new Date(),
+        paidBy: { bankId: bank.id },
+      })
+      await say('bob', t.agent)
+      const { spent } = await page(bank)
+      expect(spent).toBeCloseTo(PRICED_COST, 9)
+      await ok('ada', 'PUT', '/api/blocks/bob')
+      const calls = models().length
+      await t.as('bob', 'POST', `/api/conversations/${t.agent}/messages`, { text: 'Again.' })
+      await t.settle()
+      expect(models()).toHaveLength(calls)
+      expect((await page(bank)).spent).toBe(spent)
     })
 
     test('what was spent stays for whoever paid when who spent it is erased, without their name', async () => {

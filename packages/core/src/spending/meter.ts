@@ -161,8 +161,7 @@ export function createLedger(deps: MeterDeps) {
         if (bankId !== null) {
           const bank = await deps.bankRoom(bankId, spent.personId)
           if (!bank.ok) return no(unread())
-          if (bank.value === null)
-            return no(refusal('bank_closed', SPENDING_STOPS.bankClosed))
+          if (bank.value === null) return no(refusal('bank_closed', SPENDING_STOPS.bankClosed))
           if (bank.value.own < short) {
             short = bank.value.own
             why =

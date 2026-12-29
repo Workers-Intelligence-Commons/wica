@@ -184,6 +184,8 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
       async run(call, { organization, room }) {
         const agent = typeof room === 'string' ? await options.managed(call, room) : undefined
         if (agent instanceof Refusal) return agent
+        // Whoever a room belongs to pays for it, so nobody else learns what does (ADR 0089).
+        if (agent !== undefined && agent.owner !== call.person) return new Refusal('Forbidden')
         const listed = await access.models({
           ...audienceOf(
             call,

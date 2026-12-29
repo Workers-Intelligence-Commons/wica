@@ -189,4 +189,5 @@ export const SPENDING_STOPS = {
   bankEmpty: 'The bank that pays for this is empty.',
   bankLimit: 'You spent what the bank lets each person spend.',
   bankClosed: 'The bank that paid for this is closed.',
+  takenAway: 'What paid for this was taken away while it was written.',
 } as const

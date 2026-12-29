@@ -212,7 +212,14 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
     {
       name: 'list_banks',
       kind: 'read',
-      right: 'settings.manage',
+      // A guest nobody pays for, or no longer, is told so rather than refused.
+      right: ({ principal }) =>
+        options.rights.denyOwn(
+          principal,
+          principal.kind === 'person' && principal.credential === 'guest'
+            ? 'conversation.see'
+            : 'settings.manage',
+        ),
       description:
         'List the banks of the person: how much others may spend through one of their keys, what is left, and who waits for credit. Also the banks others let the person spend from, with what is left for them.',
       input: NOTHING,

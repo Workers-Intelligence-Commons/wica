@@ -154,6 +154,8 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     'remove_bank',
     'read_payer',
     'choose_payer',
+    // With a room, it names the bank that pays there.
+    'list_models',
   ],
 }
 
@@ -220,11 +222,11 @@ async function world(standing: Standing): Promise<World> {
   const ada = asPerson('ada')
   const byAda = async (name: string, input: object) =>
     did(await t.wica.services.byPerson(ada, name, input)) as { readonly id: string }
-  const dora_ = { id: 'dora', name: 'dora', at: t.now() }
+  const kept = { id: 'dora', name: 'dora', at: t.now() }
   const guest = standing === 'guest of a bank'
   if (guest)
-    await t.ports.auth.people.createWithIdentity(dora_, { provider: GUEST_PROVIDER, subject: 'g' })
-  else await t.ports.auth.people.create(dora_)
+    await t.ports.auth.people.createWithIdentity(kept, { provider: GUEST_PROVIDER, subject: 'g' })
+  else await t.ports.auth.people.create(kept)
   const owner = { kind: 'person', personId: 'ada' } as const
   for (const [provider, serverId] of [
     ['anthropic', null],
@@ -343,6 +345,7 @@ function inputs(w: World, service: Service): Record<string, unknown>[] {
     find_conversations: { text: 'tea' },
     answer_credit_request: { bank: 'bank-mine', person: 'bob', credit: 5 },
     choose_payer: { room: t.other, bank: null },
+    list_models: { room: t.other },
     make_bank: { name: 'Mine', provider: 'anthropic', amount: 5 },
     write_to_agent: { agent: t.other, text: 'Hello.' },
     ...Object.fromEntries(

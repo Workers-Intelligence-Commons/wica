@@ -110,6 +110,7 @@ function spendingWords(raw: string): Omit<FailureWords, 'detail'> | null {
     case SPENDING_STOPS.bankLimit:
       return { text: raw, todo: goesOn, fix: 'resume' }
     case SPENDING_STOPS.bankClosed:
+    case SPENDING_STOPS.takenAway:
       return {
         text: raw,
         todo: 'Ask whoever kept it, or have something else pay for it in its settings.',
@@ -117,7 +118,7 @@ function spendingWords(raw: string): Omit<FailureWords, 'detail'> | null {
       }
   }
   // These already say what happened and who can act on it.
-  if (/^Nobody told Wica what /u.test(raw)) return { text: raw, todo: '', fix: 'price' }
+  if (raw.startsWith('Nobody told Wica what ')) return { text: raw, todo: '', fix: 'price' }
   if (/^The bank .* pays only for models of /u.test(raw))
     return { text: raw, todo: '', fix: 'resume' }
   if (/ key behind the bank .* is gone\.$/u.test(raw))
