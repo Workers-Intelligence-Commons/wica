@@ -4,7 +4,8 @@
 // person signs up, signs the command line in and approves it on the interface's page as the
 // browser would, signs in a headless server of theirs by pasting a code, pairs the computer's machine and connects it, then an agent driven by the Test provider
 // lists a folder of that computer. Then Wica restarts and the machine stops, a pairing stopped
-// with Ctrl-C can no longer be approved, and with Wica down behind Caddy every command says so.
+// with Ctrl-C can no longer be approved, calls made at the same instant never spend more than a bank
+// holds on this Postgres, and with Wica down behind Caddy every command says so.
 // The project, its containers, network and volumes are removed at the end, even after a failure.
 
 import { randomBytes } from 'node:crypto'
@@ -18,6 +19,7 @@ const WICA = 'https://wica.internal'
 const HOME = '/home/bun'
 const MACHINE = 'e2e-machine'
 const BROWSER = '/app/packaging/docker/e2e/browser.ts'
+const AT_ONCE = '/app/packages/core/test/spending/at-once.ts'
 
 const token = (bytes: number) => randomBytes(bytes).toString('hex')
 const project = `wica-e2e-${token(4)}`
@@ -652,7 +654,12 @@ async function suite() {
     detail(`approving ${code} afterwards: ${late.status} ${JSON.stringify(late.body)}`)
   })
 
-  await scenario('7. With Wica down behind Caddy, each command says so in a sentence', async () => {
+  await scenario('7. Calls of the same instant never spend more than a bank holds', async () => {
+    const address = `postgresql://wica:${env.POSTGRES_PASSWORD}@db:5432/wica?sslmode=disable`
+    detail((await must(inCli('bun', AT_ONCE, address))).trim())
+  })
+
+  await scenario('8. With Wica down behind Caddy, each command says so in a sentence', async () => {
     await must(compose('stop', 'wica'))
     const down = expectStatus(await browser('GET', '/health'), 502, 'Caddy without Wica')
     detail(`Caddy answers ${down.status} while Wica is stopped`)

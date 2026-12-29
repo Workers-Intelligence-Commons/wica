@@ -22,6 +22,7 @@ import { savedSettings } from './settings.ts'
 const folder = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
 const MODEL = 'https://model.example.org/v1'
+const OPENAI = 'https://api.openai.com/v1'
 const ADDRESS = 'https://wica.example.org'
 
 type Module = {
@@ -98,7 +99,12 @@ function answer({ text, fromTool }: Told, tools: readonly string[]): Response {
 
 const asItComes = async () => {}
 
-export async function wicaInMiniflare() {
+/**
+ * `openai` answers the models people pay for with a key of theirs; without it, nothing does.
+ */
+export async function wicaInMiniflare(
+  openai?: (body: Record<string, unknown>) => Response | Promise<Response>,
+) {
   const work = mkdtempSync(join(tmpdir(), 'wica-worker-'))
   const modules = await built(work)
   const mainModule = 'worker.js'
@@ -134,6 +140,10 @@ export async function wicaInMiniflare() {
             outboundService: {
               type: 'fetcher',
               async handler(request) {
+                if (openai && request.url === `${OPENAI}/models`)
+                  return Response.json({ data: [{ id: 'gpt-6.1-terra' }] }) as never
+                if (openai && request.url === `${OPENAI}/responses`)
+                  return (await openai((await request.json()) as Record<string, unknown>)) as never
                 if (!request.url.startsWith(MODEL))
                   return new Response(null, { status: 404 }) as never
                 const body = (await request.json()) as Asked
