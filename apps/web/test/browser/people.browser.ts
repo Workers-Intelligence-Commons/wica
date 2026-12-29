@@ -264,14 +264,22 @@ test('a stranger opens a link, reads, talks, makes an account and keeps everythi
   // What answers is said, and is Ada's to choose.
   await guest.getByRole('note', { name: /Only those who manage it change its model/u }).waitFor()
   expect(await button(guest, /Change the model/u).count()).toBe(0)
-  await guest.getByText('Create an account to keep this conversation').waitFor()
+  // Accounts are on invitation here, so the guest asks for theirs (ADR 0097).
+  await guest.getByText('Ask an administrator for an account to keep this conversation').waitFor()
   expect(await problems(guest)).toEqual([])
-  await wica.auth.signUp.invite({
-    email: 'lou@example.org',
-    invitedBy: null,
-    invitedAt: new Date(),
+  await guest.getByRole('textbox', { name: 'Your email address' }).fill('lou@example.org')
+  await press(button(guest, 'Ask for an account'))
+  await guest.getByRole('status').filter({ hasText: 'lou@example.org' }).waitFor()
+  await ada.goto(wica.url)
+  await press(button(ada, 'Open it'))
+  await ada.getByText('lou@example.org would like an account on this Wica.').first().waitFor()
+  expect(await problems(ada)).toEqual([])
+  await press(button(ada, 'Accept'))
+  await ada.getByText('lou@example.org would like an account on this Wica.').waitFor({
+    state: 'detached',
   })
-  await press(button(guest, 'Create an account'))
+  await guest.reload()
+  await press(button(guest, 'Create my account'))
   await guest.getByRole('textbox', { name: 'Your name' }).fill('Lou Garcia')
   await guest.getByRole('textbox', { name: 'Your email address' }).fill('lou@example.org')
   await guest.getByLabel('Password', { exact: true }).fill('un mot de passe assez long')

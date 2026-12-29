@@ -62,6 +62,14 @@ async function arrive(wica: Wica, width: number, reducedMotion: 'reduce' | 'no-p
   await context.addInitScript(installRules)
   await context.addInitScript(installMeasures)
   const page = await context.newPage()
+  // The invented model speaks French, while the test reads the buttons in English.
+  await page.route('**/api/agents/new/conversation', (route) =>
+    route.request().method() === 'POST'
+      ? route.continue({
+          postData: JSON.stringify({ ...route.request().postDataJSON(), language: 'fr' }),
+        })
+      : route.continue(),
+  )
   await page.goto(wica.launch)
   await page.getByRole('button', { name: 'Skip setup' }).click()
   await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor()

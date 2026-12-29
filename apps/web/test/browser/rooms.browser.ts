@@ -815,15 +815,15 @@ describe('a room at 360 pixels', () => {
       ['red', 'Allow once'],
       ['ink', 'Refuse once'],
     ])
-    // Every control of the sheet stands above the composer.
+    // The four answers stand above the composer (ADR 0096).
     const composer = (await page.locator('.wic-composer').boundingBox())!
-    for (const box of await sheet
-      .locator('button')
-      .evaluateAll((all) => all.map((b) => b.getBoundingClientRect().bottom)))
-      expect(box).toBeLessThanOrEqual(composer.y)
+    for (const name of ['Allow once', 'Refuse once', 'Always allow', 'Always refuse']) {
+      const box = (await sheet.getByRole('button', { name, exact: true }).boundingBox())!
+      expect(box.y + box.height).toBeLessThanOrEqual(composer.y)
+    }
     for (const name of ['Always allow', 'Always refuse', 'Refuse and say why']) {
       const row = sheet.getByRole('button', { name, exact: true })
-      await row.waitFor()
+      await row.scrollIntoViewIfNeeded()
       // Nothing covers it, and its words keep to one line.
       expect(
         await row.evaluate((element) => {
@@ -883,9 +883,21 @@ describe('a room at 360 pixels', () => {
         }
       })
       expect(scrollable).toBe(true)
-      expect(crab.top).toBeGreaterThanOrEqual(wall.bottom)
-      expect(crab.top).toBeGreaterThanOrEqual(area.top)
+      // The turn may be taller than the room: what is scrolled away is cut, never drawn on the wall.
+      expect(area.top).toBeGreaterThanOrEqual(wall.bottom - 1)
       expect(crab.bottom).toBeLessThanOrEqual(area.bottom)
+      expect(
+        await page.evaluate(() => {
+          const figure = document.querySelector('.wic-turn-figure')!
+          const list = document.querySelector('.wic-messages')!
+          const { left, width } = figure.getBoundingClientRect()
+          const at = document.elementFromPoint(
+            left + width / 2,
+            list.getBoundingClientRect().top - 4,
+          )
+          return figure.contains(at) || getComputedStyle(list).overflowY === 'visible'
+        }),
+      ).toBe(false)
       await context.close()
     })
   }

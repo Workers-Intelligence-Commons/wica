@@ -4732,24 +4732,28 @@
 /* On a phone, a request takes the width of the crab too, so that its answers stand two by two and
    stay in sight above the message field. */
 @media (max-width: 767px) {
-  #root .wic-turn-figured .wic-question {
+  #root .wic-turn-figured .wic-question:has(> .wic-question-actions > :nth-child(4)) {
     margin-left: calc(-1 * (var(--turn-figure) + var(--space-2)));
     padding: var(--space-3) var(--space-4) var(--space-2);
   }
-  #root .wic-turn-figured .wic-question-label {
+  #root
+    .wic-turn-figured
+    .wic-question:has(> .wic-question-actions > :nth-child(4))
+    .wic-question-label {
     margin-bottom: var(--space-1);
     margin-left: calc(-1 * var(--space-4));
   }
-  #root .wic-turn-figured .wic-question-text {
+  #root
+    .wic-turn-figured
+    .wic-question:has(> .wic-question-actions > :nth-child(4))
+    .wic-question-text {
     margin-bottom: var(--space-2);
     font-size: 19px;
     line-height: 28px;
   }
-  #root .wic-question-actions {
-    gap: var(--space-2);
-  }
   #root .wic-question-actions:has(> :nth-child(4)) {
     display: grid;
+    gap: var(--space-2);
     grid-template-columns: 1fr 1fr;
   }
   #root .wic-question-actions:has(> :nth-child(4)) > .wic-btn {
@@ -4760,7 +4764,10 @@
   #root .wic-question-actions:has(> :nth-child(4)) > :last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
-  #root .wic-turn-figured .wic-question p:not(.wic-question-text) {
+  #root
+    .wic-turn-figured
+    .wic-question:has(> .wic-question-actions > :nth-child(4))
+    p:not(.wic-question-text) {
     font-size: 17px;
     line-height: 25px;
   }
