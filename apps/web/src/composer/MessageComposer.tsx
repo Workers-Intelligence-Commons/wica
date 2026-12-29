@@ -318,8 +318,18 @@ export function MessageComposer(props: {
     if (place === undefined || element === null) return
     const read = () => setWorded(field()?.value.trim() !== '')
     read()
-    element.addEventListener('input', read)
-    return () => element.removeEventListener('input', read)
+    // React reads the field after this listener: drawn before it did, the field would take back what
+    // was just typed.
+    let soon: ReturnType<typeof setTimeout> | undefined
+    const later = () => {
+      clearTimeout(soon)
+      soon = setTimeout(read)
+    }
+    element.addEventListener('input', later)
+    return () => {
+      clearTimeout(soon)
+      element.removeEventListener('input', later)
+    }
   }, [place, field, begun])
   const post = async (sent: Written) => {
     const done = props.onSend(messageWith(sent), files).then(() => {
