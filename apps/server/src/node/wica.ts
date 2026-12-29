@@ -45,9 +45,14 @@ import {
 import { slhDsaSuite } from '@workers-intelligence-commons/wica-core/protocol/suites/node'
 import { Hono } from 'hono'
 import type { Sql } from 'postgres'
+import { checkedFetch } from './checked-fetch.ts'
 import type { NodeConfig } from './config.ts'
 import { nodeScripts } from './scripts.ts'
 import { ADDRESS_HEADER, PROXY, senders } from './sender.ts'
+
+/** The addresses a name has now. */
+const addressesOf = async (hostname: string) =>
+  (await lookup(hostname, { all: true, verbatim: true })).map((found) => found.address)
 
 /** `LISTEN/NOTIFY` over postgres.js, which listens on a connection of its own. */
 export function postgresJsNotifications(sql: Sql): PostgresNotifications {
@@ -114,10 +119,9 @@ export async function nodeWica(
   // Wica sits on the deployment's network: the addresses people give it, of Connectors, of
   // machine endpoints, of notification servers, of the token endpoints that refresh a
   // Connector's sign-in and of model providers, may reach only public addresses.
-  const outward = publicOnlyFetch({
-    resolve: async (hostname) =>
-      (await lookup(hostname, { all: true, verbatim: true })).map((found) => found.address),
-  })
+  const outward = publicOnlyFetch({ resolve: addressesOf })
+  // Anyone chooses where their notifications go, a guest too, so their connection is checked as well.
+  const notifying = publicOnlyFetch({ resolve: addressesOf, fetch: checkedFetch() })
   const secrets = createSecrets({ store: ports.secrets, masterKey, now, fetch: outward })
   // A master key that changed leaves data keys under the older one until they are rewrapped.
   await rewrapDataKeysAtStart(secrets, (line) => console.error(line))
@@ -196,7 +200,13 @@ export async function nodeWica(
     },
     connectors: { fetch: outward },
     channels: (sender) =>
-      notificationChannels({ now, email: sender, secrets, address: publicUrl, outward }),
+      notificationChannels({
+        now,
+        email: sender,
+        secrets,
+        address: publicUrl,
+        outward: notifying,
+      }),
     secrets,
     scripts: nodeScripts(),
     consents: createConsents(ports.consent, instance),
