@@ -276,6 +276,32 @@ for (const [composition, compose] of Object.entries(everywhere))
         })
     })
 
+    test('a viewer and a guest are told what they may do of what is shared, and no more', async () => {
+      const told = async (carried: Record<string, string>) => {
+        const [list, around, room] = [
+          await send(carried, 'GET', '/api/shared'),
+          await send(carried, 'GET', '/api/around'),
+          `/api/conversations/${t.agent}/messages`,
+        ]
+        const talks = (await send(carried, 'POST', room, { text: 'Hello.' })).status < 300
+        return [
+          (list.body.things as { level: string }[]).map(({ level }) => level),
+          (around.body.rooms as { level: string }[]).map(({ level }) => level),
+          talks,
+        ]
+      }
+      const { token } = await linkTo(t.ports, t.agent, 'ada', { level: 'see' })
+      const cookie = await guestThrough(t.fetch, BASE, token)
+      value(await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'viewer' }))
+      for (const to of [{ kind: 'organization', id: 'acme' }, { kind: 'everyone' }]) {
+        await does('ada', 'PUT', access(), { with: to, level: 'use' })
+        expect(await told(headers.bob)).toEqual(
+          to.kind === 'everyone' ? [['use'], ['use'], true] : [['see'], ['see'], false],
+        )
+        expect(await told({ cookie })).toEqual([['see'], ['see'], false])
+      }
+    })
+
     test('what someone asked for waits for nobody once they lost the access', async () => {
       await share('ada', 'bob', 'use')
       const room = `/api/conversations/${t.agent}`

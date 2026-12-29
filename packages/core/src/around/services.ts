@@ -12,6 +12,7 @@ import {
   type AccessLevel,
   type AccessStore,
   isLinked,
+  levelFor,
   type LinkedKind,
   type SharedThing,
   wider,
@@ -77,14 +78,11 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
         if (!shared.ok || !circle.ok) return unavailable()
 
         const levels = new Map<string, { kind: LinkedKind; level: AccessLevel }>()
-        for (const { kind, id, level, to } of shared.value) {
-          // Everyone on this Wica is everyone who has an account.
-          if (!isLinked(kind) || (guest.value && to.kind !== 'person')) continue
-          const views =
-            to.kind === 'organization' &&
-            viewer.value.organizations.get(to.organizationId) === 'viewer'
-          const kept = levels.get(id)?.level ?? null
-          levels.set(id, { kind, level: wider(kept, views ? 'see' : level) ?? level })
+        const { organizations } = viewer.value
+        for (const { kind, id, ...given } of shared.value) {
+          const level = levelFor({ guest: guest.value, organizations }, given)
+          if (!isLinked(kind) || level === null) continue
+          levels.set(id, { kind, level: wider(levels.get(id)?.level ?? null, level) ?? level })
         }
         for (const { id } of own.value) levels.delete(id)
         const found = await Promise.all(

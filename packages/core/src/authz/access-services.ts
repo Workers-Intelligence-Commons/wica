@@ -28,9 +28,11 @@ import {
   type Action,
   asPerson,
   isLinked,
+  levelFor,
   SHARED_KINDS,
   type SharedKind,
   type SharedThing,
+  wider,
 } from './port.ts'
 import type { Rights } from './rights.ts'
 import { endWhatNoLongerHolds, managesBy, roleNow } from './shared-further.ts'
@@ -439,19 +441,22 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         'List what others share with the person: Wicamarades, channels, machines, services, skills, accesses to models and folders, each with how far it is shared.',
       input: object({}),
       async run({ principal, person }) {
-        const viewer = await orgs.viewer(person)
-        if (!viewer.ok) return unavailable()
+        const [viewer, guest] = [await orgs.viewer(person), await options.people.isGuest(person)]
+        if (!viewer.ok || !guest.ok) return unavailable()
+        const { organizations } = viewer.value
         const reaching = await access.sharedWith({
           personId: person,
-          organizationIds: [...viewer.value.organizations.keys()],
+          organizationIds: [...organizations.keys()],
         })
         if (!reaching.ok) return unavailable()
         const widest = new Map<string, { kind: SharedKind; id: string; level: AccessLevel }>()
-        for (const { kind, id, level } of reaching.value) {
+        for (const { kind, id, ...given } of reaching.value) {
           const key = `${kind}/${id}`
-          const kept = widest.get(key)
-          if (kept && ACCESS_LEVELS.indexOf(kept.level) >= ACCESS_LEVELS.indexOf(level)) continue
-          widest.set(key, { kind, id, level })
+          const level = wider(
+            widest.get(key)?.level ?? null,
+            levelFor({ guest: guest.value, organizations }, given),
+          )
+          if (level !== null) widest.set(key, { kind, id, level })
         }
         const things = []
         for (const { kind, id, level } of widest.values()) {

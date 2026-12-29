@@ -12,6 +12,7 @@ import { type Action, ACTIONS, type Resource } from './actions.ts'
 export type { GrantedKind, Grants, Principal }
 export * from './actions.ts'
 export * from './daily.ts'
+export * from './levels.ts'
 export {
   type Access,
   ACCESS_LEVELS,

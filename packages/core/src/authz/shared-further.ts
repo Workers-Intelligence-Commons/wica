@@ -9,6 +9,7 @@ import type { LinkStore } from '../links/port.ts'
 import type { OrgStore, Role } from '../orgs/port.ts'
 import { ok, type Result } from '../result.ts'
 import type { AccessStore } from './access.ts'
+import { levelInRole } from './levels.ts'
 
 type Failed = { readonly _tag: string }
 
@@ -41,8 +42,7 @@ export async function managesBy(
     }
     const role = await roleIn(personId, to.organizationId)
     if (!role.ok) return role
-    // A viewer only sees what is shared with their organization.
-    if (role.value !== null && role.value !== 'viewer') return ok(true)
+    if (role.value !== null && levelInRole(role.value, level) === 'manage') return ok(true)
   }
   return ok(false)
 }

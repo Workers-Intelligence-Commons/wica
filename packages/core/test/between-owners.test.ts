@@ -379,6 +379,7 @@ for (const [composition, compose] of Object.entries(everywhere))
           let rung = 0
           for (let ms = 0; ms < hours * 3_600_000; ms += 5_000) {
             apart.later(5_000)
+            clock += 5_000
             for (const person of ['ada', 'bob'] as const) {
               const at = apart.lastAlarm.get(person)
               if (at == null || at.getTime() > Date.now() + elapsed + ms + 5_000) continue
@@ -391,25 +392,32 @@ for (const [composition, compose] of Object.entries(everywhere))
           return rung
         }
         let elapsed = 0
-        beforeEach(() => void (elapsed = 0))
+        /** How far the alarms went, in milliseconds. */
+        let clock = 0
+        beforeEach(() => void ([elapsed, clock] = [0, 0]))
 
         for (const step of ['hand', 'say'])
           test(`a place that never answers to ${step} is asked less and less, then no more, and it is said`, async () => {
             const channel = await channelOf([t.agent, bobs])
-            let asked = 0
+            const asked: number[] = []
             t.apart?.failing((path) => {
               if (!path.endsWith(`/${step}`)) return undefined
-              asked++
+              asked.push(clock)
               return 'lost'
             })
             await says('ada', `@Gardener ${note('own/ran.md')}`, channel)
-            expect(asked).toBe(1)
+            expect(asked).toHaveLength(1)
             await passes(2)
-            expect(asked).toBeGreaterThan(4)
-            expect(asked).toBeLessThan(12)
-            const seen = asked
+            expect(asked.length).toBeGreaterThan(4)
+            expect(asked.length).toBeLessThan(12)
+            // Each wait is much longer than the one before it, up to a good part of an hour.
+            const waits = asked.slice(1).map((at, i) => at - (asked[i] ?? 0))
+            for (const [i, wait] of waits.slice(1).entries())
+              expect(wait).toBeGreaterThan(1.5 * (waits[i] ?? 0))
+            expect(waits.at(-1)).toBeGreaterThan(20 * 60_000)
+            const seen = [...asked]
             await passes(3)
-            expect(asked).toBe(seen)
+            expect(asked).toEqual(seen)
             t.apart?.failing(() => undefined)
             const told =
               step === 'hand' ? await read(channel) : await read(`${channel}:${bobs}`, 'bob')

@@ -22,6 +22,7 @@ import {
   type GrantedKind,
   givesAny,
   grantsGive,
+  levelFor,
   type Principal,
   type Resource,
 } from '../../port.ts'
@@ -395,9 +396,7 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
 
   /**
    * Whether what is shared with the person gives `action` on the resource. It is read when it is
-   * asked, so taking it back holds from the next question on. Through an organization, a viewer of
-   * it only sees, as everywhere there. Everyone on this Wica is everyone who has an account, so a
-   * guest has only what is shared with them.
+   * asked, so taking it back holds from the next question on.
    */
   async function sharedMay(
     viewer: Pick<Viewer, 'personId' | 'organizations'> & { readonly guest?: true },
@@ -412,11 +411,9 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
     })
     if (!found.ok) return unavailable(found.failure.cause)
     return ok(
-      found.value.some(({ to, level }) => {
-        if (viewer.guest && to.kind !== 'person') return false
-        const views =
-          to.kind === 'organization' && viewer.organizations.get(to.organizationId) === 'viewer'
-        return upTo(views ? 'see' : level).includes(action)
+      found.value.some((access) => {
+        const level = levelFor({ ...viewer, guest: viewer.guest === true }, access)
+        return level !== null && upTo(level).includes(action)
       }),
     )
   }
