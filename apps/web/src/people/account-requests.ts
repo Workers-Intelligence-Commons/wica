@@ -1,4 +1,4 @@
-// The accounts that guests ask for (ADR 0096), kept current while the page is in sight, since no
+// The accounts that guests ask for (ADR 0097), kept current while the page is in sight, since no
 // stream says that a stranger asked or that an administrator answered: every request that waits, for
 // the administrators, and where their own stands, for a guest.
 

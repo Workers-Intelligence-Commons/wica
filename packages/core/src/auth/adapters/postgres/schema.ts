@@ -217,7 +217,7 @@ export const signUpInvitations = pgTable('sign_up_invitations', {
   invitedAt: at('invited_at').notNull(),
 })
 
-/** What each guest asked for, an account for an address in lowercase, and the answer (ADR 0096). */
+/** What each guest asked for, an account for an address in lowercase, and the answer (ADR 0097). */
 export const accountRequests = pgTable(
   'account_requests',
   {

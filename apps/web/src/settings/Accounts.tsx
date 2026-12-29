@@ -172,7 +172,7 @@ export function Accounts(props: {
   )
 }
 
-/** The guests who ask for an account (ADR 0096), each answered in one press. */
+/** The guests who ask for an account (ADR 0097), each answered in one press. */
 function Asking() {
   const { requests } = useAccountRequests()
   const { answer, busy } = useAccountAnswer()

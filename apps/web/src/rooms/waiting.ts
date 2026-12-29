@@ -76,7 +76,7 @@ export type FromSomeone =
   | { readonly kind: 'contact'; readonly person: PersonView }
   /** Someone a bank of the person pays for has no credit left, and waits (ADR 0089). */
   | { readonly kind: 'credit'; readonly asked: CreditAsk }
-  /** A guest asks an administrator for an account (ADR 0096). */
+  /** A guest asks an administrator for an account (ADR 0097). */
   | { readonly kind: 'account'; readonly request: AccountRequest }
   | {
       readonly kind: 'given'

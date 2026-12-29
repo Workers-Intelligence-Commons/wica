@@ -1,4 +1,4 @@
-// A guest asks for an account where the administrators decide who has one (ADR 0096): the guest asks
+// A guest asks for an account where the administrators decide who has one (ADR 0097): the guest asks
 // and reads where they stand, and an administrator answers, which an agent may only propose to accept.
 
 import type {

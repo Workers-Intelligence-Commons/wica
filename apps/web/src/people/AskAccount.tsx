@@ -1,5 +1,5 @@
 // How a guest gets an account of their own. Where the administrators decide who has one, the guest
-// asks them with their address, and reads here that it waits and what was answered (ADR 0096).
+// asks them with their address, and reads here that it waits and what was answered (ADR 0097).
 // Anywhere else they create it at once.
 
 import type { OwnAccountRequestView } from '@workers-intelligence-commons/wica-client/api'

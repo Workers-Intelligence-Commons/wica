@@ -83,7 +83,7 @@ export type Joining = {
   readonly isNew: boolean
   /** They made Wicamarades of their own, which only a new account keeps (ADR 0089). */
   readonly made?: boolean
-  /** The address an administrator accepted, for which the account is made (ADR 0096). */
+  /** The address an administrator accepted, for which the account is made (ADR 0097). */
   readonly email?: string
   readonly onBack: () => void
 }

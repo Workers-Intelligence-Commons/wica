@@ -995,7 +995,7 @@ export type SignUpView = {
 }
 
 /**
- * Where a guest stands with the account they may ask an administrator for (ADR 0096): `closed` where
+ * Where a guest stands with the account they may ask an administrator for (ADR 0097): `closed` where
  * nobody asks for one, since anyone creates theirs or a directory decides, and `open` before they ask.
  */
 export type OwnAccountRequestView =
@@ -2817,7 +2817,7 @@ export const apiPaths = {
   signUp: () => `${API_PREFIX}/admin/sign-up`,
   invitations: () => `${API_PREFIX}/admin/sign-up/invitations`,
   invitation: (email: string) => `${API_PREFIX}/admin/sign-up/invitations/${segment(email)}`,
-  /** What a guest asks for, an account of their own (ADR 0096). */
+  /** What a guest asks for, an account of their own (ADR 0097). */
   ownAccountRequest: () => `${API_PREFIX}/me/account-request`,
   /** The guests who ask for an account, and the answer to those of one address. */
   accountRequests: () => `${API_PREFIX}/admin/sign-up/requests`,

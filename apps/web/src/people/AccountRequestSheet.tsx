@@ -1,4 +1,4 @@
-// A guest asks for an account (ADR 0096): who, what a yes gives, and the two answers.
+// A guest asks for an account (ADR 0097): who, what a yes gives, and the two answers.
 
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'

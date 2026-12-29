@@ -1,4 +1,4 @@
-// A guest asks for an account where the administrators decide who has one (ADR 0096), by the API a
+// A guest asks for an account where the administrators decide who has one (ADR 0097), by the API a
 // browser uses. Accounts are made through a way in of the test, which asks the same rule and joins the
 // guest as the real ones do; what the real ones prove, such as a mailbox, is in their own tests.
 

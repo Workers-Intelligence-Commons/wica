@@ -1378,7 +1378,7 @@ export function createWicaClient(options: WicaClientOptions) {
     invite: (email: string) => call('POST', apiPaths.invitations(), { email }, none),
     withdrawInvitation: (email: string) =>
       call('DELETE', apiPaths.invitation(email), undefined, none),
-    /** Where the guest stands with the account they may ask for (ADR 0096). */
+    /** Where the guest stands with the account they may ask for (ADR 0097). */
     ownAccountRequest: () => call<OwnAccountRequestView>('GET', apiPaths.ownAccountRequest()),
     askForAccount: (email: string) =>
       call<OwnAccountRequestView>('PUT', apiPaths.ownAccountRequest(), { email }),

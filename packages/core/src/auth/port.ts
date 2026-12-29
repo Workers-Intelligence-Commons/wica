@@ -746,7 +746,7 @@ export type Invitation = {
   readonly invitedAt: Date
 }
 
-/** What a guest asked, or what an administrator answered them (ADR 0096). */
+/** What a guest asked, or what an administrator answered them (ADR 0097). */
 export type AccountRequest = {
   readonly personId: string
   /** In lowercase. */
