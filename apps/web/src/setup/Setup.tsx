@@ -267,7 +267,13 @@ export function ProviderPapers(props: { readonly onConnected: () => void }) {
           ) : (
             <Button
               onClick={() => (signs ? setSignInTo(provider) : setKeyFor(provider))}
-              label={signs ? (provider.signIn?.name ?? t('setup:signIn')) : t('setup:addKey')}
+              label={
+                signs
+                  ? provider.signIn
+                    ? t('models:signInWith', { name: provider.signIn.name })
+                    : t('setup:signIn')
+                  : t('setup:addKey')
+              }
             />
           )}
         </WebView>

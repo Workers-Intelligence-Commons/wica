@@ -95,7 +95,7 @@ const ids = (list: readonly ProviderAccessView[]) => list.map((p) => p.id)
 describe('the providers setup offers', () => {
   // In the order Wica lists them (ADR 0050), as a Wica that offers every sign-in gives them.
   const every = [
-    provider('openai', { signIn: { name: 'Sign in with ChatGPT', subscription: true } }),
+    provider('openai', { signIn: { name: 'ChatGPT', subscription: true } }),
     provider('anthropic', {
       signIn: { name: 'Link your Claude organization', subscription: false },
     }),
@@ -103,7 +103,7 @@ describe('the providers setup offers', () => {
     provider('xai', {}),
     provider('mistral', {}),
     provider('opencode-go', {}),
-    provider('openrouter', { signIn: { name: 'Sign in with OpenRouter', subscription: false } }),
+    provider('openrouter', { signIn: { name: 'OpenRouter', subscription: false } }),
     provider('test', { apiKey: null, connection: { kind: 'always' } }),
     provider('wica', { apiKey: null, connection: { kind: 'always' } }),
   ]

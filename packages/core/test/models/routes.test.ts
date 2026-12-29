@@ -188,13 +188,13 @@ describe('access to models through the client', () => {
     expect(
       access.providers.map((p) => [p.id, p.signIn?.name ?? null, p.apiKey?.name ?? null]),
     ).toEqual([
-      ['openai', 'Sign in with ChatGPT', 'OpenAI API key'],
+      ['openai', 'ChatGPT', 'OpenAI API key'],
       ['anthropic', null, 'Anthropic API key'],
       ['google', null, 'Google Gemini API key'],
       ['xai', null, 'xAI API key'],
       ['mistral', null, 'Mistral API key'],
       // OpenCode Go is offered only where the deployment turned it on.
-      ['openrouter', 'Sign in with OpenRouter', 'OpenRouter API key'],
+      ['openrouter', 'OpenRouter', 'OpenRouter API key'],
       ['test', null, null],
     ])
     expect(access.providers[0]).toMatchObject({

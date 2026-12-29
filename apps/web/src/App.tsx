@@ -19,6 +19,7 @@ import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
+import { ComponentWords } from './language/ComponentWords.tsx'
 import { say, useWords } from './language/i18n.ts'
 import { serverAddress, withCookies } from './server.ts'
 import { ExplainProvider } from './explain/Explain.tsx'
@@ -106,11 +107,13 @@ export function App(props: { readonly page: ReactNode }) {
   )
   return (
     <WicaProvider client={client}>
-      <NoticesProvider>
-        <Caught instead={<Broken />}>
-          <Session page={props.page} />
-        </Caught>
-      </NoticesProvider>
+      <ComponentWords>
+        <NoticesProvider>
+          <Caught instead={<Broken />}>
+            <Session page={props.page} />
+          </Caught>
+        </NoticesProvider>
+      </ComponentWords>
     </WicaProvider>
   )
 }

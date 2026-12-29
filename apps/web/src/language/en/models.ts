@@ -98,4 +98,5 @@ export const models = {
   defaultTitle: 'Model used by default',
   defaultLoading: 'Loading the model used by default',
   letWica: 'Let Wica choose',
+  signInWith: 'Sign in with {{name}}',
 } as const

@@ -296,7 +296,11 @@ function ProviderButtons(props: {
   return (
     <Row gap={space[1]}>
       {provider.signIn ? (
-        <Button variant="quiet" onClick={props.onSignIn} label={provider.signIn.name} />
+        <Button
+          variant="quiet"
+          onClick={props.onSignIn}
+          label={t('models:signInWith', { name: provider.signIn.name })}
+        />
       ) : null}
       {provider.apiKey ? (
         <Button variant="quiet" onClick={props.onKey} label={t('models:addKey')} />
@@ -444,7 +448,9 @@ export function SignInWindow(props: {
   const { provider } = props
   const signIn = useModelSignIn(props.owner)
   const [answer, setAnswer] = useState('')
-  const title = provider.signIn?.name ?? t('models:signInTo', { name: provider.name })
+  const title = provider.signIn
+    ? t('models:signInWith', { name: provider.signIn.name })
+    : t('models:signInTo', { name: provider.name })
   const close = () => {
     signIn.cancel()
     props.onClose()

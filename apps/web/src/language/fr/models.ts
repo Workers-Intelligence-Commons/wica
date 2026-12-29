@@ -102,4 +102,5 @@ export const models: Translated<typeof english> = {
   defaultTitle: 'Modèle par défaut',
   defaultLoading: 'Le modèle par défaut arrive',
   letWica: 'Laisser Wica choisir',
+  signInWith: 'Se connecter avec {{name}}',
 }

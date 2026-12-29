@@ -15,7 +15,7 @@ const KEYS = 'https://openrouter.ai/api/v1/auth/keys'
 
 export function openRouterSignIn(options: { readonly fetch: typeof fetch }): ProviderSignIn {
   return {
-    name: 'Sign in with OpenRouter',
+    name: 'OpenRouter',
     subscription: false,
     way: 'api-key',
 

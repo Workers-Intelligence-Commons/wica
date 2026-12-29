@@ -117,7 +117,7 @@ export type SignInStarted = {
  * owner's secret and never presents itself as another client.
  */
 export type ProviderSignIn = {
-  /** What the interface calls it, such as "Sign in with ChatGPT". */
+  /** What the person signs in with, such as "ChatGPT". */
   readonly name: string
   /** Whether it connects a subscription the person pays for. */
   readonly subscription: boolean

@@ -601,6 +601,7 @@ export function Conversation(props: {
           : null) ?? (
           <EntryView
             entry={entry}
+            room={id}
             conversationId={of?.seat ?? id}
             replier={of?.name ?? props.replier}
             // In a channel, a reply says whose it is, since its crab alone does not.
@@ -685,6 +686,7 @@ export function Conversation(props: {
             draw={(entry, journal) => (
               <WebView key={entry.key} dataSet={{ entry: entry.key }}>
                 <EntryView
+                  room={id}
                   entry={entry}
                   conversationId={journal}
                   replier={props.replier}
@@ -997,6 +999,8 @@ export function EntryView(props: {
   /** The name of another Wicamarade that wrote here, by its conversation; `null` when gone. */
   readonly senderName?: (conversationId: string) => string | null
   readonly entering: boolean
+  /** The conversation that holds the files of a message; in a channel, the channel. */
+  readonly room: string
   readonly actions: ReactNode
   /** The versions of a message that has several, under it. */
   readonly versions?: ReactNode
@@ -1023,7 +1027,7 @@ export function EntryView(props: {
             entering={entering}
             actions={actions}
           >
-            <Parts parts={entry.files} />
+            <SentFiles room={props.room} parts={entry.files} />
             <Spoken text={entry.text} />
           </Message>
           {props.versions}
@@ -1031,7 +1035,7 @@ export function EntryView(props: {
       ) : (
         <>
           <Message from="user" labelHidden entering={entering} actions={actions}>
-            <Parts parts={entry.files} />
+            <SentFiles room={props.room} parts={entry.files} />
             <Spoken text={entry.text} />
           </Message>
           {props.versions}

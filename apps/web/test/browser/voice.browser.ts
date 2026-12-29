@@ -70,6 +70,8 @@ for (const size of SIZES)
     beforeAll(async () => {
       ;({ context, page } = await t.open(size))
       await context.addInitScript(nothingReal)
+      // The key of the size before would have the invented provider answer.
+      await api(page, 'DELETE', '/api/models/access/person/mistral').catch(() => undefined)
       room = (await api(page, 'POST', '/api/agents', { name: `Plot ${SIZES.indexOf(size) + 1}` }))
         .id
       await tells(page, room, 'Good morning')

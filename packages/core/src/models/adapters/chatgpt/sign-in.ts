@@ -80,7 +80,7 @@ export type ChatGptSignInOptions = {
 export function chatgptSignIn(options: ChatGptSignInOptions): ProviderSignIn {
   const send = options.fetch
   return {
-    name: 'Sign in with ChatGPT',
+    name: 'ChatGPT',
     subscription: true,
     way: 'chatgpt-plan',
 
