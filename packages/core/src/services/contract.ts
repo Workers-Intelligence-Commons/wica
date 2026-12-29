@@ -408,7 +408,7 @@ export type CallOutcome =
 export type Agreement = { readonly organizationId: string | null }
 
 /**
- * What a lasting answer of the person to a call would be on (ADR 0090): their YOLO, which would let
+ * What a lasting answer of the person to a call would be on (ADR 0096): their YOLO, which would let
  * the next call like it pass without asking anyone, and their No, which would refuse it. `null` for
  * one that is not offered.
  */
@@ -455,13 +455,13 @@ export interface Services {
     input: unknown,
     /**
      * The person accepted a new agent with a sentence, in the conversation that makes it: who it was
-     * for as they agreed (ADR 0074). No other sentence allows a call (ADR 0090).
+     * for as they agreed (ADR 0074). No other sentence allows a call (ADR 0096).
      */
     agreed?: Agreement | null,
   ): Promise<PermissionAnswer>
   /**
    * Whether a sentence of the person ends the wait of the call kept under `key`, which is then not
-   * made (ADR 0090): not when the person must answer it themselves, such as a call that always asks, makes
+   * made (ADR 0096): not when the person must answer it themselves, such as a call that always asks, makes
    * a secret, needs a recent sign-in or comes with a change of permission. A call Wica kept
    * nothing of may. `changes`: what the person had changed in it, which the service must take.
    */

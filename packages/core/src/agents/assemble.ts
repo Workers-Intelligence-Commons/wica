@@ -234,7 +234,7 @@ export function answeredPermissions(
 
 /**
  * The lasting answers of the person that would hold for the next call like `request`, through the
- * same check the call went through (ADR 0090).
+ * same check the call went through (ADR 0096).
  */
 export async function lastingPermission(
   deps: Pick<AssembleDeps, 'permissions' | 'services'>,
@@ -258,7 +258,7 @@ export async function lastingPermission(
 
 /**
  * The services answer for every tool of Wica's own, and the permissions for those of a Connector.
- * Nothing the person wrote allows a call (ADR 0090), but for the new agent they accept in the
+ * Nothing the person wrote allows a call (ADR 0096), but for the new agent they accept in the
  * conversation that makes it (ADR 0074).
  */
 function permissionsOf(

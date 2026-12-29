@@ -301,7 +301,7 @@ describe('the stories', () => {
       await field(page, 'Garden').fill('Neither, on Sunday')
       await press(button(page, 'Send'))
       await page.getByRole('dialog').waitFor({ state: 'detached' })
-      // It now asks for leave to write, which a sentence sets aside and never gives (ADR 0090).
+      // It now asks for leave to write, which a sentence sets aside and never gives (ADR 0096).
       await press(button(page, 'Open it'))
       await page.getByText('May it use the tool').waitFor()
       await field(page, 'Garden').fill('yes')

@@ -1,5 +1,5 @@
 // The one sentence that is an agreement: the one by which a person accepts a new agent, in the
-// conversation that makes it (ADR 0074). Everywhere else only a button allows a call (ADR 0090).
+// conversation that makes it (ADR 0074). Everywhere else only a button allows a call (ADR 0096).
 // Pure: the journal is the only record.
 
 import type { Item } from '@workers-intelligence-commons/harness'

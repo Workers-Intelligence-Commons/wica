@@ -278,7 +278,7 @@ export function answeredWords(items: readonly Item[], callId: string): string {
   // A question a tool asked while it ran comes after its permission, and its answer is a form.
   if (decided?.kind !== 'permission' || own.some((item) => item.kind === 'tool_question'))
     return 'Answered.'
-  // A sentence is kept as a refusal the Wicamarade reads (ADR 0090), whatever it says.
+  // A sentence is kept as a refusal the Wicamarade reads (ADR 0096), whatever it says.
   if ((decided.meta?.['wake'] as { sentence?: true } | undefined)?.sentence === true)
     return 'You wrote instead of answering.'
   return decided.answer === 'allow'

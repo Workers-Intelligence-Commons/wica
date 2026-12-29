@@ -1,6 +1,6 @@
 # 0063. A sentence of the person answers a request that waits
 
-Status: superseded by [ADR 0090](0090-only-a-button-allows-a-call-and-the-four-answers-are-the-same-everywhere.md), by which no sentence allows a call. 2026-12-22. It replaces, in [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md), the words "which the agent can neither give nor report", for a call that the person answers in a sentence. [ADR 0074](0074-a-person-makes-an-agent-by-talking-with-it-before-it-exists.md) replaces what a sentence allows in one conversation, the one that makes a new agent, with a stricter rule.
+Status: superseded by [ADR 0096](0096-only-a-button-allows-a-call-and-the-four-answers-are-the-same-everywhere.md), by which no sentence allows a call. 2026-12-22. It replaces, in [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md), the words "which the agent can neither give nor report", for a call that the person answers in a sentence. [ADR 0074](0074-a-person-makes-an-agent-by-talking-with-it-before-it-exists.md) replaces what a sentence allows in one conversation, the one that makes a new agent, with a stricter rule.
 
 ## Context
 

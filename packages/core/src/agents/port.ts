@@ -1359,7 +1359,7 @@ export interface Agents {
   waitingIn(channel: Conversation): Promise<readonly string[]>
   /**
    * Has the sentence of `writer` answer what the seat `conversationId`, which another place keeps,
-   * asks (ADR 0082, 0090).
+   * asks (ADR 0082, 0096).
    */
   answerAway(conversationId: string, writer: string): Promise<Result<void, AgentFailure>>
   /**
@@ -1507,7 +1507,7 @@ export interface Agents {
   /**
    * The seats of the channel `conversationId` whose request waits for `writer` and that the
    * sentence `parts` is for, which they have just sent there: the Wicamarade it names, or the
-   * only one that waits (ADR 0090). The sentence answers the request of each. Empty for a
+   * only one that waits (ADR 0096). The sentence answers the request of each. Empty for a
    * conversation that is not a channel.
    */
   seatsAnswered(

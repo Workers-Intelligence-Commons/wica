@@ -1717,7 +1717,7 @@ export type WaitingCallView = { readonly call: { readonly input: unknown } | nul
 
 /**
  * What the lasting answers to a call that waits for the person's permission set for them (ADR
- * 0090): what “Always allow” sets to YOLO and what “Always refuse” sets to No, on the same thing.
+ * 0096): what “Always allow” sets to YOLO and what “Always refuse” sets to No, on the same thing.
  * `null` for an answer that would not hold for the next call like it.
  */
 export type LastingView = {

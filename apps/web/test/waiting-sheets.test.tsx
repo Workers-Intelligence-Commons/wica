@@ -83,7 +83,7 @@ const approval = (joint?: { both: string; alone: string }) =>
   )
 
 describe('a call the person may allow for good', () => {
-  test('shows the four answers, one red and one ink, then a way to say why (ADR 0090)', () => {
+  test('shows the four answers, one red and one ink, then a way to say why (ADR 0096)', () => {
     const html = approval()
     expect(buttons(html)).toEqual([
       'Allow once',

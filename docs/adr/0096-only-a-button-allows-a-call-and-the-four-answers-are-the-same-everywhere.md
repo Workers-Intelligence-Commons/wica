@@ -1,4 +1,4 @@
-# 0090. Only a button allows a call, and the four answers are the same everywhere
+# 0096. Only a button allows a call, and the four answers are the same everywhere
 
 Status: followed, 2026-12-29. It replaces [ADR 0063](0063-a-sentence-of-the-person-answers-a-request-that-waits.md), and the section "“Always allow” gives yolo to exactly what was asked" of [ADR 0084](0084-a-person-answers-no-ask-or-yolo-and-only-a-person-widens-it.md). It does not change how a person accepts a new agent ([ADR 0074](0074-a-person-makes-an-agent-by-talking-with-it-before-it-exists.md)).
 

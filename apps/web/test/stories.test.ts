@@ -308,7 +308,7 @@ describe('the stories', () => {
     expect(storyFrom(stories, 2, -1, new Set())).toBeNull()
   })
 
-  test('name the one the person answers when several ask in the same channel (ADR 0090)', () => {
+  test('name the one the person answers when several ask in the same channel (ADR 0096)', () => {
     const stories = [ask('a', '1', 'kitchen'), ask('b', '2', 'kitchen'), ask('c', '3')]
     expect(addressed('Yes', stories[0]!, stories)).toBe('@A Yes')
     expect(addressed('Yes', stories[0]!, [stories[0]!, stories[2]!])).toBe('Yes')

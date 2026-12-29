@@ -568,7 +568,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
 
   /**
    * The person's sentence ends the wait of the request that waits for them: the call is not made, the
-   * agent reads the sentence, and the same call made again asks again (ADR 0090). A request the
+   * agent reads the sentence, and the same call made again asks again (ADR 0096). A request the
    * person must answer themselves keeps waiting. Where this cannot be done, the sentence stays a
    * message and the request keeps waiting, so nothing is lost.
    */
@@ -579,7 +579,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     answers: SendBody['answers'],
   ) => {
     // In a channel, the requests wait in the seats of its Wicamarades: the sentence answers those
-    // of the seat it is for (ADR 0090).
+    // of the seat it is for (ADR 0096).
     if (conversation.place?.kind === 'channel') {
       const seats = await agents.seatsAnswered(
         conversation.owner,

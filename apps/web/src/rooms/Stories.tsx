@@ -398,7 +398,7 @@ const roomTalkOf = (story: Talk) => {
 
 /**
  * The field that answers a story in the person's own words: a question takes them as its answer, a
- * request that asks for leave is set aside by them, since only a button allows it (ADR 0090), and
+ * request that asks for leave is set aside by them, since only a button allows it (ADR 0096), and
  * anything else is a message.
  */
 function Reply(props: {

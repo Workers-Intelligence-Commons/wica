@@ -1,5 +1,5 @@
 // A sentence of the person answers the request of a Wicamarade that waits in a channel as it does
-// in a room (ADR 0090): the sentence goes to the Wicamarade that asks, named or the only one that
+// in a room (ADR 0096): the sentence goes to the Wicamarade that asks, named or the only one that
 // waits, the request ends at once, and that Wicamarade reads the sentence. Through a whole Wica,
 // its real rules and a scripted model.
 

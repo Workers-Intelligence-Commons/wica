@@ -398,7 +398,7 @@ export function createServices({
     return { service, given, fields }
   }
 
-  /** The lasting answers of the person that would hold for the next call like this one (ADR 0090). */
+  /** The lasting answers of the person that would hold for the next call like this one (ADR 0096). */
   async function lastingOf(caller: Caller, service: Service, given: Input): Promise<Lasting> {
     const { personId } = caller.principal
     // A program has its own answers, which its key or its settings show.

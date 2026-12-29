@@ -1,4 +1,4 @@
-// The four answers to a request for permission, the same wherever one shows (ADR 0090): allow or
+// The four answers to a request for permission, the same wherever one shows (ADR 0096): allow or
 // refuse this call, once or from now on. An answer that would not hold is not offered.
 
 import { Button } from '@workers-intelligence-commons/components'

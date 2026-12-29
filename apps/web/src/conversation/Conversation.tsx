@@ -833,7 +833,7 @@ export function Conversation(props: {
             {...(question || (asksLeave && props.led?.sheet !== undefined)
               ? { placeholder: 'Or answer in your own words' }
               : asksLeave
-                ? // Only a button allows what waits (ADR 0090).
+                ? // Only a button allows what waits (ADR 0096).
                   { placeholder: 'Or write something else' }
                 : answers !== null
                   ? { placeholder: answers.placeholder }

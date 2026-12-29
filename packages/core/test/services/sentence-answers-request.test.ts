@@ -1,5 +1,5 @@
 // A person who writes to an agent while one of its requests waits for them answers that request
-// with their sentence (ADR 0090): the wait ends at once, the call is not made, and the agent reads the
+// with their sentence (ADR 0096): the wait ends at once, the call is not made, and the agent reads the
 // sentence. Whatever it says, the same call made again asks again. What the person must always answer
 // themselves still waits for the button. Through a whole Wica, its real rules and a scripted model.
 
