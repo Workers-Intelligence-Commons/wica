@@ -370,6 +370,8 @@ describe('the window', () => {
 
   test('is used by keyboard alone, a date of one’s own included', async () => {
     const { context, page, timers } = await room(1280, [MAIL])
+    // It comes after the page: Tab would pass its place before it hangs there.
+    await calendar(page).waitFor()
     const press = async (name: string) => {
       for (let i = 0; i < 40; i++) {
         if ((await held(page))?.startsWith(name)) break
