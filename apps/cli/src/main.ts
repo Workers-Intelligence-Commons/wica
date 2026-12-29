@@ -9,6 +9,7 @@ import {
   login,
   type Reached,
   reachSignedIn,
+  terminalLanguage,
 } from '@workers-intelligence-commons/wica-machine/programs'
 import {
   type Computer,
@@ -20,20 +21,15 @@ import {
   startup,
   status,
 } from './commands.ts'
-import {
-  type Command,
-  COMMAND_HELP,
-  readCommand,
-  USAGE,
-  UsageError,
-  usageLine,
-  VERSION,
-} from './config.ts'
+import { type Command, readCommand, UsageError, usageLine, VERSION } from './config.ts'
+import { line, say, speak, spoken } from './language/language.ts'
 import { cliPaths } from './paths.ts'
 import { systemStartup } from './startup/index.ts'
 
-const log = (line: string) => console.error(line)
-const print = (line: string) => console.log(line)
+speak(terminalLanguage(process.env))
+// The lines the machine writes in English change here, where the person reads them.
+const log = (said: string) => console.error(line(said))
+const print = (said: string) => console.log(said)
 const { env } = process
 const home = homeOf(env)
 const computer: Computer = {
@@ -69,21 +65,22 @@ async function reach(address: string | null): Promise<Reached | string> {
     wica = place.value.server
   } else {
     const state = await readState(computer.paths.machine.state)
-    if (!state.ok || state.value === null)
-      return 'This computer is not connected to a Wica: run wica, or give one with --server.'
+    if (!state.ok || state.value === null) return say('commands', 'noWicaForEditor')
     ;({ wica } = state.value)
   }
-  return reachSignedIn(computer.paths, wica, {
-    start: 'Connect it with: wica startup on',
-    pair: `Pair it with: wica pair ${wica}`,
+  const reached = await reachSignedIn(computer.paths, wica, {
+    start: say('commands', 'editorStart'),
+    pair: say('commands', 'editorPair', { wica }),
   })
+  // The editor shows why it is refused.
+  return typeof reached === 'string' ? line(reached) : reached
 }
 
 async function run(command: Command): Promise<number> {
   switch (command.name) {
     case 'screens': {
       if (!process.stdin.isTTY || !process.stdout.isTTY) {
-        log('The screens of wica need a terminal. In a script, use the commands of: wica help')
+        log(say('commands', 'needTerminal'))
         return status(computer, { json: false, print })
       }
       const { openScreens } = await import('./screens/index.ts')
@@ -117,10 +114,11 @@ async function run(command: Command): Promise<number> {
         reach: () => reach(command.address),
         sessions: computer.paths.sessions,
         version: VERSION,
+        language: spoken(),
         log,
       })
     case 'help':
-      print(command.of === null ? USAGE : COMMAND_HELP[command.of])
+      print(say('help', command.of ?? 'all'))
       return 0
     case 'version':
       print(`wica ${VERSION}`)

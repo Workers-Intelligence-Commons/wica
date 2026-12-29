@@ -15,6 +15,7 @@ import {
   TextAttributes,
   TextRenderable,
 } from '@opentui/core'
+import { say } from '../language/language.ts'
 
 /** The person went back instead of answering. */
 export const BACK = Symbol('back')
@@ -105,7 +106,11 @@ export function stage(renderer: CliRenderer): Stage {
     const unwatch = live?.watch(() => {
       body.content = lines()
     })
-    const help = [keys, shown.back === null ? '' : `Esc: ${shown.back}`, 'Ctrl-C: leave']
+    const help = [
+      keys,
+      shown.back === null ? '' : say('screens', 'keyBack', { what: shown.back }),
+      say('screens', 'keyLeave'),
+    ]
     const foot = new TextRenderable(context, {
       content: help.filter((it) => it !== '').join('   '),
       fg: ink,
@@ -155,7 +160,7 @@ export function stage(renderer: CliRenderer): Stage {
           question.close()
           resolve(value)
         }
-        const question = put(shown, 'Up and Down: move   Enter: choose', () => end(BACK))
+        const question = put(shown, say('screens', 'keysChoose'), () => end(BACK))
         const detailed = choices.some((it) => it.detail !== undefined)
         const select = new SelectRenderable(context, {
           options: choices.map((it) => ({ name: it.name, description: it.detail ?? '' })),
@@ -200,7 +205,7 @@ export function stage(renderer: CliRenderer): Stage {
 
     write: ({ value, placeholder = '', check, ...shown }) =>
       new Promise((resolve) => {
-        const question = put(shown, 'Enter: go on', () => {
+        const question = put(shown, say('screens', 'keysWrite'), () => {
           question.close()
           resolve(BACK)
         })
@@ -236,7 +241,7 @@ export function stage(renderer: CliRenderer): Stage {
           if (checking) return
           const written = input.value.trim()
           checking = true
-          problem.content = 'One moment.'
+          problem.content = say('screens', 'moment')
           problem.visible = check !== undefined
           void (check?.(written) ?? Promise.resolve(null)).then((why) => {
             checking = false

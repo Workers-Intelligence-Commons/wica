@@ -2,6 +2,7 @@ import { Button, Question as Sheet } from '@workers-intelligence-commons/compone
 import type { SettingsAddition } from '@workers-intelligence-commons/wica-machine'
 import type { Question } from '../engine/port.ts'
 import { useAsking } from './application.ts'
+import { Around, HERE, say } from './words.tsx'
 
 /** What a lasting answer covers, in the person's words. */
 function covers([first]: readonly SettingsAddition[]): string {
@@ -13,18 +14,18 @@ function covers([first]: readonly SettingsAddition[]): string {
   switch (first?.list[0]) {
     case 'folders':
       return typeof value === 'string'
-        ? `read and change files in ${text}`
-        : `read files in ${text}`
+        ? say('desktop', 'coversChange', { path: text })
+        : say('desktop', 'coversRead', { path: text })
     case 'deniedFolders':
-      return `anything in ${text}`
+      return say('desktop', 'coversAnything', { path: text })
     case 'localServers':
     case 'deniedLocalServers':
-      return `use the program ${text}`
+      return say('desktop', 'coversProgram', { name: text })
     case 'programs':
     case 'deniedPrograms':
-      return `use the tools of ${text}`
+      return say('desktop', 'coversTools', { name: text })
     case 'destinations':
-      return `connect to ${text} from this computer`
+      return say('desktop', 'coversConnect', { address: text })
     default:
       return text
   }
@@ -40,17 +41,21 @@ export function Asked({ question }: { readonly question: Question | null }) {
   return (
     <main className="page">
       <Sheet
-        from="on this computer"
-        question="A Wicamarade asks to use this computer"
+        from={say('desktop', 'askedFrom')}
+        question={say('desktop', 'askedTitle')}
         actions={
           <>
             <Button
-              label="Allow this time"
+              label={say('desktop', 'allowOnce')}
               variant="primary"
               disabled={asking !== null}
               onClick={() => answer('once')}
             />
-            <Button label="Refuse" disabled={asking !== null} onClick={() => answer('not-now')} />
+            <Button
+              label={say('desktop', 'refuse')}
+              disabled={asking !== null}
+              onClick={() => answer('not-now')}
+            />
           </>
         }
       >
@@ -58,16 +63,18 @@ export function Asked({ question }: { readonly question: Question | null }) {
         {lasting && (
           <div className="lasting">
             <p>
-              Or decide once and for all: <span className="asked">{covers(question.always)}</span>
+              <Around text={say('desktop', 'onceAndForAll', { what: HERE })}>
+                <span className="asked">{covers(question.always)}</span>
+              </Around>
             </p>
             <Button
-              label="Always allow"
+              label={say('desktop', 'allowAlways')}
               variant="quiet"
               disabled={asking !== null}
               onClick={() => answer('always')}
             />
             <Button
-              label="Always refuse"
+              label={say('desktop', 'refuseAlways')}
               variant="quiet"
               disabled={asking !== null}
               onClick={() => answer('never')}

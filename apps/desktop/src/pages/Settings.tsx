@@ -9,17 +9,18 @@ import {
 import type { AppState } from '../bridge.ts'
 import type { EngineFailure } from '../engine/port.ts'
 import { useAsking } from './application.ts'
+import { Around, HERE, say } from './words.tsx'
 
 function why(failure: EngineFailure): string {
   switch (failure._tag) {
     case 'OtherRuns':
-      return 'The wica command already runs on this computer. Stop it, then open Wica again.'
+      return say('desktop', 'otherRuns')
     case 'DatabaseInUse':
-      return 'Another program has the conversations of this computer open, such as an earlier Wica. Stop it, then open Wica again.'
+      return say('desktop', 'databaseInUse')
     case 'DatabaseNewer':
-      return 'A later version of Wica wrote the conversations of this computer. Update this application to open them.'
+      return say('desktop', 'databaseNewer')
     case 'CopyFailed':
-      return `Wica makes a copy of your conversations before it changes how they are kept, and could not write it in ${failure.folder}. Nothing was changed. Check that the disk has room, then open Wica again.`
+      return say('desktop', 'copyFailed', { folder: failure.folder })
   }
 }
 
@@ -31,30 +32,29 @@ function Place({ state }: { readonly state: AppState }) {
   const host = chosen.kind === 'elsewhere' ? new URL(chosen.page).host : null
   return (
     <>
-      {status.state === 'failed' && <Notice title="wica is stopped">{why(status.failure)}</Notice>}
+      {status.state === 'failed' && (
+        <Notice title={say('desktop', 'stoppedTitle')}>{why(status.failure)}</Notice>
+      )}
       <p>
         {host === null
-          ? `Your Wica runs on this computer, ${state.computer}.`
-          : `Your Wica is at ${host}.`}
+          ? say('desktop', 'runsHere', { computer: state.computer })
+          : say('desktop', 'runsAt', { host })}
       </p>
       {host !== null && link.state === 'connected' && (
-        <p>Your Wicamarades reach this computer under the name {state.computer}.</p>
+        <p>{say('desktop', 'reachedAs', { computer: state.computer })}</p>
       )}
       {(link.state === 'disconnected' || link.state === 'connecting') &&
         status.state === 'running' && (
           <p role="status">
-            {link.state === 'connecting' ? 'Wica connects to this computer.' : link.why}
+            {link.state === 'connecting' ? say('desktop', 'connecting') : link.why}
           </p>
         )}
       {link.state === 'unpaired' && (
         <>
-          <p>
-            Your Wicamarades cannot use this computer yet. Connect it, then accept it in the window
-            of Wica.
-          </p>
+          <p>{say('desktop', 'notYet')}</p>
           {link.why !== null && <p role="status">{link.why}</p>}
           <Button
-            label="Connect this computer"
+            label={say('desktop', 'connect')}
             variant="primary"
             busy={asking === 'pair'}
             onClick={() => void ask({ do: 'pair' })}
@@ -63,13 +63,16 @@ function Place({ state }: { readonly state: AppState }) {
       )}
       {link.state === 'code' && (
         <p role="status">
-          Accept this computer in the window of Wica. Its code there is <code>{link.code}</code>.
+          <Around text={say('desktop', 'accept', { code: HERE })}>
+            <code>{link.code}</code>
+          </Around>
         </p>
       )}
       {state.copy !== null && (
         <p>
-          A copy of your conversations as they were before this version is in{' '}
-          <code>{state.copy}</code>.
+          <Around text={say('desktop', 'copyKept', { path: HERE })}>
+            <code>{state.copy}</code>
+          </Around>
         </p>
       )}
     </>
@@ -83,20 +86,24 @@ function Offered({ state }: { readonly state: AppState }) {
   if (offer === null) return null
   return (
     <section>
-      <SectionHeading>What your Wicamarades use here</SectionHeading>
+      <SectionHeading>{say('desktop', 'usedHere')}</SectionHeading>
       {offer.folders.length === 0 ? (
-        <p>No folder of this computer is open to them.</p>
+        <p>{say('desktop', 'noFolder')}</p>
       ) : (
         <ul className="folders">
           {offer.folders.map(({ path, write }) => (
             <li key={path}>
               <span>
-                <code>{path}</code> {write ? 'to read and change' : 'to read'}
+                <Around
+                  text={say('desktop', write ? 'folderChange' : 'folderRead', { path: HERE })}
+                >
+                  <code>{path}</code>
+                </Around>
               </span>
               <Button
-                label="Close"
+                label={say('desktop', 'close')}
                 variant="quiet"
-                aria-label={`Close ${path}`}
+                aria-label={say('desktop', 'closeOne', { path })}
                 disabled={asking !== null}
                 onClick={() => void ask({ do: 'close-folder', path })}
               />
@@ -106,22 +113,26 @@ function Offered({ state }: { readonly state: AppState }) {
       )}
       <div className="actions">
         <Button
-          label="Folder to read"
-          title="Choose a folder they read, without changing it"
+          label={say('desktop', 'addRead')}
+          title={say('desktop', 'addReadHint')}
           disabled={asking !== null}
           onClick={() => void ask({ do: 'open-folder', write: false })}
         />
         <Button
-          label="Folder to change"
-          title="Choose a folder where they read, change and delete files"
+          label={say('desktop', 'addChange')}
+          title={say('desktop', 'addChangeHint')}
           disabled={asking !== null}
           onClick={() => void ask({ do: 'open-folder', write: true })}
         />
       </div>
       {problem !== null && <p role="alert">{problem}</p>}
       <Switch
-        label="Let them run commands"
-        hint={`They can then do all that the account ${offer.account ?? 'of this session'} can: read, change or delete any of its files, those of Wica included.`}
+        label={say('desktop', 'commands')}
+        hint={
+          offer.account === null
+            ? say('desktop', 'commandsHintUnknown')
+            : say('desktop', 'commandsHint', { account: offer.account })
+        }
         checked={offer.shell}
         disabled={asking !== null || offer.account === null}
         onChange={(event) => void ask({ do: 'shell', open: event.target.checked })}
@@ -131,17 +142,9 @@ function Offered({ state }: { readonly state: AppState }) {
 }
 
 const USES = [
-  { use: 'none', label: 'No', hint: 'They see none of your windows.' },
-  {
-    use: 'apps',
-    label: 'Only these applications',
-    hint: 'They see the windows of these applications, click and write in them, and can open them. With a file manager or a terminal, that is all of your files.',
-  },
-  {
-    use: 'all',
-    label: 'All of them, without asking me',
-    hint: 'They act as you in every application, on any account you are signed in to. A page or a message they read there may try to mislead them. Only the windows of Wica stay out of their reach.',
-  },
+  { use: 'none', label: 'useNone', hint: 'useNoneHint' },
+  { use: 'apps', label: 'useSome', hint: 'useSomeHint' },
+  { use: 'all', label: 'useAll', hint: 'useAllHint' },
 ] as const
 
 /** Whether the Wicamarades click and write in the applications of this computer. */
@@ -154,22 +157,22 @@ function UseComputer({ state }: { readonly state: AppState }) {
   const others = (applications ?? []).filter(({ id }) => !apps.includes(id))
   return (
     <section>
-      <SectionHeading>Use this computer</SectionHeading>
+      <SectionHeading>{say('desktop', 'computerTitle')}</SectionHeading>
       <fieldset className="uses" disabled={asking !== null}>
-        <legend>May your Wicamarades use its applications, as you do with a mouse?</legend>
+        <legend>{say('desktop', 'computerAsk')}</legend>
         {USES.map((it) => (
           <label key={it.use}>
             <input
               type="radio"
               name="use"
-              aria-label={it.label}
+              aria-label={say('desktop', it.label)}
               aria-describedby={`use-${it.use}`}
               checked={use === it.use}
               onChange={() => void ask({ do: 'use-computer', use: it.use })}
             />
             <span>
-              <strong>{it.label}</strong>
-              <span id={`use-${it.use}`}>{it.hint}</span>
+              <strong>{say('desktop', it.label)}</strong>
+              <span id={`use-${it.use}`}>{say('desktop', it.hint)}</span>
             </span>
           </label>
         ))}
@@ -177,16 +180,16 @@ function UseComputer({ state }: { readonly state: AppState }) {
       {use === 'apps' && (
         <>
           {apps.length === 0 ? (
-            <p role="status">Choose at least one: until then they use none.</p>
+            <p role="status">{say('desktop', 'chooseOne')}</p>
           ) : (
             <ul className="folders">
               {apps.map((id) => (
                 <li key={id}>
                   <span title={id}>{nameOf(id)}</span>
                   <Button
-                    label="Remove"
+                    label={say('desktop', 'remove')}
                     variant="quiet"
-                    aria-label={`Remove ${nameOf(id)}`}
+                    aria-label={say('desktop', 'removeOne', { name: nameOf(id) })}
                     disabled={asking !== null}
                     onClick={() => void ask({ do: 'refuse-application', id })}
                   />
@@ -196,23 +199,21 @@ function UseComputer({ state }: { readonly state: AppState }) {
           )}
           {applications === null ? (
             <Button
-              label="Add an application"
+              label={say('desktop', 'addApplication')}
               disabled={asking !== null}
               onClick={() => void ask({ do: 'pick-application' })}
             />
           ) : (
             <Picker
-              label="Add an application"
-              placeholder="Add an application"
+              label={say('desktop', 'addApplication')}
+              placeholder={say('desktop', 'addApplication')}
               options={others.map(({ id, name }) => ({ value: id, label: name }))}
               value={null}
               disabled={asking !== null || others.length === 0}
               onChange={(id) => void ask({ do: 'allow-application', id })}
             />
           )}
-          {applications !== null && (
-            <p>An application that is not in the list cannot be allowed alone.</p>
-          )}
+          {applications !== null && <p>{say('desktop', 'notInList')}</p>}
         </>
       )}
       {problem !== null && <p role="alert">{problem}</p>}
@@ -227,10 +228,10 @@ function Dictation({ microphone }: { readonly microphone: AppState['microphone']
   const { from, allowed } = microphone
   return (
     <section>
-      <SectionHeading>Dictation</SectionHeading>
+      <SectionHeading>{say('desktop', 'dictation')}</SectionHeading>
       <Switch
-        label="Let this Wica use the microphone"
-        hint={`${from} listens while you dictate a message. Off, you cannot dictate there.`}
+        label={say('desktop', 'dictationAllow')}
+        hint={say('desktop', 'dictationHint', { address: from })}
         checked={allowed}
         disabled={asking !== null}
         onChange={(event) => void ask({ do: 'microphone', from, allow: event.target.checked })}
@@ -243,13 +244,16 @@ export function Settings({ state }: { readonly state: AppState }) {
   const { ask } = useAsking()
   return (
     <main className="page">
-      <PageTitle text="This computer" />
+      <PageTitle text={say('desktop', 'hereTitle')} />
       <section>
         <Place state={state} />
         <div className="actions">
-          <Button label="Open Wica" onClick={() => void ask({ do: 'open-wica' })} />
           <Button
-            label="Choose another Wica"
+            label={say('desktop', 'openWica')}
+            onClick={() => void ask({ do: 'open-wica' })}
+          />
+          <Button
+            label={say('desktop', 'chooseAnother')}
             variant="quiet"
             onClick={() => void ask({ do: 'show-choice' })}
           />
@@ -259,10 +263,10 @@ export function Settings({ state }: { readonly state: AppState }) {
       <UseComputer state={state} />
       <Dictation microphone={state.microphone} />
       <section>
-        <SectionHeading>When Wica runs</SectionHeading>
+        <SectionHeading>{say('desktop', 'whenRuns')}</SectionHeading>
         <Switch
-          label="Start with the computer"
-          hint="Wica starts without a window, and its icon shows near the clock. Off, your reminders ring only after you open it."
+          label={say('desktop', 'startWith')}
+          hint={say('desktop', 'startWithHint')}
           checked={state.startsWithComputer}
           onChange={(event) => void ask({ do: 'start-with-computer', on: event.target.checked })}
         />

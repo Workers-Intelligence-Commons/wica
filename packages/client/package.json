@@ -17,6 +17,7 @@
     "./notifications": "./src/notifications/gathered.ts",
     "./passage": "./src/text/passage.ts",
     "./said": "./src/text/said.ts",
+    "./texts": "./src/api/texts.ts",
     "./indexeddb": "./src/sync/indexeddb.ts"
   },
   "scripts": {

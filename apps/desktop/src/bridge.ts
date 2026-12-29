@@ -3,6 +3,7 @@
 // asks and what each request holds; what a page sends is never trusted for its type.
 
 import type { Answer, ComputerUse } from '@workers-intelligence-commons/wica-machine'
+import type { Language } from '@workers-intelligence-commons/wica-client/api'
 import type { EngineFailure, Link, Offer, Question } from './engine/port.ts'
 
 /** The Wica the person chose. */
@@ -13,6 +14,8 @@ export type Chosen =
 
 /** What the application's own pages show. */
 export type AppState = {
+  /** The language the application speaks. */
+  readonly language: Language
   readonly chosen: Chosen | null
   readonly status:
     | { readonly state: 'none' | 'starting' | 'running' }

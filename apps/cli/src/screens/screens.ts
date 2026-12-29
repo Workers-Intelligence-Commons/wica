@@ -19,6 +19,7 @@ import {
   standing,
   standingLine,
 } from '../connection.ts'
+import { line, request, say } from '../language/language.ts'
 import { type Back, BACK, type Live, type Stage } from './stage.ts'
 
 /** How often the screens look at a connection that another process holds. */
@@ -34,8 +35,8 @@ function watched<T>(first: T) {
       value = next
       for (const reader of readers) reader()
     },
-    lines: (say: (value: T) => readonly string[]): Live => ({
-      now: () => say(value),
+    lines: (written: (value: T) => readonly string[]): Live => ({
+      now: () => written(value),
       watch(changed) {
         readers.add(changed)
         return () => readers.delete(changed)
@@ -48,16 +49,16 @@ const without = (folders: readonly OpenedFolder[], path: string) =>
   folders.filter((it) => it.path !== path)
 
 const folderName = ({ path, write }: OpenedFolder) =>
-  `${path}, to ${write ? 'read and change' : 'read'}`
+  say('screens', write ? 'folderChange' : 'folderRead', { path })
 
 /** What a lasting answer covers, as the settings will say it. */
 const covers = (added: readonly SettingsAddition[]) =>
   added
     .map(({ value }) => (typeof value === 'string' ? value : JSON.stringify(value)))
     .map(readable)
-    .join(' and ')
+    .join(say('screens', 'and'))
 
-export function screens(computer: Computer, stage: Stage, say: (line: string) => void) {
+export function screens(computer: Computer, stage: Stage, note: (line: string) => void) {
   const { paths, startup: system } = computer
   const now = watched<Standing>({ state: 'unpaired' })
   /** The connection these screens hold, when the computer does not start it by itself. */
@@ -87,7 +88,7 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
     })
     if (made.ok) held = made.value
     // Another process holds it: the screens say how it stands.
-    else if (made.failure._tag === 'NotStarted') say(made.failure.why)
+    else if (made.failure._tag === 'NotStarted') note(line(made.failure.why))
   }
 
   async function release(): Promise<void> {
@@ -104,18 +105,24 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
     never: readonly SettingsAddition[],
   ): Promise<Answer> {
     const answer = await stage.choose<Answer>({
-      title: 'A Wicamarade asks to use this computer',
-      text: [`It wants to ${readable(summary)}.`],
-      back: 'refuse',
+      title: say('screens', 'askedTitle'),
+      text: [say('screens', 'asked', { request: readable(request(summary)) })],
+      back: say('screens', 'backRefuse'),
       sudden: true,
       start: 'not-now',
       choices: [
-        { name: 'Refuse', value: 'not-now' },
-        { name: 'Allow this time', value: 'once' },
+        { name: say('screens', 'refuse'), value: 'not-now' },
+        { name: say('screens', 'allowOnce'), value: 'once' },
         ...(always.length > 0
           ? [
-              { name: `Always allow ${covers(always)}`, value: 'always' as const },
-              { name: `Always refuse ${covers(never)}`, value: 'never' as const },
+              {
+                name: say('screens', 'allowAlways', { what: covers(always) }),
+                value: 'always' as const,
+              },
+              {
+                name: say('screens', 'refuseAlways', { what: covers(never) }),
+                value: 'never' as const,
+              },
             ]
           : []),
       ],
@@ -136,16 +143,13 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
       const picked: 'done' | 'add' | OpenedFolder | Back = await stage.choose<
         'done' | 'add' | OpenedFolder
       >({
-        title: 'Folders of this computer',
-        text: [
-          'Your Wicamarades open only the folders you list here. You can change the list later.',
-          ...(problem === null ? [] : [problem]),
-        ],
-        back: 'go back',
+        title: say('screens', 'foldersTitle'),
+        text: [say('screens', 'foldersText'), ...(problem === null ? [] : [problem])],
+        back: say('screens', 'goBack'),
         start: open.length === 0 ? 'add' : 'done',
         choices: [
           ...open.map((folder) => ({ name: folderName(folder), value: folder })),
-          { name: 'Add a folder', value: 'add' as const },
+          { name: say('screens', 'addFolder'), value: 'add' as const },
           { name: options.done, value: 'done' as const },
         ],
       })
@@ -161,13 +165,13 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
         'read' | 'write' | 'close'
       >({
         title: picked.path,
-        text: ['What may your Wicamarades do there?'],
-        back: 'go back',
+        text: [say('screens', 'folderAsk')],
+        back: say('screens', 'goBack'),
         start: picked.write ? 'write' : 'read',
         choices: [
-          { name: 'Read it', value: 'read' },
-          { name: 'Read and change it', value: 'write' },
-          { name: 'Nothing: take it off the list', value: 'close' },
+          { name: say('screens', 'read'), value: 'read' },
+          { name: say('screens', 'readChange'), value: 'write' },
+          { name: say('screens', 'takeOff'), value: 'close' },
         ],
       })
       if (change === BACK) continue
@@ -181,13 +185,13 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
     let path = '~/'
     for (;;) {
       const written = await stage.write({
-        title: 'Add a folder',
-        text: ['Write where it is on this computer. ~ is your home folder.'],
-        back: 'go back',
+        title: say('screens', 'addFolder'),
+        text: [say('screens', 'addFolderText')],
+        back: say('screens', 'goBack'),
         value: path,
         check: async (it) => {
           const offer = await openOffer(computer)
-          if (!offer.ok) return startFailure(offer.failure)
+          if (!offer.ok) return line(startFailure(offer.failure))
           const found = await offer.value.folder(it)
           return found.ok ? null : offerFailure(found.failure)
         },
@@ -196,11 +200,11 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
       path = written
       const write = await stage.choose<boolean>({
         title: path,
-        text: ['What may your Wicamarades do there?'],
-        back: 'go back',
+        text: [say('screens', 'folderAsk')],
+        back: say('screens', 'goBack'),
         choices: [
-          { name: 'Read it', value: false },
-          { name: 'Read and change it', value: true },
+          { name: say('screens', 'read'), value: false },
+          { name: say('screens', 'readChange'), value: true },
         ],
       })
       if (write !== BACK) return { path, write }
@@ -218,12 +222,9 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
     const steps: readonly (() => Promise<boolean>)[] = [
       async () => {
         const written = await stage.write({
-          title: 'Connect this computer to Wica',
-          text: [
-            'Your Wicamarades will be able to work here: open the folders you choose, and nothing else.',
-            'What is the address of your Wica? It is the one you open in a browser.',
-          ],
-          back: first ? null : 'go back',
+          title: say('screens', 'connectTitle'),
+          text: [say('screens', 'connectText'), say('screens', 'connectAddress')],
+          back: first ? null : say('screens', 'goBack'),
           value: address,
           placeholder: 'wica.app',
           check: async (it) => {
@@ -239,11 +240,11 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
       },
       async () => {
         const written = await stage.write({
-          title: 'The name of this computer',
-          text: ['You and your Wicamarades will know it by this name.'],
-          back: 'go back',
+          title: say('screens', 'nameTitle'),
+          text: [say('screens', 'nameText')],
+          back: say('screens', 'goBack'),
           value: name,
-          check: async (it) => (it === '' ? 'Write a name.' : null),
+          check: async (it) => (it === '' ? say('screens', 'nameMissing') : null),
         })
         if (written === BACK) return false
         name = written
@@ -260,7 +261,7 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
             folders = without(folders, path)
             return null
           },
-          done: 'Go on',
+          done: say('screens', 'goOn'),
         })
       },
       async () => {
@@ -269,13 +270,13 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
           return true
         }
         const chosen = await stage.choose<boolean>({
-          title: 'Start with the computer',
-          text: ['Should this computer connect to Wica by itself each time it starts?'],
-          back: 'go back',
+          title: say('screens', 'startTitle'),
+          text: [say('screens', 'startAsk')],
+          back: say('screens', 'goBack'),
           start: starts,
           choices: [
-            { name: 'Yes', value: true },
-            { name: 'No, only while these screens are open', value: false },
+            { name: say('screens', 'yes'), value: true },
+            { name: say('screens', 'noOnlyOpen'), value: false },
           ],
         })
         if (chosen === BACK) return false
@@ -286,12 +287,12 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
         const why = await approve({ wica, name, folders })
         if (why === null) return true
         const again = await stage.choose<'again' | 'back'>({
-          title: 'This computer is not connected',
+          title: say('screens', 'notConnected'),
           text: [why],
-          back: 'go back',
+          back: say('screens', 'goBack'),
           choices: [
-            { name: 'Try again', value: 'again' },
-            { name: 'Go back to the address', value: 'back' },
+            { name: say('screens', 'tryAgain'), value: 'again' },
+            { name: say('screens', 'backToAddress'), value: 'back' },
           ],
         })
         // Either way the steps go on from a place that asks nothing twice.
@@ -323,18 +324,18 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
     const prompt = watched<PairingPrompt | null>(null)
     const controller = new AbortController()
     return stage.wait({
-      title: 'Approve this computer in Wica',
+      title: say('screens', 'approveTitle'),
       text: prompt.lines((it) =>
         it === null
-          ? [`Asking ${options.wica} for a code.`]
+          ? [say('screens', 'approveAsking', { wica: options.wica })]
           : [
-              'Open this address in a browser where you use Wica, on any device:',
+              say('screens', 'approveOpen'),
               it.url,
-              `Check that it shows the code ${it.code}, then accept.`,
-              'These screens go on by themselves once you did.',
+              say('screens', 'approveCheck', { code: it.code }),
+              say('screens', 'approveAlone'),
             ],
       ),
-      back: 'stop',
+      back: say('screens', 'backStop'),
       stop: () => controller.abort(),
       until: join(computer, {
         wica: options.wica,
@@ -349,14 +350,19 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
   }
 
   /** Says what the person has to know before going on. */
-  const tell = (title: string, line: string) =>
-    stage.choose({ title, text: [line], back: null, choices: [{ name: 'Go on', value: null }] })
+  const tell = (title: string, what: string) =>
+    stage.choose({
+      title,
+      text: [what],
+      back: null,
+      choices: [{ name: say('screens', 'goOn'), value: null }],
+    })
 
   async function startWithComputer(on: boolean): Promise<void> {
     if (on) await release()
     const done = await stage.wait({
-      title: 'One moment',
-      text: [on ? 'This computer connects to Wica.' : 'The connection stops.'],
+      title: say('screens', 'momentTitle'),
+      text: [on ? say('screens', 'connects') : say('screens', 'stops')],
       back: null,
       stop: () => undefined,
       until: (async () => {
@@ -365,8 +371,8 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
         return changed
       })(),
     })
-    if (!done.ok) await tell('It does not start with the computer', done.why)
-    else if (done.note !== null) await tell('Start with the computer', done.note)
+    if (!done.ok) await tell(say('screens', 'startFailed'), done.why)
+    else if (done.note !== null) await tell(say('screens', 'startTitle'), done.note)
     await look()
     if (!on || !done.ok) await hold()
   }
@@ -379,52 +385,50 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
     const offer = await openOffer(computer)
     if (!offer.ok) {
       const next = await stage.choose<'leave' | 'again'>({
-        title: 'The settings of this computer cannot be read',
-        text: [startFailure(offer.failure)],
+        title: say('screens', 'settingsUnread'),
+        text: [line(startFailure(offer.failure))],
         back: null,
         choices: [
-          { name: 'Look again', value: 'again' },
-          { name: 'Leave', value: 'leave' },
+          { name: say('screens', 'lookAgain'), value: 'again' },
+          { name: say('screens', 'leave'), value: 'leave' },
         ],
       })
       return next === BACK ? 'again' : next
     }
     const { folders, shell, account } = offer.value.view()
     const picked = await stage.choose<'folders' | 'starts' | 'shell' | 'other' | 'leave'>({
-      title: 'This computer and Wica',
+      title: say('screens', 'homeTitle'),
       text: now.lines((it) => [
         standingLine(it),
         ...(held === null
           ? starts
-            ? ['It connects by itself, also when these screens are closed.']
+            ? [say('screens', 'homeByItself')]
             : []
-          : ['Leaving these screens disconnects it.']),
+          : [say('screens', 'homeLeaving')]),
       ]),
       back: null,
       start: 'leave',
       choices: [
         {
-          name: 'Folders',
+          name: say('screens', 'folders'),
           detail:
             folders.length === 0
-              ? 'None is open to your Wicamarades'
+              ? say('screens', 'foldersNone')
               : folders.map(({ path }) => path).join(', '),
           value: 'folders',
         },
         {
-          name: `Start with the computer: ${starts ? 'yes' : 'no'}`,
-          detail: starts ? 'Stop connecting by itself' : 'Connect by itself each time it starts',
+          name: say('screens', starts ? 'startsYes' : 'startsNo'),
+          detail: say('screens', starts ? 'startsStop' : 'startsBegin'),
           value: 'starts',
         },
         {
-          name: `Commands: ${shell ? 'yes' : 'no'}`,
-          detail: shell
-            ? 'Stop letting your Wicamarades run commands'
-            : 'Let your Wicamarades run commands here',
+          name: say('screens', shell ? 'commandsYes' : 'commandsNo'),
+          detail: say('screens', shell ? 'commandsStop' : 'commandsBegin'),
           value: 'shell',
         },
-        { name: 'Another Wica', detail: 'Connect this computer elsewhere instead', value: 'other' },
-        { name: 'Leave', detail: '', value: 'leave' },
+        { name: say('screens', 'another'), detail: say('screens', 'anotherText'), value: 'other' },
+        { name: say('screens', 'leave'), detail: '', value: 'leave' },
       ],
     })
     // A change goes through the running connection when these screens hold it.
@@ -441,7 +445,7 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
             const done = await changing.closeFolder(path)
             return done.ok ? null : offerFailure(done.failure)
           },
-          done: 'Done',
+          done: say('screens', 'done'),
         })
         return 'again'
       case 'starts':
@@ -451,19 +455,21 @@ export function screens(computer: Computer, stage: Stage, say: (line: string) =>
         const open =
           !shell &&
           (await stage.choose<boolean>({
-            title: 'Let your Wicamarades run commands',
+            title: say('screens', 'shellTitle'),
             text: [
-              `They can then do all that the account ${account ?? 'of this session'} can: read, change or delete any of its files, those of Wica included.`,
+              account === null
+                ? say('screens', 'shellTextUnknown')
+                : say('screens', 'shellText', { account }),
             ],
-            back: 'go back',
+            back: say('screens', 'goBack'),
             choices: [
-              { name: 'No', value: false },
-              { name: 'Yes, let them', value: true },
+              { name: say('screens', 'no'), value: false },
+              { name: say('screens', 'yesLet'), value: true },
             ],
           })) === true
         if (shell || open) {
           const done = await changing.setShell(open)
-          if (!done.ok) await tell('Nothing changed', offerFailure(done.failure))
+          if (!done.ok) await tell(say('screens', 'nothingChanged'), offerFailure(done.failure))
         }
         return 'again'
       }

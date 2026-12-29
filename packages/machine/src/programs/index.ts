@@ -30,3 +30,4 @@ export { duration, login, type LoginOptions, noBrowserHere, readLine } from './l
 export { ONLINE, type PlaceFailure, wicaAt, type WicaPlace, writtenAddress } from './place.ts'
 export { type Claim, claimPidFile, runningPid } from './single.ts'
 export { SUITES } from './suites.ts'
+export { lineIn, requestIn, terminalLanguage } from './texts/texts.ts'

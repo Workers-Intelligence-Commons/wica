@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./platform/*": "./src/platform/*.ts",
+    "./texts": "./src/texts/port.ts",
     "./protocol": "./src/protocol/index.ts",
     "./protocol/suites": "./src/protocol/suites/index.ts",
     "./protocol/suites/node": "./src/protocol/suites/node.ts",

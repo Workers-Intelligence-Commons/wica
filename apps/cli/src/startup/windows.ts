@@ -1,5 +1,6 @@
 // Windows: a task of the Task Scheduler, which starts when the person signs in.
 
+import { say } from '../language/language.ts'
 import type { Run, Startup } from './port.ts'
 
 const TASK = 'Wica'
@@ -18,7 +19,7 @@ export function windowsStartup(options: {
       if (!made.ok) return { ok: false, why: `schtasks /Create: ${made.said}` }
       const started = await schtasks('/Run', '/TN', TASK)
       return started.ok
-        ? { ok: true, note: 'It starts when you sign in to this computer.' }
+        ? { ok: true, note: say('commands', 'startsAtSignIn') }
         : { ok: false, why: `schtasks /Run: ${started.said}` }
     },
     async off() {

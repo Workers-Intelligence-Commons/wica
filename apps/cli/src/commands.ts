@@ -28,6 +28,7 @@ import {
 import type { OpenedFolder } from './config.ts'
 import { terminalQuestions } from './confirm.ts'
 import { type Env, holdConnection, type Standing, standing, standingLine } from './connection.ts'
+import { line, say } from './language/language.ts'
 import type { CliPaths } from './paths.ts'
 import type { Startup } from './startup/index.ts'
 
@@ -43,19 +44,20 @@ export type Computer = {
   readonly startup: Startup
 }
 
-const PLACE_FAILURES: Readonly<Record<PlaceFailure, string>> = {
-  'not-an-address': 'is not an address. Write one such as https://wica.example',
-  unreachable: 'does not answer. Check the address, and that this computer is online',
-  'not-wica':
-    'answers, but not as Wica: Wica may be down, a proxy in front of it may not reach it, or the address may be wrong',
-}
+const PLACE_FAILURES = {
+  'not-an-address': 'placeNotAnAddress',
+  unreachable: 'placeUnreachable',
+  'not-wica': 'placeNotWica',
+} as const satisfies Readonly<Record<PlaceFailure, string>>
 
 /** The Wica at an address as a person gives it, or the sentence that says why there is none. */
 export async function placeAt(
   address: string,
 ): Promise<{ ok: true; value: WicaPlace } | { ok: false; why: string }> {
   const found = await wicaAt(address, (url, init) => fetch(url, init))
-  return found.ok ? found : { ok: false, why: `${address} ${PLACE_FAILURES[found.failure]}.` }
+  return found.ok
+    ? found
+    : { ok: false, why: say('commands', PLACE_FAILURES[found.failure], { address }) }
 }
 
 const signalOf = (stopped: Promise<void>) => {
@@ -75,18 +77,20 @@ const timeOf = (iso: string) => {
 export function offerFailure(failure: OfferFailure): string {
   switch (failure._tag) {
     case 'NotAFolder':
-      return `${failure.path} is not a folder of this computer.${failure.near === null ? '' : ` Did you mean ${failure.near}?`}`
+      return failure.near === null
+        ? say('commands', 'notAFolder', { path: failure.path })
+        : say('commands', 'notAFolderNear', { path: failure.path, near: failure.near })
     case 'LinkedFolder':
-      return `${failure.path} leads to another folder. Give that one instead: ${failure.real}`
+      return say('commands', 'linkedFolder', { path: failure.path, real: failure.real })
     case 'DeniedFolder':
-      return `${failure.path} never opens, because Wica keeps its own files there or your settings say so.`
+      return say('commands', 'deniedFolder', { path: failure.path })
     case 'AccountUnknown':
-      return 'The system does not say which account wica runs under.'
+      return say('commands', 'accountUnknown')
     case 'SettingsInvalid':
     case 'SettingsUnreadable':
-      return startFailure(failure)
+      return line(startFailure(failure))
     case 'SettingsUnwritable':
-      return `Could not write ${failure.path} (${causeOf(failure.cause)}).`
+      return say('commands', 'notWritten', { path: failure.path, cause: causeOf(failure.cause) })
   }
 }
 
@@ -113,7 +117,7 @@ export async function join(
   const { paths } = computer
   // Checked first, so that a slip in a path does not cost an approval.
   const offer = await openOffer(computer)
-  if (!offer.ok) return startFailure(offer.failure)
+  if (!offer.ok) return line(startFailure(offer.failure))
   for (const { path } of options.folders) {
     const found = await offer.value.folder(path)
     if (!found.ok) return offerFailure(found.failure)
@@ -130,7 +134,7 @@ export async function join(
     signal: options.signal,
   })
   if (!paired.ok)
-    return pairingFailure(paired.failure, options.wica, paths.machine.state, options.again)
+    return line(pairingFailure(paired.failure, options.wica, paths.machine.state, options.again))
   for (const { path, write } of options.folders) {
     const opened = await offer.value.openFolder(path, write)
     if (!opened.ok) return offerFailure(opened.failure)
@@ -148,9 +152,6 @@ async function offersNothing({ paths, home }: Computer): Promise<boolean> {
     policy.value.folders.length + localServers.length + destinations.allow.length === 0
   )
 }
-
-const NOTHING_OPEN =
-  'No folder is open to your Wicamarades yet. Open one with: wica folders add <path>'
 
 export async function pair(
   computer: Computer,
@@ -170,15 +171,15 @@ export async function pair(
     ...options,
     folders: options.folders.map(({ path, write }) => ({ path: fromHere(path), write })),
     signal: signalOf(options.stopped),
-    again: `run wica pair ${wica} again`,
+    again: say('commands', 'againPair', { wica }),
     show: ({ code, url, expiresAt }) => {
       const until = timeOf(expiresAt)
       const left = Math.max(0, Math.round((Date.parse(expiresAt) - Date.now()) / 60_000))
-      log(`Approve the code ${code} at: ${url}`)
+      log(say('commands', 'approveCode', { code, url }))
       log(
         until === null
-          ? 'The code expires in 10 minutes.'
-          : `The code expires in ${left} minutes, at ${until}. Ctrl-C stops the pairing.`,
+          ? say('commands', 'codeExpires')
+          : say('commands', 'codeExpiresAt', { left, until }),
       )
     },
   })
@@ -186,12 +187,12 @@ export async function pair(
     log(why)
     return 1
   }
-  if (await offersNothing(computer)) log(NOTHING_OPEN)
+  if (await offersNothing(computer)) log(say('commands', 'nothingOpen'))
   if (!options.startup) {
-    log(`This machine is paired with ${wica}. Connect it with: wica machine`)
+    log(say('commands', 'pairedConnect', { wica }))
     return 0
   }
-  log(`This machine is paired with ${wica}.`)
+  log(say('commands', 'paired', { wica }))
   return startup(computer, { on: true, log })
 }
 
@@ -204,12 +205,12 @@ export async function machine(
     const { failure } = held
     log(
       failure._tag === 'AlreadyRuns'
-        ? `This computer already holds its connection (pid ${failure.pid}). Stop it first, or keep using it.`
+        ? say('commands', 'alreadyRuns', { pid: failure.pid })
         : failure.why,
     )
     return 1
   }
-  if (await offersNothing(computer)) log(NOTHING_OPEN)
+  if (await offersNothing(computer)) log(say('commands', 'nothingOpen'))
   await stopped
   await held.value.stop()
   return 0
@@ -236,15 +237,15 @@ export async function startup(
     const state = await system.state()
     log(
       state === 'on'
-        ? 'This computer connects to its Wica when it starts.'
+        ? say('commands', 'startsOn')
         : state === 'off'
-          ? 'This computer does not connect to its Wica when it starts. wica startup on changes it.'
-          : 'Nothing here can start the connection with the computer.',
+          ? say('commands', 'startsOff')
+          : say('commands', 'startsUnavailable'),
     )
     return state === 'unavailable' ? 1 : 0
   }
   if (on && (await standing(paths)).state === 'unpaired') {
-    log('This computer is not connected to a Wica yet: run wica pair <address> first.')
+    log(say('commands', 'startsUnpaired'))
     return 1
   }
   const done = await (on ? system.on() : system.off())
@@ -254,7 +255,7 @@ export async function startup(
   }
   if (done.note !== null) log(done.note)
   if (!on) {
-    log('This computer no longer connects to its Wica when it starts.')
+    log(say('commands', 'startsStopped'))
     return 0
   }
   const now = await settled(paths)
@@ -263,7 +264,7 @@ export async function startup(
 }
 
 const folderLine = ({ path, write }: OfferView['folders'][number]) =>
-  `${path} (${write ? 'read and change' : 'read'})`
+  say('commands', write ? 'folderChange' : 'folderRead', { path })
 
 export async function folders(
   computer: Computer,
@@ -279,7 +280,7 @@ export async function folders(
   const { change, log } = options
   const offer = await openOffer(computer)
   if (!offer.ok) {
-    log(startFailure(offer.failure))
+    log(line(startFailure(offer.failure)))
     return 1
   }
   if (change !== null) {
@@ -293,7 +294,7 @@ export async function folders(
     }
   }
   const open = offer.value.view().folders
-  if (open.length === 0) log(NOTHING_OPEN)
+  if (open.length === 0) log(say('commands', 'nothingOpen'))
   for (const folder of open) options.print(folderLine(folder))
   return 0
 }
@@ -311,16 +312,14 @@ export async function status(
   else {
     options.print(standingLine(now))
     options.print(
-      starts === 'on'
-        ? 'It connects when the computer starts.'
-        : 'It does not connect when the computer starts.',
+      starts === 'on' ? say('commands', 'statusStarts') : say('commands', 'statusStartsNot'),
     )
     options.print(
       !offer.ok
-        ? startFailure(offer.failure)
+        ? line(startFailure(offer.failure))
         : open.length === 0
-          ? 'No folder is open to your Wicamarades.'
-          : `Folders open to your Wicamarades: ${open.map(folderLine).join(', ')}.`,
+          ? say('commands', 'statusNoFolder')
+          : say('commands', 'statusFolders', { folders: open.map(folderLine).join(', ') }),
     )
   }
   return now.state === 'connected' ? 0 : 1

@@ -11,7 +11,20 @@ import {
 } from '@workers-intelligence-commons/wica-client/notifications'
 import { readJson, writeJson } from '@workers-intelligence-commons/wica-machine/programs'
 import { Notification } from 'electron'
+import { say } from '../language.ts'
 import { isText, messageIn, REMEMBERED } from './told.ts'
+
+/** The words of a notification: Wica wrote those of one thing, and the application gathers several. */
+const inWords = (held: Gathered): ReturnType<typeof wordsOf> =>
+  held.items.length === 1
+    ? wordsOf(held)
+    : {
+        title: say('desktop', 'gatheredTitle', {
+          name: held.items.at(-1)?.from.name ?? '',
+          things: held.items.length,
+        }),
+        body: say('desktop', 'gatheredText'),
+      }
 
 export type Notifications = {
   /** Shows or takes back what Wica sent. */
@@ -50,7 +63,7 @@ export async function notifications(options: {
   function show(held: Gathered, loud: boolean) {
     close(held.from)
     if (!Notification.isSupported()) return
-    const { title, body } = wordsOf(held)
+    const { title, body } = inWords(held)
     const it = new Notification({
       title,
       // Some desktops read marks in these words, such as links and images.
@@ -87,7 +100,7 @@ export async function notifications(options: {
       remember(missed)
       if (missed.length === 0 || options.inFront()) return
       const from = { id: 'missed', name: 'Wica' }
-      const words = { title: 'Something waits for you in Wica', text: 'Press to see it.' }
+      const words = { title: say('desktop', 'missedTitle'), text: say('desktop', 'missedText') }
       const items = missed.map((id): Sent => ({ id, from, kind: 'news', path: '/', ...words }))
       show({ from: from.id, items }, true)
     },
