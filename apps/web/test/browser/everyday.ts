@@ -71,6 +71,12 @@ export async function everyday(name: string, options: Parameters<typeof startDem
     },
     /** The rules of the interface that the page breaks now, and a picture of it when asked. */
     async problems(page: Page, { width, dark }: Size, state: string): Promise<readonly string[]> {
+      // A window that still turns as it opens makes every box a little larger than it will be.
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('dialog[open]')].every(
+          (it) => getComputedStyle(it).transform === 'none',
+        ),
+      )
       if (pictures)
         await page.screenshot({
           path: join(pictures, `${name}-${state}-${width}${dark ? '-dark' : ''}.png`),
