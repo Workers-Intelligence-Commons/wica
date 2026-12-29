@@ -634,7 +634,7 @@ export function createRunner(deps: RunnerDeps): Runner {
         }
         input = refused
       }
-      agent = { ...agent, askedBy: union(by, await leftBy(agent.id, left)) }
+      agent = { ...agent, askedBy: union(by, await leftBy(agent.id, left)), begunBy: by }
       const result = await step(agent, input, current)
       if (result.kind === 'failed') {
         // Someone wrote in between: the input is sent again, and its key makes it write once.

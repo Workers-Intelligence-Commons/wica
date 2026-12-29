@@ -20,7 +20,7 @@ export const dollars = (amount: number): number => amount / NANO
 export type SpendingKind = 'amount' | 'subscription' | 'unknown'
 
 /** What a call was for, which stays once the room it was for is gone. */
-export const USES = ['wicamarade', 'question', 'house', 'newcomer', 'search', 'trial'] as const
+export const USES = ['wicamarade', 'question', 'house', 'newcomer', 'trial'] as const
 export type Use = (typeof USES)[number]
 
 export type Tokens = {

@@ -35,7 +35,6 @@ export type SpentUse =
   | 'question'
   | 'house'
   | 'newcomer'
-  | 'search'
   | 'trial'
   /** Wicamarades that no longer exist. */
   | 'erased'

@@ -2,6 +2,8 @@
 // answered here, with the tokens it says it took, and nothing leaves the computer. The same people
 // are on one server, over each database, and apart as on Cloudflare.
 
+import type { PostgresDatabase, SqliteDatabase } from '../../src/storage.ts'
+import { openLink } from './guests.ts'
 import { chatText, json, responsesText } from '../models/fake-net.ts'
 import { createInstanceSettings, DEFAULT_SETTINGS } from '../../src/settings/settings.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
@@ -89,9 +91,14 @@ function providers(): { net: Providers; fetch: typeof fetch } {
 export type SpendingWorld = {
   readonly net: Providers
   readonly ports: WicaPorts
+  readonly db: PostgresDatabase | SqliteDatabase
   /** Ada's Wicamarade. */
   readonly agent: string
   readonly as: (person: string, method: string, path: string, body?: unknown) => Promise<Answer>
+  /** Opens a link in the browser of `person`, who is a stranger when nobody signed in there. */
+  readonly opens: (person: string, token: string) => Promise<Answer>
+  /** Every answer given to anyone so far, as text. */
+  readonly answers: readonly string[]
   readonly settle: () => Promise<unknown>
   readonly close: () => Promise<void>
 }
@@ -119,6 +126,7 @@ async function made(
   options: WorldOptions,
   open: (net: typeof fetch) => Promise<{
     readonly ports: WicaPorts
+    readonly db: PostgresDatabase | SqliteDatabase
     readonly fetch: (request: Request) => Response | Promise<Response>
     readonly settle: () => Promise<unknown>
     readonly close: () => Promise<void>
@@ -129,6 +137,12 @@ async function made(
   globalThis.fetch = fetch
   const t = await open(fetch)
   const headers = new Map<string, Record<string, string>>()
+  const answers: string[] = []
+  const answered = async (response: Response): Promise<Answer> => {
+    const text = await response.text()
+    answers.push(text)
+    return { status: response.status, body: text === '' ? {} : JSON.parse(text) }
+  }
   const as = async (person: string, method: string, path: string, body?: unknown) => {
     if (!headers.has(person)) headers.set(person, await arrive(t.ports.auth, person))
     const response = await t.fetch(
@@ -142,16 +156,24 @@ async function made(
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }),
     )
-    const text = await response.text()
-    return { status: response.status, body: text === '' ? {} : JSON.parse(text) }
+    return answered(response)
+  }
+  const opens = async (person: string, token: string) => {
+    const response = await t.fetch(openLink('http://localhost', token, headers.get(person)))
+    const [cookie] = response.headers.getSetCookie()
+    if (cookie !== undefined) headers.set(person, { cookie: cookie.split(';')[0]! })
+    return answered(response)
   }
   const { body } = await as('ada', 'POST', '/api/agents', { name: 'Money' })
   if (body.id === undefined) throw new Error(JSON.stringify(body))
   return {
     net,
     ports: t.ports,
+    db: t.db,
     agent: (body as { id: string }).id,
     as,
+    opens,
+    answers,
     settle: t.settle,
     async close() {
       await t.settle()

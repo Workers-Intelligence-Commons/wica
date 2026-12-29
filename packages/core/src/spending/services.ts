@@ -217,7 +217,7 @@ export function spendingServices(options: SpendingServicesOptions): readonly Ser
             [owner, ...(owner.kind === 'instance' ? [] : [INSTANCE])].map(options.access),
           ),
           options.roomsOf(person),
-          owner.kind === 'instance' ? ok([]) : limitsOf(person, organizationId),
+          owner.kind === 'instance' ? [] : limitsOf(person, organizationId),
         ])
         if (!earlier.ok || !rooms.ok || limits === null) return unavailable()
         const rows = []
@@ -282,7 +282,7 @@ export function spendingServices(options: SpendingServicesOptions): readonly Ser
             },
           }),
           earlier: earlier.value,
-          limits: 'ok' in limits ? limits.value : limits,
+          limits,
         } satisfies OwnSpendingView
       },
     },

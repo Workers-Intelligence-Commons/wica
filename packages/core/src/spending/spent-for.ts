@@ -20,7 +20,7 @@ export const spentForOf =
   async (agent: Conversation, payer: Owner): Promise<Result<SpentFor, StorageUnavailable>> => {
     const budget = await budgetOf(agent)
     if (!budget.ok) return budget
-    const asker = agent.askedBy?.at(-1) ?? null
+    const asker = (agent.begunBy ?? agent.askedBy)?.at(-1) ?? null
     // What someone asks of a Wicamarade of the person who pays counts for whoever asked. What a key
     // that is not theirs pays counts for the person whose Wicamarade it is.
     const pays = payer.kind === 'person' && payer.personId === agent.owner

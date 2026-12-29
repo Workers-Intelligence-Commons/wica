@@ -107,7 +107,7 @@ export function createPaying(options: PayingOptions) {
 
   const bankOf = async (agent: Conversation): Promise<Result<Paying | null, NoBank>> => {
     if (isHouse(agent) || agent.organizationId !== null) return ok(null)
-    const askers = (agent.askedBy ?? []).filter((it) => it !== agent.owner)
+    const askers = (agent.begunBy ?? agent.askedBy ?? []).filter((it) => it !== agent.owner)
     // Of several people whose words a turn follows, one a bank pays for stays held to it.
     for (const asker of askers.toReversed()) {
       const chosen = await chosenFor(agent, asker)

@@ -185,6 +185,11 @@ export type Conversation = {
    * says as the turn goes; the storage keeps none of it.
    */
   readonly askedBy?: readonly string[]
+  /**
+   * Those of them whose words the turn began with, or took in since: someone whose earlier request
+   * got no answer is in `askedBy` alone. The turn is paid as they are (ADR 0089).
+   */
+  readonly begunBy?: readonly string[]
   /** The organization the conversation spends for, when it does. */
   readonly organizationId: string | null
   /** The kind of agent whose conversation this is; `null` for a conversation without agent. */

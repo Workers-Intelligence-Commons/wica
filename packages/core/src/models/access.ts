@@ -751,7 +751,8 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
             const longPrompt = longPromptOf(name)
             const call = options.meter(
               {
-                agent: asker === undefined ? agent : { ...agent, askedBy: [asker] },
+                agent:
+                  asker === undefined ? agent : { ...agent, askedBy: [asker], begunBy: [asker] },
                 payer: owner,
                 bankId,
                 provider: provider.id,

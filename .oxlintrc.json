@@ -16,6 +16,40 @@
   "ignorePatterns": ["node_modules", "vendor/**"],
   "overrides": [
     {
+      "files": ["packages/*/src/**", "apps/*/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@workers-intelligence-commons/multi-provider",
+                "importNames": ["multiProviderModel"],
+                "message": "ADR 0088: a model is called through the access to models, whose meter writes a row for each call."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**/openai-embeddings/embeddings.ts"],
+                "message": "ADR 0088: what gives texts their vectors is counted by the settings of the instance, which write a row for each call."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/core/src/models/access.ts",
+        "packages/core/src/platform/models.ts",
+        "packages/core/src/platform/instance.ts",
+        "packages/core/src/agents/conformance.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
       "files": ["packages/machine/src/**"],
       "rules": {
         "no-restricted-globals": [

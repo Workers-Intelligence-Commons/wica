@@ -162,7 +162,7 @@ export function askedForCall(
  */
 export function asAsked(agent: Conversation, items: readonly Item[], callId: string): Conversation {
   const askedBy = askedForCall(items, agent.owner, callId) ?? agent.askedBy ?? [UNKNOWN_ASKER]
-  return { ...agent, askedBy }
+  return { ...agent, askedBy, begunBy: askedBy }
 }
 
 /**
