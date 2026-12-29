@@ -14,6 +14,8 @@ export function contentSecurityPolicy(server: string): string {
     "style-src 'self' 'unsafe-inline'",
     // A message's pictures arrive as data, and the design system's marks are files of the build.
     "img-src 'self' data: blob:",
+    // An answer read aloud is played from the page's memory (ADR 0103).
+    "media-src 'self' blob:",
     "font-src 'self' data:",
     `connect-src ${["'self'", ...called].join(' ')}`,
     "frame-ancestors 'none'",

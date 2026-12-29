@@ -19,18 +19,20 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import {
   useConnection,
   useConversations,
+  useSheets,
   useModels,
   useResource,
 } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
 import { Pressable } from 'react-native'
 import { useEffect, useRef, useState } from 'react'
+import { HallButtons } from '../buttons/OwnButtons.tsx'
 import { MessageComposer, useChoice } from '../composer/MessageComposer.tsx'
 import { NEW_DRAFT } from '../conversation/kept.ts'
 import { failureWords } from '../conversation/failure-words.ts'
 import { programAsks, ProgramSheet } from '../conversation/RequestSheet.tsx'
 import { Link, LinkButton } from '../Link.tsx'
-import { plainText } from '../markdown/plain.ts'
+import { plainText } from '@workers-intelligence-commons/wica-client/said'
 import { navigate, pathOf, type Route } from '../navigation.ts'
 import { useAccountRequests } from '../people/account-requests.ts'
 import { AccountRequestSheet } from '../people/AccountRequestSheet.tsx'
@@ -74,6 +76,7 @@ import {
   type Waits,
   waitingOf,
   withHeld,
+  withSteps,
   withPeople,
 } from './waiting.ts'
 import { WaitingSheet } from './WaitingSheet.tsx'
@@ -155,7 +158,13 @@ export function Hall(props: {
   const [asking, setAsking] = useState(false)
   const all = agents
   // What waits comes from every organization: it needs the person wherever it is.
-  const waits = withHeld(waitingOf(all, states, channels), channels)
+  const sheets = useSheets()
+  const waits = withSteps(
+    withHeld(waitingOf(all, states, channels), channels),
+    sheets,
+    all,
+    channels,
+  )
   const programs = useProgramRequests()
   const waiting = asking ? [] : waits
   const programsWaiting = asking ? [] : programs.waiting
@@ -268,6 +277,8 @@ export function Hall(props: {
     )
   // The stories hold the slot of the toasts while they cover the hall: what fails there is told there.
   const slot = opened === null ? <ToastSlot /> : null
+  /** No story waits, put off or not: the person's own buttons have the hall. */
+  const calm = stories.length === 0
   const whole = phone ? (
     <WebView style={classes('wica-hall wica-hall-phone')}>
       {first}
@@ -275,6 +286,7 @@ export function Hall(props: {
       {contactsWaiting}
       {creditWaiting}
       {accountsWaiting}
+      {calm ? <HallButtons /> : null}
       {mayStart ? null : <OnlyReads organizationName={props.organizationName} />}
       {here.length === 0 && !isLoading && mayStart ? (
         <WebView style={classes('wica-hall-first')}>
@@ -319,6 +331,7 @@ export function Hall(props: {
             onAsking={setAsking}
           />
         ) : null)}
+      {calm ? <HallButtons /> : null}
       {othersWaiting}
       {contactsWaiting}
       {creditWaiting}
@@ -607,9 +620,11 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
   const line =
     waiting.kind === 'request'
       ? asksWords(waiting)
-      : waiting.kind === 'failure'
-        ? `${waiting.agent.name} stopped: ${lowerFirst(failureWords(waiting.failure).text)}`
-        : `${waiting.agent.name} answered`
+      : waiting.kind === 'step'
+        ? `${waiting.title}: ${waiting.step.name}`
+        : waiting.kind === 'failure'
+          ? `${waiting.agent.name} stopped: ${lowerFirst(failureWords(waiting.failure).text)}`
+          : `${waiting.agent.name} answered`
   return (
     <WebView style={classes('wica-other')} {...giftPlace(waiting.agent)}>
       <WebView style={classes('wica-other-line')}>
@@ -762,7 +777,9 @@ function QuickQuestion(props: {
         models={models}
         choice={choice}
         draft={NEW_DRAFT}
-        onSend={(text) => start(text, choice)}
+        attaches
+        speaks={{ room: null, organizationId: props.organizationId }}
+        onSend={(text, files) => start(text, choice, files)}
       />
     </WebView>
   )

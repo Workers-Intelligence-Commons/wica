@@ -4,6 +4,7 @@
 
 import { afterEach, beforeAll, expect, test } from 'bun:test'
 import { sql } from 'drizzle-orm'
+import { recording } from '../voice/recording.ts'
 import { USES } from '../../src/spending/port.ts'
 import { rowsFrom } from '../../src/storage.ts'
 import {
@@ -70,6 +71,8 @@ for (const [name, world] of Object.entries(spendingWorlds))
     )
     await say(newcomer.conversation.id)
     await ok('POST', '/api/admin/instance/settings/check/search')
+    await ok('PUT', '/api/models/access/person/mistral/key', { key: 'sk-of-ada' })
+    await t.sends('ada', '/api/voice/dictation', recording(1), 'audio/wav')
     await t.settle()
 
     expect(uncounted).toEqual([])

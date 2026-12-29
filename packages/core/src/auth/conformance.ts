@@ -95,6 +95,7 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
               deactivatedBy: null,
               setupEndedAt: null,
               theme: null,
+              textSize: null,
             },
           })
           expect(await people.owner(sso)).toEqual({ ok: true, value: 'p1' })
@@ -194,6 +195,7 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
               deactivatedBy: 'sso',
               setupEndedAt: null,
               theme: null,
+              textSize: null,
             },
           })
           await people.setDeactivated('p1', null)
@@ -217,14 +219,17 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       )
 
       test(
-        'keeps the theme a person chose, and none once they follow their system again',
+        'keeps the theme and the size of the text a person chose, each without the other',
         withStores(async ({ people }) => {
           await people.create({ id: 'p1', name: 'Ada', at: at(0) })
-          expect(await people.setTheme('p1', 'dark')).toEqual({ ok: true, value: true })
+          expect(await people.show('p1', { theme: 'dark' })).toEqual({ ok: true, value: true })
           expect(await people.get('p1')).toMatchObject({ value: { theme: 'dark' } })
-          expect(await people.setTheme('p1', 'system')).toEqual({ ok: true, value: true })
-          expect(await people.get('p1')).toMatchObject({ value: { theme: 'system' } })
-          expect(await people.setTheme('nobody', 'dark')).toEqual({ ok: true, value: false })
+          expect(await people.show('p1', { theme: 'system' })).toEqual({ ok: true, value: true })
+          expect(await people.show('p1', { textSize: 'larger' })).toEqual({ ok: true, value: true })
+          expect(await people.get('p1')).toMatchObject({
+            value: { theme: 'system', textSize: 'larger' },
+          })
+          expect(await people.show('nobody', { theme: 'dark' })).toEqual({ ok: true, value: false })
         }),
       )
 

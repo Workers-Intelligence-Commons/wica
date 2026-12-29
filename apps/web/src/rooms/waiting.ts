@@ -1,15 +1,26 @@
 // What waits for the person in the hall, in the order it shows, and the stories it makes: one for
 // each thing. Pure: the hall, the pile and the stories draw it.
 
-import type { AgentRow, ChannelRow, RequestView } from '@workers-intelligence-commons/wica-client'
+import {
+  type AgentRow,
+  type ChannelRow,
+  type RequestView,
+  seatId,
+  type SheetRow,
+} from '@workers-intelligence-commons/wica-client'
 import { storyDraft } from '../conversation/kept.ts'
 import type { Request } from '../conversation/view.ts'
 import type { Route } from '../navigation.ts'
 import type { News } from './news.ts'
-import { mentionOf, type PersonView } from '@workers-intelligence-commons/wica-client/api'
+import {
+  mentionOf,
+  type PersonView,
+  type SheetStep,
+} from '@workers-intelligence-commons/wica-client/api'
 import type { AccountRequest } from '../people/account-requests.ts'
 import type { Given } from '../people/given.ts'
 import type { CreditAsk } from '../spending/banks.ts'
+import { isWaiting } from './steps.ts'
 import type { RoomState } from './watch.tsx'
 
 /** Set when a Wicamarade asks or speaks in its seat of a channel, not in its own room. */
@@ -56,11 +67,22 @@ export type Waiting =
       readonly seat?: Seat
     }
 
+/** A step of the sheet on a room's wall that nobody but the person can do (ADR 0102). */
+export type StepWaits = {
+  readonly kind: 'step'
+  /** The Wicamarade that keeps the sheet; in a channel, the one that added the step. */
+  readonly agent: AgentRow
+  readonly step: SheetStep
+  /** The errand it is a step of. */
+  readonly title: string
+  readonly seat?: Seat
+}
+
 /** The Wicamarades of a channel answered each other as often as Wica lets them without the person. */
 export type Held = { readonly kind: 'held'; readonly channel: ChannelRow }
 
 /** What waits, those that wait as a whole channel too. */
-export type Waits = Waiting | Held
+export type Waits = Waiting | Held | StepWaits
 
 /**
  * One story: something that waits, or a request no room shows, of a program the person connected or
@@ -115,7 +137,9 @@ export const tellsWords = (waiting: Extract<Waiting, { kind: 'result' }>) =>
 
 /** The seat of a channel a story comes from; `undefined` for one from a room or a program. */
 export const seatOf = (story: Story): Seat | undefined =>
-  story.kind === 'request' || story.kind === 'result' ? story.seat : undefined
+  story.kind === 'request' || story.kind === 'result' || story.kind === 'step'
+    ? story.seat
+    : undefined
 
 /** The Wicamarade a thing that waits is about; `undefined` for a channel as a whole or a program. */
 export const agentOf = (waiting: Story): AgentRow | undefined =>
@@ -206,6 +230,32 @@ export const withHeld = (waiting: readonly Waiting[], channels: readonly Channel
     channels.filter((c) => c.held).map((channel) => ({ kind: 'held' as const, channel })),
   )
 
+/** What waits, with the steps that wait for the person in their own rooms, before the news too. */
+export const withSteps = (
+  waiting: readonly Waits[],
+  sheets: readonly SheetRow[],
+  agents: readonly AgentRow[],
+  channels: readonly ChannelRow[],
+): Waits[] =>
+  beforeNews(
+    waiting,
+    sheets.flatMap(({ conversationId, sheet }) => {
+      const channel = channels.find(({ id }) => id === conversationId)
+      const here = agents.filter(({ id }) =>
+        channel === undefined ? id === conversationId : channel.members.includes(id),
+      )
+      return sheet.steps.filter(isWaiting).flatMap((step): StepWaits[] => {
+        const agent = here.find(({ id }) => id === step.by.id) ?? here[0]
+        if (agent === undefined) return []
+        const seat =
+          channel === undefined
+            ? {}
+            : { seat: { conversationId: seatId(channel.id, agent.id), channel } }
+        return [{ kind: 'step', agent, step, title: sheet.title, ...seat }]
+      })
+    }),
+  )
+
 /** The Wicamarade whose check asks `request`; `undefined` for a program's. */
 export const checkerOf = (
   request: RequestView,
@@ -270,6 +320,8 @@ export const keyOf = (story: Story): string => {
       return `program:${story.request.caller}:${story.request.callId}`
     case 'request':
       return `request:${story.seat?.conversationId ?? story.agent.id}:${story.request.key}`
+    case 'step':
+      return `step:${story.seat?.channel?.id ?? story.agent.id}:${story.step.id}`
     case 'result':
       return `result:${story.seat?.conversationId ?? story.agent.id}`
     default:

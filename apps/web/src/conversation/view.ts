@@ -16,16 +16,10 @@ import {
   WAIT_QUESTION,
   type WaitQuestion,
 } from '@workers-intelligence-commons/wica-client/api'
+import { type FromAnother, fromAnother } from '@workers-intelligence-commons/wica-client/said'
 import { limitWords } from '@workers-intelligence-commons/wica-client/told'
 import { ASK_USER_TOOL, type AskUserInput } from '@workers-intelligence-commons/question-tools'
-import {
-  ASK_ANOTHER,
-  type Awaited,
-  awaitedIn,
-  type FromAnother,
-  fromAnother,
-  GIVE_TASK,
-} from './another.ts'
+import { ASK_ANOTHER, type Awaited, awaitedIn, GIVE_TASK } from './another.ts'
 import { pagesIn, type ShownPage } from '../pages/pages.ts'
 import { type RanCall, ranCallsOf } from './ran.ts'
 import { toolDoing } from './tool-label.ts'

@@ -115,13 +115,14 @@ export function spendingStore(db: PostgresDatabase | SqliteDatabase): SpendingSt
       if (!written.ok) return written
       return written.value.length > 0 ? ok(undefined) : fail({ _tag: 'NoRoom' })
     },
-    settle: (id, { amount, tokens, estimate }) =>
+    settle: (id, { amount, tokens, seconds = 0, characters = 0, estimate }) =>
       attempt(async () => {
         await rowsFrom(
           db,
           sql`update spendings set amount = ${whole(amount)}, input = ${tokens.input},
               output = ${tokens.output}, cache_read = ${tokens.cacheRead},
-              cache_write = ${tokens.cacheWrite}, state = ${estimate ? 'estimate' : 'settled'}
+              cache_write = ${tokens.cacheWrite}, seconds = ${seconds},
+              characters = ${characters}, state = ${estimate ? 'estimate' : 'settled'}
             where id = ${id} and state = 'held' returning id`,
         )
       }),
@@ -174,7 +175,8 @@ export function spendingStore(db: PostgresDatabase | SqliteDatabase): SpendingSt
           sql`select provider, model, kind, used_for, person_id, room_id, day,
               sum(amount) as amount, count(*) as calls, sum(estimated) as estimates,
               sum(input) as input, sum(output) as output,
-              sum(cache_read) as cache_read, sum(cache_write) as cache_write
+              sum(cache_read) as cache_read, sum(cache_write) as cache_write,
+              sum(seconds) as seconds, sum(characters) as characters
             from (select *, case ${sql.join(cases, sql` `)} end as day,
                 case when state = 'settled' then 0 else 1 end as estimated
               from spendings where ${among(scope)} and at >= ${time(new Date(first))} and at < ${time(new Date(last))}
@@ -199,6 +201,8 @@ export function spendingStore(db: PostgresDatabase | SqliteDatabase): SpendingSt
               output: Number(row.output),
               cacheRead: Number(row.cache_read),
               cacheWrite: Number(row.cache_write),
+              seconds: Number(row.seconds),
+              characters: Number(row.characters),
             }) as SpendingSum,
         )
       }),

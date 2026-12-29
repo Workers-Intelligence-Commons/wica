@@ -54,6 +54,10 @@ import {
   type ConversationView,
   type DecisionBody,
   type LedConversationView,
+  type MessagesFoundView,
+  type TextSize,
+  type ButtonsView,
+  type ButtonView,
   type NewAgentConversationBody,
   type WaitingCallView,
   type EditBody,
@@ -65,6 +69,12 @@ import {
   INDEX_SEEN_PREFIX,
   type SeenMark,
   INDEX_CHECK_PREFIX,
+  type VoiceView,
+  type DictatedView,
+  INDEX_SHEET_PREFIX,
+  type IndexSheet,
+  type SheetResult,
+  type StepWords,
   INDEX_TIMER_PREFIX,
   type AccessView,
   type AgentResourcesView,
@@ -224,6 +234,8 @@ export type SeenRow = SeenMark
 /** A row of the planned collection: a timer that waits. */
 export type TimerRow = IndexTimer
 export type CheckRow = IndexCheck
+/** A row of the sheets collection: the sheet on the wall of a room. */
+export type SheetRow = IndexSheet
 
 /** A row of a conversation's collection: an item, keyed by its id, and its place. */
 export type ItemRow = ConversationEntry & { readonly id: string }
@@ -234,6 +246,8 @@ export type Session =
   | { readonly kind: 'guest'; readonly personId: string }
 
 const none = async () => undefined
+/** How long a message may be, in characters, for the browser to send it after its page is left. */
+const KEPT_ALIVE = 15_000
 
 /** What an answered request gives the person alone, when it gives anything. */
 const answered = async (response: Response): Promise<RequestAnswered> =>
@@ -398,12 +412,14 @@ export function createWicaClient(options: WicaClientOptions) {
     path: string,
     body?: unknown,
     read: (response: Response) => Promise<A> = async (r) => (await r.json()) as A,
+    init: Pick<RequestInit, 'keepalive'> = {},
   ): ClientResult<A> {
     let response: Response
     try {
       response = await send(
         new Request(`${base}${path}`, {
           method,
+          ...init,
           ...(body === undefined
             ? {}
             : body instanceof Blob
@@ -714,6 +730,41 @@ export function createWicaClient(options: WicaClientOptions) {
       call<ConversationView>('PATCH', apiPaths.channel(channelId), body),
     /** Lets the agents of a channel answer each other again, past the limit of their replies. */
     letGoOn: (channelId: string) => call<ConversationView>('POST', apiPaths.goOn(channelId)),
+    // The sheet of a long errand on the wall of a room (ADR 0102)
+    /** Adds steps, at the end or before another; `title` hangs a new sheet or renames it. */
+    addSteps: (
+      conversationId: string,
+      body: {
+        readonly title?: string
+        readonly steps: readonly (StepWords & { readonly name: string })[]
+        readonly before?: string
+      },
+    ) => call<SheetResult>('POST', apiPaths.sheetSteps(conversationId), body),
+    changeStep: (conversationId: string, step: string, words: StepWords) =>
+      call<SheetResult>('PATCH', apiPaths.sheetStep(conversationId, step), words),
+    removeStep: (conversationId: string, step: string) =>
+      call<SheetResult>('DELETE', apiPaths.sheetStep(conversationId, step)),
+    /** Takes the sheet off the wall; it can be put back until another is hung. */
+    takeDownSheet: (conversationId: string) =>
+      call<SheetResult>('PUT', apiPaths.sheetOff(conversationId), {}),
+    putBackSheet: (conversationId: string) =>
+      call<SheetResult>('DELETE', apiPaths.sheetOff(conversationId)),
+    // The voice (ADR 0103)
+    /** What it can do in a conversation, or in a question not begun yet when `conversationId` is `null`. */
+    voice: (conversationId: string | null, organizationId: string | null = null) =>
+      call<VoiceView>('GET', apiPaths.voice(conversationId, organizationId)),
+    /** The words of `recording`, a WAV of one voice at 16 000 samples a second. */
+    dictate: (conversationId: string | null, organizationId: string | null, recording: Blob) =>
+      call<DictatedView>('POST', apiPaths.dictation(conversationId, organizationId), recording),
+    /** One part of an answer said aloud, and how many parts it has. */
+    readAloud: (
+      conversationId: string,
+      body: { readonly item: string; readonly part: number; readonly language: string },
+    ) =>
+      call('POST', apiPaths.reading(conversationId), body, async (response) => ({
+        sound: await response.blob(),
+        parts: Number(response.headers.get('x-wica-parts') ?? 1),
+      })),
     /** Puts a conversation in a folder, among the favorites, or hides it (ADR 0057). */
     arrange: (conversationId: string, body: ArrangementBody) =>
       call<ConversationView>('PUT', apiPaths.arrangement(conversationId), body),
@@ -737,6 +788,9 @@ export function createWicaClient(options: WicaClientOptions) {
         'GET',
         `${apiPaths.conversations()}?q=${encodeURIComponent(query)}`,
       ),
+    /** The messages that hold every word of `query`: the person's own, or those of one room. */
+    findMessages: (query: string, conversationId?: string) =>
+      call<MessagesFoundView>('GET', apiPaths.foundMessages(query, conversationId)),
     conversationInfo: (conversationId: string) =>
       call<ConversationView>('GET', apiPaths.conversation(conversationId)),
     updateConversation: (conversationId: string, body: ConversationPatchBody) =>
@@ -779,7 +833,9 @@ export function createWicaClient(options: WicaClientOptions) {
     async send(agentId: string, body: SendBody): ClientResult<{ readonly id: string }> {
       const id = body.id ?? (await actionId(agentId, body, random))
       const named = { ...body, id }
-      let sent = await call('POST', apiPaths.messages(agentId), named, none)
+      // One sent as the page is left still arrives; a browser keeps no more than this for it.
+      const keepalive = JSON.stringify(named).length < KEPT_ALIVE
+      let sent = await call('POST', apiPaths.messages(agentId), named, none, { keepalive })
       if (!sent.ok && sent.failure._tag === 'NetworkFailed')
         sent = await call('POST', apiPaths.messages(agentId), named, none)
       return sent.ok ? ok({ id }) : sent
@@ -1072,9 +1128,20 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Opens the conversation in which the person makes a new agent by talking with it. */
     openNewAgent: (body: NewAgentConversationBody) =>
       call<LedConversationView>('POST', apiPaths.newAgentConversation(), body),
-    /** Renames the person; only from a browser session. */
+    /** Keeps the theme the person chose, for every device. */
     setTheme: (theme: 'light' | 'dark' | 'system') =>
       call('PUT', apiPaths.theme(), { theme }, none),
+    /** Keeps the size of the text the person chose, for every device. */
+    setTextSize: (size: TextSize) => call('PUT', apiPaths.textSize(), { size }, none),
+    /** The person's buttons, each of which sends a request of theirs. */
+    buttons: () => call<ButtonsView>('GET', apiPaths.buttons()),
+    /** Makes one that writes `text` in a conversation. */
+    makeButton: (conversationId: string, body: { readonly text: string; readonly name?: string }) =>
+      call<ButtonView>('POST', apiPaths.buttonsIn(conversationId), body),
+    changeButton: (id: string, to: { readonly name?: string; readonly text?: string }) =>
+      call<ButtonView>('PATCH', apiPaths.button(id), to),
+    removeButton: (id: string) => call('DELETE', apiPaths.button(id), undefined, none),
+    /** Renames the person; only from a browser session. */
     rename: (name: string) => call('PATCH', apiPaths.person(), { name }, none),
     /** The person's answers to the association's texts, on the official instance. */
     consentAnswers: () => call<{ answers: ConsentAnswerView[] }>('GET', apiPaths.myConsents()),
@@ -1451,6 +1518,15 @@ export function createWicaClient(options: WicaClientOptions) {
         INDEX_TIMER_PREFIX,
         (_key, value) => value as TimerRow,
         (row) => `${row.conversationId}/${row.id}`,
+      ),
+
+    /** The sheets on the walls of the person's rooms (ADR 0102), kept current. */
+    sheets: (personId: string): Collection<SheetRow, string> =>
+      collectionOf<SheetRow>(
+        indexStream(personId),
+        INDEX_SHEET_PREFIX,
+        (_key, value) => value as SheetRow,
+        (row) => row.conversationId,
       ),
 
     /** The checks of every agent of the person (ADR 0076), kept current. */

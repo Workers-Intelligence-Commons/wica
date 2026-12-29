@@ -1,6 +1,7 @@
 // Moves the words begun in a story that is gone to the field of the room they were for, and forgets
 // the forms whose request waits no more (words-left.ts).
 
+import { useSheets } from '@workers-intelligence-commons/wica-react'
 import { useMemo, useEffect, useRef } from 'react'
 import { forgetForm } from '../conversation/form.ts'
 import {
@@ -29,9 +30,10 @@ export function WordsLeft() {
   const states = useRoomStates()
   const channels = useChannelsForMe()
   const programs = useProgramRequests()
+  const sheets = useSheets()
   const notice = useNotice()
-  const rooms = useRef<Rooms>({ agents, states, channels, programs, others })
-  rooms.current = { agents, states, channels, programs, others }
+  const rooms = useRef<Rooms>({ agents, states, channels, programs, sheets, others })
+  rooms.current = { agents, states, channels, programs, sheets, others }
   /** Those that wait until no page of this browser holds them. */
   const asked = useRef(new Set<string>())
   const look = useRef(() => {})
@@ -52,7 +54,7 @@ export function WordsLeft() {
       })
     }
   }
-  useEffect(() => look.current(), [agents, states, channels, programs])
+  useEffect(() => look.current(), [agents, states, channels, programs, sheets])
   // Once the field that left has left with the rest of its page, and not while it changes places.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined

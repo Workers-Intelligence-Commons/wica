@@ -4,9 +4,10 @@
 
 import { Button, Skeleton, Turn as TurnBox } from '@workers-intelligence-commons/components'
 import { useJournalItems } from '@workers-intelligence-commons/wica-react'
-import { Fragment, type ReactNode, useMemo, useRef, useState } from 'react'
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { LiveCrab } from '../rooms/Avatar.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
+import { useArrival, useCame } from './arrival.ts'
 import { useFolds } from './folds.ts'
 import { dayWords } from './shore-words.ts'
 import { TurnView } from './TurnView.tsx'
@@ -44,6 +45,7 @@ function EarlierConversation(props: {
   const times = useMemo(() => timesOf(items, turns), [items, turns])
   const box = useRef<unknown>(null)
   const folds = useFolds(box, [])
+  useCame(box, { here: (journal) => journal === props.journal, settled: !isLoading, turns, folds })
   if (isLoading) return <Skeleton lines={3} label="Loading an earlier conversation" />
   const draw = (entry: Entry) => props.draw(entry, props.journal)
   return (
@@ -105,6 +107,11 @@ export function EarlierConversations(props: {
   readonly senderName: (conversationId: string) => string | null
 }) {
   const [shown, setShown] = useState(1)
+  const count = props.journals.length
+  const came = props.journals.indexOf(useArrival()?.journal ?? '')
+  useEffect(() => {
+    if (came !== -1) setShown((n) => Math.max(n, count - came))
+  }, [came, count])
   const from = Math.max(0, props.journals.length - shown)
   const visible = props.journals.slice(from)
   if (visible.length === 0) return null

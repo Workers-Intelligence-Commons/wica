@@ -1,7 +1,9 @@
 // What a composition root gives Wica: the adapters it chose and the options of its platform.
 
+import type { Voice } from './voice/voice.ts'
 import type { NoteStore } from './notes/port.ts'
 import type { Files, FileStore } from './files/port.ts'
+import type { SaidSearch } from './said/search.ts'
 import type { Shelf } from './shelf/port.ts'
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Agents } from './agents/port.ts'
@@ -32,6 +34,7 @@ import type { SkillStore } from './skills/port.ts'
 import type { SettingAdministration, SettingStore } from './settings/port.ts'
 import type { ContactStore } from './contacts/port.ts'
 import type { LinkStore } from './links/port.ts'
+import type { ButtonStore } from './buttons/port.ts'
 import type { CallStore, Services } from './services/port.ts'
 import type { ModelAccess, ModelAccessStore } from './models/port.ts'
 import type { MachineStore } from './machines/port.ts'
@@ -50,6 +53,8 @@ export type WicaPorts = {
   readonly contacts: ContactStore
   /** The links that open a room to whoever has one (ADR 0085). */
   readonly links: LinkStore
+  /** The buttons of people, each of which sends a request of theirs (ADR 0100). */
+  readonly buttons: ButtonStore
   /** What may go ahead without asking a person (ADR 0084). */
   readonly permissions: PermissionStore
   /** What each agent is given of what its person may use (ADR 0084). */
@@ -121,6 +126,8 @@ export type WicaOptions = {
     readonly files: Files
     /** What is kept on the shelf of each conversation (ADR 0073). */
     readonly shelf: Shelf
+    /** The search in what was said (ADR 0099). */
+    readonly said: SaidSearch
     /** The streams' log, which the API and the Wica MCP read. */
     readonly log: SyncLog
     /** Absent, the API serves streams over HTTP only. */
@@ -130,6 +137,8 @@ export type WicaOptions = {
     }
     /** The models the agents call and the access people connect to them (ADR 0022). */
     readonly models: ModelAccess
+    /** What writes down what a person says, and says what an agent wrote (ADR 0103). */
+    readonly voice: Voice
     /** Which bank pays for what (ADR 0089). */
     readonly paying: Payings
     /** Tells people, wherever they are, that what they have changed. */

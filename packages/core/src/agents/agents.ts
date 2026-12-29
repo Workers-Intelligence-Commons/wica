@@ -194,6 +194,13 @@ export type AgentsDeps = {
     conversationIds: readonly string[],
   ) => Promise<Result<void, { readonly _tag: string }>>
   /**
+   * Forgets what is kept elsewhere about rooms that are being erased, such as the buttons that lead
+   * to them (ADR 0100).
+   */
+  readonly forgetRooms?: (
+    ids: readonly string[],
+  ) => Promise<Result<void, { readonly _tag: string }>>
+  /**
    * The files kept with the conversations (ADR 0072), which go where their conversation goes;
    * absent, the journals hold what calls return.
    */
@@ -745,6 +752,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       folder: null,
       favorite: false,
       hidden: false,
+      sheet: null,
       createdAt: deps.now(),
       deletedAt: null,
     }
@@ -1126,6 +1134,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     const programs = await deps.leavePrograms?.(tree.value.map(({ id }) => id))
     if (programs && !programs.ok)
       return fail({ _tag: 'StorageUnavailable', cause: programs.failure })
+    const around = await deps.forgetRooms?.(tree.value.map(({ id }) => id))
+    if (around && !around.ok) return fail({ _tag: 'StorageUnavailable', cause: around.failure })
     const files = await deps.files?.forget(tree.value.map(({ id }) => id))
     if (files && !files.ok) return files
     const shelves = await deps.shelf?.forget(tree.value.map(({ id }) => id))
@@ -1275,6 +1285,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       folder: null,
       favorite: false,
       hidden: false,
+      sheet: null,
       createdAt: deps.now(),
       deletedAt: null,
     })
@@ -1756,6 +1767,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!gathered.ok) return gathered
       return ok([...own.value, ...gathered.value].filter((it) => it.deletedAt === null))
     },
+    async withoutAgent(personId) {
+      const found = await store.agentsOf(personId, null)
+      return found.ok
+        ? ok(found.value.filter((it) => it.deletedAt === null && !isAside(it)))
+        : found
+    },
     get: owned,
     find: (agentId) => store.conversation(agentId),
     async workingIn(channel) {
@@ -2204,6 +2221,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const said = { id: deps.newId(), agentId: fromAgentId, parts, trust, askedBy }
       const written = await keeper.value.say(channel.id, said)
       return written.ok ? ok(channel) : written
+    },
+    async writeSheet(personId, conversationId, sheet, revision) {
+      const found = await live(personId, conversationId)
+      if (!found.ok) return found
+      if (found.value.agent === 'seat') return fail({ _tag: 'UnknownConversation', conversationId })
+      return store.writeSheet(conversationId, sheet, revision)
     },
     async arrange(personId, conversationId, arrangement) {
       const found = await owned(personId, conversationId)

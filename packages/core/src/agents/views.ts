@@ -1,3 +1,4 @@
+import { sheetView } from '../sheet/port.ts'
 import type { Item } from '@workers-intelligence-commons/harness'
 import type {
   AgentView,
@@ -6,6 +7,7 @@ import type {
   TimerMoment,
   TimerView,
 } from '@workers-intelligence-commons/wica-client/api'
+import { fileOfUri } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import {
   type Check,
@@ -74,6 +76,7 @@ export const conversationView = (conversation: Conversation): ConversationView =
     : {}),
   journal: currentJournal(conversation),
   ...threadOf(conversation),
+  ...(sheetView(conversation.sheet) === null ? {} : { sheet: sheetView(conversation.sheet)! }),
   createdAt: conversation.createdAt.toISOString(),
   deletedAt: conversation.deletedAt?.toISOString() ?? null,
 })
@@ -135,8 +138,14 @@ export const notificationSettingsView = ({
   }),
 })
 
-const partsText = (parts: readonly { type: string; text?: string }[]) =>
-  parts.map((p) => (p.type === 'text' ? (p.text ?? '') : `[${p.type}]`)).join('')
+const partsText = (parts: readonly { type: string; text?: string; uri?: string }[]) =>
+  parts
+    .map((p) => {
+      if (p.type === 'text') return p.text ?? ''
+      const kept = p.uri === undefined ? null : fileOfUri(p.uri)
+      return kept === null ? `[${p.type}]` : `[${p.type} ${kept}]`
+    })
+    .join('')
 
 /**
  * A plain view of an item for whoever is not the interface, which knows nothing of the harness's

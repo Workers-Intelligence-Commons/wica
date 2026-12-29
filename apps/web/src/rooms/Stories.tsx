@@ -48,7 +48,9 @@ import {
   type Talk,
   tellsWords,
 } from './waiting.ts'
+import { answerStep } from './steps.ts'
 import { WaitingSheet } from './WaitingSheet.tsx'
+import { calledFor } from './Errand.tsx'
 
 /** How long an answered story says so before the next one comes. */
 const ANSWERED_MS = 1200
@@ -520,7 +522,13 @@ function Field(props: {
       choice={choice}
       answersWith={answersWith}
       draft={draftFor(story)}
+      speaks={{ room: talk.id, organizationId: null }}
       onSend={async (text) => {
+        if (story.kind === 'step' && !over) {
+          const answered = await answerStep(client, talk.id, story.step, text, calledFor(story))
+          if (!answered.ok) throw refused(answered.failure)
+          return
+        }
         if (story.kind === 'request' && story.request.type === 'question' && !over) {
           const { callId } = story.request
           const answer = { callId, answer: { kind: 'text', text } } as const

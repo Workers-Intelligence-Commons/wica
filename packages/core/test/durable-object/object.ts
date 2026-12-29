@@ -6,6 +6,7 @@ import { drizzle } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
 import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
 import { sqliteAgentStore } from '../../src/agents/adapters/sqlite/store.ts'
+import { saidStore } from '../../src/said/adapters/store.ts'
 import { sqliteSeenStore } from '../../src/seen/adapters/sqlite/store.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { sqliteShelfStore } from '../../src/shelf/adapters/sqlite/store.ts'
@@ -71,9 +72,11 @@ export class StorageObject {
             ? sqliteJournal(db, sqliteSyncLog, wake)
             : target === 'seen'
               ? sqliteSeenStore(db, sqliteSyncLog, wake)
-              : target === 'shelf'
-                ? sqliteShelfStore(db, sqliteSyncLog, wake)
-                : (sqliteSyncLog(db) satisfies SyncLog)) as unknown as Record<
+              : target === 'said'
+                ? saidStore(db)
+                : target === 'shelf'
+                  ? sqliteShelfStore(db, sqliteSyncLog, wake)
+                  : (sqliteSyncLog(db) satisfies SyncLog)) as unknown as Record<
           string,
           (...a: unknown[]) => Promise<unknown>
         >

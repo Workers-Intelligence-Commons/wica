@@ -11,7 +11,7 @@ export const EXPLANATIONS = {
   rail: 'Everything that is not one room: Home, your organizations, search, costs and Settings.',
   home: 'Home, the hall: what waits for you, and a door to each of your Wicamarades.',
   organizations: 'Your organizations. Pick one to see its Wicamarades. Me is you alone.',
-  search: 'Find a room: by its name, by its title, or by words said in it.',
+  search: 'Find a message by the words in it, or a room by its name. It opens where it was said.',
   cost: 'The money really spent this month. Click it to see each key and each day.',
   spending: 'What was spent: by day, then by key. Press a key to see what it was for.',
   'spending-chart': 'Each bar is a day, or a week. Press one, or use the arrows, to read it.',
@@ -28,12 +28,14 @@ export const EXPLANATIONS = {
   pile: 'What waits for you. Open it, or click a crab to begin with its story. Crabs can be thrown.',
   wall: 'The wall of this room: its name, the way back Home, and what you can do with it.',
   planned: 'When this Wicamarade wakes next. Click it to see all it planned and watches for.',
+  errand: 'A long errand, step by step. Click it to tick a step, add one or correct one.',
   'back-room':
     'The back room: the shelf, what Wica told you, the notes, the machines, and the transcript.',
   shelf:
     'The shelf: texts, pages and files you keep in this room. Open one, or say what to change.',
   conversation: 'The conversation, newest at the bottom. Click a line to see how it was done.',
-  composer: 'Write here, then send. The icon beside it picks the model that answers.',
+  composer:
+    'Write here, then send. The paperclip adds a photo or a file, and the name beside it picks the model that answers.',
   'settings-room': 'Settings, grouped by who they act for: you, your organizations, this Wica.',
   'trash-room': 'The trash: what you deleted, kept 30 days so that you can restore it.',
   'give-tool': 'Give a tool to a Wicamarade: click a tool, or drag it onto its door.',

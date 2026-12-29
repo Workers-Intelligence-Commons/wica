@@ -170,6 +170,7 @@ const account: AccountView = {
   signedInAt: null,
   setupEndedAt: null,
   theme: null,
+  textSize: null,
   organizations: [],
 }
 /** A client whose requests never answer: the stage draws while its conversation opens. */

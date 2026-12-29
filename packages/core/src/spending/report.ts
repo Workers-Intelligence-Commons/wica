@@ -13,16 +13,26 @@ export const keyIdOf = ({ provider, kind }: Pick<SpendingSum, 'provider' | 'kind
   kind === 'subscription' ? `${provider}:subscription` : provider
 
 const totals = (sums: readonly SpendingSum[]): SpentView => {
-  let [amount, tokens, calls, unknown, estimates] = [0, 0, 0, 0, 0]
+  let [amount, tokens, calls, unknown, estimates, seconds, characters] = [0, 0, 0, 0, 0, 0, 0]
   for (const it of sums) {
     amount += it.amount
     tokens += it.input + it.output + it.cacheRead + it.cacheWrite
     calls += it.calls
     estimates += it.estimates
+    seconds += it.seconds
+    characters += it.characters
     if (it.kind === 'unknown') unknown += it.calls
   }
   // One division, once everything is added: the sum of the rows and this are the same number.
-  return { spent: amount / NANO, tokens, calls, unknown, estimates }
+  return {
+    spent: amount / NANO,
+    tokens,
+    calls,
+    unknown,
+    estimates,
+    ...(seconds === 0 ? {} : { seconds }),
+    ...(characters === 0 ? {} : { characters }),
+  }
 }
 
 const grouped = <K>(

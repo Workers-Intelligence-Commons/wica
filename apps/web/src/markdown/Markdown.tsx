@@ -23,6 +23,7 @@ import {
   type StreamdownProps,
 } from 'streamdown'
 import { Caught } from '../ui/Caught.tsx'
+import { letters } from '../ui/letters.ts'
 import { color, text } from '../ui/theme.ts'
 import { classes, WebPressable, WebText } from '../ui/web.ts'
 import { codeInInks } from './highlight.ts'
@@ -230,7 +231,7 @@ const styles = StyleSheet.create({
   link: { ...text.link, ...wraps },
   inlineCode: {
     fontFamily: text.ledger.fontFamily,
-    fontSize: 16,
+    ...letters(16),
     color: color.ink,
     backgroundColor: color.paperRaised,
     paddingHorizontal: 3,

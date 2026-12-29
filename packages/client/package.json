@@ -16,6 +16,7 @@
     "./merge": "./src/text/merge.ts",
     "./notifications": "./src/notifications/gathered.ts",
     "./passage": "./src/text/passage.ts",
+    "./said": "./src/text/said.ts",
     "./indexeddb": "./src/sync/indexeddb.ts"
   },
   "scripts": {

@@ -4,15 +4,17 @@
 // form goes with its request: it is kept while the request waits, and forgotten afterwards. Pure:
 // WordsLeft.tsx does it.
 
-import type { AgentRow, ChannelRow } from '@workers-intelligence-commons/wica-client'
+import type { AgentRow, ChannelRow, SheetRow } from '@workers-intelligence-commons/wica-client'
 import { seatId } from '@workers-intelligence-commons/wica-client'
-import { draftFor, waitingOf, withHeld } from './waiting.ts'
+import { draftFor, waitingOf, withHeld, withSteps } from './waiting.ts'
 import type { ProgramRequests, RoomState } from './watch.tsx'
 
 export type Rooms = {
   readonly agents: readonly AgentRow[]
   readonly states: ReadonlyMap<string, RoomState>
   readonly channels: readonly ChannelRow[]
+  /** The sheets on the walls, whose steps may wait for the person. */
+  readonly sheets?: readonly SheetRow[]
   /** The Wicamarades of other people, whose seats tell the person nothing. */
   readonly others?: ReadonlySet<string>
   readonly programs: ProgramRequests
@@ -20,7 +22,7 @@ export type Rooms = {
 
 /** Who the words begun for a story are for, once that story is gone; `null` while it may be there. */
 export function leftFor(
-  { agents, states, channels, others }: Omit<Rooms, 'programs'>,
+  { agents, states, channels, sheets = [], others }: Omit<Rooms, 'programs'>,
   { place, room }: { readonly place: string; readonly room: string },
 ): string | null {
   const agent = agents.find(({ id }) => id === room)
@@ -33,7 +35,12 @@ export function leftFor(
           (member) => others?.has(member) === true || states.has(seatId(room, member)),
         )
   if (!known) return null
-  const stories = withHeld(waitingOf(agents, states, channels), channels)
+  const stories = withSteps(
+    withHeld(waitingOf(agents, states, channels), channels),
+    sheets,
+    agents,
+    channels,
+  )
   if (stories.some((story) => draftFor(story) === place)) return null
   return agent?.name ?? (channel?.title || 'Untitled')
 }

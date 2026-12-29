@@ -143,6 +143,9 @@ export type Basis =
 /** What a person may choose for how Wica looks. */
 export const THEMES = ['light', 'dark', 'system'] as const
 export type Theme = (typeof THEMES)[number]
+/** The sizes of the text of the whole interface, from the smallest. */
+export const TEXT_SIZES = ['usual', 'large', 'larger', 'largest'] as const
+export type TextSize = (typeof TEXT_SIZES)[number]
 
 /**
  * Who said that a person left: the SSO, which says the contrary by letting them in again, or a
@@ -164,6 +167,8 @@ export type Person = {
   readonly setupEndedAt: Date | null
   /** The theme the person chose, `system` for their system's; `null` while they never chose. */
   readonly theme: Theme | null
+  /** The size of the text the person chose; `null` while they never chose. */
+  readonly textSize: TextSize | null
 }
 
 /** The provider of the identity of a person who may enter by Wica itself, whose subject is their id. */
@@ -215,8 +220,11 @@ export interface PeopleStore {
    * date. False when the person does not exist.
    */
   endSetup(personId: string, at: Date): Promise<Result<boolean, StorageFailure>>
-  /** Keeps the theme the person chose; false when the person is unknown. */
-  setTheme(personId: string, theme: Theme): Promise<Result<boolean, StorageFailure>>
+  /** Keeps what the person chose of how Wica looks; false when the person is unknown. */
+  show(
+    personId: string,
+    display: { readonly theme: Theme } | { readonly textSize: TextSize },
+  ): Promise<Result<boolean, StorageFailure>>
   /**
    * Says that the person left, or with `null` that they are back; false when they do not exist, or
    * when they left after `unlessAfter`, so that an older word never brings them back.

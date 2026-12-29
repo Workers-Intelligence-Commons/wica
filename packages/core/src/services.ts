@@ -10,7 +10,7 @@ import { settingServices } from './settings/services.ts'
 import { accountServices } from './account/services.ts'
 import { grantable } from './agents/grantable.ts'
 import { filesIn } from './agents/files.ts'
-import { reachAgentOf, readableBy, reachOf } from './agents/reach.ts'
+import { agentRefusal, reachAgentOf, readableBy, reachOf } from './agents/reach.ts'
 import { AGENT_TOOLS, PAGE_MAX, toolsOfOthers } from './agents/tools.ts'
 import { agentServices } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
@@ -49,6 +49,7 @@ import {
   rightsOf,
   UNKNOWN_ASKER,
 } from './authz/port.ts'
+import { roomWith } from './services/rooms.ts'
 import { conversationView } from './agents/views.ts'
 import { aroundServices } from './around/services.ts'
 import { usernames } from './contacts/people.ts'
@@ -70,6 +71,9 @@ import { fail, ok, type Result } from './result.ts'
 import { skillServices } from './skills/services.ts'
 import { noteServices } from './notes/services.ts'
 import { folderResource } from './shelf/port.ts'
+import { buttonServices } from './buttons/services.ts'
+import { saidServices } from './said/services.ts'
+import { sheetServices } from './sheet/services.ts'
 import { shelfServices } from './shelf/services.ts'
 import {
   type CallKey,
@@ -751,6 +755,7 @@ export function wicaServices(options: WicaOptions): Services {
         skills: ports.skills,
         apiKeys: ports.auth.apiKeys,
         connectors: ports.connectors,
+        buttons: ports.buttons,
         conversationStream,
         now,
         ...(erasure ? { erasure } : {}),
@@ -771,7 +776,44 @@ export function wicaServices(options: WicaOptions): Services {
         thingOf: sharingOptions.thingOf,
         now,
       }),
+      ...buttonServices({
+        store: ports.buttons,
+        async roomOf(call, id) {
+          const { principal } = call
+          const found = await reachOf(agents.agents, rights)(principal, id, 'conversation.talk')
+          if (found instanceof Refusal) return found
+          // A seat is an agent's place in a channel: the person writes in the channel.
+          if (found.agent === 'seat') return new Refusal('UnknownConversation')
+          return principal.kind === 'agent' && !readableBy(principal.agentId, found)
+            ? new Refusal('Forbidden', 'An agent makes a button for its own room.')
+            : found
+        },
+        now,
+        newId,
+      }),
       ...pagesOf(options, agents),
+      ...saidServices({
+        search: agents.said,
+        rights,
+        async conversationOf({ principal }, id) {
+          const found = await reachOf(agents.agents, rights)(principal, id, 'conversation.see')
+          if (found instanceof Refusal || principal.kind !== 'agent') return found
+          return readableBy(principal.agentId, found)
+            ? found
+            : new Refusal('Forbidden', 'An agent reads only the conversations it belongs to.')
+        },
+        async conversationsOf({ person, principal }) {
+          const [rooms, questions] = await Promise.all([
+            agents.agents.rooms(person),
+            agents.agents.withoutAgent(person),
+          ])
+          if (!rooms.ok || !questions.ok) return new Refusal('StorageUnavailable')
+          const both = [...rooms.value, ...questions.value]
+          return principal.kind === 'agent'
+            ? both.filter((it) => readableBy(principal.agentId, it))
+            : both
+        },
+      }),
       ...shelfServices({
         authorization,
         shelf: agents.shelf,
@@ -799,6 +841,23 @@ export function wicaServices(options: WicaOptions): Services {
         filesIn,
         pageMax: PAGE_MAX,
         messageMax: PAGE_MESSAGE_MAX,
+      }),
+      ...sheetServices({
+        room: roomWith({
+          authorization,
+          conversationOf: (call, id, action) =>
+            reachOf(agents.agents, rights)(call.principal, id, action),
+          readableBy,
+        }),
+        write: ({ owner, id }, sheet, revision) =>
+          agents.agents.writeSheet(owner, id, sheet, revision),
+        refusal: agentRefusal,
+        async thingsOf(room) {
+          const found = await agents.shelf.of([room])
+          return found.ok ? new Set(found.value.map(({ id }) => id)) : null
+        },
+        now,
+        newId,
       }),
       ...consentServices({
         ...(options.consents ? { consents: options.consents } : {}),

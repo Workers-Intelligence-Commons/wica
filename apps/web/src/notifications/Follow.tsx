@@ -7,7 +7,7 @@ import { application } from '../application.ts'
 import { basePath, goTo } from '../navigation.ts'
 import { useSeen } from '../rooms/use-seen.ts'
 import { isHere } from '../ui/person-here.ts'
-import { arriveAt } from './arrival.ts'
+import { arriveAt } from '../conversation/arrival.ts'
 import { agree, clearSeen } from './device.ts'
 import type { ToPage } from './messages.ts'
 

@@ -8,6 +8,7 @@ export {
   type AgentRow,
   type SeenRow,
   type CheckRow,
+  type SheetRow,
   type TimerRow,
   type ChannelRow,
   type ConversationRow,

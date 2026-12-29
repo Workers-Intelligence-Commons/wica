@@ -51,6 +51,9 @@ import {
   toQueuedWake,
   toSettings,
   timerChange,
+  sheetChange,
+  sheetChanges,
+  sheetColumn,
   timersErased,
   toTimer,
   stopByColumn,
@@ -73,6 +76,8 @@ const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable' as con
 type Tx = SqliteSyncDatabase
 
 /** The columns that hold the conversation itself, without its queue, claim and memory. */
+const STALE = { _tag: 'Stale' } as const
+
 const rowColumns = {
   id: conversations.id,
   owner: conversations.owner,
@@ -96,6 +101,7 @@ const rowColumns = {
   folder: conversations.folder,
   favorite: conversations.favorite,
   hidden: conversations.hidden,
+  sheet: conversations.sheet,
   createdAt: conversations.createdAt,
   deletedAt: conversations.deletedAt,
 }
@@ -491,6 +497,37 @@ export function sqliteAgentStore(
         ? fail({ _tag: 'UnknownConversation', conversationId: id })
         : ok(result.value)
     },
+    async writeSheet(id, sheet, revision) {
+      let before: Conversation | undefined
+      const result = await withIndex(
+        (tx, index) => {
+          const row = conversationRow(tx, id)
+          if (row === undefined) return null
+          const conversation = toConversation(row)
+          if ((conversation.sheet?.revision ?? 0) !== revision) return STALE
+          before = conversation
+          tx.update(conversations)
+            .set({ sheet: sheetColumn(sheet) })
+            .where(eq(conversations.id, id))
+            .run()
+          const after = { ...conversation, sheet }
+          const entry = sheetChange(after)
+          index(entry.stream, entry.change)
+          return after
+        },
+        () => {
+          if (before)
+            db.update(conversations)
+              .set({ sheet: sheetColumn(before.sheet) })
+              .where(eq(conversations.id, id))
+              .run()
+        },
+      )
+      if (!result.ok) return result
+      const { value } = result
+      if (value === null) return fail({ _tag: 'UnknownConversation', conversationId: id })
+      return '_tag' in value ? fail(value) : ok(value)
+    },
     async agentByWebhook(token) {
       try {
         const row = db
@@ -540,7 +577,8 @@ export function sqliteAgentStore(
           before = conversation
           tx.update(conversations).set({ deletedAt: at }).where(eq(conversations.id, id)).run()
           const after = { ...conversation, deletedAt: at }
-          for (const entry of indexChanges(after)) index(entry.stream, entry.change)
+          for (const entry of [...indexChanges(after), ...sheetChanges(after)])
+            index(entry.stream, entry.change)
           return after
         },
         () => {
@@ -610,7 +648,7 @@ export function sqliteAgentStore(
           // What else is of these rooms goes with them.
           tx.delete(rooms).where(inArray(rooms.id, list)).run()
           for (const conversation of erased)
-            for (const entry of indexChanges(conversation))
+            for (const entry of [...indexChanges(conversation), ...sheetChanges(conversation)])
               index(entry.stream, { key: entry.change.key, value: null })
           for (const { stream, change } of [
             ...timersErased(timers, erased),

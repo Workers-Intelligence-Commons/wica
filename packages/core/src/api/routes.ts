@@ -27,6 +27,11 @@ const pageOf = ({ after, limit, ...rest }: Input): Input => ({
   ...(after === undefined ? {} : { after: Number(after) }),
   ...(limit === undefined ? {} : { limit: Number(limit) }),
 })
+/** A search in the messages, whose limit an address gives as text. */
+const searchOf = ({ limit, ...rest }: Input): Input => ({
+  ...rest,
+  ...(limit === undefined ? {} : { limit: Number(limit) }),
+})
 /** The lines a reader of a note asks for, which an address gives as text. */
 const lines = ({ from, to, ...rest }: Input): Input => ({
   ...rest,
@@ -113,9 +118,13 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
     '/conversations',
     serve('find_conversations', 200, ({ q }) => ({ query: q })),
   )
+  app.get('/found', serve('search_messages', 200, searchOf))
+  app.get('/conversations/:conversation/found', serve('search_messages', 200, searchOf))
   app.get('/conversations/:conversation', serve('read_conversation_details'))
   app.patch('/conversations/:conversation', serve('change_conversation'))
   app.delete('/conversations/:conversation', serve('trash_conversation'))
+  // It names the room in its path, which says where the room lives when agents live apart.
+  app.post('/conversations/:conversation/buttons', serve('make_button', 201))
   app.put('/conversations/:conversation/agent', serve('give_conversation_agent'))
   app.post('/conversations/:conversation/rewrite', serve('rewrite_conversation'))
   app.put('/conversations/:conversation/branch', serve('show_branch'))
@@ -139,6 +148,13 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.post('/conversations/:conversation/shelf/pages', serve('keep_page_on_shelf', 201))
   app.post('/conversations/:conversation/shelf/files', serve('keep_file_on_shelf', 201))
   app.put('/conversations/:conversation/shelf/open', serve('open_on_shelf'))
+  // The sheet on the wall of each room (ADR 0102).
+  app.get('/conversations/:conversation/sheet', serve('read_sheet'))
+  app.post('/conversations/:conversation/sheet/steps', serve('add_steps', 201))
+  app.patch('/conversations/:conversation/sheet/steps/:step', serve('change_step'))
+  app.delete('/conversations/:conversation/sheet/steps/:step', serve('remove_step'))
+  app.put('/conversations/:conversation/sheet/off', serve('take_down_sheet'))
+  app.delete('/conversations/:conversation/sheet/off', serve('put_back_sheet'))
   app.get('/shelf/:thing', serve('read_from_shelf', 200, versionsOf))
   app.put('/shelf/:thing', serve('change_kept_page'))
   app.patch('/shelf/:thing', serve('rename_on_shelf'))

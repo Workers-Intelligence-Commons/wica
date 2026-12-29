@@ -43,6 +43,9 @@ import {
   toQueuedWake,
   toSettings,
   timerChange,
+  sheetChange,
+  sheetChanges,
+  sheetColumn,
   timersErased,
   toTimer,
   stopByColumn,
@@ -65,6 +68,8 @@ const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable' as con
 type Tx = PostgresDatabase
 
 /** The columns that hold the conversation itself, without its queue, claim and memory. */
+const STALE = { _tag: 'Stale' } as const
+
 const rowColumns = {
   id: conversations.id,
   owner: conversations.owner,
@@ -88,6 +93,7 @@ const rowColumns = {
   folder: conversations.folder,
   favorite: conversations.favorite,
   hidden: conversations.hidden,
+  sheet: conversations.sheet,
   createdAt: conversations.createdAt,
   deletedAt: conversations.deletedAt,
 }
@@ -391,6 +397,31 @@ export function postgresAgentStore(
         ? fail({ _tag: 'UnknownConversation', conversationId: id })
         : ok(result.value)
     },
+    async writeSheet(id, sheet, revision) {
+      const result = await withIndex(async (tx, index) => {
+        // The row is locked first, so of two changes made at once the second sees the first.
+        const [row] = await tx
+          .select(rowColumns)
+          .from(conversations)
+          .where(eq(conversations.id, id))
+          .for('update')
+        if (row === undefined) return null
+        const conversation = toConversation(row)
+        if ((conversation.sheet?.revision ?? 0) !== revision) return STALE
+        await tx
+          .update(conversations)
+          .set({ sheet: sheetColumn(sheet) })
+          .where(eq(conversations.id, id))
+        const after = { ...conversation, sheet }
+        const entry = sheetChange(after)
+        await index(entry.stream, entry.change)
+        return after
+      })
+      if (!result.ok) return result
+      const { value } = result
+      if (value === null) return fail({ _tag: 'UnknownConversation', conversationId: id })
+      return '_tag' in value ? fail(value) : ok(value)
+    },
     async agentByWebhook(token) {
       try {
         const [row] = await db
@@ -440,7 +471,8 @@ export function postgresAgentStore(
         if ((at === null) === (conversation.deletedAt === null)) return conversation
         await tx.update(conversations).set({ deletedAt: at }).where(eq(conversations.id, id))
         const after = { ...conversation, deletedAt: at }
-        for (const entry of indexChanges(after)) await index(entry.stream, entry.change)
+        for (const entry of [...indexChanges(after), ...sheetChanges(after)])
+          await index(entry.stream, entry.change)
         return after
       })
       if (!result.ok) return result
@@ -495,7 +527,7 @@ export function postgresAgentStore(
         // What else is of these rooms goes with them.
         await tx.delete(rooms).where(inArray(rooms.id, list))
         for (const conversation of erased)
-          for (const entry of indexChanges(conversation))
+          for (const entry of [...indexChanges(conversation), ...sheetChanges(conversation)])
             await index(entry.stream, { key: entry.change.key, value: null })
         for (const { stream, change } of [
           ...timersErased(timers, erased),

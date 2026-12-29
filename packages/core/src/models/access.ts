@@ -29,9 +29,11 @@ import type {
 import { Effect, Stream } from 'effect'
 import { type Conversation, isHouse, isNewcomer } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
+import { readable } from './readable.ts'
 import {
   type Action,
   asAgent,
+  asPerson,
   type Authorization,
   modelAccessId,
   placed,
@@ -250,7 +252,7 @@ export function authorizedModel(
     reasoningLevels: model.reasoningLevels,
     stream: (request) =>
       Stream.unwrap(
-        Effect.promise(() => mayUse(authorization, agent, checks)).pipe(
+        Effect.promise(() => mayUse(authorization, asAgent(agent), checks)).pipe(
           Effect.map((refused) =>
             refused === null ? model.stream(request) : Stream.fail(refused),
           ),
@@ -262,10 +264,9 @@ export function authorizedModel(
 /** `null` when the agent may do every one of `checks`, or the failure of its call. */
 async function mayUse(
   authorization: Pick<Authorization, 'may'>,
-  agent: Conversation,
+  principal: Principal,
   checks: readonly (readonly [Action, Resource])[],
 ): Promise<ModelFailed | null> {
-  const principal = asAgent(agent)
   for (const [action, resource] of checks) {
     const decided = await authorization.may(principal, action, resource)
     if (!decided.ok)
@@ -655,19 +656,42 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     agent: Conversation,
     offered: OfferedProvider,
   ): Promise<Result<Funded, ModelFailed>> {
-    const { provider } = offered
-    if (!secrets) return fail(new ModelFailed({ message: 'no secrets', retryable: false }))
     const bank = await bankFor(agent)
     if (!bank.ok) return bank
     if (bank.value !== null) return fromBank(bank.value, offered)
-    const payer = payerOf(agent)
+    return fundAs(asAgent(agent), payerOf(agent), isHouse(agent), offered)
+  }
+
+  /** The same for a question not begun yet, which `principal` would have `payer` pay for. */
+  async function fundNew(
+    principal: Principal,
+    organizationId: string | null,
+    offered: OfferedProvider,
+  ): Promise<Result<Funded, ModelFailed>> {
+    if (organizationId === null) {
+      const bank = (await options.bankForNew?.(principal.personId)) ?? ok(null)
+      if (!bank.ok) return bank
+      if (bank.value !== null) return fromBank(bank.value, offered)
+    }
+    return fundAs(principal, payerFor(principal, organizationId), false, offered)
+  }
+
+  /** The first access to a provider among those that would pay, as `principal` may use it. */
+  async function fundAs(
+    principal: Principal,
+    payer: Owner,
+    alone: boolean,
+    offered: OfferedProvider,
+  ): Promise<Result<Funded, ModelFailed>> {
+    const { provider } = offered
+    if (!secrets) return fail(new ModelFailed({ message: 'no secrets', retryable: false }))
     // What someone shared comes after what the payer connected, and before what everyone has.
-    const shared = isHouse(agent) ? ok([]) : await sharedWith(payer)
+    const shared = alone ? ok([]) : await sharedWith(payer)
     if (!shared.ok) return fail(useFailureMessage(provider.name, shared.failure))
     const sharers = shared.value.filter((it) => it.provider === provider.id).map((it) => it.owner)
-    for (const owner of isHouse(agent) ? [payer] : [payer, ...sharers, INSTANCE]) {
+    for (const owner of alone ? [payer] : [payer, ...sharers, INSTANCE]) {
       const ref: SecretRef = { owner, name: modelSecretName(provider.id) }
-      const refused = await mayUse(authorization, agent, [
+      const refused = await mayUse(authorization, principal, [
         ['model.use', modelResource(owner, provider.id)],
         [
           'secret.use',
@@ -736,7 +760,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         message: `Wica cannot call ${provider.name}'s model ${model.id}: ${port._tag}.`,
         retryable: false,
       })
-    return port
+    return readable(port, model.api)
   }
 
   /** A provider's model, paid at each call by the access `fund` finds. */
@@ -832,7 +856,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
           }),
         )
       const owner = server.owner
-      const refused = await mayUse(authorization, agent, [
+      const refused = await mayUse(authorization, asAgent(agent), [
         ['model.use', modelResource(owner, server.id)],
       ])
       if (refused) return fail(refused)
@@ -1323,6 +1347,28 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       return isNewcomer(agent) && found.ok && providerOf(found.value.model) === TEST_PROVIDER
         ? fail({ _tag: 'NoRealModel' })
         : found
+    },
+
+    async keyOf(of, providerId) {
+      const none = fail(
+        new ModelFailed({ message: 'nobody connected it', retryable: false, code: 'no_access' }),
+      )
+      const offered = offeredNow(providerId)
+      if (offered === undefined || offered === null) return none
+      const funded =
+        'agent' in of
+          ? await fund(of.agent, offered)
+          : await fundNew(asPerson(of.personId), of.organizationId, offered)
+      if (!funded.ok) return funded
+      const { way, subscription, credential, owner, bankId, asker } = funded.value
+      if (way !== 'api-key' || subscription) return none
+      const secret = await credential()
+      return ok({
+        owner,
+        bankId,
+        ...(asker === undefined ? {} : { asker }),
+        key: typeof secret === 'string' ? secret : secret.secret,
+      })
     },
 
     async creditOf(owner, provider) {

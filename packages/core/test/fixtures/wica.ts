@@ -1,3 +1,4 @@
+import { createVoice } from '../../src/voice/voice.ts'
 import { createPaying } from '../../src/banks/paying.ts'
 // A real server in single-person mode on a local port: SQLite storage, Bun's WebSocket, the agents
 // with a scripted model. Nothing here reaches outside this computer.
@@ -208,10 +209,20 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
       accessChanged: runtime.accessChanged,
       files,
       shelf: runtime.shelf,
+      said: runtime.said,
       newId: () => `request${++ids}`,
       log: runtime.log,
       sockets: { server: runtime.server, upgradeWebSocket },
       models,
+      // No provider of voices is in this Wica.
+      voice: createVoice({
+        providers: [],
+        keyOf: models.keyOf,
+        ledger: { take: () => Promise.reject(new Error('no voice')), store: ports.spending },
+        spentFor: () => Promise.reject(new Error('no voice')),
+        bankSpent: async () => undefined,
+        whileAllowed: () => Promise.reject(new Error('no voice')),
+      }),
       paying: createPaying({
         banks: ports.banks,
         access: ports.access,

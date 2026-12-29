@@ -8,6 +8,7 @@ import type {
   Mentionable,
   PersonView,
   SharedRoomView,
+  SheetView,
 } from '@workers-intelligence-commons/wica-client/api'
 import {
   useAccount,
@@ -15,6 +16,7 @@ import {
   useAround,
   useChannels,
   useSession,
+  useSheets,
   useWayIn,
 } from '@workers-intelligence-commons/wica-react'
 import { useMemo } from 'react'
@@ -159,6 +161,13 @@ export function useRooms(): Rooms {
       isLoading,
     }
   }, [agents, channels, rooms, met, organizations, isLoading])
+}
+
+/** The sheet on the wall of a room (ADR 0102), the person's own or one shared with them. */
+export function useSheet(room: string): SheetView | null {
+  const own = useSheets().find(({ conversationId }) => conversationId === room)
+  const { rooms } = usePeople()
+  return own?.sheet ?? rooms.get(room)?.room?.sheet ?? null
 }
 
 /** The Wicamarades of a channel as a message names them, with whose they are. */

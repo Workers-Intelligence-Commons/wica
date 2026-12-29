@@ -223,6 +223,15 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Looking at your account',
     icon: 'user-circle',
   },
+  list_buttons: { done: 'Read your buttons', doing: 'Reading your buttons', icon: 'list' },
+  make_button: { done: 'Made a button', doing: 'Making a button', icon: 'plus' },
+  change_button: { done: 'Changed a button', doing: 'Changing a button', icon: 'pencil-simple' },
+  remove_button: { done: 'Removed a button', doing: 'Removing a button', icon: 'trash' },
+  set_text_size: {
+    done: 'Changed the size of the text',
+    doing: 'Changing the size of the text',
+    icon: 'eye',
+  },
   set_theme: { done: 'Changed the theme', doing: 'Changing the theme', icon: 'circle-half' },
   finish_setup: { done: 'Finished the setup', doing: 'Finishing the setup', icon: 'check-circle' },
   delete_my_account: {
@@ -350,6 +359,11 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
   find_conversations: {
     done: 'Searched your conversations',
     doing: 'Searching your conversations',
+    icon: 'magnifying-glass',
+  },
+  search_messages: {
+    done: 'Searched your messages',
+    doing: 'Searching your messages',
     icon: 'magnifying-glass',
   },
   read_conversation_details: {
@@ -522,6 +536,36 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     done: 'Kept a file on the shelf',
     doing: 'Keeping a file on the shelf',
     icon: 'scroll',
+  },
+  read_sheet: {
+    done: 'Read the sheet on the wall',
+    doing: 'Reading the sheet on the wall',
+    icon: 'list-checks',
+  },
+  add_steps: {
+    done: 'Added steps to the sheet on the wall',
+    doing: 'Adding steps to the sheet on the wall',
+    icon: 'list-checks',
+  },
+  change_step: {
+    done: 'Changed a step of the sheet',
+    doing: 'Changing a step of the sheet',
+    icon: 'list-checks',
+  },
+  remove_step: {
+    done: 'Took a step off the sheet',
+    doing: 'Taking a step off the sheet',
+    icon: 'list-checks',
+  },
+  take_down_sheet: {
+    done: 'Took the sheet off the wall',
+    doing: 'Taking the sheet off the wall',
+    icon: 'list-checks',
+  },
+  put_back_sheet: {
+    done: 'Put the sheet back on the wall',
+    doing: 'Putting the sheet back on the wall',
+    icon: 'list-checks',
   },
   take_off_shelf: {
     done: 'Took something off the shelf',
