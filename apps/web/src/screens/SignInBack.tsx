@@ -5,6 +5,7 @@
 import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { useResource } from '@workers-intelligence-commons/wica-react'
 import { useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { describe, signInBackWords } from '../failures.ts'
 import { Blocking } from '../rooms/HouseCrab.tsx'
 import { LinkButton } from '../Link.tsx'
@@ -16,6 +17,7 @@ import { Heading, P, Row, Standalone, WicaMark } from '../ui/kit.tsx'
  * link opened, and then the page says so.
  */
 function CloseTab() {
+  const t = useWords()
   const [refused, setRefused] = useState(false)
   return (
     <>
@@ -27,21 +29,22 @@ function CloseTab() {
             // A tab that closes takes the page with it, so this runs only when it stayed open.
             setTimeout(() => setRefused(true), 300)
           }}
-          label="Close this tab"
+          label={t('signing:closeTab')}
         />
       </Row>
-      {refused ? <P>Your browser keeps this tab open. Close it yourself.</P> : null}
+      {refused ? <P>{t('signing:tabStays')}</P> : null}
     </>
   )
 }
 
 export function SignInBack(props: { readonly state: string }) {
+  const t = useWords()
   const back = useResource((client) => client.modelSignInBack(props.state), props.state)
   if (back.state === 'loading')
     return (
       <Standalone>
         <WicaMark height={56} />
-        <Skeleton lines={3} label="Reading how the sign-in ended" />
+        <Skeleton lines={3} label={t('signing:readingEnd')} />
       </Standalone>
     )
   if (back.state === 'failed' && back.failure._tag !== 'UnknownSignIn')
@@ -49,8 +52,14 @@ export function SignInBack(props: { readonly state: string }) {
       <Standalone>
         <WicaMark height={56} />
         <Blocking
-          title="Wica does not answer"
-          action={<Button variant="primary" onClick={() => void back.reload()} label="Try again" />}
+          title={t('signing:noAnswer')}
+          action={
+            <Button
+              variant="primary"
+              onClick={() => void back.reload()}
+              label={t('common:tryAgain')}
+            />
+          }
         >
           {describe(back.failure)}
         </Blocking>
@@ -63,7 +72,7 @@ export function SignInBack(props: { readonly state: string }) {
       {words.failed ? (
         <Blocking
           title={words.title}
-          action={<LinkButton look="primary" to={{ page: 'home' }} label="Go to Wica" />}
+          action={<LinkButton look="primary" to={{ page: 'home' }} label={t('signing:goToWica')} />}
         >{`${words.said} ${words.next}`}</Blocking>
       ) : (
         <>
@@ -74,7 +83,7 @@ export function SignInBack(props: { readonly state: string }) {
             <CloseTab />
           ) : (
             <Row>
-              <LinkButton look="primary" to={{ page: 'home' }} label="Go to Wica" />
+              <LinkButton look="primary" to={{ page: 'home' }} label={t('signing:goToWica')} />
             </Row>
           )}
         </>

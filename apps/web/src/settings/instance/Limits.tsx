@@ -5,6 +5,7 @@ import type { ClientResult, InstanceSettingsView } from '@workers-intelligence-c
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
+import { say, useWords } from '../../language/i18n.ts'
 import { useNotice } from '../../notices.tsx'
 import { Failure, Row, Stack, submitOnEnter } from '../../ui/kit.tsx'
 import { space } from '../../ui/theme.ts'
@@ -12,13 +13,14 @@ import { useChanges } from '../frame.tsx'
 import { type InstanceSection, numberOf, saidBy } from './frame.tsx'
 
 export function Limits({ settings, reload }: InstanceSection) {
+  const t = useWords()
   const client = useWicaClient()
   const { limits, offers } = settings
   return (
     <Stack>
       <NumberSetting
-        label="Times a Wicamarade may wake a day"
-        hint="It wakes by itself for what it planned or watches for. Past this number it waits until the next day, unless it has a limit of its own."
+        label={t('instance:dailyWakes')}
+        hint={t('instance:dailyWakesHint')}
         min={0}
         max={1_000_000}
         value={limits.dailyWakes}
@@ -27,8 +29,8 @@ export function Limits({ settings, reload }: InstanceSection) {
       />
       {offers.several ? (
         <NumberSetting
-          label="Messages a visitor may send a day"
-          hint="A visitor writes without an account. With 0, only people with an account write."
+          label={t('instance:visitorMessages')}
+          hint={t('instance:visitorMessagesHint')}
           min={0}
           max={1_000_000}
           value={limits.guestDailyMessages}
@@ -50,6 +52,7 @@ export function NumberSetting(props: {
   readonly save: (value: number) => ClientResult<InstanceSettingsView>
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const { min, max } = props
   const notice = useNotice()
   const changes = useChanges(props.reload)
@@ -59,8 +62,9 @@ export function NumberSetting(props: {
     const number = numberOf(typed)
     if (changes.busy || number === props.value) return
     if (number === null || !Number.isInteger(number) || number < min || number > max)
-      return changes.setFailure(`Give a whole number from ${min} to ${max}.`)
-    if ((await changes.run(() => props.save(number), saidBy)) !== null) notice({ text: 'Saved.' })
+      return changes.setFailure(t('instance:giveWhole', { min, max }))
+    if ((await changes.run(() => props.save(number), saidBy)) !== null)
+      notice({ text: say('instance:saved') })
   }
   return (
     <Stack gap={space[2]}>
@@ -79,7 +83,7 @@ export function NumberSetting(props: {
           busy={changes.busy}
           disabled={typed.trim() === String(props.value)}
           onClick={() => void save()}
-          label="Save"
+          label={t('instance:save')}
         />
         <Failure>{changes.failure}</Failure>
       </Row>
