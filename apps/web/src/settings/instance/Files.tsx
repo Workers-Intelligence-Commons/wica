@@ -16,6 +16,7 @@ import {
 } from '@workers-intelligence-commons/components'
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { say, useWords } from '../../language/i18n.ts'
 import { useNotice } from '../../notices.tsx'
 import { Failure, Heading, Help, P, Row, Stack } from '../../ui/kit.tsx'
 import { useFocusBack, useFocusWhenOpen } from '../../ui/focus.ts'
@@ -41,13 +42,14 @@ type Next = NonNullable<InstanceSettingsView['files']['next']>
 type Leaving = NonNullable<InstanceSettingsView['files']['leaving']>
 type Bucket = Extract<FilesPlaceView, { kind: 's3' }>
 
-const nameOf = (place: FilesPlaceView) =>
-  place.kind === 'here' ? 'Where this Wica runs' : `The bucket ${place.bucket}`
-const inWords = (place: FilesPlaceView) =>
-  place.kind === 'here' ? 'where this Wica runs' : `the bucket ${place.bucket}`
-const files = (count: number) => (count === 1 ? '1 file' : `${count} files`)
+/** The end of the key of a sentence that names a place: each place has a sentence of its own. */
+// no translation: the end of a key.
+const at = (place: FilesPlaceView) => (place.kind === 'here' ? 'Here' : 'Bucket')
+/** The value of the sentences that name a bucket; the others leave it out. */
+const bucketOf = (place: FilesPlaceView) => (place.kind === 'here' ? '' : place.bucket)
 
 export function Files({ settings, reload }: InstanceSection) {
+  const t = useWords()
   const client = useWicaClient()
   const notice = useNotice()
   const { use, next, leaving, gaveUp, only, left } = settings.files
@@ -94,33 +96,30 @@ export function Files({ settings, reload }: InstanceSection) {
   const was = useRef(use)
   useEffect(() => {
     if (JSON.stringify(was.current) !== JSON.stringify(use))
-      notice({ text: `Files are now kept ${use.kind === 'here' ? '' : 'in '}${inWords(use)}.` })
+      notice({ text: say(`instance:kept${at(use)}`, { bucket: bucketOf(use) }) })
     was.current = use
   }, [use, notice])
   return (
     <Stack>
       {setting ? null : check.server !== null ? (
-        <Problem
-          check={check}
-          meanwhile="No file is lost, but whoever reaches Wica through this server reads that their files are not there."
-        />
+        <Problem check={check} meanwhile={t('instance:filesOtherServer')} />
       ) : (
         <Problem
           check={check}
-          meanwhile={
-            use.kind === 'here'
-              ? 'Until then, files cannot be opened or added. None is lost.'
-              : 'Until then, files cannot be opened or added. If the service may only be down, wait: every file is there again once it works.'
-          }
+          meanwhile={t(`instance:filesMeanwhile${at(use)}`)}
           onChange={moving && !unread ? undefined : () => setSetting(true)}
         >
           {use.kind === 'here' ? null : (
-            <Button variant="quiet" onClick={() => away.ask(only)} label="Leave it for good" />
+            <Button
+              variant="quiet"
+              onClick={() => away.ask(only)}
+              label={t('instance:leaveForGood')}
+            />
           )}
         </Problem>
       )}
       {gaveUp === null || moving ? null : (
-        <Sheet tone="red" title="Not moved">
+        <Sheet tone="red" title={t('instance:notMoved')}>
           <P>{gaveUp}</P>
         </Sheet>
       )}
@@ -128,14 +127,13 @@ export function Files({ settings, reload }: InstanceSection) {
         // Nothing behind the window takes the focus before it closes.
         <Moving settings={settings} reload={reload} focused={asked && !back.props.open} />
       ) : null}
-      <Description>
-        The files people and Wicamarades add are kept where this Wica runs, unless you choose an S3
-        service, which many hosts offer and which holds more.
-      </Description>
+      <Description>{t('instance:filesAbout')}</Description>
       <Saved
-        title={nameOf(use)}
+        title={t(`instance:place${at(use)}`, { bucket: bucketOf(use) })}
         about={
-          use.kind === 'here' ? 'Nothing to set.' : `At ${use.endpoint}, region ${use.region}.`
+          use.kind === 'here'
+            ? t('instance:nothingToSet')
+            : t('instance:atRegion', { address: use.endpoint, region: use.region })
         }
       >
         {moving || setting ? null : (
@@ -144,13 +142,13 @@ export function Files({ settings, reload }: InstanceSection) {
               ref={button}
               variant="quiet"
               onClick={() => setSetting(true)}
-              label={use.kind === 'here' ? 'Use an S3 service' : 'Change'}
+              label={use.kind === 'here' ? t('instance:useS3') : t('instance:change')}
             />
             {use.kind === 'here' ? null : (
               <Button
                 variant="quiet"
                 onClick={() => back.ask(undefined)}
-                label="Keep them here again"
+                label={t('instance:keepHereAgain')}
               />
             )}
           </>
@@ -159,7 +157,7 @@ export function Files({ settings, reload }: InstanceSection) {
       {left.map(({ place, files: count }) =>
         count === 0 ? null : (
           <Help key={JSON.stringify(place)}>
-            {`${files(count)} ${count === 1 ? 'was' : 'were'} lost with ${inWords(place)}, which this Wica left. If that service works again, use it here again: Wica finds ${them(count)}.`}
+            {t('instance:lostWith', { count, bucket: bucketOf(place) })}
           </Help>
         ),
       )}
@@ -174,23 +172,31 @@ export function Files({ settings, reload }: InstanceSection) {
           onCancel={() => setSetting(false)}
         />
       ) : null}
-      <Heading level={3}>The largest file</Heading>
+      <Heading level={3}>{t('instance:largestFile')}</Heading>
       <FileSize settings={settings} reload={reload} />
       <Confirm
         {...away.props}
-        title="Leave this service"
-        action={away.asked === 0 ? 'Leave it' : `Lose ${files(away.asked ?? 0)}`}
-        question={`Wait instead if ${inWords(use)} may only be down. ${
+        title={t('instance:leaveService')}
+        action={
           away.asked === 0
-            ? 'No file is only there, so none is lost.'
-            : `${files(away.asked ?? 0)} ${away.asked === 1 ? 'is' : 'are'} only there. ${away.asked === 1 ? 'It is' : 'They are'} lost if you leave, and cannot come back unless the service does.`
-        } New files are then kept ${next === null ? '' : next.place.kind === 'here' ? '' : 'in '}${next === null ? 'where this Wica runs' : inWords(next.place)}.`}
+            ? t('instance:leaveIt')
+            : t('instance:loseFiles', { count: away.asked ?? 0 })
+        }
+        question={[
+          t('instance:waitInstead', { bucket: bucketOf(use) }),
+          away.asked === 0
+            ? t('instance:noneOnlyThere')
+            : t('instance:onlyThere', { count: away.asked ?? 0 }),
+          next === null
+            ? t('instance:newFilesHere')
+            : t(`instance:newFiles${at(next.place)}`, { bucket: bucketOf(next.place) }),
+        ].join(' ')}
       />
       <Confirm
         {...back.props}
-        title="Keep the files here"
-        action="Copy them back"
-        question={`Copy every file from ${inWords(use)} back to where this Wica runs, then stop using the bucket? Check first that there is room for them.`}
+        title={t('instance:keepHere')}
+        action={t('instance:copyBack')}
+        question={t('instance:copyBackAsk', { bucket: bucketOf(use) })}
       />
     </Stack>
   )
@@ -198,11 +204,12 @@ export function Files({ settings, reload }: InstanceSection) {
 
 /** The largest file kept, which a Wica of one person sets among its limits. */
 export function FileSize({ settings, reload }: InstanceSection) {
+  const t = useWords()
   const client = useWicaClient()
   return (
     <NumberSetting
-      label="Megabytes for one file"
-      hint="A larger one is refused, and the person is told why. At most 4000."
+      label={t('instance:fileSize')}
+      hint={t('instance:fileSizeHint')}
       min={1}
       max={4000}
       value={settings.limits.fileMaxMb}
@@ -223,34 +230,32 @@ type Told = {
   readonly waits: boolean
 }
 
-const them = (count: number) => (count === 1 ? 'it' : 'them')
-const AGAIN = 'Wica tries again by itself.'
-
 /** How far the copy is, or what keeps it from ending. */
 function copying(settings: InstanceSettingsView, next: Next): Told {
   const { problem, missing, without, use } = settings.files
   const { copied, total, place } = next
   const status =
     copied + missing >= total
-      ? 'Checking that no file is left behind'
-      : `${copied} of ${files(total)} copied`
-  if (problem !== null) return { status, waits: true, about: `${problem} ${AGAIN}` }
+      ? say('instance:checkingFiles')
+      : say('instance:copied', { copied, count: total })
+  if (problem !== null)
+    return { status, waits: true, about: `${problem} ${say('instance:triesAgain')}` }
   if (missing > 0 && without)
     return {
       status,
       waits: false,
-      about: `Wica changes place in a moment, without ${files(missing)} that it cannot find.`,
+      about: say('instance:movesWithout', { count: missing }),
     }
   if (missing > 0)
     return {
-      status: `${files(missing)} cannot be found`,
+      status: say('instance:notFound', { count: missing }),
       waits: true,
-      about: `Wica looked ${use.kind === 'here' ? '' : 'in '}${inWords(use)} and did not find ${them(missing)}, so it waits. Start the server that has ${them(missing)}, or put ${them(missing)} back: Wica looks again by itself. You can also go on without ${them(missing)}.`,
+      about: say(`instance:looked${at(use)}`, { count: missing, bucket: bucketOf(use) }),
     }
   return {
     status,
     waits: false,
-    about: `Wica copies the files to ${inWords(place)}, and changes place a minute after the last one is there. Every file still opens meanwhile, and you may leave this page.`,
+    about: say(`instance:copying${at(place)}`, { bucket: bucketOf(place) }),
   }
 }
 
@@ -258,31 +263,38 @@ function copying(settings: InstanceSettingsView, next: Next): Told {
 function emptying(settings: InstanceSettingsView, leaving: Leaving): Told {
   const { problem, use } = settings.files
   const { place, alone, arriving } = leaving
-  const status = 'Emptying the former place'
-  if (alone > 0)
+  const status = say('instance:emptying')
+  if (alone > 0) {
+    const brings = say(`instance:brings${at(place)}`, { count: alone, bucket: bucketOf(place) })
     return {
-      status: `${files(alone)} still to find`,
+      status: say('instance:stillToFind', { count: alone }),
       waits: true,
-      about: `${problem === null ? '' : `${problem} `}Wica looks for ${them(alone)} ${place.kind === 'here' ? '' : 'in '}${inWords(place)}, the former place, and brings ${them(alone)} as soon as it can. Start the server that has ${them(alone)}, or put ${them(alone)} back.`,
+      about: problem === null ? brings : `${problem} ${brings}`,
     }
+  }
   if (problem !== null)
     return {
       status,
       waits: true,
-      about: `${problem} Every file is safe ${use.kind === 'here' ? '' : 'in '}${inWords(use)}. If ${inWords(place)} is gone for good, forget it: the copies in it stay there.`,
+      about: [
+        problem,
+        say(`instance:safe${at(use)}`, { bucket: bucketOf(use) }),
+        say(`instance:ifGone${at(place)}`, { bucket: bucketOf(place) }),
+      ].join(' '),
     }
   return {
     status,
     waits: false,
     about:
       arriving > 0
-        ? `Every file is in its new place. ${files(arriving)} began to arrive in the former one before the change, so Wica waits for ${them(arriving)}, an hour at most.`
-        : `Every file is in its new place. Wica removes the copies left ${place.kind === 'here' ? '' : 'in '}${inWords(place)}.`,
+        ? say('instance:arriving', { count: arriving })
+        : say(`instance:removing${at(place)}`, { bucket: bucketOf(place) }),
   }
 }
 
 /** A change of place under way: how far it is, why it waits, and the ways out of it. */
 function Moving({ settings, reload, focused }: InstanceSection & { readonly focused: boolean }) {
+  const t = useWords()
   // The sheet itself, and not its button, which a key held on Save would press.
   const sheet = useFocusWhenOpen<HTMLElement>(focused)
   const client = useWicaClient()
@@ -307,7 +319,10 @@ function Moving({ settings, reload, focused }: InstanceSection & { readonly focu
   const left = leaving !== null && (waits || leaving.arriving > 0) ? leaving : null
   return (
     <WebView ref={sheet} tabIndex={-1} style={styles.focusable}>
-      <Sheet tone={waits ? 'red' : 'ochre'} title={waits ? 'Waiting' : 'Moving files'}>
+      <Sheet
+        tone={waits ? 'red' : 'ochre'}
+        title={waits ? t('instance:waiting') : t('instance:movingFiles')}
+      >
         <View style={styles.sheet}>
           <Row>
             <Status kind={waits ? 'waiting' : 'running'}>{status}</Status>
@@ -320,13 +335,13 @@ function Moving({ settings, reload, focused }: InstanceSection & { readonly focu
                 variant="quiet"
                 busy={changes.busy}
                 onClick={() => void changes.run(() => client.stopMovingFiles(), saidBy)}
-                label="Stop, change nothing"
+                label={t('instance:stopMoving')}
               />
               {missing > 0 && !without ? (
                 <Button
                   variant="quiet"
                   onClick={() => going.ask(missing)}
-                  label={`Go on without ${them(missing)}`}
+                  label={t('instance:goOnWithout', { count: missing })}
                 />
               ) : null}
             </Row>
@@ -336,7 +351,7 @@ function Moving({ settings, reload, focused }: InstanceSection & { readonly focu
               <Button
                 variant="quiet"
                 onClick={() => forgetting.ask(left.alone)}
-                label="Forget that place"
+                label={t('instance:forgetPlace')}
               />
             </Row>
           )}
@@ -344,14 +359,14 @@ function Moving({ settings, reload, focused }: InstanceSection & { readonly focu
       </Sheet>
       <Confirm
         {...going.props}
-        title="Go on without these files"
-        action="Go on"
-        question={`Change place without ${files(missing)}? Whoever opens ${them(missing)} reads that ${missing === 1 ? 'it is' : 'they are'} not there. Wica keeps looking for ${them(missing)} in the former place.`}
+        title={t('instance:goOnTitle')}
+        action={t('instance:goOn')}
+        question={t('instance:goOnAsk', { count: missing })}
       />
       <Confirm
         {...forgetting.props}
-        title="Forget that place"
-        action="Forget it"
+        title={t('instance:forgetPlace')}
+        action={t('instance:forgetIt')}
         question={forgotten(forgetting.asked ?? 0, leaving)}
       />
     </WebView>
@@ -362,9 +377,9 @@ function Moving({ settings, reload, focused }: InstanceSection & { readonly focu
 function forgotten(alone: number, leaving: Leaving | null): string {
   const arriving = leaving?.arriving ?? 0
   return [
-    'Forget the former place of the files? The copies in it stay there.',
-    alone > 0 ? `${files(alone)} that only it holds will be lost to Wica for good.` : '',
-    arriving > 0 ? `${files(arriving)} still on the way there will have to be added again.` : '',
+    say('instance:forgetAsk'),
+    alone > 0 ? say('instance:forgetLoses', { count: alone }) : '',
+    arriving > 0 ? say('instance:forgetArriving', { count: arriving }) : '',
   ]
     .filter((sentence) => sentence !== '')
     .join(' ')
@@ -375,6 +390,7 @@ function BucketForm(props: {
   readonly onDone: () => Promise<void>
   readonly onCancel: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { now } = props
   const [endpoint, setEndpoint] = useState(now?.endpoint ?? '')
@@ -386,16 +402,16 @@ function BucketForm(props: {
   const account = same && now.accessKeyId === clean(accessKeyId)
   const kept = account && now.key
   const missing = () => {
-    if (clean(endpoint) === '') return 'Give the address of the service.'
-    if (clean(bucket) === '') return 'Give the name of the bucket.'
-    if (clean(accessKeyId) === '') return 'Give the access key ID.'
-    return clean(secretAccessKey) === '' && !kept ? 'Give the secret access key.' : null
+    if (clean(endpoint) === '') return t('instance:giveServiceAddress')
+    if (clean(bucket) === '') return t('instance:giveBucket')
+    if (clean(accessKeyId) === '') return t('instance:giveAccessKeyId')
+    return clean(secretAccessKey) === '' && !kept ? t('instance:giveSecretKey') : null
   }
   return (
     <SettingForm
-      label="An S3 service for the files"
-      action={same ? 'Save' : 'Copy the files there'}
-      saved={same ? 'Wica uses the new key.' : 'The bucket works, and Wica uses it.'}
+      label={t('instance:bucketForm')}
+      action={same ? t('instance:save') : t('instance:copyThere')}
+      saved={same ? t('instance:newKeyUsed') : t('instance:bucketWorks')}
       wrong={missing}
       save={() =>
         client.setFilesService({
@@ -410,36 +426,36 @@ function BucketForm(props: {
       onCancel={props.onCancel}
     >
       <TextInput
-        label="Address of the service"
+        label={t('instance:endpoint')}
         type="url"
-        hint="Such as https://s3.eu-west-3.example.org. Write {bucket} where the name of the bucket goes, if your host puts it in the address."
+        hint={t('instance:endpointHint')}
         value={endpoint}
         onChange={(e) => setEndpoint(e.target.value)}
       />
-      <TextInput label="Bucket" value={bucket} onChange={(e) => setBucket(e.target.value)} />
       <TextInput
-        label="Region"
-        hint="Such as eu-west-3. Leave it empty if your host names none."
+        label={t('instance:bucket')}
+        value={bucket}
+        onChange={(e) => setBucket(e.target.value)}
+      />
+      <TextInput
+        label={t('instance:region')}
+        hint={t('instance:regionHint')}
         value={region}
         onChange={(e) => setRegion(e.target.value)}
       />
       <TextInput
-        label="Access key ID"
+        label={t('instance:accessKeyId')}
         autoComplete="off"
         value={accessKeyId}
         onChange={(e) => setAccessKeyId(e.target.value)}
       />
       <SecretField
-        label="Secret access key"
+        label={t('instance:secretKey')}
         hint={secretHint(kept, account && !now.key)}
         value={secretAccessKey}
         onChange={(e) => setSecretAccessKey(e.target.value)}
       />
-      {same ? null : (
-        <Help>
-          Wica first writes, reads and removes a small file there. Nothing changes if that fails.
-        </Help>
-      )}
+      {same ? null : <Help>{t('instance:bucketTried')}</Help>}
     </SettingForm>
   )
 }

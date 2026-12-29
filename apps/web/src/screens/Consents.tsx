@@ -7,12 +7,14 @@ import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-r
 import { Button, Poster } from '@workers-intelligence-commons/components'
 import { type ReactNode, useState } from 'react'
 import { View } from 'react-native'
+import { useWords } from '../language/i18n.ts'
 import { describe } from '../failures.ts'
 import { Loaded } from '../settings/frame.tsx'
 import { Aside, Failure, Heading, Paragraphs, Row, Standalone, WicaMark } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 
 export function Consents(props: { readonly children: ReactNode; readonly onSignOut: () => void }) {
+  const t = useWords()
   const loaded = useResource((client) => client.pendingConsents())
   // The count of texts when the page opened, to say how far the person is.
   const [total, setTotal] = useState<number | null>(null)
@@ -25,7 +27,7 @@ export function Consents(props: { readonly children: ReactNode; readonly onSignO
       <Poster>
         <View style={sheet}>
           <WicaMark height={56} />
-          <Loaded resource={loaded} label="Loading the texts to accept">
+          <Loaded resource={loaded} label={t('signing:loadingTexts')}>
             {({ texts }) => (
               <Pending
                 texts={texts}
@@ -47,6 +49,7 @@ function Pending(props: {
   readonly reload: () => Promise<void>
   readonly onSignOut: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -55,11 +58,7 @@ function Pending(props: {
   const place = props.total - props.texts.length + 1
   return (
     <>
-      {props.total > 1 ? (
-        <Aside>
-          Text {place} of {props.total}
-        </Aside>
-      ) : null}
+      {props.total > 1 ? <Aside>{t('signing:textOf', { place, total: props.total })}</Aside> : null}
       <Heading>{text.title}</Heading>
       <Paragraphs text={text.body} />
       <Row>
@@ -74,9 +73,9 @@ function Pending(props: {
               setBusy(false)
             })
           }}
-          label="I accept"
+          label={t('signing:accept')}
         />
-        <Button variant="quiet" onClick={props.onSignOut} label="Decline and sign out" />
+        <Button variant="quiet" onClick={props.onSignOut} label={t('signing:decline')} />
       </Row>
       <Failure>{failure}</Failure>
     </>

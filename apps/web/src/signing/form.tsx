@@ -3,6 +3,7 @@
 
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
 import { StyleSheet } from 'react-native'
+import { say } from '../language/i18n.ts'
 import { typesHere } from '../ui/pointer.ts'
 import { space } from '../ui/theme.ts'
 import { WebView } from '../ui/web.ts'
@@ -53,24 +54,25 @@ export function Form(props: {
 
 export const emailWrong = (email: string) =>
   email.trim() === ''
-    ? 'Write your email address.'
+    ? say('signing:giveEmail')
     : /^[^\s@]+@[^\s@]+$/u.test(email.trim())
       ? null
-      : 'This is not a whole address, such as ada@example.org.'
+      : say('signing:emailNotWhole')
 
-export const nameWrong = (name: string) =>
-  name.trim() === '' ? 'Write the name people call you.' : null
+export const nameWrong = (name: string) => (name.trim() === '' ? say('signing:giveName') : null)
 
 /** The fewest characters Wica takes for a new password, and the most. */
 export const PASSWORD_MIN = 15
 export const PASSWORD_MAX = 128
-export const PASSWORD_HINT = `At least ${PASSWORD_MIN} characters. A few words in a row are easy to remember.`
+export const passwordHint = () => say('signing:passwordHint', { min: PASSWORD_MIN })
+/** The hint in the first language, until the settings of sign-in read `passwordHint` too. */
+export const PASSWORD_HINT = passwordHint()
 
 export const newPasswordWrong = (password: string) =>
   password === ''
-    ? 'Choose a password.'
+    ? say('signing:choosePassword')
     : [...password].length < PASSWORD_MIN
-      ? `Use at least ${PASSWORD_MIN} characters. A few words in a row do.`
+      ? say('signing:passwordShort', { min: PASSWORD_MIN })
       : null
 
 const styles = StyleSheet.create({ form: { gap: space[3] } })
