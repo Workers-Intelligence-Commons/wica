@@ -14,6 +14,7 @@ import {
 } from '@workers-intelligence-commons/wica-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable } from 'react-native'
+import { say, useWords } from '../language/i18n.ts'
 import { explains } from '../explain/explanations.ts'
 import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
@@ -68,6 +69,7 @@ type Of = {
 
 /** The calendar and, once it is clicked, its window; nothing when nothing is planned. */
 export function Planned(props: Of) {
+  const t = useWords()
   const { channels } = useRooms()
   const planned = usePlanned(props.agentId)
   const watching = useWatching(props.agentId)
@@ -102,7 +104,7 @@ export function Planned(props: Of) {
           now={now}
           placeOf={(id) => {
             const channel = channels.find((one) => one.id === id)
-            const title = channel?.title || 'Untitled'
+            const title = channel?.title || t('common:untitled')
             return placeWords(title, channel?.stopped === true && !props.paused)
           }}
           onClose={() => setOpen(false)}
@@ -121,6 +123,7 @@ function Calendar(props: {
   readonly now: Date
   readonly onPress: () => void
 }) {
+  const t = useWords()
   const at = props.next === undefined ? null : new Date(props.next.nextAt)
   const words = at === null ? props.watched : whenWords(at, props.now)
   const page = at === null ? null : calendarPage(at)
@@ -128,7 +131,11 @@ function Calendar(props: {
     <Pressable
       role="button"
       aria-haspopup="dialog"
-      aria-label={`${at === null ? '' : 'Next: '}${words}. See what ${props.name} has planned`}
+      aria-label={
+        at === null
+          ? t('planned:see', { when: words, name: props.name })
+          : t('planned:seeNext', { when: words, name: props.name })
+      }
       onPress={props.onPress}
       {...explains('planned')}
       style={classes('wica-planned wic-focus')}
@@ -155,6 +162,7 @@ function PlannedWindow(
     readonly onClose: () => void
   },
 ) {
+  const t = useWords()
   const { name, rows, now, reads } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -216,7 +224,7 @@ function PlannedWindow(
     // It may have fired or been stopped just before: then there is nothing to put back.
     const stopped = done.ok && done.value.cancelled
     take(row, stopped ? 'stopped' : null)
-    if (stopped) setSaid(`Stopped: ${row.note}`)
+    if (stopped) setSaid(t('planned:stoppedNote', { note: row.note }))
     if (away.current) {
       if (stopped) offer(client, notice, [row], name)
       else if (!done.ok) notice({ text: describe(done.failure), warn: true })
@@ -233,7 +241,7 @@ function PlannedWindow(
     }
     // One whose moment has passed wakes the Wicamarade at once, and may never show again.
     take(row, isCheck(row) || new Date(row.nextAt) > new Date() ? 'back' : null)
-    setSaid(`Put back: ${row.note}`)
+    setSaid(t('planned:putBackNote', { note: row.note }))
     return null
   }
   const postpone = async (row: TimerRow, to: Date): Promise<Refused | null> => {
@@ -244,15 +252,19 @@ function PlannedWindow(
     if (!done.ok) {
       const { failure } = done
       if (failure._tag === 'InvalidTimer')
-        return { said: `It did not move: it has just woken ${name}, or was stopped.`, over: true }
+        return { said: t('planned:notMovedWoken', { name }), over: true }
       if (failure._tag !== 'TimerMoved') return { said: describe(failure), over: false }
       setMoved((all) => new Map([...all].filter(([key]) => key !== lineKey(row))))
       // The list this window follows may not show it yet.
       const planned = await client.timers(row.conversationId)
       const changed = planned.ok ? planned.value.timers.find(({ id }) => id === row.id) : undefined
-      const shown =
-        changed === undefined ? '' : `, to ${momentWords(new Date(changed.nextAt), new Date())}`
-      return { said: `It did not move: its time has just changed${shown}.`, over: true }
+      const why =
+        changed === undefined
+          ? t('planned:notMovedChanged')
+          : t('planned:notMovedChangedTo', {
+              when: momentWords(new Date(changed.nextAt), new Date()),
+            })
+      return { said: why, over: true }
     }
     setMoved((all) => {
       const key = lineKey(row)
@@ -261,25 +273,23 @@ function PlannedWindow(
     setBefore((all) =>
       all.has(lineKey(row)) ? all : new Map([...all, [lineKey(row), row.nextAt]]),
     )
-    setSaid(`Moved to ${momentWords(to, new Date())}`)
+    setSaid(t('planned:movedTo', { when: momentWords(to, new Date()) }))
     return null
   }
   return (
-    <Dialog title={`What ${name} has planned`} open onClose={props.onClose}>
+    <Dialog title={t('planned:title', { name })} open onClose={props.onClose}>
       <WebView style={classes('wica-plans')}>
         {reads !== null ? (
-          <P>{`Your role in ${reads.name} lets you read this, and what is planned waits meanwhile. An admin of it can change your role.`}</P>
+          <P>{t('planned:onlyReads', { organization: reads.name })}</P>
         ) : props.paused ? (
           <P>
             {timers.length === 0 && rows.length > 0
-              ? `${name} is paused, and watches for nothing until you resume it.`
-              : `${name} is paused. What comes due leaves this list, and ${name} does it once you resume it.`}
+              ? t('planned:pausedWatching', { name })
+              : t('planned:paused', { name })}
           </P>
         ) : null}
         {lines.length === 0 ? (
-          <P>
-            {props.paused ? 'Nothing else is planned.' : `${name} has nothing planned any more.`}
-          </P>
+          <P>{props.paused ? t('planned:nothingElse') : t('planned:nothingLeft', { name })}</P>
         ) : null}
         {lines.length === 0 ? null : (
           <WebView role="list" style={classes('wica-plans-list')}>
@@ -314,9 +324,9 @@ function PlannedWindow(
 
 const notBack = (failure: ClientFailure, name: string) =>
   failure._tag === 'InvalidTimer'
-    ? 'It can no longer be put back.'
+    ? say('planned:notBack')
     : failure._tag === 'TooManyChecks'
-      ? `${name} already watches for as many things as it can. Stop one of them, then put this one back.`
+      ? say('planned:tooMany', { name })
       : describe(failure)
 
 /** Says why some were not put back, and offers again those that only lack room. */
@@ -353,12 +363,12 @@ function offer(
     text:
       said ??
       (gone.length === 1
-        ? `Stopped: “${short(first.note)}”`
-        : `${gone.length} planned things stopped`),
+        ? say('planned:stoppedOne', { note: short(first.note) })
+        : say('planned:stoppedMany', { count: gone.length })),
     ...(said === undefined ? {} : { warn: true }),
     stays: true,
     action: {
-      label: gone.length === 1 ? 'Put it back' : 'Put them back',
+      label: gone.length === 1 ? say('planned:putItBack') : say('planned:putThemBack'),
       run: async () => {
         const done = await Promise.all(
           gone.map((row) => client.restoreTimer(row.conversationId, row.id)),
@@ -428,6 +438,7 @@ function PlannedLine(props: {
   readonly onPutBack: () => Promise<string | null>
   readonly onPostpone: (seen: TimerRow, to: Date) => Promise<Refused | null>
 }) {
+  const t = useWords()
   const { row, stopped } = props.line
   /**
    * The line as it was when the person began to choose a later moment. The choice is about that
@@ -475,12 +486,14 @@ function PlannedLine(props: {
   const timer = isCheck(row) ? null : row
   const at = timer === null ? null : new Date(timer.nextAt)
   const how = [
-    `${check === null ? '' : 'looks '}${repeatWords(row.everyMs)}`,
+    check === null
+      ? repeatWords(row.everyMs)
+      : t('planned:looks', { often: repeatWords(row.everyMs) }),
     ...(timer?.movedFrom === undefined
       ? []
-      : [`moved this once from ${momentWords(new Date(timer.movedFrom), props.now)}`]),
-    ...(props.channel === null ? [] : [`in ${props.channel}`]),
-    ...(props.askedBy === null ? [] : [`asked by ${props.askedBy}`]),
+      : [t('planned:movedOnce', { when: momentWords(new Date(timer.movedFrom), props.now) })]),
+    ...(props.channel === null ? [] : [t('planned:inPlace', { place: props.channel })]),
+    ...(props.askedBy === null ? [] : [t('planned:askedBy', { name: props.askedBy })]),
   ]
   return (
     <WebView
@@ -491,7 +504,7 @@ function PlannedLine(props: {
       <WebView style={classes('wica-plan-text')}>
         <WebText style={classes('wica-plan-when')}>
           {stopped
-            ? 'Stopped'
+            ? t('planned:stopped')
             : check === null
               ? at && whenWords(at, props.now)
               : watchWords(check.state, props.paused)}
@@ -521,21 +534,21 @@ function PlannedLine(props: {
                 data-plan="back"
                 variant="ink"
                 busy={busy}
-                label="Put back"
-                aria-label={`Put back: ${row.note}`}
+                label={t('planned:putBack')}
+                aria-label={t('planned:putBackOf', { note: row.note })}
                 onClick={() => void run(props.onPutBack, check === null ? 'postpone' : 'stop')}
               />
             ) : timer === null ? (
               check?.state === 'waiting' ? (
-                <LinkButton look="ink" to={{ page: 'home' }} label="Answer" />
+                <LinkButton look="ink" to={{ page: 'home' }} label={t('planned:answer')} />
               ) : null
             ) : (
               <Button
                 data-plan="postpone"
                 variant="quiet"
                 disabled={busy}
-                label="Postpone"
-                aria-label={`Postpone: ${row.note}`}
+                label={t('planned:postpone')}
+                aria-label={t('planned:postponeOf', { note: row.note })}
                 aria-expanded={seen !== null}
                 onClick={() => {
                   setSeen(seen === null ? timer : null)
@@ -550,8 +563,8 @@ function PlannedLine(props: {
                 data-plan="stop"
                 variant="quiet"
                 disabled={busy}
-                label="Stop"
-                aria-label={`Stop: ${row.note}`}
+                label={t('planned:stop')}
+                aria-label={t('planned:stopOf', { note: row.note })}
                 onClick={() => void run(props.onStop, 'back')}
               />
             )}
@@ -575,13 +588,14 @@ function PlannedLine(props: {
 
 /** The exact text of a failure, once the person asks for it: it is about the script. */
 function Wrong(props: { readonly note: string; readonly text: string }) {
+  const t = useWords()
   const [open, setOpen] = useState(false)
   return (
     <WebView style={classes('wica-plan-wrong')}>
       <Button
         variant="quiet"
-        label="What went wrong"
-        aria-label={`What went wrong: ${props.note}`}
+        label={t('planned:wrong')}
+        aria-label={t('planned:wrongOf', { note: props.note })}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       />
@@ -604,6 +618,7 @@ function Later(props: {
   readonly busy: boolean
   readonly onChoose: (to: Date) => void
 }) {
+  const t = useWords()
   const { at, now } = props
   const following = props.following()
   const choices = laterChoices(at, now, following)
@@ -612,25 +627,25 @@ function Later(props: {
   const [wrong, setWrong] = useState<string | null>(null)
   const chooseOwn = () => {
     const to = new Date(own ?? '')
-    if (Number.isNaN(to.getTime())) return setWrong('Pick a day and a time.')
+    if (Number.isNaN(to.getTime())) return setWrong(t('planned:pickBoth'))
     const last = props.following()
     // The field has no seconds: in the minute of the next one, it means the next one.
     if (last !== null && own === fieldValue(last)) return props.onChoose(last)
-    if (to <= new Date()) return setWrong('This moment has passed. Pick a later one.')
+    if (to <= new Date()) return setWrong(t('planned:passed'))
     if (last !== null && to > last)
-      return setWrong(`The next one comes ${momentWords(last, now)}. Pick a moment before it.`)
+      return setWrong(t('planned:beforeNext', { when: momentWords(last, now) }))
     props.onChoose(to)
   }
   return (
-    <WebView role="group" aria-label="Postpone it to" style={classes('wica-plan-later')}>
+    <WebView role="group" aria-label={t('planned:postponeTo')} style={classes('wica-plan-later')}>
       {following === null ? null : (
-        <P>{`Only this time moves. The next one still comes ${momentWords(following, now)}.`}</P>
+        <P>{t('planned:onlyThis', { when: momentWords(following, now) })}</P>
       )}
       <WebView style={classes('wica-plan-choices')}>
         {[
           ...choices,
           ...(back !== null && back > now && back.getTime() !== at.getTime()
-            ? [{ label: 'As it was before', at: back }]
+            ? [{ label: t('planned:asBefore'), at: back }]
             : []),
         ].map((choice) => (
           <Pressable
@@ -651,15 +666,15 @@ function Later(props: {
             onPress={() => setOwn(fieldValue((choices[1] ?? choices[0])?.at ?? at))}
             style={classes('wica-option wica-plan-choice wic-focus')}
           >
-            <WebText style={classes('wica-option-label')}>Another date</WebText>
-            <WebText style={classes('wica-option-text')}>you pick it</WebText>
+            <WebText style={classes('wica-option-label')}>{t('planned:anotherDate')}</WebText>
+            <WebText style={classes('wica-option-text')}>{t('planned:youPick')}</WebText>
           </Pressable>
         ) : null}
       </WebView>
       {own === null ? null : (
         <WebView style={classes('wica-plan-own')}>
           <TextInput
-            label="The day and the time"
+            label={t('planned:dayAndTime')}
             // The browser's own field for a date and a time, which the design system does not name.
             type={'datetime-local' as 'text'}
             autoFocus
@@ -673,7 +688,12 @@ function Later(props: {
             }}
             {...submitOnEnter(chooseOwn)}
           />
-          <Button variant="ink" busy={props.busy} label="Move it there" onClick={chooseOwn} />
+          <Button
+            variant="ink"
+            busy={props.busy}
+            label={t('planned:moveThere')}
+            onClick={chooseOwn}
+          />
         </WebView>
       )}
     </WebView>

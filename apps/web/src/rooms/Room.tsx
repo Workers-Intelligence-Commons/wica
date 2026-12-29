@@ -7,6 +7,7 @@
 // edge, one view open at a time, closed whenever the person enters the room; the dock opens on the
 // view they used last.
 
+import { useWords } from '../language/i18n.ts'
 import { keepView, lastView } from '../shell/display.ts'
 import { cutWidth, widestWord } from '@workers-intelligence-commons/components'
 import type { IconName } from '@workers-intelligence-commons/icons'
@@ -75,6 +76,7 @@ export function Room(props: {
   readonly alone?: boolean
   readonly children: ReactNode
 }) {
+  const t = useWords()
   const layout = useLayout()
   const phone = layout === 'phone'
   // Every room opens with its dock closed.
@@ -84,6 +86,8 @@ export function Room(props: {
   const [sought, setSought] = useState('')
   const room = useRef<unknown>(null)
   const elsewhere = useWaitingCount(props.roomId ?? null)
+  const backHome: string =
+    elsewhere === 0 ? t('rooms:backHome') : t('rooms:backHomeWaiting', { count: elsewhere })
   const searchable = props.find !== false
   const roomElement = () => room.current as HTMLElement | null
   const scope = useCallback(() => {
@@ -93,6 +97,7 @@ export function Room(props: {
   const startFinding = () => {
     setFinding(true)
     // Already open, the search takes the focus back.
+    // no translation: the way to an element.
     roomElement()?.querySelector<HTMLElement>('.wica-find input')?.focus()
   }
   const stopFinding = () => {
@@ -155,12 +160,8 @@ export function Room(props: {
                   <IconLink
                     icon="arrow-left"
                     size={phone ? 24 : 16}
-                    {...(phone ? {} : { word: 'Home' })}
-                    label={
-                      elsewhere === 0
-                        ? 'Back to Home'
-                        : `Back to Home: ${elsewhere === 1 ? 'one thing waits' : `${elsewhere} things wait`} for you`
-                    }
+                    {...(phone ? {} : { word: t('hall:home') })}
+                    label={backHome}
                     tip="down"
                     to={{ page: 'home' }}
                   />
@@ -218,7 +219,7 @@ export function Room(props: {
                     find
                     explain="find"
                     icon="magnifying-glass"
-                    label="Find in this conversation (Ctrl+F)"
+                    label={t('rooms:findKeys')}
                     tip="down"
                     expanded={finding}
                     onPress={() => (finding ? stopFinding() : startFinding())}
@@ -231,7 +232,7 @@ export function Room(props: {
                     backRoom
                     explain="back-room-button"
                     icon="sidebar-simple"
-                    label={view ? 'Close the back room' : 'Open the back room'}
+                    label={view ? t('rooms:closeBackRoom') : t('rooms:openBackRoom')}
                     tip="down"
                     expanded={view !== null}
                     onPress={() => choose(view ? null : openingView(props.views, lastView()))}
@@ -289,11 +290,12 @@ function Dock(props: {
   /** How many things are on the shelf, which its tab says once there are some. */
   readonly kept: number
 }) {
+  const t = useWords()
   const { open } = props
   return (
     <WebView
       role="complementary"
-      aria-label="Behind this room"
+      aria-label={t('rooms:behind')}
       {...explains('back-room')}
       style={classes(`wica-dock${open ? ' wica-dock-open' : ''}`)}
     >
@@ -308,7 +310,12 @@ function Dock(props: {
             <WebText role="heading" aria-level={2} style={classes('wica-dock-title')}>
               {open.label}
             </WebText>
-            <IconButton icon="x" label="Close" tip="left" onPress={() => props.onChoose(null)} />
+            <IconButton
+              icon="x"
+              label={t('common:close')}
+              tip="left"
+              onPress={() => props.onChoose(null)}
+            />
           </WebView>
           <WebView style={classes('wica-dock-body')}>{open.render()}</WebView>
         </WebView>
@@ -316,7 +323,7 @@ function Dock(props: {
       <WebView
         role="tablist"
         aria-orientation="vertical"
-        aria-label="Views"
+        aria-label={t('rooms:views')}
         style={classes('wica-dock-tabs')}
         onKeyDown={(event) => {
           const key = (event as unknown as { key: string }).key

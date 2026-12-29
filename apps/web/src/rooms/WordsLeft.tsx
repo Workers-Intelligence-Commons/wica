@@ -3,6 +3,7 @@
 
 import { useSheets } from '@workers-intelligence-commons/wica-react'
 import { useMemo, useEffect, useRef } from 'react'
+import { say } from '../language/i18n.ts'
 import { forgetForm } from '../conversation/form.ts'
 import {
   draftOf,
@@ -50,7 +51,7 @@ export function WordsLeft() {
         asked.current.delete(place)
         const name = isLeft() ? leftFor(rooms.current, draft) : null
         if (name === null || draftOf(place) === '' || moveDraft(place, room)) return
-        notice({ text: `Your words for ${name} are in the field of its room.` })
+        notice({ text: say('hall:wordsLeft', { name }) })
       })
     }
   }

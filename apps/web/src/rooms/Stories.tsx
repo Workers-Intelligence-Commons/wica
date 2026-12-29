@@ -16,6 +16,7 @@ import type { SeenMark } from '@workers-intelligence-commons/wica-client/api'
 import { Button, Dialog } from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { say, useWords } from '../language/i18n.ts'
 import { MessageComposer, sentChoice, useChoice } from '../composer/MessageComposer.tsx'
 import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
@@ -68,36 +69,38 @@ const nameOf = (story: Story): string =>
         : story.kind === 'given'
           ? story.name
           : story.kind === 'held'
-            ? story.channel.title || 'Untitled'
+            ? story.channel.title || say('common:untitled')
             : story.kind === 'program'
-              ? (story.request.check?.agent ?? story.request.program ?? 'A program')
+              ? (story.request.check?.agent ?? story.request.program ?? say('hall:aProgram'))
               : story.agent.name
 
 /** What a story says once it no longer waits. */
 function Over({ story }: { readonly story: Story }) {
+  const t = useWords()
   if (story.kind === 'request') return <AnswerKept story={story} />
   if (story.kind === 'contact') return <ContactOver story={story} />
   return (
     <OverText>
       {story.kind === 'credit' || story.kind === 'account'
-        ? 'This no longer waits.'
+        ? t('hall:waitsNoMore')
         : story.kind === 'failure'
-          ? 'It started again.'
+          ? t('hall:startedAgain')
           : story.kind === 'held'
-            ? 'They go on.'
-            : 'Answered.'}
+            ? t('hall:goOn')
+            : t('hall:answeredOver')}
     </OverText>
   )
 }
 
 /** The person said yes, no, or the other took their request back. */
 function ContactOver({ story }: { readonly story: Extract<Story, { kind: 'contact' }> }) {
+  const t = useWords()
   const { contacts } = usePeople()
   return (
     <OverText>
       {contacts.some(({ id }) => id === story.person.id)
-        ? `${story.person.name} is in your contacts.`
-        : 'This request no longer waits.'}
+        ? t('hall:inContacts', { name: story.person.name })
+        : t('hall:requestNoMore')}
     </OverText>
   )
 }
@@ -110,6 +113,7 @@ const OverText = (props: { readonly children: string }) => (
 
 /** The answer the conversation kept, which may be the one given on another device just before. */
 function AnswerKept({ story }: { readonly story: Extract<Story, { kind: 'request' }> }) {
+  useWords()
   const { items } = useConversation(story.seat?.conversationId ?? story.agent.id)
   return <OverText>{answeredWords(items, story.request.callId)}</OverText>
 }
@@ -123,6 +127,7 @@ export function Stories(props: {
   readonly from: string
   readonly onClose: () => void
 }) {
+  const t = useWords()
   const { onClose } = props
   const [list] = useState(props.stories)
   const [at, setAt] = useState(() =>
@@ -215,9 +220,8 @@ export function Stories(props: {
     if (event.key === 'ArrowLeft' && before !== null) go(before)
   }
   const name = nameOf(story)
-  const place = `Story ${at + 1} of ${list.length}`
   return (
-    <Dialog open onClose={onClose} title="What waits for you">
+    <Dialog open onClose={onClose} title={t('hall:whatWaits')}>
       <WebView ref={page} style={classes('wica-stories')} {...({ onKeyDown: onKey } as object)}>
         <ConnectionLine />
         <WebView style={classes('wica-stories-marks')} aria-hidden>
@@ -234,7 +238,7 @@ export function Stories(props: {
           <ToastSlot />
         </WebView>
         <WebText role="status" style={classes('wica-hidden')}>
-          {`${place}, ${name}`}
+          {t('hall:storyOf', { at: at + 1, all: list.length, name })}
         </WebText>
         {list.map((one, i) =>
           visited.has(i) ? (
@@ -243,7 +247,7 @@ export function Stories(props: {
         )}
         <WebView style={classes('wica-stories-foot')}>
           {before === null ? null : (
-            <Button variant="quiet" onClick={() => go(before)} label="Back" />
+            <Button variant="quiet" onClick={() => go(before)} label={t('hall:back')} />
           )}
           {list.map((one, i) =>
             visited.has(i) && isTalk(one) && takesWords(one) ? (
@@ -260,7 +264,7 @@ export function Stories(props: {
           <Button
             variant="ink"
             onClick={() => go(after)}
-            label={after === null ? 'Finish' : 'Next'}
+            label={after === null ? t('hall:finish') : t('hall:next')}
           />
         </WebView>
       </WebView>
@@ -294,6 +298,7 @@ function StorySheet(props: {
   readonly shown: boolean
   readonly over: boolean
 }) {
+  const t = useWords()
   const { story, shown, over } = props
   const agent = agentOf(story)
   const name = nameOf(story)
@@ -330,8 +335,8 @@ function StorySheet(props: {
             to={roomOf(story)}
             label={
               story.kind === 'held' || seatOf(story) !== undefined
-                ? 'Go into the channel'
-                : 'Go into its room'
+                ? t('hall:goIntoChannel')
+                : t('hall:goIntoItsRoom')
             }
           />
         )}
@@ -358,13 +363,14 @@ function StorySheet(props: {
 
 /** What someone shared with the person, and the way into it. */
 function GivenSheet({ story }: { readonly story: Extract<Story, { kind: 'given' }> }) {
+  const t = useWords()
   const { given, name, agent } = story
   const { room, by } = given
   return (
     <WebView style={classes('wica-result')}>
-      <WebText style={classes('wica-tape')}>Shared with you</WebText>
+      <WebText style={classes('wica-tape')}>{t('hall:shared')}</WebText>
       <WebText style={classes('wica-result-text')}>
-        {`${by.name}, ${handleOf(by)}, shares ${name} with you. ${givenWords(given)}`}
+        {t('hall:shares', { who: by.name, handle: handleOf(by), name, what: givenWords(given) })}
       </WebText>
       <LinkButton
         look="primary"
@@ -373,7 +379,7 @@ function GivenSheet({ story }: { readonly story: Extract<Story, { kind: 'given' 
             ? { page: 'conversation', conversationId: room.id }
             : { page: 'agent', agentId: agent.id }
         }
-        label={agent === undefined ? 'Go into the channel' : 'Go into its room'}
+        label={agent === undefined ? t('hall:goIntoChannel') : t('hall:goIntoItsRoom')}
       />
     </WebView>
   )
@@ -454,6 +460,7 @@ function Field(props: {
   readonly name: string
   readonly manages: boolean
 }) {
+  const t = useWords()
   const { story, talk, name, shown, over } = props
   const client = useWicaClient()
   const seen = useSeen()
@@ -494,7 +501,7 @@ function Field(props: {
   useEffect(() => {
     if (!said || over || !shown) return
     const timer = setTimeout(() => {
-      notice({ text: `${agent?.name ?? name} reads it once you answer with a button here.` })
+      notice({ text: say('hall:readsOnceAnswered', { name: agent?.name ?? name }) })
       setSaid(false)
     }, SENTENCE_MS)
     return () => clearTimeout(timer)
@@ -504,7 +511,8 @@ function Field(props: {
   const away = useRef(!shown)
   away.current = !shown
   const refused = (failure: Parameters<typeof describe>[0]) => {
-    const words = `${away.current ? `Not sent to ${name}. ` : ''}${describe(failure)}`
+    const why = describe(failure)
+    const words = away.current ? t('hall:notSentTo', { name, why }) : why
     notice({ text: words, warn: true })
     return new Error(words)
   }
@@ -513,7 +521,7 @@ function Field(props: {
     !over &&
     (story.request.type === 'approval' ||
       (story.request.type === 'wait' && story.request.wait.for === 'agreement'))
-  const words = asksLeave ? `Write to ${name} instead` : `Answer ${name} in your words`
+  const words = asksLeave ? t('hall:writeInstead', { name }) : t('hall:answerInWords', { name })
   return (
     <MessageComposer
       label={words}

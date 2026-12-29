@@ -6,6 +6,7 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import type { ClientResult, SheetStep, SheetView } from '@workers-intelligence-commons/wica-client'
 import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { explains } from '../explain/explanations.ts'
 import { describe } from '../failures.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
@@ -24,6 +25,7 @@ export function Errand(props: {
   readonly channel?: boolean
   readonly changes: boolean
 }) {
+  const t = useWords()
   const sheet = useSheet(props.room)
   const [open, setOpen] = useState(false)
   if (sheet === null && !open) return null
@@ -33,7 +35,7 @@ export function Errand(props: {
         <WebPressable
           role="button"
           aria-haspopup="dialog"
-          aria-label={`${sheet.title}: ${progressWords(sheet)}. See the steps`}
+          aria-label={t('rooms:seeSteps', { title: sheet.title, progress: progressWords(sheet) })}
           onPress={() => setOpen(true)}
           {...explains('errand')}
           style={classes('wica-errand wic-focus')}
@@ -42,7 +44,7 @@ export function Errand(props: {
             <WebText style={classes('wica-errand-title')}>{sheet.title}</WebText>
             <WebText style={classes('wica-errand-far')}>{progressWords(sheet)}</WebText>
             {sheet.steps.some(isWaiting) ? (
-              <WebText style={classes('wica-step-waits')}>Waits for you</WebText>
+              <WebText style={classes('wica-step-waits')}>{t('rooms:stepWaits')}</WebText>
             ) : null}
           </WebView>
         </WebPressable>
@@ -50,10 +52,10 @@ export function Errand(props: {
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
-        title={sheet?.title ?? 'The sheet is off the wall'}
+        title={sheet?.title ?? t('rooms:sheetOff')}
       >
         {sheet === null ? (
-          <Empty>Nothing hangs here any more.</Empty>
+          <Empty>{t('rooms:nothingHangs')}</Empty>
         ) : (
           <Steps {...props} sheet={sheet} onClose={() => setOpen(false)} />
         )}
@@ -69,6 +71,7 @@ function Steps(props: {
   readonly sheet: SheetView
   readonly onClose: () => void
 }) {
+  const t = useWords()
   const { room, sheet, changes } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -107,9 +110,9 @@ function Steps(props: {
     if (!(await run(step.id, () => client.removeStep(room, step.id)))) return
     const { name, description, state, things } = step
     notice({
-      text: `“${name}” is off the sheet.`,
+      text: t('rooms:stepRemoved', { name }),
       action: {
-        label: 'Put it back',
+        label: t('rooms:putItBack'),
         run: () =>
           run('add', () =>
             client.addSteps(room, {
@@ -124,8 +127,11 @@ function Steps(props: {
     if (!(await run('down', () => client.takeDownSheet(room)))) return
     props.onClose()
     notice({
-      text: `“${sheet.title}” is off the wall.`,
-      action: { label: 'Put it back', run: () => run('back', () => client.putBackSheet(room)) },
+      text: t('rooms:sheetRemoved', { name: sheet.title }),
+      action: {
+        label: t('rooms:putItBack'),
+        run: () => run('back', () => client.putBackSheet(room)),
+      },
     })
   }
   return (
@@ -133,7 +139,7 @@ function Steps(props: {
       <WebText role="status" style={classes('wica-steps-far')}>
         {progressWords(sheet)}
       </WebText>
-      <WebView role="list" aria-label="Steps" style={classes('wica-steps-list')}>
+      <WebView role="list" aria-label={t('rooms:steps')} style={classes('wica-steps-list')}>
         {sheet.steps.map((step) =>
           editing === step.id ? (
             <EditStep
@@ -169,19 +175,19 @@ function Steps(props: {
                 <WebView style={classes('wica-step-acts')}>
                   <IconButton
                     icon="pencil-simple"
-                    label="Change this step"
+                    label={t('rooms:changeStep')}
                     onPress={() => setEditing(step.id)}
                   />
                   <IconButton
                     icon="x"
-                    label="Take this step off"
+                    label={t('rooms:removeStep')}
                     onPress={() => void remove(step)}
                   />
                 </WebView>
               ) : null}
               <WebView style={classes('wica-step-more')}>
                 {isWaiting(step) ? (
-                  <WebText style={classes('wica-step-waits')}>Waits for you</WebText>
+                  <WebText style={classes('wica-step-waits')}>{t('rooms:stepWaits')}</WebText>
                 ) : null}
                 {step.description === '' ? null : <Markdown text={step.description} />}
                 {place?.things
@@ -190,7 +196,7 @@ function Steps(props: {
                     <WebPressable
                       key={thing.id}
                       role="button"
-                      aria-label={`Open ${thing.name}`}
+                      aria-label={t('rooms:openThing', { name: thing.name })}
                       onPress={() => {
                         props.onClose()
                         place.show(thing.id)
@@ -216,7 +222,7 @@ function Steps(props: {
             }}
           >
             <TextInput
-              label="Another step"
+              label={t('rooms:anotherStep')}
               value={adding}
               maxLength={120}
               onChange={(event) => setAdding(event.target.value)}
@@ -226,7 +232,7 @@ function Steps(props: {
               variant="ink"
               busy={busy === 'add'}
               disabled={adding.trim() === ''}
-              label="Add it"
+              label={t('rooms:addStep')}
             />
           </form>
           <WebView style={classes('wica-steps-foot')}>
@@ -234,7 +240,7 @@ function Steps(props: {
               variant="quiet"
               busy={busy === 'down'}
               onClick={() => void takeDown()}
-              label="Take the sheet down"
+              label={t('rooms:takeDown')}
             />
           </WebView>
         </>
@@ -248,20 +254,21 @@ function EditStep(props: {
   readonly onCancel: () => void
   readonly onSave: (words: { name: string; description: string }) => Promise<void>
 }) {
+  const t = useWords()
   const [name, setName] = useState(props.step.name)
   const [description, setDescription] = useState(props.step.description)
   const [busy, setBusy] = useState(false)
   return (
     <WebView role="listitem" style={classes('wica-step-edit')}>
       <TextInput
-        label="Step"
+        label={t('rooms:step')}
         value={name}
         maxLength={120}
         autoFocus
         onChange={(event) => setName(event.target.value)}
       />
       <TextArea
-        label="More about it"
+        label={t('rooms:moreAbout')}
         value={description}
         maxLength={2000}
         rows={3}
@@ -278,9 +285,9 @@ function EditStep(props: {
               .onSave({ name: name.trim(), description: description.trim() })
               .finally(() => setBusy(false))
           }}
-          label="Save"
+          label={t('rooms:save')}
         />
-        <Button variant="quiet" onClick={props.onCancel} label="Cancel" />
+        <Button variant="quiet" onClick={props.onCancel} label={t('common:cancel')} />
       </WebView>
     </WebView>
   )
@@ -292,13 +299,14 @@ export const calledFor = ({ agent, seat }: StepWaits) =>
 
 /** A step that waits for the person, as a story and in the hall: what it is, and that it is done. */
 export function StepSheet({ waiting }: { readonly waiting: StepWaits }) {
+  const t = useWords()
   const { step, title } = waiting
   const client = useWicaClient()
   const notice = useNotice()
   const [busy, setBusy] = useState(false)
   return (
     <WebView style={classes('wica-result')}>
-      <WebText style={classes('wica-tape')}>{`${title}: your turn`}</WebText>
+      <WebText style={classes('wica-tape')}>{t('rooms:yourTurn', { title })}</WebText>
       <WebText style={classes('wica-step-story')}>{step.name}</WebText>
       {step.description === '' ? null : <Markdown text={step.description} />}
       <Button
@@ -310,7 +318,7 @@ export function StepSheet({ waiting }: { readonly waiting: StepWaits }) {
           setBusy(false)
           if (!done.ok) notice({ text: describe(done.failure), warn: true })
         }}
-        label="It is done"
+        label={t('rooms:stepDone')}
       />
     </WebView>
   )

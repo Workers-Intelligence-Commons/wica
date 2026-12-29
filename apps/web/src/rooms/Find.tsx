@@ -8,6 +8,7 @@
 
 import { TextInput } from '@workers-intelligence-commons/components'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { countWords, findKey, startMatch, stepMatch } from './find.ts'
@@ -70,6 +71,7 @@ export function FindBar(props: {
   readonly onSeek: (query: string) => void
   readonly onClose: () => void
 }) {
+  const t = useWords()
   const id = useId()
   const [query, setQuery] = useState('')
   const [ranges, setRanges] = useState<readonly Range[]>([])
@@ -144,13 +146,13 @@ export function FindBar(props: {
   }
   const words = countWords(current, ranges.length, query)
   return (
-    <WebView role="search" aria-label="Find in this conversation" style={classes('wica-find')}>
+    <WebView role="search" aria-label={t('rooms:find')} style={classes('wica-find')}>
       <TextInput
         id={id}
-        label="Find in this conversation"
+        label={t('rooms:find')}
         className="wica-find-field"
         value={query}
-        placeholder="Words to find"
+        placeholder={t('rooms:wordsToFind')}
         autoFocus
         autoComplete="off"
         spellCheck={false}
@@ -175,18 +177,18 @@ export function FindBar(props: {
         icon="caret-down"
         look="wica-find-up"
         tip="down"
-        label="Previous match (Shift+Enter)"
+        label={t('rooms:previousMatch')}
         disabled={ranges.length === 0}
         onPress={() => step(true)}
       />
       <IconButton
         icon="caret-down"
         tip="down"
-        label="Next match (Enter)"
+        label={t('rooms:nextMatch')}
         disabled={ranges.length === 0}
         onPress={() => step(false)}
       />
-      <IconButton icon="x" tip="down" label="Close the search (Escape)" onPress={onClose} />
+      <IconButton icon="x" tip="down" label={t('rooms:closeFind')} onPress={onClose} />
     </WebView>
   )
 }

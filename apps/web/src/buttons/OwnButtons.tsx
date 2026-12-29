@@ -8,6 +8,7 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useWords } from '../language/i18n.ts'
 import { describe } from '../failures.ts'
 import { useNotice } from '../notices.tsx'
 import { useRooms } from '../people/people.ts'
@@ -37,6 +38,7 @@ function OwnButton(props: {
   readonly to?: { readonly name: string; readonly crab: boolean }
   readonly onSend: (button: ButtonView) => unknown
 }) {
+  const t = useWords()
   const { button, to } = props
   const client = useWicaClient()
   const state = usePresses().get(button.id)
@@ -47,12 +49,19 @@ function OwnButton(props: {
     if (was.current !== state && box.current instanceof Element) replaced(box.current)
     was.current = state
   }, [state])
-  const says = to === undefined ? button.name : `${button.name}, to ${to.name}`
+  const says =
+    to === undefined ? button.name : t('rooms:buttonTo', { button: button.name, name: to.name })
   return (
     <WebView ref={box as never} role="listitem" style={classes('wica-own-place')}>
       <WebPressable
         role="button"
-        aria-label={state === 'undo' ? `Undo: ${says}` : state === 'sent' ? `Sent: ${says}` : says}
+        aria-label={
+          state === 'undo'
+            ? t('rooms:buttonUndo', { button: says })
+            : state === 'sent'
+              ? t('rooms:buttonSent', { button: says })
+              : says
+        }
         onPress={() => {
           if (state === undefined)
             press(
@@ -79,7 +88,7 @@ function OwnButton(props: {
             {button.name}
           </WebText>
           <WebText style={classes('wica-own-now')} aria-hidden>
-            {state === 'undo' ? 'Undo' : state === 'sent' ? 'Sent' : ''}
+            {state === 'undo' ? t('common:undo') : state === 'sent' ? t('rooms:sent') : ''}
           </WebText>
         </WebView>
       </WebPressable>
@@ -94,6 +103,7 @@ function Row(props: {
   readonly onSend: (button: ButtonView) => unknown
   readonly look: string
 }) {
+  const t = useWords()
   const [whole, setWhole] = useState(false)
   const [changing, setChanging] = useState(false)
   const presses = usePresses()
@@ -102,7 +112,7 @@ function Row(props: {
   if (buttons.length === 0 && !changing) return null
   return (
     <WebView style={classes(`wica-owns ${props.look}`)}>
-      <WebView role="list" aria-label="Your buttons" style={classes('wica-owns-list')}>
+      <WebView role="list" aria-label={t('rooms:yourButtons')} style={classes('wica-owns-list')}>
         {(whole ? buttons : buttons.slice(0, SHOWN)).map((button) => (
           <OwnButton
             key={button.id}
@@ -116,19 +126,21 @@ function Row(props: {
         <Button
           variant="quiet"
           onClick={() => setWhole(!whole)}
-          label={whole ? 'Show fewer' : `${buttons.length - SHOWN} more`}
+          label={
+            whole ? t('rooms:showFewer') : t('rooms:showMore', { count: buttons.length - SHOWN })
+          }
         />
       ) : null}
       <IconButton
         icon="pencil-simple"
-        label="Change your buttons"
+        label={t('rooms:changeButtons')}
         onPress={() => setChanging(true)}
       />
       <WebText role="status" style={classes('wica-hidden')}>
-        {waiting.map(({ name }) => `“${name}” is sent in a few seconds. Undo takes it back.`)}
+        {waiting.map(({ name }) => t('rooms:sentSoon', { name }))}
       </WebText>
       <Apart>
-        <Dialog title="Your buttons" open={changing} onClose={() => setChanging(false)}>
+        <Dialog title={t('rooms:yourButtons')} open={changing} onClose={() => setChanging(false)}>
           {changing ? (
             <Change buttons={buttons} {...(props.nameOf ? { nameOf: props.nameOf } : {})} />
           ) : null}
@@ -147,8 +159,9 @@ function Change(props: {
   readonly buttons: readonly ButtonView[]
   readonly nameOf?: (button: ButtonView) => { readonly name: string }
 }) {
+  const t = useWords()
   return props.buttons.length === 0 ? (
-    <Empty>You have no button here any more. Make one from a message you sent.</Empty>
+    <Empty>{t('rooms:noButton')}</Empty>
   ) : (
     <WebView role="list" style={classes('wica-owns-change')}>
       {props.buttons.map((button) => (
@@ -159,6 +172,7 @@ function Change(props: {
 }
 
 function ChangeOne(props: { readonly button: ButtonView; readonly to: string | undefined }) {
+  const t = useWords()
   const { button } = props
   const client = useWicaClient()
   const [name, setName] = useState(button.name)
@@ -180,13 +194,17 @@ function ChangeOne(props: { readonly button: ButtonView; readonly to: string | u
   return (
     <WebView role="listitem" style={classes('wica-owns-one')}>
       <TextInput
-        label={props.to === undefined ? 'Name' : `Name, to ${props.to}`}
+        label={
+          props.to === undefined
+            ? t('rooms:buttonName')
+            : t('rooms:buttonNameTo', { name: props.to })
+        }
         value={name}
         maxLength={40}
         onChange={(event) => setName(event.target.value)}
       />
       <TextArea
-        label="What it sends"
+        label={t('rooms:whatItSends')}
         value={text}
         rows={2}
         maxLength={4000}
@@ -198,14 +216,14 @@ function ChangeOne(props: { readonly button: ButtonView; readonly to: string | u
           onClick={() => void run('save')}
           busy={busy === 'save'}
           disabled={!changed || name.trim() === '' || text.trim() === '' || busy !== null}
-          label="Save"
+          label={t('rooms:save')}
         />
         <Button
           variant="quiet"
           onClick={() => void run('remove')}
           busy={busy === 'remove'}
           disabled={busy !== null}
-          label="Remove"
+          label={t('rooms:removeButton')}
         />
       </WebView>
       {failed === null ? null : (
@@ -248,6 +266,7 @@ export function HallButtons() {
 
 /** Makes a button of a message the person sent, in one press. */
 export function MakeButton(props: { readonly room: string; readonly text: string }) {
+  const t = useWords()
   const client = useWicaClient()
   const notice = useNotice()
   const [busy, setBusy] = useState(false)
@@ -263,9 +282,9 @@ export function MakeButton(props: { readonly room: string; readonly text: string
     const { id, name } = made.value
     await readButtons(client)
     notice({
-      text: `“${name}” is now a button, under the message field and on Home.`,
+      text: t('rooms:buttonMade', { name }),
       action: {
-        label: 'Undo',
+        label: t('common:undo'),
         run: async () => {
           await client.removeButton(id)
           await readButtons(client)
@@ -274,6 +293,6 @@ export function MakeButton(props: { readonly room: string; readonly text: string
     })
   }
   return (
-    <IconButton icon="plus" label="Make a button of this" busy={busy} onPress={() => void make()} />
+    <IconButton icon="plus" label={t('rooms:makeButton')} busy={busy} onPress={() => void make()} />
   )
 }

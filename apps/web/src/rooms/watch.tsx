@@ -3,6 +3,7 @@
 // the rail. One watcher follows each Wicamarade's conversation, through the client's shared
 // streams, and reports what it sees.
 
+import { say, useWords } from '../language/i18n.ts'
 import { isWaiting } from './steps.ts'
 import type { AgentRow, RequestView, SheetRow } from '@workers-intelligence-commons/wica-client'
 import { journalOf, seatId } from '@workers-intelligence-commons/wica-client'
@@ -459,7 +460,9 @@ export function RoomsProvider(props: {
   const own = useMemo(() => new Set(ownAgents.map(({ id }) => id)), [ownAgents])
   const held = useMemo(() => channels.filter((c) => c.held).map((c) => c.id), [channels])
   // What a Wicamarade asks in a channel makes it wait wherever its row, door or dot shows.
-  const seen = useMemo(() => withSeatsWaiting(states, channels), [states, channels])
+  // `t` changes with the language, in which it names where they ask.
+  const t = useWords()
+  const seen = useMemo(() => withSeatsWaiting(states, channels), [states, channels, t])
   const value = useMemo(
     () => ({ states: seen, held, report, programs, sheets }),
     [seen, held, report, programs, sheets],
@@ -524,8 +527,8 @@ export function RoomsProvider(props: {
 /** The channel as a row calls it. */
 const asksIn = (channel: { readonly id: string; readonly title: string } | undefined): AsksIn =>
   channel === undefined
-    ? { channel: null, title: 'a channel you are not in' }
-    : { channel: channel.id, title: channel.title || 'Untitled' }
+    ? { channel: null, title: say('rooms:otherChannel') }
+    : { channel: channel.id, title: channel.title || say('common:untitled') }
 
 /**
  * The states, where a Wicamarade that asks in a channel waits as it does for its own room, and one

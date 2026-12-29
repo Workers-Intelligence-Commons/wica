@@ -5,6 +5,7 @@
 // Pure: the tray and the doors use it.
 
 import type { AgentView, GrantKind } from '@workers-intelligence-commons/wica-client/api'
+import { say } from '../language/i18n.ts'
 
 /** The attribute a door, a row or a wall carries when a tool can be dropped on it. */
 export const GIFT_TO = 'data-gift-to'
@@ -50,13 +51,13 @@ export function giftWords(
 ): string {
   switch (change) {
     case 'given':
-      return `${wicamarade} gets ${tool} from your next message, which costs a little more once.`
+      return say('rooms:toolGiven', { name: wicamarade, tool })
     case 'taken':
-      return `${wicamarade} stops using ${tool} from your next message, which costs a little more once.`
+      return say('rooms:toolTaken', { name: wicamarade, tool })
     case 'had':
-      return `${wicamarade} already uses ${tool}.`
+      return say('rooms:toolHad', { name: wicamarade, tool })
     case 'lacked':
-      return `${wicamarade} does not use ${tool}.`
+      return say('rooms:toolLacked', { name: wicamarade, tool })
   }
 }
 
