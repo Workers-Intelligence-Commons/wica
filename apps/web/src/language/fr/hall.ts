@@ -50,8 +50,8 @@ export const hall: Translated<typeof english> = {
   tells: '{{name}} te dit',
   tellsIn: '{{name}} te dit dans {{place}}',
 
-  stories_one: '{{count}} chose pour toi',
-  stories_other: '{{count}} choses pour toi',
+  stories_one: '{{count}} story pour toi',
+  stories_other: '{{count}} stories pour toi',
   needAnswer_one: '{{count}} attend ta réponse',
   needAnswer_other: '{{count}} attendent ta réponse',
   openIt: 'Ouvrir',
@@ -60,7 +60,7 @@ export const hall: Translated<typeof english> = {
   seeWhat: 'Voir ce que te veut {{name}}',
 
   whatWaits: 'Ce qui t’attend',
-  storyOf: '{{at}} sur {{all}}, {{name}}',
+  storyOf: 'Story {{at}} sur {{all}}, {{name}}',
   back: 'Retour',
   next: 'Suivant',
   finish: 'Terminer',
