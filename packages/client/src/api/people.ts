@@ -79,6 +79,8 @@ export type SharedRoomView = {
   readonly level: ShareLevel | null
   /** Everyone else who has it, its owner first; those who came by a link are not named here. */
   readonly people: readonly string[]
+  /** Those the person themselves gave it to, by name. */
+  readonly gave: readonly string[]
   /** How many came by a link. */
   readonly guests: number
   /** Whether a link opens it now. */

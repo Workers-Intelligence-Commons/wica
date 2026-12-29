@@ -160,6 +160,13 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
           const mine = given.find(
             ({ to, link }) => link === undefined && to.kind === 'person' && to.personId === person,
           )
+          const gave = guest.value
+            ? []
+            : given.flatMap(({ to, link, givenBy }) =>
+                link === undefined && to.kind === 'person' && givenBy === person
+                  ? [to.personId]
+                  : [],
+              )
           const came = guest.value ? [] : [...byLink].filter((id) => id !== person)
           const kept: SharedRoomView = {
             id: room.id,
@@ -168,6 +175,7 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
             level,
             people: shown,
             guests: 0,
+            gave: [...new Set(gave)],
             link: linked.has(room.id) && !guest.value,
             agents: room.kind === 'agent' ? [room.id] : (view.members ?? []),
             ...(room.working.length === 0 ? {} : { working: room.working }),

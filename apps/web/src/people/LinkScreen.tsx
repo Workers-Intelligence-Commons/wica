@@ -74,6 +74,20 @@ export function LinkScreen() {
   )
 }
 
+/** The title of a page whose room ended for whoever had it open. */
+export const NO_LONGER_SHARED = 'This is no longer shared with you'
+
+/** What a guest reads when the room they had open ends for them: its link closed, or they were removed. */
+export const HasEnded = () => (
+  <>
+    <Heading>{NO_LONGER_SHARED}</Heading>
+    <P>
+      You could open this conversation by a link, and this ended. Ask whoever sent it for a new one,
+      or sign in if they shared with your account.
+    </P>
+  </>
+)
+
 /** Why a link leads nowhere, whoever ended it. */
 export const LinkIsClosed = () => (
   <>

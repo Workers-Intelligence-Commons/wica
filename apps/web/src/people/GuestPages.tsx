@@ -5,14 +5,14 @@
 import { useAround, useConversation } from '@workers-intelligence-commons/wica-react'
 import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import type { Item } from '@workers-intelligence-commons/wica-client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { writerOf } from '../conversation/view.ts'
 import { navigate, type Route } from '../navigation.ts'
 import { Link } from '../Link.tsx'
 import { MateCrab } from './Face.tsx'
 import { firstNameOf, usePeople } from './people.ts'
 import { keepRoom } from './kept.ts'
-import { LinkIsClosed } from './LinkScreen.tsx'
+import { HasEnded, LinkIsClosed, NO_LONGER_SHARED } from './LinkScreen.tsx'
 import { ConversationScreen } from '../screens/ConversationScreen.tsx'
 import { SignIn } from '../screens/SignIn.tsx'
 import { ConnectionLine } from '../shell/ConnectionLine.tsx'
@@ -36,7 +36,11 @@ export function GuestPages(props: { readonly route: Route }) {
         ? route.conversationId
         : null
   const room = asked === null ? undefined : people.rooms.get(asked)
-  const only = room === undefined && rooms.length === 1 ? rooms[0] : undefined
+  // A room that ends while it is open says so, rather than leave for another one.
+  const had = useRef<string | null>(null)
+  if (room !== undefined) had.current = room.id
+  const ended = room === undefined && asked !== null && had.current === asked
+  const only = room === undefined && !ended && rooms.length === 1 ? rooms[0] : undefined
   // One who came for a single conversation is always in it, whatever the address.
   useEffect(() => {
     if (only !== undefined) navigate(roomRoute(only.kind, only.id), { replace: true })
@@ -66,9 +70,9 @@ export function GuestPages(props: { readonly route: Route }) {
   if (room === undefined && rooms.length === 0)
     return (
       <Standalone>
-        <PageTitle route={null} page="This link is closed" />
+        <PageTitle route={null} page={ended ? NO_LONGER_SHARED : 'This link is closed'} />
         <WicaMark height={56} />
-        <LinkIsClosed />
+        {ended ? <HasEnded /> : <LinkIsClosed />}
         <Row>
           <Button variant="primary" onClick={() => sign('known')} label="Sign in" />
         </Row>
@@ -79,6 +83,7 @@ export function GuestPages(props: { readonly route: Route }) {
       <Standalone>
         <PageTitle route={null} page="Your conversations" />
         <WicaMark height={56} />
+        {ended ? <HasEnded /> : null}
         <Heading>Where do you want to go?</Heading>
         <WebView role="list" style={classes('wica-guest-rooms')}>
           {rooms.map(({ id, kind, owner, room: view }) => (

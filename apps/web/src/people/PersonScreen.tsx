@@ -27,6 +27,10 @@ import { Face, MateCrab, Mates, useMates } from './Face.tsx'
 import { firstNameOf, mayShare, usePeople, useRooms } from './people.ts'
 import { LEVEL_OPTIONS, nobodyWords, type Shareable, ShareWindow } from './ShareWindow.tsx'
 
+/** What unblocking someone gives back. */
+const COMES_BACK =
+  'what was shared is then to share again. Only what a whole organization or everyone here has comes back by itself.'
+
 export const Title = (props: { readonly children: string }) => (
   <WebText role="heading" aria-level={2} style={classes('wica-people-title')}>
     {props.children}
@@ -95,13 +99,12 @@ function Someone(props: {
       await reload()
     })
   const theirs = agents.filter((a) => rooms.get(a.id)?.owner === person.id)
-  const given = agents.filter((a) => {
+  // What someone else gave them is not the person's to show as theirs.
+  const given = agents.filter((a) => rooms.get(a.id)?.gave.includes(person.id))
+  const free = agents.filter((a) => {
     const room = rooms.get(a.id)
-    return room !== undefined && room.owner !== person.id && room.people.includes(person.id)
+    return mayShare(room) && room?.owner !== person.id && !room?.people.includes(person.id)
   })
-  const free = agents.filter(
-    (a) => mayShare(rooms.get(a.id)) && !given.includes(a) && !theirs.includes(a),
-  )
   const common = channels.filter((c) => {
     const room = rooms.get(c.id)
     return room !== undefined && (room.owner === person.id || room.people.includes(person.id))
@@ -173,7 +176,7 @@ function Someone(props: {
           </>
         ) : person.blocked ? (
           <>
-            <P>{`You blocked ${name}. Neither of you can open anything of the other, and their messages are hidden in the channels you are both in.`}</P>
+            <P>{`You blocked ${name}. Neither of you can open the Wicamarades and the channels of the other, and their messages are hidden in the channels you are both in. If you unblock them, ${COMES_BACK}`}</P>
             <Row>
               <Button
                 variant="ink"
@@ -317,7 +320,7 @@ function Someone(props: {
       <Dialog title={`Block ${name}`} open={blocking} onClose={() => setBlocking(false)}>
         <WebView style={classes('wica-share')}>
           <P>
-            {`${name} can no longer write to you, ask to be your contact or open your Wicamarades, and you lose theirs. Nobody is told. You can unblock them whenever you want; what was shared is then to share again.`}
+            {`${name} can no longer write to you, ask to be your contact or open anything of yours, whoever gave it to them, and you lose what is theirs. The links they made to it are deleted, and what they gave others of it ends. Nobody is told. You can unblock them whenever you want: ${COMES_BACK}`}
           </P>
           <Row>
             <Button
@@ -380,8 +383,7 @@ function TheirLevel(props: {
       (it) => it.with.kind === 'person' && it.with.id === person.id && it.level === one,
     ),
   )
-  if (level === undefined)
-    return <WebText style={classes('wica-card-foot')}>With everyone here</WebText>
+  if (level === undefined) return <WebView style={classes('wica-card-foot')} />
   const set = (next: ShareLevel | null) =>
     busy.run('level', async () => {
       const taken =

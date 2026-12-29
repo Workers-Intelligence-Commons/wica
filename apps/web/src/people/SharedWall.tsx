@@ -35,7 +35,7 @@ export function SharedWall(props: {
     return standing.owner === null ? null : (
       <WebText style={classes('wica-handle')}>
         {standing.talks
-          ? `${firstNameOf(standing.owner)} can read what you write here, and pays for you.`
+          ? `Everyone in this conversation, and anyone with the link, can read what you write. ${firstNameOf(standing.owner)} pays for you.`
           : `${firstNameOf(standing.owner)} lets you read this.`}
       </WebText>
     )

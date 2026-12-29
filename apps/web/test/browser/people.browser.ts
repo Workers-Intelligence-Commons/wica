@@ -178,10 +178,14 @@ test('blocking ends both ways what was shared, and tells nobody', async () => {
   await sam.getByRole('link', { name: 'Open Sono' }).waitFor()
   await press(button(sam, 'Actions for Inès'))
   await press(button(sam, 'Block Inès'))
+  await sam.getByText(/what was shared is then to share again/u).waitFor()
+  expect(await problems(sam)).toEqual([])
   await press(sam.getByRole('dialog').getByRole('button', { name: 'Block Inès' }))
   await sam.getByText('You blocked Inès.').waitFor()
-  // What was open closes by itself.
+  // What was open closes by itself, and says that it ended without saying why.
   await field(ines).waitFor({ state: 'detached' })
+  await ines.getByRole('heading', { name: 'This is no longer shared with you' }).waitFor()
+  expect(await ines.getByText(/block/iu).count()).toBe(0)
   await ines.goto(`${wica.url}/@sam`)
   await ines.getByText('Nobody you can reach is called @sam').waitFor()
   await sam.goto(`${wica.url}${room(hers)}`)
@@ -205,7 +209,11 @@ test('a stranger opens a link, reads, talks, makes an account and keeps everythi
   const guest = await anyone(360)
   await guest.goto(address)
   await message(guest, 'C’est possible en deux jours de train').waitFor()
-  await guest.getByText('Ada can read what you write here, and pays for you.').waitFor()
+  await guest
+    .getByText(
+      'Everyone in this conversation, and anyone with the link, can read what you write. Ada pays for you.',
+    )
+    .waitFor()
   expect(await guest.getByText('Create an account to keep this conversation').count()).toBe(0)
   expect(await problems(guest)).toEqual([])
   await say(guest, 'Et pour trois, combien ça coûterait ?')
@@ -256,13 +264,132 @@ test('closing a link ends it for the guests who are reading', async () => {
   await press(share.getByRole('button', { name: 'Close the link' }))
   await share.getByRole('button', { name: 'Make the link' }).waitFor()
   for (const guest of guests) {
-    await guest.getByRole('heading', { name: 'This link is closed' }).waitFor()
+    await guest.getByRole('heading', { name: 'This is no longer shared with you' }).waitFor()
     expect(await guest.getByText('Inès apporte la sono').count()).toBe(0)
     expect(await problems(guest)).toEqual([])
   }
   const late = await anyone()
   await late.goto(`${wica.url}/open#${token}`)
   await late.getByRole('heading', { name: 'This link is closed' }).waitFor()
+})
+
+test('the page of someone shows what the person gave them, not what others did', async () => {
+  await known('mina', 'nour')
+  await known('mina', 'leo')
+  await known('nour', 'leo')
+  const choir = await wica.agent('mina', 'Chorale')
+  const meals = await wica.agent('nour', 'Repas')
+  await wica.share('mina', 'agent', choir, 'nour', 'manage')
+  await wica.share('mina', 'agent', choir, 'leo', 'use')
+  await wica.share('nour', 'agent', meals, 'leo', 'use')
+  const nour = await as('nour', '/@leo')
+  await nour.getByRole('link', { name: 'Open Repas' }).waitFor()
+  expect(await nour.getByRole('link', { name: 'Open Chorale' }).count()).toBe(0)
+  // Once Nour gives it too, it is theirs to show.
+  await wica.share('nour', 'agent', choir, 'leo', 'use')
+  await nour.reload()
+  await nour.getByRole('link', { name: 'Open Chorale' }).waitFor()
+  expect(await problems(nour)).toEqual([])
+})
+
+test('someone who came by a link is listed, and one press takes them out for good', async () => {
+  const diary = await wica.agent('mina', 'Agenda')
+  await wica.say('mina', diary, 'Qui vient jeudi ?')
+  const { token } = await wica.link('mina', 'agent', diary, 'use')
+  const guest = await anyone(360)
+  await guest.goto(`${wica.url}/open#${token}`)
+  await message(guest, 'Qui vient jeudi ?').waitFor()
+  for (const width of [360, 1280]) {
+    const mina = await as('mina', room(diary), width)
+    if (width === 360) {
+      await press(button(mina, /^Actions for/u))
+      await press(mina.getByText('Share', { exact: true }))
+    } else await press(button(mina, 'Share'))
+    const share = mina.getByRole('dialog', { name: 'Share Agenda' })
+    await share.getByRole('heading', { name: 'Came by a link' }).waitFor()
+    await share.getByText(/Closing the link is the only sure way/u).waitFor()
+    expect(await problems(mina)).toEqual([])
+    if (width === 360) continue
+    await press(share.getByRole('button', { name: 'Remove' }))
+    await mina.getByText(/can no longer open Agenda/u).waitFor()
+    await share.getByRole('heading', { name: 'Came by a link' }).waitFor({ state: 'detached' })
+  }
+  await guest.getByRole('heading', { name: 'This is no longer shared with you' }).waitFor()
+  expect(await guest.getByText('Qui vient jeudi ?').count()).toBe(0)
+  expect(await problems(guest)).toEqual([])
+  // The same browser does not come back by the same link.
+  await guest.goto(`${wica.url}/open#${token}`)
+  await guest.getByRole('heading', { name: 'This link is closed' }).waitFor()
+})
+
+test('when an access ends, whoever had it is told so and led Home; a stranger learns nothing', async () => {
+  await known('sam', 'samira')
+  const shed = await wica.agent('sam', 'Cabane')
+  await wica.share('sam', 'agent', shed, 'samira', 'use')
+  const samira = await as('samira', room(shed))
+  await field(samira).waitFor()
+  await wica.people.sam.call('DELETE', `/api/access/agent/${shed}`, {
+    with: { kind: 'person', id: wica.people.samira.id },
+  })
+  await samira.getByRole('heading', { name: 'This is no longer shared with you' }).waitFor()
+  expect(await problems(samira)).toEqual([])
+  await press(samira.getByRole('link', { name: 'Back to Home' }))
+  await samira.waitForURL(`${wica.url}/`)
+
+  const joel = await as('joel', room(shed))
+  await joel.getByRole('heading', { name: 'No such conversation' }).waitFor()
+  expect(await joel.getByText(/shared with you/u).count()).toBe(0)
+})
+
+test('a page whose live connection is refused stops asking, and says what to do', async () => {
+  const notes = await wica.agent('joel', 'Carnet')
+  let refuses = true
+  let asked = 0
+  const served = Promise.withResolvers<void>()
+  // In front of Wica, what refuses its WebSockets, as a proxy set wrongly does.
+  const front = Bun.serve({
+    port: 0,
+    hostname: 'localhost',
+    fetch(request) {
+      const url = new URL(request.url)
+      if (request.headers.get('upgrade') === 'websocket') {
+        asked += 1
+        if (refuses) return new Response('Forbidden', { status: 403 })
+        served.resolve()
+      }
+      const headers = new Headers(request.headers)
+      headers.delete('host')
+      if (headers.has('origin')) headers.set('origin', wica.url)
+      return fetch(`${wica.url}${url.pathname}${url.search}`, {
+        method: request.method,
+        headers,
+        body: request.body,
+        redirect: 'manual',
+        decompress: false,
+      })
+    },
+  })
+  try {
+    const joel = await as('joel')
+    await joel.setViewportSize({ width: 360, height: 740 })
+    await joel.goto(`http://localhost:${front.port}${room(notes)}`)
+    await joel.getByText(/Wica refuses the live connection of this page/u).waitFor()
+    expect(await problems(joel)).toEqual([])
+    // Each stream of the page finds out for itself, at its next try.
+    await joel.waitForTimeout(5000)
+    const before = asked
+    await joel.waitForTimeout(12_000)
+    expect(asked).toBe(before)
+    refuses = false
+    await press(button(joel, 'Try now'))
+    // A browser itself makes a page wait a few seconds after several refusals.
+    await served.promise
+    await joel.getByText(/Wica refuses the live connection of this page/u).waitFor({
+      state: 'detached',
+    })
+  } finally {
+    await front.stop(true)
+  }
 })
 
 test('in a channel, two people and a Wicamarade of each: they wake each other, and one asks its own person', async () => {

@@ -24,6 +24,7 @@ import { Conversation } from '../conversation/Conversation.tsx'
 import { NEW_DRAFT } from '../conversation/kept.ts'
 import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
+import { NO_LONGER_SHARED } from '../people/LinkScreen.tsx'
 import { useIsGuest, usePeople, useRooms } from '../people/people.ts'
 import { SharedWall, TheirRows } from '../people/SharedWall.tsx'
 import { ShareWindow } from '../people/ShareWindow.tsx'
@@ -89,6 +90,10 @@ export function ConversationScreen(props: {
   // Another level changes what they may do there, such as choosing the model.
   const shared = known ? (rooms.get(conversationId)?.level ?? 'own') : null
   const was = useRef(shared)
+  // Someone who had it while the page was open is told that it ended; a stranger only that there is
+  // nothing here.
+  const had = useRef(false)
+  if (shared !== null && shared !== 'own') had.current = true
   const { reload } = found
   useEffect(() => {
     if (was.current !== null && shared !== null && was.current !== shared) void reload()
@@ -108,7 +113,13 @@ export function ConversationScreen(props: {
       <Page>
         <PageBody>
           <Blocking
-            title={gone ? 'No such conversation' : 'This room did not open'}
+            title={
+              !gone
+                ? 'This room did not open'
+                : had.current
+                  ? NO_LONGER_SHARED
+                  : 'No such conversation'
+            }
             action={
               <Row>
                 {gone ? null : (
@@ -124,7 +135,9 @@ export function ConversationScreen(props: {
           >
             {unreached
               ? 'Wica is out of reach, and this device holds no copy of it. It opens by itself once Wica answers.'
-              : describe(found.failure)}
+              : gone && had.current
+                ? 'You could open it until now, and this ended. Nothing of it stays on this page.'
+                : describe(found.failure)}
           </Blocking>
         </PageBody>
       </Page>

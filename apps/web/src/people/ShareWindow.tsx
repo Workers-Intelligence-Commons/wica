@@ -29,6 +29,7 @@ import {
 import { type ReactNode, useState } from 'react'
 import { Pressable } from 'react-native'
 import { modelOf } from '../composer/choice.ts'
+import { dayWords } from '../conversation/shore-words.ts'
 import { describe } from '../failures.ts'
 import { pathOf } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
@@ -291,6 +292,15 @@ const namedIn = ({ access }: SharedAccessView): readonly AccessView[] => {
   return [...found.values()]
 }
 
+/** Those who have it by a link alone, one row for each, the last to come first. */
+const cameByLink = (view: SharedAccessView): readonly AccessView[] => {
+  const byId = new Map<string, AccessView>()
+  for (const it of view.access)
+    if (it.link !== undefined && it.with.kind === 'person' && !has(view, it.with.id))
+      byId.set(it.with.id, it)
+  return [...byId.values()].toSorted((a, b) => b.since.localeCompare(a.since))
+}
+
 const has = (access: SharedAccessView, id: string) =>
   namedIn(access).some((it) => it.with.kind === 'person' && it.with.id === id)
 
@@ -539,7 +549,7 @@ function OpenLink(props: {
   )
 }
 
-/** Who has it by name: how much they may do, and the way to take it back. */
+/** Who has it, by name and by a link: how much they may do, and the way to take it back. */
 export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
   const { shared, access } = props
   const client = useWicaClient()
@@ -547,7 +557,7 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
   const busy = useBusy()
   const people = usePeople()
   const named = namedIn(access)
-  if (named.length === 0) return null
+  const came = cameByLink(access)
   const set = (it: AccessView, level: ShareLevel | null) =>
     busy.run(JSON.stringify(it.with), async () => {
       const done =
@@ -582,34 +592,79 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
         ? 'Everyone here'
         : 'The organization'
   }
+  const remove = (it: AccessView) =>
+    busy.run(JSON.stringify(it.with), async () => {
+      const done = await client.takeAccess(shared.kind, shared.id, { with: it.with })
+      notice(
+        done.ok
+          ? { text: `${nameOf(it)} can no longer open ${shared.name}.` }
+          : { text: describe(done.failure), warn: true },
+      )
+      await props.reload()
+    })
+  const byName =
+    named.length === 0 ? null : (
+      <Part title="Already in it">
+        <WebView role="list" style={classes('wica-members')}>
+          {named.map((it) => {
+            const person = personIn(it)
+            return (
+              <WebView key={JSON.stringify(it.with)} role="listitem" style={classes('wica-member')}>
+                {person === null ? null : <Face person={person} size={34} />}
+                {person === null ? (
+                  <WebView style={classes('wica-member-name')}>
+                    <WebText style={classes('wica-strong')}>{nameOf(it)}</WebText>
+                  </WebView>
+                ) : (
+                  <NameOf person={person} />
+                )}
+                <Select
+                  label={`What ${nameOf(it)} can do`}
+                  className="wica-bare-field"
+                  value={it.level}
+                  disabled={busy.on(JSON.stringify(it.with))}
+                  onChange={(event) => void set(it, event.target.value as ShareLevel)}
+                  options={LEVEL_OPTIONS}
+                />
+                <Button variant="quiet" onClick={() => void set(it, null)} label="Remove" />
+              </WebView>
+            )
+          })}
+        </WebView>
+      </Part>
+    )
+  if (came.length === 0) return byName
   return (
-    <Part title="Already in it">
-      <WebView role="list" style={classes('wica-members')}>
-        {named.map((it) => {
-          const person = personIn(it)
-          return (
-            <WebView key={JSON.stringify(it.with)} role="listitem" style={classes('wica-member')}>
-              {person === null ? null : <Face person={person} size={34} />}
-              {person === null ? (
+    <>
+      {byName}
+      <Part title="Came by a link">
+        <WebView role="list" style={classes('wica-members')}>
+          {came.map((it) => {
+            const person = personIn(it)
+            return person === null ? null : (
+              <WebView key={person.id} role="listitem" style={classes('wica-member')}>
+                <Face person={person} size={34} />
                 <WebView style={classes('wica-member-name')}>
-                  <WebText style={classes('wica-strong')}>{nameOf(it)}</WebText>
+                  <WebText style={classes('wica-strong')}>{person.name}</WebText>
+                  <WebText style={classes('wica-handle')}>
+                    {`${person.username === null ? '' : `@${person.username}, `}came ${dayWords(new Date(it.since))}`}
+                  </WebText>
                 </WebView>
-              ) : (
-                <NameOf person={person} />
-              )}
-              <Select
-                label={`What ${nameOf(it)} can do`}
-                className="wica-bare-field"
-                value={it.level}
-                disabled={busy.on(JSON.stringify(it.with))}
-                onChange={(event) => void set(it, event.target.value as ShareLevel)}
-                options={LEVEL_OPTIONS}
-              />
-              <Button variant="quiet" onClick={() => void set(it, null)} label="Remove" />
-            </WebView>
-          )
-        })}
-      </WebView>
-    </Part>
+                <Button
+                  variant="quiet"
+                  busy={busy.on(JSON.stringify(it.with))}
+                  onClick={() => void remove(it)}
+                  label="Remove"
+                />
+              </WebView>
+            )
+          })}
+        </WebView>
+        <Help>
+          Someone you remove cannot come back by the same link, but could with another browser.
+          Closing the link is the only sure way to keep them out.
+        </Help>
+      </Part>
+    </>
   )
 }
