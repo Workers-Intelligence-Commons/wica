@@ -290,6 +290,11 @@ async function actionId(
 
 export type WicaClient = ReturnType<typeof createWicaClient>
 
+/** How many sockets in a row a stream is refused before it stops asking. */
+const REFUSED_AFTER = 4
+/** How long after a change what was forbidden is asked for again. */
+const LOOK_AFTER_MS = 2000
+
 export function createWicaClient(options: WicaClientOptions) {
   const base = options.url.replace(/\/$/, '')
   const send = options.fetch ?? ((request: Request) => fetch(request))
@@ -322,15 +327,59 @@ export function createWicaClient(options: WicaClientOptions) {
           timers,
           options.pollMs,
         )
+  /** How many times in a row each stream asked for a socket that never opened. */
+  const unopened = new Map<string, number>()
+  /**
+   * Why a socket never opened, which a browser does not say: the same address read as a request
+   * does. `undefined` when asking again may work.
+   */
+  async function refusedSocket(name: string): Promise<'forbidden' | 'refused' | undefined> {
+    const response = await send(new Request(`${base}${apiPaths.socket(name)}`)).catch(() => null)
+    if (response === null) return void connection.failed()
+    if (response.status === 403) return 'forbidden'
+    if (response.status === 401 || response.status >= 500) return undefined
+    const times = (unopened.get(name) ?? 0) + 1
+    unopened.set(name, times)
+    // Once one stream is refused for good, the others stop at their next refusal.
+    if (times < REFUSED_AFTER && connection.status() !== 'refused') return undefined
+    connection.refused()
+    return 'refused'
+  }
+  /**
+   * Asks again for what the person could not read, once something changed for them: a Wicamarade
+   * called for the first time in a channel then has a seat there, and someone may have shared again.
+   */
+  let looking = false
+  const lookAgain = () => {
+    if (looking) return
+    looking = true
+    timers.setTimeout(() => {
+      looking = false
+      for (const shared of streams.values()) shared.look()
+    }, LOOK_AFTER_MS)
+  }
   /** A socket that closes may be the first sign that Wica is out of reach. */
-  const connect: Connect = (name, handlers) =>
-    open(name, {
+  const connect: Connect = (name, handlers) => {
+    let opened = false
+    return open(name, {
       ...handlers,
+      open() {
+        opened = true
+        unopened.clear()
+        handlers.open()
+      },
+      message(text) {
+        if (text.startsWith('{"t":"changes"')) lookAgain()
+        handlers.message(text)
+      },
       close() {
-        if (connection.status() === 'ok') connection.check()
-        handlers.close()
+        if (opened || options.pollMs !== undefined) {
+          if (connection.status() === 'ok') connection.check()
+          handlers.close()
+        } else void refusedSocket(name).then((why) => handlers.close(why))
       },
     })
+  }
 
   async function call<A>(
     method: string,

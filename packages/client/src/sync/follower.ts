@@ -18,8 +18,12 @@ export interface Timers {
 export type SocketHandlers = {
   open(): void
   message(text: string): void
-  /** The socket closed or failed, whichever side closed it. */
-  close(): void
+  /**
+   * The socket closed or failed, whichever side closed it. Wica never opened it when `why` is given:
+   * `forbidden` when the person may not read the stream, and `refused` when asking again would be
+   * refused again, so that the follower waits to be woken.
+   */
+  close(why?: 'forbidden' | 'refused'): void
 }
 
 /** The client side of one socket. */
@@ -38,7 +42,7 @@ export interface ReplicaStore {
 /**
  * - `connecting`: the follower has no confirmed reading yet; its entries may be old.
  * - `live`: Wica serves the stream and the follower applies its changes.
- * - `forbidden`: the person may not read the stream; the follower holds nothing until `retry`.
+ * - `forbidden`: the person may not read the stream; the follower holds nothing until it may.
  * - `closed`: `close` was called.
  */
 export type StreamStatus = 'connecting' | 'live' | 'forbidden' | 'closed'
@@ -87,6 +91,8 @@ export type Follower = {
   status(): StreamStatus
   /** Asks again for a stream Wica refused. */
   retry(): void
+  /** Asks once whether a stream Wica refused may be read now; it stays `forbidden` until then. */
+  look(): void
   /** Connects now rather than at the end of the wait, once Wica is known to answer again. */
   wake(): void
   /** Stops following and closes the socket. The kept replica stays in the store. */
@@ -183,8 +189,13 @@ export function followStream(follow: FollowOptions): Follower {
         const message = parseWicaMessage(text)
         if (message !== null) receive(message)
       },
-      close() {
-        if (mine === generation) reconnectLater()
+      close(why) {
+        if (mine !== generation) return
+        if (why === 'forbidden') return forbid()
+        if (why === undefined) return reconnectLater()
+        dropSocket()
+        cancelTimer()
+        setStatus('connecting')
       },
     }
     socket = connect(stream, handlers)
@@ -219,15 +230,20 @@ export function followStream(follow: FollowOptions): Follower {
         return
       case 'closed':
         // A new socket carries the credential the platform holds now.
-        if (message.reason !== 'forbidden') return reconnectLater()
-        replica.clear()
-        persist()
-        onEvent({ type: 'reset', entries: replica.entries })
-        setStatus('forbidden')
-        dropSocket()
-        cancelTimer()
-        return
+        return message.reason === 'forbidden' ? forbid() : reconnectLater()
     }
+  }
+
+  /** Keeps nothing of a stream the person may not read, and asks for it no more until `retry` or `look`. */
+  function forbid() {
+    if (status !== 'forbidden') {
+      replica.clear()
+      persist()
+      onEvent({ type: 'reset', entries: replica.entries })
+    }
+    setStatus('forbidden')
+    dropSocket()
+    cancelTimer()
   }
 
   function pong(message: Extract<WicaMessage, { t: 'pong' }>) {
@@ -268,6 +284,9 @@ export function followStream(follow: FollowOptions): Follower {
       setStatus('connecting')
       failures = 0
       connectNow()
+    },
+    look() {
+      if (status === 'forbidden' && socket === null) connectNow()
     },
     wake() {
       if (status !== 'connecting' || opened) return

@@ -11,6 +11,7 @@
 
 import type {
   AgentRow,
+  ConnectionStatus,
   ConnectorView,
   RequestView,
 } from '@workers-intelligence-commons/wica-client'
@@ -453,7 +454,7 @@ export function doorWords(
  * What a hall where nothing waits says: that nothing does, once every room was read. Before that,
  * or while Wica is out of reach, it says only what it knows.
  */
-export function calmWords(known: boolean, connection: 'ok' | 'lost'): string {
+export function calmWords(known: boolean, connection: ConnectionStatus): string {
   if (connection === 'lost')
     return known ? 'Nothing waited for you when Wica last answered.' : 'Wica cannot say what waits.'
   return known ? 'Nothing waits for you.' : 'Looking at what waits for you…'

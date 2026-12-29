@@ -1,7 +1,10 @@
 import type { Timers } from './follower.ts'
 
-/** Whether Wica answers: `ok` until a request or a socket shows that it does not. */
-export type ConnectionStatus = 'ok' | 'lost'
+/**
+ * Whether Wica answers: `ok` until a request or a socket shows that it does not. `refused`: it
+ * answers requests and refuses every socket, so nothing new comes by itself until someone asks again.
+ */
+export type ConnectionStatus = 'ok' | 'lost' | 'refused'
 
 /**
  * Whether the client reaches Wica, known in one place for every request and stream. Each of them
@@ -21,6 +24,8 @@ export type ConnectionReports = {
   answered(): void
   /** A request did not reach Wica. */
   failed(): void
+  /** Wica answers, and refused a socket again and again. */
+  refused(): void
 }
 
 /** The first wait before asking again; it doubles up to the longest. */
@@ -64,7 +69,8 @@ export function connectionTo(options: ConnectionOptions): Connection & Connectio
     cancel = null
   }
   const answered = () => {
-    if (status === 'ok') return
+    // An answer to a request says nothing of the sockets.
+    if (status !== 'lost') return
     stopWaiting()
     returnedAt = timers.now()
     set('ok')
@@ -84,6 +90,8 @@ export function connectionTo(options: ConnectionOptions): Connection & Connectio
     if (!asking) askLater()
   }
   function check() {
+    // The streams ask for their sockets again, which says whether they are still refused.
+    if (status === 'refused') return set('ok')
     if (asking) return
     asking = true
     stopWaiting()
@@ -111,5 +119,8 @@ export function connectionTo(options: ConnectionOptions): Connection & Connectio
     check,
     answered,
     failed,
+    refused() {
+      if (status === 'ok') set('refused')
+    },
   }
 }
