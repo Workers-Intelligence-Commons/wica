@@ -7,7 +7,7 @@ import { acpAgent, editorOffers } from '@workers-intelligence-commons/acp'
 import type { WicaClient } from '@workers-intelligence-commons/wica-client'
 import type { AttachFailure, AttachServer } from '../../index.ts'
 import { editorToolsServer } from './editor-tools.ts'
-import { wicaSessions, type SessionRecord } from './wica-sessions.ts'
+import { type InWords, wicaSessions, type SessionRecord } from './wica-sessions.ts'
 import { followTurns } from './turns.ts'
 
 export type ServeEditorOptions = {
@@ -21,6 +21,8 @@ export type ServeEditorOptions = {
   readonly title: (cwd: string) => string
   /** How long the conversation's stream may take to open before an input fails. */
   readonly followWithinMs: number
+  /** Puts what the editor shows of a failure in the person's language; absent, it stays in English. */
+  readonly inWords?: InWords
   /** The current time, as an ISO 8601 date. */
   readonly now: () => string
   /** What the editor reads of the agent; the editor's tools report the same version. */

@@ -6,6 +6,7 @@ import { join, normalize, sep } from 'node:path'
 import { BrowserWindow, protocol, session } from 'electron'
 import { getMimeType } from 'hono/utils/mime'
 import { CHANNELS } from '../bridge.ts'
+import { say } from '../language.ts'
 
 const SCHEME = 'wica-application'
 const ORIGIN = `${SCHEME}://pages`
@@ -25,11 +26,17 @@ const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
   question: { width: 640, height: 560 },
   quit: { width: 560, height: 400 },
 }
-const TITLES: Readonly<Record<PageName, string>> = {
-  choose: 'Wica',
-  settings: 'Settings of this computer',
-  question: 'A Wicamarade asks',
-  quit: 'Quit Wica',
+const titleOf = (page: PageName): string => {
+  switch (page) {
+    case 'choose':
+      return 'Wica'
+    case 'settings':
+      return say('desktop', 'settings')
+    case 'question':
+      return say('desktop', 'asksTitle')
+    case 'quit':
+      return say('desktop', 'quitTitle')
+  }
 }
 
 const POLICY =
@@ -88,7 +95,7 @@ export function applicationPages(options: {
         ...SIZES[page],
         minWidth: 360,
         minHeight: 320,
-        title: TITLES[page],
+        title: titleOf(page),
         icon: options.icon,
         show: false,
         autoHideMenuBar: true,

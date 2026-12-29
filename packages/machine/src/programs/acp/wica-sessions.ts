@@ -43,7 +43,11 @@ export type WicaSessionsOptions = {
   readonly title: (cwd: string) => string
   /** How long the conversation's stream may take to open before an input fails. */
   readonly followWithinMs: number
+  /** Puts what the editor shows of a failure in the person's language; absent, it stays in English. */
+  readonly inWords?: InWords
 }
+
+export type InWords = (line: string) => string
 
 /** A failure of Wica's client as a sentence the editor shows the person. */
 export function describe(failure: ClientFailure): string {
@@ -56,14 +60,14 @@ export function describe(failure: ClientFailure): string {
     : `Wica refused (${failure._tag}).`
 }
 
-const failed = (failure: ClientFailure): SendFailed => ({
+const failed = (failure: ClientFailure, inWords: InWords): SendFailed => ({
   type: 'failed',
-  failure: new JournalFailed({ message: describe(failure) }),
+  failure: new JournalFailed({ message: inWords(describe(failure)) }),
 })
 
-const unfollowed = (why: string): SendFailed => ({
+const unfollowed = (why: string, inWords: InWords): SendFailed => ({
   type: 'failed',
-  failure: new JournalFailed({ message: `The conversation cannot be followed: ${why}.` }),
+  failure: new JournalFailed({ message: inWords(`The conversation cannot be followed: ${why}.`) }),
 })
 
 const textOf = (parts: readonly Part[]) =>
@@ -162,7 +166,7 @@ export function wicaSessions(options: WicaSessionsOptions): {
    */
   readonly newSession: (session: { cwd: string }) => string
 } {
-  const { client, record } = options
+  const { client, record, inWords = (line) => line } = options
   /** Sessions opened in this run whose conversation Wica has not started yet. */
   const opening = new Map<string, { cwd: string; agentId?: Promise<string | ClientFailure> }>()
 
@@ -262,11 +266,11 @@ export function wicaSessions(options: WicaSessionsOptions): {
     queue: Queue,
   ): AsyncGenerator<HarnessEvent | SendFailed> {
     const agentId = await agentOf(sessionId)
-    if (typeof agentId !== 'string') return yield failed(agentId)
+    if (typeof agentId !== 'string') return yield failed(agentId, inWords)
     const journal = await journalOf(agentId)
-    if (typeof journal !== 'string') return yield failed(journal)
+    if (typeof journal !== 'string') return yield failed(journal, inWords)
     const before = await itemsIn(journal)
-    if (!Array.isArray(before)) return yield failed(before)
+    if (!Array.isArray(before)) return yield failed(before, inWords)
     const state = replay(before)
 
     // The stream is followed before acting, so that no change made in between is missed, and the
@@ -279,16 +283,17 @@ export function wicaSessions(options: WicaSessionsOptions): {
       while (true) {
         const event = await queue.next(Math.max(0, deadline - Date.now()))
         if (event === 'closed') return
-        if (event === 'timeout') return yield unfollowed('Wica did not open the stream in time')
+        if (event === 'timeout')
+          return yield unfollowed('Wica did not open the stream in time', inWords)
         if (event.type === 'status' && event.status === 'forbidden')
-          return yield unfollowed('Wica refused the stream')
+          return yield unfollowed('Wica refused the stream', inWords)
         early.push(event)
         if (event.type === 'status' && event.status === 'live') break
       }
       const acted = await act(agentId, input, state)
       if (acted !== 'skip') {
         if ('type' in acted) return yield acted
-        if (!acted.ok) return yield failed(acted.failure)
+        if (!acted.ok) return yield failed(acted.failure, inWords)
       }
       // Wica writes nothing for skipped context, nor for an interrupt of an idle agent.
       if (acted === 'skip' || input.type === 'interrupt') {
@@ -323,7 +328,7 @@ export function wicaSessions(options: WicaSessionsOptions): {
           continue
         } else if (event.type === 'status' && event.status === 'forbidden') {
           // The follower holds nothing until it is asked again: the turn cannot be followed.
-          return yield unfollowed('Wica stopped serving the stream')
+          return yield unfollowed('Wica stopped serving the stream', inWords)
         } else continue
 
         const now = itemsOf(entries.values())
@@ -345,7 +350,7 @@ export function wicaSessions(options: WicaSessionsOptions): {
         const final = finalOf(reached)
         if (final === null) continue
         if (reached.calls.some((call) => call.result === 'none' && answeredInWica(call)))
-          yield { type: 'text_delta', text: ANSWER_IN_WICA }
+          yield { type: 'text_delta', text: inWords(ANSWER_IN_WICA) }
         return yield { type: 'final', final }
       }
     } finally {
@@ -378,12 +383,13 @@ export function wicaSessions(options: WicaSessionsOptions): {
       send,
       async replay(sessionId) {
         const agentId = await agentOf(sessionId)
-        if (typeof agentId !== 'string') return new JournalFailed({ message: describe(agentId) })
+        if (typeof agentId !== 'string')
+          return new JournalFailed({ message: inWords(describe(agentId)) })
         const found = await items(agentId)
         if (Array.isArray(found)) return replay(found)
         // A conversation the person cannot reach is, for the editor, a session that does not exist.
         if (found._tag === 'UnknownConversation' || found._tag === 'Forbidden') return replay([])
-        return new JournalFailed({ message: describe(found) })
+        return new JournalFailed({ message: inWords(describe(found)) })
       },
     },
     newSession: ({ cwd }) => {

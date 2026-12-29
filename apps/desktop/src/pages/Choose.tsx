@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button, PageTitle, Sheet, TextInput } from '@workers-intelligence-commons/components'
 import type { AppState } from '../bridge.ts'
 import { useAsking } from './application.ts'
+import { say } from './words.tsx'
 
 /** The first page: where the person's Wica is. */
 export function Choose({ state }: { readonly state: AppState }) {
@@ -10,26 +11,17 @@ export function Choose({ state }: { readonly state: AppState }) {
   const [last, setLast] = useState<'online' | 'address' | null>(null)
   return (
     <main className="page">
-      <PageTitle text="Where Wica lives" />
-      <p className="lead">
-        Your Wicamarades need a place to live. You can change it later, and each place keeps its own
-        conversations.
-      </p>
+      <PageTitle text={say('desktop', 'chooseTitle')} />
+      <p className="lead">{say('desktop', 'chooseLead')}</p>
       {state.linked !== null && (
-        <p role="status">
-          The link you opened leads to a Wica that you have not chosen, at {state.linked}. Choose it
-          below only if you know who keeps it.
-        </p>
+        <p role="status">{say('desktop', 'linked', { address: state.linked })}</p>
       )}
       <div className="places">
-        <Sheet title="Wica online" tone="red">
-          <p>
-            You find the same Wicamarades here, on your phone and on any other computer. They keep
-            working when this computer is off. You sign in with your email.
-          </p>
+        <Sheet title={say('desktop', 'onlineTitle')} tone="red">
+          <p>{say('desktop', 'onlineText')}</p>
           {problem !== null && last === 'online' && <p role="alert">{problem}</p>}
           <Button
-            label="Use Wica online"
+            label={say('desktop', 'onlineUse')}
             variant="primary"
             busy={asking === 'choose-online'}
             disabled={asking !== null}
@@ -39,19 +31,16 @@ export function Choose({ state }: { readonly state: AppState }) {
             }}
           />
         </Sheet>
-        <Sheet title="This computer">
-          <p>
-            Wica keeps everything here, and you do not sign in. Your Wicamarades work while this
-            computer is on, and you do not reach them from your phone.
-          </p>
+        <Sheet title={say('desktop', 'hereTitle')}>
+          <p>{say('desktop', 'hereText')}</p>
           <Button
-            label="Use this computer"
+            label={say('desktop', 'hereUse')}
             busy={asking === 'choose-here'}
             disabled={asking !== null}
             onClick={() => void ask({ do: 'choose-here' })}
           />
         </Sheet>
-        <Sheet title="Another Wica" tone="ochre">
+        <Sheet title={say('desktop', 'otherTitle')} tone="ochre">
           <form
             onSubmit={(event) => {
               event.preventDefault()
@@ -59,11 +48,9 @@ export function Choose({ state }: { readonly state: AppState }) {
               void ask({ do: 'choose-address', address })
             }}
           >
-            <p>
-              Someone you know, or the place you work at, keeps a Wica and gave you its address.
-            </p>
+            <p>{say('desktop', 'otherText')}</p>
             <TextInput
-              label="Address"
+              label={say('desktop', 'otherAddress')}
               placeholder="wica.example.org"
               value={address}
               autoComplete="url"
@@ -73,7 +60,7 @@ export function Choose({ state }: { readonly state: AppState }) {
             />
             <Button
               type="submit"
-              label="Open this Wica"
+              label={say('desktop', 'otherUse')}
               busy={asking === 'choose-address'}
               disabled={asking !== null}
             />
@@ -82,7 +69,7 @@ export function Choose({ state }: { readonly state: AppState }) {
       </div>
       {state.chosen !== null && (
         <Button
-          label="Keep the present one"
+          label={say('desktop', 'keepPresent')}
           variant="quiet"
           onClick={() => void ask({ do: 'open-wica' })}
         />

@@ -3,6 +3,7 @@
 
 import { utilityProcess, type UtilityProcess } from 'electron'
 import type { Answer } from '@workers-intelligence-commons/wica-machine'
+import { say } from '../language.ts'
 import type {
   EngineConfig,
   EngineFailure,
@@ -121,7 +122,7 @@ export function engineKeeper(options: {
     engine.once('exit', (code) => {
       if (child !== engine) return
       child = null
-      for (const done of changes.values()) done('Wica had to start again. Try once more.')
+      for (const done of changes.values()) done(say('desktop', 'restarted'))
       changes.clear()
       if (wanted === null) return
       if (Date.now() - started > WELL_MS) wait = FIRST_WAIT_MS
@@ -164,7 +165,7 @@ export function engineKeeper(options: {
       set({ questions: state.questions.filter((it) => it.id !== id) })
     },
     change(change) {
-      if (child === null) return Promise.resolve('Wica does not run now.')
+      if (child === null) return Promise.resolve(say('desktop', 'notRunning'))
       const id = crypto.randomUUID()
       return new Promise((resolve) => {
         changes.set(id, resolve)

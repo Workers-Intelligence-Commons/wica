@@ -13,6 +13,7 @@ import {
 } from '@workers-intelligence-commons/wica-machine/programs'
 import { chosenIn } from '../choices.ts'
 import { launchEditor, runningLocalServer } from '../engine/local-record.ts'
+import { say } from '../language.ts'
 import type { DesktopPaths } from '../paths.ts'
 
 export type Command =
@@ -20,18 +21,7 @@ export type Command =
   | { readonly name: 'login'; readonly address: string; readonly browser: boolean }
   | { readonly name: 'help' | 'version' }
 
-export const USAGE = `Usage: wica [command]
-
-  wica                                    opens the application
-  wica acp [--server <address>]           serves the editor that starts it, through
-                                          the Agent Client Protocol, with the Wica
-                                          of the application or the one given
-  wica login <address> [--no-browser]     signs the command line in to a Wica, so
-                                          that wica acp reaches it
-  wica help                               prints this help
-  wica --version                          prints the version`
-
-const mistake = (what: string) => ({ mistake: `wica: ${what} See: wica help` })
+const mistake = (what: string) => ({ mistake: say('desktop', 'mistake', { what }) })
 
 /** The command `args` ask for; `null` to open the application, or the mistake in them. */
 export function readCommand(
@@ -45,19 +35,19 @@ export function readCommand(
     const [option, address, ...more] = rest
     return option === '--server' && address !== undefined && more.length === 0
       ? { name: 'acp', address }
-      : mistake('wica acp takes --server <address> and nothing else.')
+      : mistake(say('desktop', 'mistakeAcp'))
   }
   if (first === 'login') {
     const addresses = rest.filter((it) => it !== '--no-browser')
     const [address] = addresses
     return address !== undefined && addresses.length === 1 && writtenAddress(address) !== null
       ? { name: 'login', address, browser: !rest.includes('--no-browser') }
-      : mistake('wica login takes the address of a Wica, such as https://wica.example.')
+      : mistake(say('desktop', 'mistakeLogin'))
   }
   // Anything else belongs to the application: a link, or an option of the system.
   return first === undefined || first.startsWith('-') || first.includes(':')
     ? null
-    : mistake(`there is no command ${first}.`)
+    : mistake(say('desktop', 'mistakeCommand', { command: first }))
 }
 
 /** How long the application has to answer once it was started for an editor. */
@@ -70,8 +60,8 @@ export async function serverAt(address: string): Promise<{ server: string } | { 
   return {
     why:
       found.failure === 'unreachable'
-        ? `${address} does not answer. Check the address, and that this computer is online.`
-        : `No Wica is at ${address}. Check the address.`,
+        ? say('desktop', 'serverSilent', { address })
+        : say('desktop', 'serverNotWica', { address }),
   }
 }
 
@@ -84,8 +74,8 @@ export async function reach(
 ): Promise<Reached | string> {
   const signedIn = (server: string) =>
     reachSignedIn(paths, server, {
-      start: 'Open Wica on this computer',
-      pair: 'Connect it in Wica, in the settings of this computer',
+      start: say('desktop', 'editorStart'),
+      pair: say('desktop', 'editorPair'),
     })
   if (address !== null) {
     const at = await serverAt(address)
@@ -93,7 +83,7 @@ export async function reach(
   }
   const read = await readJson(paths.choices)
   const chosen = read.ok ? chosenIn((read.value as { chosen?: unknown } | null)?.chosen) : null
-  if (chosen === null) return 'Open Wica on this computer and choose where it lives first.'
+  if (chosen === null) return say('desktop', 'editorChoose')
   if (chosen.kind === 'elsewhere') return signedIn(chosen.server)
   let started = false
   for (const until = Date.now() + START_WITHIN_MS; Date.now() < until;) {
@@ -109,5 +99,5 @@ export async function reach(
     started = true
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
-  return 'Wica did not start on this computer. Open it to see why.'
+  return say('desktop', 'editorNotStarted')
 }

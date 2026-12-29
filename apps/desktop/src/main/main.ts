@@ -5,6 +5,7 @@
 import { appendFileSync, existsSync, mkdirSync, statSync, renameSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { join } from 'node:path'
+import { firstSpoken } from '@workers-intelligence-commons/wica-client/api'
 import {
   ONLINE,
   type PlaceFailure,
@@ -24,7 +25,8 @@ import {
 } from '../bridge.ts'
 import { choicesFile } from '../choices.ts'
 import { readCommand } from '../command/command.ts'
-import type { EngineConfig } from '../engine/port.ts'
+import type { EngineConfig, OfferChange } from '../engine/port.ts'
+import { say, speak, spoken } from '../language.ts'
 import { desktopPaths } from '../paths.ts'
 import { linkedAddress } from './addresses.ts'
 import { applicationAt, installedApplications } from './applications.ts'
@@ -34,6 +36,7 @@ import { applicationPages, registerPages } from './pages.ts'
 import { relayed, withoutAppImage } from './relay.ts'
 import { HIDDEN, setStartsWithComputer } from './startup.ts'
 import { trayIcon } from './tray.ts'
+import { inWords, linkInWords, questionInWords } from './words.ts'
 import { type Interface, type WicaWindow, wicaWindow } from './wica-window.ts'
 
 /** Set by the build from the version of the repository. */
@@ -95,6 +98,7 @@ async function run() {
 
   const choices = await choicesFile(paths.choices)
   await app.whenReady()
+  speak(firstSpoken(app.getPreferredSystemLanguages()))
 
   let shown: WicaWindow | null = null
   /** A link to a Wica the person has not chosen, followed once they choose it. */
@@ -119,15 +123,15 @@ async function run() {
   const statusLine = (): string => {
     const { status, link } = keeper.now()
     const { chosen } = choices.now()
-    if (chosen === null) return 'Not set up yet'
-    if (status.state === 'failed') return 'Stopped: open it to see why'
-    if (status.state !== 'running') return 'Starting'
-    if (chosen.kind === 'here') return 'Running on this computer'
+    if (chosen === null) return say('desktop', 'statusNone')
+    if (status.state === 'failed') return say('desktop', 'statusFailed')
+    if (status.state !== 'running') return say('desktop', 'statusStarting')
+    if (chosen.kind === 'here') return say('desktop', 'statusHere')
     const { host } = new URL(chosen.page)
-    if (link.state === 'connected') return `Connected to ${host}`
+    if (link.state === 'connected') return say('desktop', 'statusConnected', { host })
     if (link.state === 'connecting' || link.state === 'disconnected')
-      return `Trying to reach ${host}`
-    return `Not connected to ${host} yet`
+      return say('desktop', 'statusTrying', { host })
+    return say('desktop', 'statusNotConnected', { host })
   }
 
   let applications: readonly Application[] | null = null
@@ -139,17 +143,19 @@ async function run() {
   const appState = (): AppState => {
     const { status, link, offer, copy, questions } = keeper.now()
     const { chosen, startsWithComputer } = choices.now()
+    const [question] = questions
     return {
+      language: spoken(),
       chosen,
       status,
-      link,
+      link: linkInWords(link),
       computer: hostname(),
       offer,
       usesApplications: existsSync(driver),
       applications,
       startsWithComputer,
       copy,
-      question: questions[0] ?? null,
+      question: question === undefined ? null : questionInWords(question),
       linked: linked === null ? null : new URL(linked).origin,
       version: WICA_VERSION,
     }
@@ -213,8 +219,8 @@ async function run() {
     await choices.set({ toldItStays: true })
     if (Notification.isSupported())
       new Notification({
-        title: 'Wica keeps running',
-        body: 'Its icon near the clock opens it again. To stop it, choose Quit Wica there.',
+        title: say('desktop', 'staysTitle'),
+        body: say('desktop', 'staysText'),
         icon,
       }).show()
   }
@@ -304,16 +310,20 @@ async function run() {
     pages.close('choose')
   }
 
-  const PLACE_PROBLEMS: Readonly<Record<PlaceFailure, string>> = {
-    'not-an-address': 'Write an address, such as wica.example.org.',
-    unreachable: 'Nothing answers at this address. Check it, and that this computer is online.',
-    'not-wica': 'Something answers at this address, but it is not Wica. Check the address.',
-  }
+  const PLACE_PROBLEMS = {
+    'not-an-address': 'notAnAddress',
+    unreachable: 'unreachable',
+    'not-wica': 'notWica',
+  } as const satisfies Readonly<Record<PlaceFailure, string>>
   const NOTHING: Done = { problem: null }
+  const changed = async (change: OfferChange): Promise<Done> => {
+    const problem = await keeper.change(change)
+    return { problem: problem === null ? null : inWords(problem) }
+  }
 
   async function chooseAt(address: string): Promise<Done> {
     const found = await wicaAt(address, (url, init) => fetch(url, init))
-    if (!found.ok) return { problem: PLACE_PROBLEMS[found.failure] }
+    if (!found.ok) return { problem: say('desktop', PLACE_PROBLEMS[found.failure]) }
     await choose({ kind: 'elsewhere', ...found.value })
     return NOTHING
   }
@@ -330,7 +340,7 @@ async function run() {
       request.do === 'use-computer'
         ? { ...now, use: request.use }
         : { ...now, apps: request.do === 'allow-application' ? [...apps, request.id] : apps }
-    return { problem: await keeper.change({ kind: 'computer', computer }) }
+    return changed({ kind: 'computer', computer })
   }
 
   async function act(request: AppRequest, window: BrowserWindow | null): Promise<Done> {
@@ -367,18 +377,16 @@ async function run() {
           : dialog.showOpenDialog({ properties }))
         const path = picked.filePaths[0]
         if (picked.canceled || path === undefined) return NOTHING
-        return {
-          problem: await keeper.change({ kind: 'open-folder', path, write: request.write }),
-        }
+        return changed({ kind: 'open-folder', path, write: request.write })
       }
       case 'close-folder':
-        return { problem: await keeper.change({ kind: 'close-folder', path: request.path }) }
+        return changed({ kind: 'close-folder', path: request.path })
       case 'shell':
-        return { problem: await keeper.change({ kind: 'shell', open: request.open }) }
+        return changed({ kind: 'shell', open: request.open })
       case 'allow-application':
         // Only one Wica found itself: a page names none.
         if (!applications?.some(({ id }) => id === request.id))
-          return { problem: 'This application is no longer on this computer.' }
+          return { problem: say('desktop', 'applicationGone') }
         return useComputer(request)
       case 'use-computer':
       case 'refuse-application':
@@ -389,7 +397,7 @@ async function run() {
         if (picked.canceled || path === undefined) return NOTHING
         const id = await applicationAt(path)
         return id === null
-          ? { problem: 'This file is not an application.' }
+          ? { problem: say('desktop', 'notAnApplication') }
           : useComputer({ do: 'allow-application', id })
       }
       case 'answer':
@@ -405,7 +413,7 @@ async function run() {
   ipcMain.handle(CHANNELS.state, (event) => (pages.asks(event) ? appState() : null))
   ipcMain.handle(CHANNELS.app, async (event, value: unknown): Promise<Done> => {
     const request = pages.asks(event) ? appRequest(value) : null
-    if (request === null) return { problem: 'This is not something Wica can do.' }
+    if (request === null) return { problem: say('desktop', 'cannotDo') }
     return act(request, BrowserWindow.fromWebContents(event.sender))
   })
   ipcMain.handle(CHANNELS.wica, (event, value: unknown) => {

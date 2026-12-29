@@ -311,7 +311,7 @@ export const reasons = {
   'The address starts with http:// or https://.': 'L’adresse commence par http:// ou https://.',
   'Give the key in its own field, not in the address.':
     'Donne la clé dans son champ, pas dans l’adresse.',
-  'The address ends before any ? or #.': 'L’adresse s’arrête avant tout ? ou #.',
+  'The address ends before any ? or #.': 'L’adresse s’arrête avant tout ? ou #.',
   'This provider takes no setting {{name}} of this form.':
     'Ce fournisseur n’accepte pas le réglage {{name}} sous cette forme.',
   'This server keeps no secrets.': 'Ce serveur ne garde pas de clés.',
@@ -609,4 +609,16 @@ export const reasons = {
   'This is not a page.': 'Ce n’est pas une page.',
   'The Wicamarade that made this page is no longer here.':
     'Le Wicamarade qui a fait cette page n’est plus là.',
+
+  // The application on a computer
+  'No folder is there any more.': 'Ce dossier n’existe plus.',
+  'This folder leads to another one. Choose that one instead: {{real}}':
+    'Ce dossier mène à un autre. Choisis plutôt celui-là : {{real}}',
+  'This folder is never opened, because Wica keeps its own files there or your settings say so.':
+    'Ce dossier ne s’ouvre jamais, parce que Wica y garde ses propres fichiers ou que tes réglages l’interdisent.',
+  'Your settings could not be changed. Check the file {{path}}.':
+    'Tes réglages n’ont pas pu être changés. Regarde le fichier {{path}}.',
+  'This computer is not connected to Wica yet.': 'Cet ordinateur n’est pas encore connecté à Wica.',
+  'It no longer knows this computer.': 'Il ne connaît plus cet ordinateur.',
+  'Wica refused its own session': 'Wica a refusé de s’ouvrir à lui-même',
 } as const

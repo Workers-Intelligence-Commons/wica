@@ -3,15 +3,22 @@
 
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
-import { editor, login } from '@workers-intelligence-commons/wica-machine/programs'
+import {
+  editor,
+  lineIn,
+  login,
+  terminalLanguage,
+} from '@workers-intelligence-commons/wica-machine/programs'
+import { say, speak, spoken } from '../language.ts'
 import { desktopPaths } from '../paths.ts'
-import { reach, readCommand, serverAt, USAGE } from './command.ts'
+import { reach, readCommand, serverAt } from './command.ts'
 
 /** Set by the build from the version of the repository. */
 declare const WICA_VERSION: string
 
 const { env } = process
-const log = (line: string) => console.error(line)
+speak(terminalLanguage(env))
+const log = (line: string) => console.error(lineIn(spoken(), line))
 const paths = desktopPaths(env, env['HOME'] ?? homedir())
 
 /** Starts the application as the person would, without a window. */
@@ -27,21 +34,26 @@ function startApplication() {
 async function run(): Promise<number> {
   const command = readCommand(process.argv.slice(2))
   if (command === null || 'mistake' in command) {
-    log(command === null ? USAGE : command.mistake)
+    log(command === null ? say('desktop', 'usage') : command.mistake)
     return 2
   }
   switch (command.name) {
     case 'help':
-      console.log(USAGE)
+      console.log(say('desktop', 'usage'))
       return 0
     case 'version':
       console.log(`wica ${WICA_VERSION}`)
       return 0
     case 'acp':
       return editor({
-        reach: () => reach(paths, command.address, startApplication),
+        reach: async () => {
+          const reached = await reach(paths, command.address, startApplication)
+          // The editor shows why it is refused.
+          return typeof reached === 'string' ? lineIn(spoken(), reached) : reached
+        },
         sessions: paths.sessions,
         version: WICA_VERSION,
+        language: spoken(),
         log,
       })
     case 'login': {

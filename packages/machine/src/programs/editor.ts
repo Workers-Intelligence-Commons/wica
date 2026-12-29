@@ -7,11 +7,16 @@ import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
 import { stdioStream } from '@workers-intelligence-commons/acp/node'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
-import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
+import {
+  COMMAND_LINE_CLIENT,
+  type Language,
+  SOURCE_LANGUAGE,
+} from '@workers-intelligence-commons/wica-client/api'
 import { type AttachServer, attachOverSocket, attachSocketPath, readState } from '../index.ts'
 import { serveEditor, sessionFile } from './acp/index.ts'
 import { tokensFor, type WicaAccess, withTokens } from './oauth-client/index.ts'
 import type { ProgramPaths } from './paths.ts'
+import { lineIn } from './texts/texts.ts'
 
 /** A Wica an editor reaches, and how. */
 export type Reached = {
@@ -55,6 +60,8 @@ export type EditorOptions = {
   readonly sessions: string
   readonly version: string
   readonly log: (line: string) => void
+  /** The language of the person, for what the editor shows them of a failure; English by default. */
+  readonly language?: Language
 }
 
 /**
@@ -96,7 +103,8 @@ export async function refuseEditor(
 
 /** Serves the editor on standard input and output until it leaves, and returns the exit code. */
 export async function editor(options: EditorOptions): Promise<number> {
-  const { log, version } = options
+  const { language = SOURCE_LANGUAGE, log, version } = options
+  const inWords = (line: string) => lineIn(language, line)
   const reached = await options.reach()
   if (typeof reached === 'string') {
     log(reached)
@@ -106,10 +114,11 @@ export async function editor(options: EditorOptions): Promise<number> {
   await serveEditor({
     stream: stdioStream(),
     client: createWicaClient({ url: reached.url, ...reached.access }),
-    record: sessionFile(options.sessions, reached.url),
+    record: sessionFile(options.sessions, reached.url, inWords),
     newId: () => crypto.randomUUID(),
     title: (cwd) => basename(cwd) || cwd,
     followWithinMs: 10_000,
+    inWords,
     now: () => new Date().toISOString(),
     agentInfo: { name: 'wica', version },
     ...(reached.machine ? { machine: reached.machine } : {}),

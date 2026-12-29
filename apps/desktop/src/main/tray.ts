@@ -2,6 +2,7 @@
 // click on it does.
 
 import { Menu, nativeImage, Tray } from 'electron'
+import { say as words } from '../language.ts'
 
 export type TrayIcon = {
   /** Shows `status`, one line, at the top of its menu. */
@@ -23,15 +24,15 @@ export function trayIcon(options: {
   const say = (status: string) => {
     if (status === said) return
     said = status
-    tray.setToolTip(`Wica: ${status}`)
+    tray.setToolTip(words('desktop', 'tip', { status }))
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: status, enabled: false },
         { type: 'separator' },
-        { label: 'Open Wica', click: options.open },
-        { label: 'Settings of this computer', click: options.settings },
+        { label: words('desktop', 'openWica'), click: options.open },
+        { label: words('desktop', 'settings'), click: options.settings },
         { type: 'separator' },
-        { label: 'Quit Wica', click: options.quit },
+        { label: words('desktop', 'quitTitle'), click: options.quit },
       ]),
     )
   }

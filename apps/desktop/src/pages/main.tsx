@@ -10,6 +10,7 @@ import { Choose } from './Choose.tsx'
 import { Quit } from './Quit.tsx'
 import { Asked } from './Asked.tsx'
 import { Settings } from './Settings.tsx'
+import { speak } from '../language.ts'
 import { application } from './application.ts'
 
 /** How long a window that just came in front of the person takes no press. */
@@ -47,8 +48,13 @@ guardPresses()
 function Page() {
   const [state, setState] = useState<AppState | null>(null)
   useEffect(() => {
-    application.changed(setState)
-    void application.state().then(setState)
+    const show = (now: AppState) => {
+      speak(now.language)
+      document.documentElement.lang = now.language
+      setState(now)
+    }
+    application.changed(show)
+    void application.state().then(show)
   }, [])
   if (state === null) return null
   const pages: Readonly<Record<string, () => ReactNode>> = {
