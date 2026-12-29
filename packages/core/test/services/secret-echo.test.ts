@@ -187,3 +187,32 @@ test('an event is not held back while its stream stays open', async () => {
   expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: hello\n\n')
   await reader.cancel()
 })
+
+test('an error that repeats the credential loses it, in what caused it too, and still says what went wrong', async () => {
+  const key = 'sk-of-ada-0123456789'
+  const thrown = (make: () => unknown) =>
+    withoutEcho((async () => {
+      throw make()
+    }) as never)('https://api.example/v1', { headers: { authorization: `Bearer ${key}` } }).then(
+      () => null,
+      (error: unknown) => error as Error & { code?: string; cause?: { code?: string } },
+    )
+  const repeats = await thrown(() =>
+    Object.assign(new TypeError(`Header 'Bearer ${key}' is wrong`), {
+      code: 'ERR',
+      sent: { authorization: [`Bearer ${key}`] },
+      request: new Request('https://api.example/v1', { headers: { authorization: key } }),
+      cause: Object.assign(new Error(`refused ${encodeURIComponent(key)}`), {
+        code: 'ECONNREFUSED',
+      }),
+    }),
+  )
+  expect(Bun.inspect(repeats, { depth: 20 })).not.toContain(key)
+  expect(repeats?.stack).not.toContain(key)
+  expect(repeats).toBeInstanceOf(TypeError)
+  expect(repeats?.code).toBe('ERR')
+  expect(repeats?.cause?.code).toBe('ECONNREFUSED')
+  const aborted = new DOMException('The operation was aborted.', 'AbortError')
+  expect(await thrown(() => aborted)).toBe(aborted as never)
+  expect((await thrown(() => new DOMException(`no ${key}`, 'AbortError')))?.name).toBe('AbortError')
+})

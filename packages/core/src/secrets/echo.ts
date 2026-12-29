@@ -94,10 +94,54 @@ export function echoless(response: Response, secrets: readonly string[]): Respon
   })
 }
 
-/** `send`, whose answers never repeat the credentials in the headers of the request. */
+const isPlain = (value: object) =>
+  [Object.prototype, null].includes(Object.getPrototypeOf(value) as object | null)
+
+/**
+ * `value`, thrown by a `fetch`, without what `known` hides, in what caused it too: itself when it
+ * holds nothing of it, otherwise a copy that still says what went wrong. Some runtimes repeat a header
+ * they refuse. A thing that cannot be looked through, such as a request, is left out.
+ */
+function thrownWithout(value: unknown, known: Known, depth = 0): unknown {
+  if (typeof value === 'string') return known.text(value)
+  if (typeof value !== 'object' || value === null) return value
+  if (depth > 8) return undefined
+  const clean = (it: unknown) => thrownWithout(it, known, depth + 1)
+  if (Array.isArray(value)) {
+    const all = value.map(clean)
+    return all.every((it, i) => it === value[i]) ? value : all
+  }
+  if (!(value instanceof Error)) {
+    if (!isPlain(value)) return undefined
+    const fields = Object.entries(value).map(([name, it]) => [known.text(name), clean(it)] as const)
+    return Object.entries(value).every(([, it], i) => fields[i]?.[1] === it)
+      ? value
+      : Object.fromEntries(fields)
+  }
+  const names = [...new Set([...Object.getOwnPropertyNames(value), 'message', 'stack', 'cause'])]
+  const read = (name: string) => (value as unknown as Record<string, unknown>)[name]
+  const fields = names.map((name) => [name, clean(read(name))] as const)
+  if (fields.every(([name, it]) => it === read(name))) return value
+  const copy = new Error()
+  // A DOMException reads its name and message from inside itself, which no copy has.
+  if (!(value instanceof DOMException)) Object.setPrototypeOf(copy, Object.getPrototypeOf(value))
+  for (const [name, it] of [...fields, ['name', value.name] as const])
+    if (it !== undefined)
+      Object.defineProperty(copy, name, { value: it, configurable: true, writable: true })
+  return copy
+}
+
+/**
+ * `send`, whose answers and errors never repeat the credentials in the headers of the request.
+ */
 export const withoutEcho = (send: typeof fetch): typeof fetch =>
   (async (input: string | URL | Request, init?: RequestInit) => {
     const headers = new Headers(input instanceof Request ? input.headers : undefined)
     for (const [name, value] of new Headers(init?.headers)) headers.set(name, value)
-    return echoless(await send(input, init), credentialsOf(headers))
+    const secrets = credentialsOf(headers)
+    try {
+      return echoless(await send(input, init), secrets)
+    } catch (error) {
+      throw thrownWithout(error, Known.of(secrets))
+    }
   }) as typeof fetch
