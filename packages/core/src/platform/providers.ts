@@ -12,7 +12,7 @@ import {
   opencodeGo,
   openrouter,
   xai,
-} from '@workers-intelligence-commons/multi-provider'
+} from '../models/catalog.ts'
 import { chatgptSignIn } from '../models/adapters/chatgpt/sign-in.ts'
 import {
   type LinkedBillingApp,

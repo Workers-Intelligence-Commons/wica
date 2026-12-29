@@ -4,7 +4,7 @@ import { bankStore } from '../../src/banks/adapters/store.ts'
 import { ok } from '../../src/result.ts'
 import { spendingStore } from '../../src/spending/adapters/store.ts'
 import { createLedger } from '../../src/spending/meter.ts'
-import type { Guard, PaidCall } from '../../src/spending/port.ts'
+import type { Guard, Line, PaidCall } from '../../src/spending/port.ts'
 import type { SqliteDatabase } from '../../src/storage.ts'
 
 let ids = 0
@@ -26,15 +26,16 @@ export function metered(
     guards: async () => ok(options.guards?.() ?? []),
     bankRoom: bankStore(db).left,
     ...(options.bankSpent ? { bankSpent: options.bankSpent } : {}),
+    sleep: async () => {},
     now: options.now ?? (() => new Date()),
     newId: () => `row${++ids}`,
   })
   const through = (
-    port: ModelPort | ((longest?: number) => ModelPort),
+    port: ModelPort | ((line: Line, longest?: number) => ModelPort),
     call: Partial<PaidCall> = {},
   ): ModelPort => {
     const open = typeof port === 'function' ? port : () => port
-    const bare = open()
+    const bare = open({ through: (send) => send })
     return {
       ...bare,
       stream: ledger.meter(

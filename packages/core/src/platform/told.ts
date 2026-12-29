@@ -6,6 +6,7 @@ import { type AccessTo, rightsStream, THINGS_RIGHTS } from '../authz/port.ts'
 import type { WicaPorts } from '../options.ts'
 import type { AgentsStorage } from '../runtime.ts'
 import type { Result } from '../result.ts'
+import type { Owner } from '../secrets/port.ts'
 import type { Wake } from '../sync/port.ts'
 
 /** Tells the people named, or everyone when nobody is, that their rights may have changed. */
@@ -13,7 +14,15 @@ export type TellRights = (people: readonly string[] | null) => Promise<void>
 
 type Told = Pick<
   WicaPorts,
-  'orgs' | 'access' | 'contacts' | 'links' | 'machines' | 'connectors' | 'banks' | 'models'
+  | 'orgs'
+  | 'access'
+  | 'contacts'
+  | 'links'
+  | 'machines'
+  | 'connectors'
+  | 'banks'
+  | 'models'
+  | 'spending'
 >
 
 /** `change`, which tells `who` once it is kept. */
@@ -41,13 +50,18 @@ export function tellRights(wake: Wake, elsewhere?: TellRights): TellRights {
 
 /** The ports whose changes of rights are told. */
 export function toldPorts<P extends Told>(ports: P, tell: TellRights): P {
-  const { orgs, access, contacts, links, machines, connectors, banks, models } = ports
+  const { orgs, access, contacts, links, machines, connectors, banks, models, spending } = ports
   const all = () => tell(null)
   const those = async (to: AccessTo) => {
     if (to.kind === 'everyone') return tell(null)
     if (to.kind === 'person') return tell([to.personId])
     const members = await orgs.members(to.organizationId)
     return tell(members.ok ? members.value.map(({ personId }) => personId) : null)
+  }
+  /** Those who spend on a key of the payer now, wherever their Wicamarades live. */
+  const spenders = async (payer: Owner) => {
+    const found = await spending.underWay(payer)
+    return tell(found.ok ? found.value : null)
   }
   return {
     ...ports,
@@ -83,7 +97,11 @@ export function toldPorts<P extends Told>(ports: P, tell: TellRights): P {
     },
     // What runs on a bank or on a key ends with it.
     banks: { ...banks, remove: then(banks.remove, all), setPayer: then(banks.setPayer, all) },
-    models: { ...models, disconnect: then(models.disconnect, all) },
+    models: {
+      ...models,
+      disconnect: then(models.disconnect, spenders),
+      removeServer: then(models.removeServer, spenders),
+    },
     machines: {
       ...machines,
       removeMachine: then(machines.removeMachine, all),

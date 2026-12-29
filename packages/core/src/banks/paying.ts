@@ -13,12 +13,14 @@ import {
   PAID_KINDS,
   placed,
   type Resource,
+  roleNow,
   UNKNOWN_ASKER,
 } from '../authz/port.ts'
 import type { ContactStore } from '../contacts/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import { type Bank, bankPlacement, type BankStore } from './port.ts'
+import { type Chosen, payersOf } from './through.ts'
 
 type Failed = { readonly _tag: string }
 
@@ -33,7 +35,7 @@ export const bankResource = (bank: Pick<Bank, 'id' | 'personId'>): Resource =>
 
 export type PayingOptions = {
   readonly banks: Pick<BankStore, 'get' | 'among' | 'payerOf' | 'setPayer'>
-  readonly access: Pick<AccessStore, 'of' | 'sharedWith'>
+  readonly access: Pick<AccessStore, 'ofAll' | 'sharedWith'>
   readonly contacts: Pick<ContactStore, 'between'>
   readonly orgs: Pick<OrgStore, 'viewer'>
   readonly authorization: Pick<Authorization, 'may' | 'isGuest'>
@@ -43,9 +45,6 @@ export type PayingOptions = {
 
 const unread = fail<NoBank>({ _tag: 'StorageUnavailable' })
 const gone = fail<NoBank>({ _tag: 'BankGone' })
-
-/** What pays for what someone asks in a room: a bank, or `key` for whoever the room belongs to. */
-type Chosen = PaidBy | 'key'
 
 /** One of the banks named, or that all of them are gone. */
 const oneOf = (named: readonly PaidBy[]): PaidBy =>
@@ -64,31 +63,54 @@ export function createPaying(options: PayingOptions) {
       : null
   }
 
+  /**
+   * What pays for what someone asks in those of the rooms that are `owner`'s, by each access that
+   * lets them, or lets anyone while nobody knows who asked; `null` when nothing was read.
+   */
+  async function payersIn(
+    kind: PaidKind,
+    ids: readonly string[],
+    owner: string,
+    who: Awaited<ReturnType<typeof audienceOf>>,
+  ): Promise<readonly Chosen[] | null> {
+    const given = await access.ofAll(kind, ids)
+    if (!given.ok) return null
+    const payers: Chosen[] = []
+    for (const all of given.value.values()) {
+      // Only the owner of a room gives it without having it from someone. A room where nothing says
+      // whose it is any more holds what was shared from an access that has just ended.
+      const first = all.filter((it) => it.fromAccess !== true)
+      if (first.length > 0 && !first.some((it) => it.givenBy === owner)) continue
+      const paid = await payersOf(all, owner, roleNow(orgs))
+      if (!paid.ok) return null
+      for (const [i, one] of all.entries()) {
+        const { to } = one
+        const theirs = who === null || to.kind !== 'person' || to.personId === who.personId
+        const level = who === null ? one.level : theirs ? levelFor(who, one) : null
+        if (level !== null && level !== 'see') payers.push(paid.value[i] ?? 'key')
+      }
+    }
+    return payers
+  }
+
   /** What pays for what `asker` asks of the agent; `null` when nothing was read. */
   async function chosenFor(agent: Conversation, asker: string): Promise<Chosen | null> {
     const who = asker === UNKNOWN_ASKER ? null : await audienceOf(asker)
     if (who === null && asker !== UNKNOWN_ASKER) return null
     const seat = agent.place?.kind === 'seat' ? agent.place : null
-    const rooms: readonly (readonly [PaidKind, string])[] = [
-      ['agent', selfOf(agent)],
+    const payers: Chosen[] = []
+    for (const [kind, id] of [
+      ['agent', selfOf(agent)] as const,
       ...(seat === null ? [] : [['channel', seat.channel] as const]),
-    ]
-    const banked: PaidBy[] = []
-    let keyed = false
-    for (const [kind, id] of rooms) {
-      const given = await access.of(kind, id)
-      if (!given.ok) return null
-      for (const { paidBy, givenBy, ...it } of given.value) {
-        // Nobody knows who asked: they may be any of those whom a bank pays for.
-        const level = who === null ? it.level : levelFor(who, it)
-        if (level === null || level === 'see') continue
-        // Only whoever pays for the agent says that a bank does.
-        if (paidBy !== undefined && givenBy === agent.owner) banked.push(paidBy)
-        else keyed = true
-      }
+    ]) {
+      const found = await payersIn(kind, [id], agent.owner, who)
+      if (found === null) return null
+      payers.push(...found)
     }
+    const banked = payers.filter((it) => it !== 'key')
+    // Nobody knows who asked: they may be any of those whom a bank pays for.
     if (who === null) return banked.length > 0 ? oneOf(banked) : 'key'
-    if (keyed) return 'key'
+    if (payers.includes('key')) return 'key'
     if (banked.length > 0) return oneOf(banked)
     // They asked it of another agent, or of another room, which passed it on.
     const shared = await access.sharedWith(
@@ -96,13 +118,20 @@ export function createPaying(options: PayingOptions) {
       PAID_KINDS,
     )
     if (!shared.ok) return null
-    const passed = shared.value.flatMap(({ paidBy, givenBy, ...it }) => {
-      const level = levelFor(who, it)
-      return paidBy !== undefined && givenBy === agent.owner && level !== null && level !== 'see'
-        ? [paidBy]
-        : []
-    })
+    const passed: PaidBy[] = []
+    for (const kind of PAID_KINDS) {
+      const ids = new Set(shared.value.filter((it) => it.kind === kind).map(({ id }) => id))
+      const found = await payersIn(kind, [...ids], agent.owner, who)
+      if (found === null) return null
+      passed.push(...found.filter((it) => it !== 'key'))
+    }
     return passed.length > 0 ? oneOf(passed) : 'key'
+  }
+
+  /** Whether the person may spend from the bank: nobody does once its owner has no access. */
+  const mayUse = async (personId: string, bank: Bank): Promise<Result<boolean, NoBank>> => {
+    const may = await authorization.may(asPerson(personId), 'bank.use', bankResource(bank))
+    return may.ok ? may : unread
   }
 
   const bankOf = async (agent: Conversation): Promise<Result<Paying | null, NoBank>> => {
@@ -121,9 +150,10 @@ export function createPaying(options: PayingOptions) {
       const found = await banks.get(chosen.bankId)
       if (!found.ok) return unread
       // A bank pays with the key of whoever the agent belongs to, or not at all.
-      return found.value === null || found.value.personId !== agent.owner
-        ? gone
-        : ok({ bank: found.value, asker })
+      if (found.value === null || found.value.personId !== agent.owner) return gone
+      const may = await mayUse(agent.owner, found.value)
+      if (!may.ok) return may
+      return may.value ? ok({ bank: found.value, asker }) : gone
     }
     const payer = await banks.payerOf(selfOf(agent))
     if (!payer.ok) return unread
@@ -132,12 +162,8 @@ export function createPaying(options: PayingOptions) {
     const found = await banks.get(payer.value.bankId)
     if (!found.ok) return unread
     if (found.value === null) return gone
-    const may = await authorization.may(
-      asPerson(agent.owner),
-      'bank.use',
-      bankResource(found.value),
-    )
-    if (!may.ok) return unread
+    const may = await mayUse(agent.owner, found.value)
+    if (!may.ok) return may
     return may.value ? ok({ bank: found.value }) : gone
   }
 
@@ -149,8 +175,8 @@ export function createPaying(options: PayingOptions) {
     if (!found.ok) return unread
     const usable: Bank[] = []
     for (const bank of found.value.toReversed()) {
-      const may = await authorization.may(asPerson(personId), 'bank.use', bankResource(bank))
-      if (!may.ok) return unread
+      const may = await mayUse(personId, bank)
+      if (!may.ok) return may
       if (may.value) usable.push(bank)
     }
     return ok(usable)

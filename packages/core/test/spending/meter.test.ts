@@ -2,8 +2,9 @@ import { expect, test } from 'bun:test'
 import type { ModelEvent, ModelPort, ModelRequest } from '@workers-intelligence-commons/harness'
 import { ModelFailed } from '@workers-intelligence-commons/harness'
 import { Effect, Stream } from 'effect'
+import { bankStore } from '../../src/banks/adapters/store.ts'
 import { knowing } from '../../src/known-rows.ts'
-import { type Guard, NANO, nano } from '../../src/spending/port.ts'
+import { type Guard, NANO, nano, type Taken } from '../../src/spending/port.ts'
 import { metered } from '../fixtures/metered.ts'
 import { databases } from '../storage.ts'
 
@@ -50,10 +51,12 @@ async function open(options: Parameters<typeof metered>[1] = {}) {
   const { db, close } = await databases.sqlite()
   const t = metered(await knowing(db, { rooms: { a1: 'ada' } }), options)
   const spent = async () => {
-    const found = await t.store.taken([{ scope: { payer: ADA }, since: new Date(0) }])
-    return found.ok ? found.value[0] : found.failure
+    const found = await t.store.taken([{ scope: { payer: ADA }, since: new Date(0) }], new Date())
+    if (!found.ok) throw new Error('unread')
+    const [all] = found.value as [Taken]
+    return all.spent + all.held
   }
-  return { ...t, spent, close }
+  return { ...t, db, spent, close }
 }
 
 test('a call is counted at what its provider says it used', async () => {
@@ -68,7 +71,7 @@ test('a call that could pass the limit is made with a shorter reply, and one wit
   const t = await open({ guards: () => [limit(left)] })
   const model = answering(USED)
   const asked: (number | undefined)[] = []
-  const through = t.through((longest) => {
+  const through = t.through((_line, longest) => {
     asked.push(longest)
     return model
   })
@@ -108,7 +111,7 @@ test('calls made at once never hold more than the limit', async () => {
 
 test('a call the provider refused costs nothing, and one that broke off is counted', async () => {
   const t = await open({ guards: () => [limit(1)] })
-  const down = new ModelFailed({ message: 'down', retryable: true })
+  const down = new ModelFailed({ message: 'down', status: 503, retryable: true })
   await refused(t.through({ ...answering(), stream: () => Stream.fail(down) }))
   expect(await t.spent()).toBe(0)
   const broken: ModelPort = {
@@ -130,6 +133,47 @@ test('a call the provider refused costs nothing, and one that broke off is count
     }),
   )
   expect(await t.spent()).toBe(Number(once) + COST)
+  await t.close()
+})
+
+test('a call that only the places of others leave no room for waits, then says so, and asks nobody', async () => {
+  let asks = 0
+  const t = await open({ bankSpent: async () => void asks++ })
+  await bankStore(t.db).make({
+    id: 'b1',
+    personId: 'ada',
+    name: 'Friends',
+    provider: 'openai',
+    amount: nano(0.05),
+    perPerson: null,
+    step: nano(0.05),
+    createdAt: new Date(),
+  })
+  const [began, ends] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  const slow: ModelPort = {
+    ...answering(),
+    stream: () =>
+      Stream.unwrap(
+        Effect.promise(async () => {
+          began.resolve()
+          await ends.promise
+          return Stream.fromIterable([USED])
+        }),
+      ),
+  }
+  const first = run(t.through(slow, { bankId: 'b1' }))
+  await began.promise
+  const second = t.through(answering(USED), { bankId: 'b1' })
+  expect(await refused(second)).toMatchObject({ code: 'bank_busy', retryable: true })
+  expect(asks).toBe(0)
+  ends.resolve()
+  await first
+  await run(second)
+  expect(asks).toBe(0)
+  // What is really spent leaves too little: now its owner is asked.
+  for (let i = 0; i < 3; i++) await run(second).catch(() => undefined)
+  expect(await refused(second)).toMatchObject({ code: 'bank_empty', retryable: false })
+  expect(asks).toBeGreaterThan(0)
   await t.close()
 })
 

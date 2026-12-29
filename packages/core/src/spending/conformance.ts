@@ -17,6 +17,10 @@ const value = <A>(result: { ok: true; value: A } | { ok: false }): A => {
   return result.value
 }
 
+/** What the guards count of each scope. */
+const counted = async (store: SpendingStore, scopes: Parameters<SpendingStore['taken']>[0]) =>
+  value(await store.taken(scopes, NOW)).map(({ spent, held }) => spent + held)
+
 let made = 0
 const call = (change: Partial<Held> = {}): Held => ({
   id: `call${++made}`,
@@ -67,7 +71,7 @@ export function spendingConformance(bare: ConformanceDatabases): void {
         on(async (store) => {
           const held = call({ amount: 500 })
           value(await store.hold(held, []))
-          expect(value(await store.taken([{ scope: { payer: ADA } }]))).toEqual([500])
+          expect(await counted(store, [{ scope: { payer: ADA } }])).toEqual([500])
           // Nobody is shown a price that is not known yet.
           expect(value(await store.sums({ payer: ADA }, days, NOW))).toEqual([])
           const tokens = { input: 3, output: 4, cacheRead: 5, cacheWrite: 6 }
@@ -75,7 +79,7 @@ export function spendingConformance(bare: ConformanceDatabases): void {
           // What is settled is not settled again.
           value(await store.settle(held.id, { amount: 1, tokens }))
           value(await store.release(held.id))
-          expect(value(await store.taken([{ scope: { payer: ADA } }]))).toEqual([120])
+          expect(await counted(store, [{ scope: { payer: ADA } }])).toEqual([120])
           expect(value(await store.sums({ payer: ADA }, days, NOW))).toEqual([
             {
               provider: 'openai',
@@ -91,6 +95,20 @@ export function spendingConformance(bare: ConformanceDatabases): void {
               ...tokens,
             },
           ])
+        }))
+
+      test('says what is spent apart from what is held, and for whom a key pays now', () =>
+        on(async (store) => {
+          const done = call({ amount: 5 })
+          value(await store.hold(done, []))
+          value(await store.settle(done.id, { amount: 5, tokens: NO_TOKENS }))
+          value(await store.hold(call({ amount: 7, personId: 'bob' }), []))
+          value(await store.hold(call({ amount: 9, payer: ACME, personId: 'eve' }), []))
+          const scopes = [{ scope: { payer: ADA } }]
+          expect(value(await store.taken(scopes, NOW))).toEqual([{ spent: 5, held: 7 }])
+          const later = new Date(NOW.getTime() + HELD_MS + 1)
+          expect(value(await store.taken(scopes, later))).toEqual([{ spent: 12, held: 0 }])
+          expect(value(await store.underWay(ADA))).toEqual(['bob'])
         }))
 
       test('a call that never left gives its place back', () =>
@@ -125,16 +143,14 @@ export function spendingConformance(bare: ConformanceDatabases): void {
             value(await store.hold(it, []))
           const since = DECEMBER
           expect(
-            value(
-              await store.taken([
-                { scope: { payer: ADA }, since },
-                { scope: { payer: ACME }, since },
-                { scope: { payer: INSTANCE }, since },
-                { scope: { payer: INSTANCE, personId: 'bob' }, since },
-                { scope: { payer: ADA, budgetId: 'a1' }, since },
-                { scope: { payer: ADA } },
-              ]),
-            ),
+            await counted(store, [
+              { scope: { payer: ADA }, since },
+              { scope: { payer: ACME }, since },
+              { scope: { payer: INSTANCE }, since },
+              { scope: { payer: INSTANCE, personId: 'bob' }, since },
+              { scope: { payer: ADA, budgetId: 'a1' }, since },
+              { scope: { payer: ADA } },
+            ]),
           ).toEqual([17, 2, 36, 4, 1, 25])
         }))
 
@@ -152,7 +168,7 @@ export function spendingConformance(bare: ConformanceDatabases): void {
           await rowsFrom(db, sql`delete from rooms where id = 'bank' returning id`)
           expect((await spend(0)).ok).toBe(false)
           // What was spent stays for whoever paid it.
-          expect(value(await store.taken([{ scope: { payer: ADA } }]))).toEqual([130])
+          expect(await counted(store, [{ scope: { payer: ADA } }])).toEqual([130])
         }))
 
       test('each person spends of a bank no more than their own limit', () =>
@@ -220,7 +236,7 @@ export function spendingConformance(bare: ConformanceDatabases): void {
           ])
           // A call that names what was erased meanwhile is counted all the same.
           value(await store.hold(call({ payer: ACME, personId: 'bob' }), []))
-          expect(value(await store.taken([{ scope: { payer: ACME } }]))).toEqual([20])
+          expect(await counted(store, [{ scope: { payer: ACME } }])).toEqual([20])
         }))
 
       test('the totals from before the detail are read apart, and count in no limit', () =>
@@ -233,7 +249,7 @@ export function spendingConformance(bare: ConformanceDatabases): void {
               values ('ada', null, ${month}, 1.5), ('ada', 'a1', ${month}, 1.5) returning amount`,
           )
           expect(value(await store.earlier({ personId: 'ada' }))).toBe(1.5)
-          expect(value(await store.taken([{ scope: { payer: ADA } }]))).toEqual([0])
+          expect(await counted(store, [{ scope: { payer: ADA } }])).toEqual([0])
         }))
     })
   }

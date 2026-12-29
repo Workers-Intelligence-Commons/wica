@@ -25,13 +25,7 @@
               {
                 "name": "@workers-intelligence-commons/multi-provider",
                 "importNames": ["multiProviderModel"],
-                "message": "ADR 0088: a model is called through the access to models, whose meter writes a row for each call."
-              }
-            ],
-            "patterns": [
-              {
-                "group": ["**/openai-embeddings/embeddings.ts"],
-                "message": "ADR 0088: what gives texts their vectors is counted by the settings of the instance, which write a row for each call."
+                "message": "ADR 0088: spending/calls.ts makes the model of a call, from the line the meter opened for it."
               }
             ]
           }
@@ -39,12 +33,7 @@
       }
     },
     {
-      "files": [
-        "packages/core/src/models/access.ts",
-        "packages/core/src/platform/models.ts",
-        "packages/core/src/platform/instance.ts",
-        "packages/core/src/agents/conformance.ts"
-      ],
+      "files": ["packages/core/src/spending/calls.ts"],
       "rules": {
         "no-restricted-imports": "off"
       }

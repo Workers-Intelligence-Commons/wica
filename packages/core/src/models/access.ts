@@ -10,13 +10,10 @@ import {
   type ModelRequest,
   modelFromPromise,
 } from '@workers-intelligence-commons/harness'
-import {
-  type CatalogFailure,
-  checkCredential,
-  listModels,
-  type ModelInfo,
-  multiProviderModel,
-  type Provider,
+import type {
+  CatalogFailure,
+  ModelInfo,
+  Provider,
 } from '@workers-intelligence-commons/multi-provider'
 import { SPENDING_STOPS } from '@workers-intelligence-commons/wica-client/api'
 import type {
@@ -78,7 +75,8 @@ import {
   type ReachedAccess,
 } from './port.ts'
 import { serverAddressProblem, serverBase, serverProvider, sizeServerModels } from './servers.ts'
-import type { Meter } from '../spending/port.ts'
+import { checkCredential, listModels } from './catalog.ts'
+import { calledModel, type Line, type Meter } from '../spending/port.ts'
 import { longPromptOf } from './long-prompts.ts'
 import { wayOf } from './sign-in.ts'
 import { isTestModel, testModel, type TestModelOptions, testModelViews } from './test-provider.ts'
@@ -193,6 +191,19 @@ export const modelResource = (owner: Owner, provider: string): ReturnType<typeof
 const providerOf = (name: string): string => name.slice(0, Math.max(0, name.indexOf('/')))
 
 const INSTANCE: Owner = { kind: 'instance' }
+
+/** How many times a call its provider refuses for now is made again, where its way says nothing. */
+const RETRIES = 3
+
+/**
+ * Whether the model may think without its reply telling so. These two say when a thought begins,
+ * even one whose words they keep; nothing says it of a model nobody described.
+ */
+const thinksApart = (provider: string, model: ModelInfo | undefined): boolean =>
+  model === undefined ||
+  (model.reasoningLevels.length > 0 &&
+    !(provider === 'openai' && model.api === 'responses') &&
+    model.api !== 'anthropic-messages')
 
 /** A model that refuses every call with `reason`, which the agent shows. */
 export const refusingModel = (reason: string): ModelPort =>
@@ -707,9 +718,10 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     usage: Pick<Usage, 'way' | 'credential' | 'context'>,
     fetchFn: typeof fetch,
     offered: OfferedProvider | null,
+    line: Line,
     maxOutputTokens?: number,
   ): ModelPort | ModelFailed {
-    const port = multiProviderModel({
+    const port = calledModel(line, {
       provider,
       way: usage.way,
       model,
@@ -745,7 +757,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
           Effect.promise(async () => {
             const funded = await fund(agent, offered)
             if (!funded.ok) return Stream.fail(funded.failure)
-            const { owner, bankId, subscription, asker } = funded.value
+            const { owner, bankId, subscription, asker, way } = funded.value
             const name = `${provider.id}/${modelId}`
             const prices = subscription ? ok(null) : await pricesFor(owner, name, info.prices)
             if (!prices.ok) return Stream.fail(prices.failure)
@@ -763,10 +775,12 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
                 contextSize: model.contextSize,
                 ...(info.maxOutput === undefined ? {} : { maxOutput: info.maxOutput }),
                 ...(longPrompt === undefined ? {} : { longPrompt }),
+                thinksApart: thinksApart(provider.id, known),
+                retries: provider.ways.find(({ id }) => id === way)?.retries ?? RETRIES,
                 pricedBy: PRICED_BY[owner.kind],
               },
-              (longest) => {
-                const port = callPort(provider, model, funded.value, send, offered, longest)
+              (line, longest) => {
+                const port = callPort(provider, model, funded.value, send, offered, line, longest)
                 return port instanceof ModelFailed ? failingModel(port) : port
               },
             )
@@ -840,9 +854,11 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
           prices: prices.value,
           subscription: false,
           contextSize,
+          thinksApart: thinksApart(server.id, known),
+          retries: RETRIES,
           pricedBy: PRICED_BY[owner.kind],
         },
-        (longest) => {
+        (line, longest) => {
           const port = callPort(
             serverProvider(server, secret !== null),
             {
@@ -858,6 +874,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
             },
             fetchFn,
             null,
+            line,
             longest,
           )
           return port instanceof ModelFailed ? failingModel(port) : port
@@ -917,10 +934,11 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         prices: instance.prices ?? null,
         subscription: false,
         contextSize,
+        thinksApart: reasoningLevels.length > 0,
+        retries: RETRIES,
         pricedBy: PRICED_BY.instance,
       },
-      (longest) =>
-        longest === undefined ? instance.port : (instance.shortened?.(longest) ?? instance.port),
+      (line, longest) => instance.calling?.(line, longest) ?? instance.port,
     )
     return {
       contextSize,

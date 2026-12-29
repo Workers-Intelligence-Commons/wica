@@ -306,6 +306,9 @@ const sharedAs = (resource: Resource): { kind: SharedKind; id: string } | null =
   }
 }
 
+/** What pays, by a key of whoever shared it. */
+const PAYS: ReadonlySet<SharedKind> = new Set(['bank', 'model'])
+
 /**
  * What a guest may do with what is shared with them: read a room and talk there, never settle
  * anything, and spend from a bank.
@@ -454,12 +457,15 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
       organizationIds: [...viewer.organizations.keys()],
     })
     if (!found.ok) return unavailable(found.failure.cause)
-    return ok(
-      found.value.some((access) => {
-        const level = levelFor({ ...viewer, guest: viewer.guest === true }, access)
-        return level !== null && upTo(level).includes(action)
-      }),
-    )
+    const given = found.value.some((access) => {
+      const level = levelFor({ ...viewer, guest: viewer.guest === true }, access)
+      return level !== null && upTo(level).includes(action)
+    })
+    // The key of someone who lost their access pays for nobody, whoever they had shared it with.
+    const owner = 'placement' in resource ? resource.placement.owner : null
+    if (!given || !PAYS.has(thing.kind) || owner?.kind !== 'person') return ok(given)
+    const gone = await options.deactivated(owner.personId)
+    return gone.ok ? ok(!gone.value) : unavailable(gone.failure.cause)
   }
 
   /** Whether the principal's own rights let it, whoever asked. */

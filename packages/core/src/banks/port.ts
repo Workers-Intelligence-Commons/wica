@@ -24,12 +24,15 @@ export type Bank = {
 /** A bank as someone who spends from it finds it. */
 export type BankLeft = {
   readonly bank: Bank
-  /** What the bank still has, calls under way taken off. */
+  /** What the bank still has: calls under way took none of it yet. */
   readonly left: number
   /** What this person may still spend of it: never more than what it has. */
   readonly own: number
   /** What they spent of it. */
   readonly spentByThem: number
+  /** What calls under way may take of it, those of this person among them. */
+  readonly held: number
+  readonly heldByThem: number
 }
 
 /** Someone who spent from a bank, or asks for credit. */
@@ -74,9 +77,13 @@ export interface BankStore {
   credit(id: string, amount: number): Promise<Result<boolean, StorageUnavailable>>
   /** Removes it, with every access to it. What was spent stays for whoever paid. */
   remove(id: string): Promise<Result<boolean, StorageUnavailable>>
-  left(id: string, personId: string | null): Promise<Result<BankLeft | null, StorageUnavailable>>
+  left(
+    id: string,
+    personId: string | null,
+    now: Date,
+  ): Promise<Result<BankLeft | null, StorageUnavailable>>
   /** Who spent from the bank or asks for credit, whoever spent the most first. */
-  people(id: string): Promise<Result<readonly BankPerson[], StorageUnavailable>>
+  people(id: string, now: Date): Promise<Result<readonly BankPerson[], StorageUnavailable>>
   /** Gives a person what someone else spent of banks, and what was added for them. */
   handOver(from: string, to: string): Promise<Result<void, StorageUnavailable>>
   /** The bank that pays for a room, when one was chosen. */

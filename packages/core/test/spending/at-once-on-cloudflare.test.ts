@@ -8,6 +8,7 @@ import { arrive } from '../fixtures/signed-in.ts'
 import { wicaInMiniflare } from '../fixtures/wica-in-miniflare.ts'
 import { responsesText } from '../models/fake-net.ts'
 
+// Seven accounts and as many Durable Objects start in Miniflare, then six replies of 1.5 s are waited for.
 setDefaultTimeout(120_000)
 
 const PEOPLE = ['bob', 'cleo', 'dan', 'eve', 'fay', 'gus']
@@ -69,7 +70,7 @@ test('people whose Wicamarades live apart never spend more of a bank than it hol
         const said = JSON.stringify(
           await does(person, 'GET', `/api/conversations/${room}/messages`),
         )
-        if (said.includes('Hello.') || said.includes('is empty')) break
+        if (/Hello\.|is empty|too little left/u.test(said)) break
         if (tries > 300) throw new Error(`nothing came to ${person}: ${said}`)
         // oxlint-disable-next-line no-await-in-loop -- It waits.
         await Bun.sleep(100)

@@ -79,6 +79,41 @@ module.exports = {
       },
     },
     {
+      name: 'models-called-by-the-meter',
+      comment:
+        'ADR 0088: spending/calls.ts makes the model of a call, from the line the meter opened for it, and platform/search.ts the search by meaning, counted. models/catalog.ts gives the rest of the adapter of providers, which calls no model.',
+      severity: 'error',
+      from: {
+        path: '^(packages|apps)/',
+        pathNot: [`${coreSrc}spending/calls[.]ts$`, `${coreSrc}models/catalog[.]ts$`],
+      },
+      to: {
+        path: '(^vendor/wic-agent-sdk/packages|node_modules/@workers-intelligence-commons)/multi-provider/',
+        dependencyTypesNot: ['type-only'],
+      },
+    },
+    {
+      name: 'search-counted-where-it-is-made',
+      comment: 'ADR 0088: platform/search.ts alone calls what gives texts their vectors, and counts it.',
+      severity: 'error',
+      from: {
+        pathNot: [
+          `${coreSrc}platform/search[.]ts$`,
+          `${coreSrc}agents/adapters/openai-embeddings/`,
+          `${coreSrc}agents/conformance[.]ts$`,
+        ],
+      },
+      to: { path: `${coreSrc}agents/adapters/openai-embeddings/` },
+    },
+    {
+      name: 'lines-opened-by-the-meter',
+      comment:
+        'ADR 0088: only the meter opens the line a call goes through, once the row of the call is written.',
+      severity: 'error',
+      from: { pathNot: `${coreSrc}spending/(meter|line)[.]ts$` },
+      to: { path: `${coreSrc}spending/line[.]ts$`, dependencyTypesNot: ['type-only'] },
+    },
+    {
       name: 'signing-in-stays-in-adapters',
       comment:
         'ADR 0010, 0080, 0081: the libraries that check what an identity or model provider signed are the choice of an adapter, so nothing else of the core imports them.',

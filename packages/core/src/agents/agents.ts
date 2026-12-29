@@ -511,7 +511,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     quotas: deps.quotas,
     async countAnswer(people) {
       for (const person of people) {
-        const left = (await deps.countAnswer?.(asPerson(person))) ?? ok(true)
+        const left = (await deps.countAnswer?.(asPerson(person), true)) ?? ok(true)
         if (!left.ok || !left.value) return left
       }
       return ok(true)

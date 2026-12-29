@@ -2,10 +2,12 @@
 // before the call at the most it can cost. Every total and every limit is a sum of these rows.
 
 import type { ModelPort, ModelRequest } from '@workers-intelligence-commons/harness'
-import type { ModelPrices } from '../models/port.ts'
 import type { Conversation } from '../agents/port.ts'
 import type { Result } from '../result.ts'
 import type { Owner } from '../secrets/port.ts'
+import type { Line } from './line.ts'
+export type { Line } from './line.ts'
+export { calledModel } from './calls.ts'
 
 /** Amounts are whole billionths of a dollar, so that a sum of any number of them is exact. */
 export const NANO = 1_000_000_000
@@ -77,6 +79,9 @@ export type Guard = {
   readonly limit: number
 }
 
+/** What some calls took: money that is spent, and the places of calls under way, which may cost less. */
+export type Taken = { readonly spent: number; readonly held: number }
+
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 
 /** Rows summed together: what they share, and what they add up to. */
@@ -114,10 +119,13 @@ export interface SpendingStore {
   ): Promise<Result<void, StorageUnavailable>>
   /** Forgets a held call that never reached its provider. */
   release(id: string): Promise<Result<void, StorageUnavailable>>
-  /** What each of the scopes adds up to, calls under way included, as the guards count it. */
+  /** The people whose calls are under way on the keys of this payer. */
+  underWay(payer: Owner): Promise<Result<readonly string[], StorageUnavailable>>
+  /** What each of the scopes adds up to: the guards count what was spent and what is held. */
   taken(
     scopes: readonly Omit<Guard, 'limit'>[],
-  ): Promise<Result<readonly number[], StorageUnavailable>>
+    now: Date,
+  ): Promise<Result<readonly Taken[], StorageUnavailable>>
   /** What was spent on each of the days, by what the rows share; calls under way are left out. */
   sums(
     scope: Scope,
@@ -138,13 +146,17 @@ export type PaidCall = {
   readonly provider: string
   readonly model: string
   /** In dollars per million tokens; `null` when nobody gave them. */
-  readonly prices: ModelPrices | null
+  readonly prices: Tokens | null
   /** The prompts for which every price is multiplied, where the provider asks more for long ones. */
   readonly longPrompt?: { readonly over: number; readonly times: number }
   readonly subscription: boolean
   readonly contextSize: number
   /** The longest reply the model writes, when it is known. */
   readonly maxOutput?: number
+  /** Whether the model may think without a word of it in its reply. */
+  readonly thinksApart?: boolean
+  /** How many times a call the provider refused for now is made again; none when absent. */
+  readonly retries?: number
   /** Who can say the price of the model, for the person who is refused without it. */
   readonly pricedBy: string
 }
@@ -152,6 +164,6 @@ export type PaidCall = {
 /** The one way to call a model that is paid for: it writes the row, then makes the call. */
 export type Meter = (
   call: PaidCall,
-  /** The model, which writes at most so many tokens when a number is given. */
-  port: (maxOutputTokens?: number) => ModelPort,
+  /** The model, whose request goes through `line`, and which writes at most so many tokens when a number is given. */
+  port: (line: Line, maxOutputTokens?: number) => ModelPort,
 ) => (request: ModelRequest) => ReturnType<ModelPort['stream']>

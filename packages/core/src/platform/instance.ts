@@ -3,10 +3,9 @@
 // changed, so a change applies to the next use without a restart.
 
 import type { Embeddings } from '../agents/port.ts'
-import { countedEmbeddings } from '../spending/embeddings.ts'
+import { countedSearch, type SpentForNow } from './search.ts'
 import type { Ledger } from '../spending/meter.ts'
 import type { SpentFor } from '../spending/port.ts'
-import { openAiEmbeddings } from '../agents/adapters/openai-embeddings/embeddings.ts'
 import {
   CLIENT_VENDORS,
   CONNECTOR_CATALOG,
@@ -94,8 +93,6 @@ function kept<A, B>(make: (value: A) => B): (value: A) => B {
   }
 }
 
-type SpentForNow = Parameters<typeof countedEmbeddings>[2]['spentFor']
-
 /** What a service that is tried is counted for: nobody's work. */
 const TRIED: SpentFor = {
   personId: null,
@@ -173,18 +170,10 @@ export function liveInstance(options: {
   const senderOf = kept((setting: Settings['email']) =>
     setting && platform.email ? platform.email.sender(setting) : null,
   )
-  const embeddingsOf = kept((setting: Settings['search']) =>
-    setting ? openAiEmbeddings(setting) : null,
+  /** Keeps what the search calls while its settings stay the same. */
+  const searchOf = kept((setting: SearchSetting | null) =>
+    setting === null || options.ledger === null ? null : countedSearch(options.ledger, setting),
   )
-  /** Counts what `base` costs, or gives nothing where nothing can count it. */
-  const counted = (base: Embeddings | null, setting: SearchSetting, spentFor: SpentForNow) =>
-    base === null || options.ledger === null
-      ? null
-      : countedEmbeddings(options.ledger, base, {
-          model: setting.model,
-          price: setting.price ?? null,
-          spentFor,
-        })
   // A client whose secret cannot be read any more signs nobody in, as one that is not set.
   const clientsOf = kept((clients: Settings['clients']) =>
     Object.fromEntries(Object.entries(clients).filter(([, client]) => client.clientSecret !== '')),
@@ -275,9 +264,7 @@ export function liveInstance(options: {
     clients: () => clientsOf(current().clients),
     email: () => senderOf(current().email),
     embeddings: (spentFor) => {
-      const setting = current().search
-      const base = embeddingsOf(setting)
-      return setting === null ? null : counted(base, setting, spentFor)
+      return searchOf(current().search)?.(spentFor) ?? null
     },
     places,
     moves,
@@ -308,17 +295,13 @@ export function liveInstance(options: {
           tried(
             `The service at ${setting.baseUrl}`,
             () =>
-              counted(
-                openAiEmbeddings({
-                  ...setting,
-                  fetch: ((url: string, init: RequestInit) =>
+              (options.ledger === null
+                ? null
+                : countedSearch(options.ledger, setting, ((url: string, init: RequestInit) =>
                     fetch(url, {
                       ...init,
                       signal: AbortSignal.timeout(trialMs),
-                    })) as unknown as typeof fetch,
-                }),
-                setting,
-                async () => ok(TRIED),
+                    })) as unknown as typeof fetch)(async () => ok(TRIED))
               )?.embed(['Wica']) ??
               Promise.resolve({ ok: false, failure: { cause: 'nothing here can count it' } }),
           ),

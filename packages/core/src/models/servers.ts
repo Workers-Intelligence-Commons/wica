@@ -3,11 +3,8 @@
 // from its own list at `/models`, sized from llama.cpp's `/props` when it serves one. Asking either
 // does not wake a model that llama.cpp unloaded.
 
-import {
-  genericProvider,
-  type ModelInfo,
-  type Provider,
-} from '@workers-intelligence-commons/multi-provider'
+import type { ModelInfo, Provider } from '@workers-intelligence-commons/multi-provider'
+import { genericProvider } from './catalog.ts'
 import type { ModelServer } from './port.ts'
 
 /**

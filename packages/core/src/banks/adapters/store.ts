@@ -9,6 +9,7 @@ import {
   rowsFrom,
   type SqliteDatabase,
 } from '../../storage.ts'
+import { HELD_MS } from '../../spending/port.ts'
 import type { Bank, BankPerson, BankStore, CreditRequest, StorageUnavailable } from '../port.ts'
 
 const attempt = async <T>(run: () => Promise<T>): Promise<Result<T, StorageUnavailable>> => {
@@ -59,6 +60,9 @@ export function bankStore(db: PostgresDatabase | SqliteDatabase): BankStore {
   const time = (at: Date) => (lite ? sql`${at.getTime()}` : sql`${at.toISOString()}`)
   const whole = (value: number | null): SQL =>
     sql`cast(${value} as ${lite ? sql`integer` : sql`bigint`})`
+  /** Whether a call still holds its place: nothing is spent yet, and it may cost less. */
+  const underWay = (now: Date): SQL =>
+    sql`(state = 'held' and spendings.at >= ${time(new Date(now.getTime() - HELD_MS))})`
   const read = <R>(query: SQL) => rowsFrom<R>(db, query)
   const where = async (condition: SQL) =>
     (await read<Row>(sql`select * from banks where ${condition} order by created_at, id`)).map(
@@ -118,19 +122,26 @@ export function bankStore(db: PostgresDatabase | SqliteDatabase): BankStore {
           sql`delete from rooms where id = ${id} and exists (select 1 from banks where banks.id = ${id}) returning id`,
         ),
       ),
-    left: (id, personId) =>
+    left: (id, personId, now) =>
       attempt(async () => {
         const [row] = await read<
           Row & {
             readonly spent: number | string
+            readonly held: number | string
             readonly own: number | string
+            readonly own_held: number | string
             readonly extra: number | string
           }
         >(
           sql`select banks.*,
-              (select coalesce(sum(amount), 0) from spendings where bank_id = banks.id) as spent,
               (select coalesce(sum(amount), 0) from spendings
-                where bank_id = banks.id and person_id = ${personId ?? ''}) as own,
+                where bank_id = banks.id and not ${underWay(now)}) as spent,
+              (select coalesce(sum(amount), 0) from spendings
+                where bank_id = banks.id and ${underWay(now)}) as held,
+              (select coalesce(sum(amount), 0) from spendings
+                where bank_id = banks.id and person_id = ${personId ?? ''} and not ${underWay(now)}) as own,
+              (select coalesce(sum(amount), 0) from spendings
+                where bank_id = banks.id and person_id = ${personId ?? ''} and ${underWay(now)}) as own_held,
               coalesce((select extra from bank_people
                 where bank_id = banks.id and person_id = ${personId ?? ''}), 0) as extra
             from banks where id = ${id}`,
@@ -142,9 +153,16 @@ export function bankStore(db: PostgresDatabase | SqliteDatabase): BankStore {
           bank.perPerson === null
             ? left
             : Math.max(0, bank.perPerson + Number(row.extra) - Number(row.own))
-        return { bank, left, own: Math.min(left, allowed), spentByThem: Number(row.own) }
+        return {
+          bank,
+          left,
+          own: Math.min(left, allowed),
+          spentByThem: Number(row.own),
+          held: Number(row.held),
+          heldByThem: Number(row.own_held),
+        }
       }),
-    people: (id) =>
+    people: (id, now) =>
       attempt(async () => {
         const spent = await read<{
           person_id: string | null
@@ -152,7 +170,7 @@ export function bankStore(db: PostgresDatabase | SqliteDatabase): BankStore {
           calls: number | string
         }>(
           sql`select person_id, sum(amount) as spent, count(*) as calls from spendings
-            where bank_id = ${id} group by person_id`,
+            where bank_id = ${id} and not ${underWay(now)} group by person_id`,
         )
         const known = await read<{
           person_id: string

@@ -31,22 +31,24 @@ const now = () => new Date()
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
 const text = (id: string) => ({ id, version: '1', title: id, body: id })
 
+type GuestLimit = { readonly guestDailyMessages?: () => number }
+
 const storages = {
-  sqlite: async (wake: Wake) => {
+  sqlite: async (wake: Wake, daily: GuestLimit) => {
     const { db, close } = await databases.sqlite()
     return {
       db,
       close,
-      stored: sqlitePorts(db, {}, accessEndedOn(wake)),
+      stored: sqlitePorts(db, daily, accessEndedOn(wake)),
       agentsStorage: sqliteAgentsStorage(db),
     }
   },
-  postgres: async (wake: Wake) => {
+  postgres: async (wake: Wake, daily: GuestLimit) => {
     const { db, close } = await databases.postgres()
     return {
       db,
       close,
-      stored: postgresPorts(db, {}, accessEndedOn(wake)),
+      stored: postgresPorts(db, daily, accessEndedOn(wake)),
       agentsStorage: postgresAgentsStorage(db),
     }
   },
@@ -70,6 +72,8 @@ export async function whole(
     readonly scripts?: Scripts
     /** Where it keeps everything; the tables are then read as text on SQLite alone. */
     readonly on?: 'sqlite' | 'postgres'
+    /** How many answers a guest may have a day; the usual number when absent. */
+    readonly guestDailyMessages?: number
     /** Where notifications go, at once; nowhere when absent. */
     readonly channels?: readonly NotificationChannel[]
     /** How people come in; a way nobody comes through when absent. */
@@ -83,7 +87,11 @@ export async function whole(
   } = {},
 ) {
   const wake = inProcessWake()
-  const { db, close, stored, agentsStorage } = await storages[options.on ?? 'sqlite'](wake)
+  const daily = options.guestDailyMessages
+  const { db, close, stored, agentsStorage } = await storages[options.on ?? 'sqlite'](
+    wake,
+    daily === undefined ? {} : { guestDailyMessages: () => daily },
+  )
   let refusing = false
   const asked: string[] = []
   const questions: { action: Action; resource: Resource }[] = []

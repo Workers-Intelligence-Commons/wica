@@ -63,6 +63,7 @@ import { machineNames } from './machines/calls.ts'
 import { closedTerminal, type ThisComputer } from './machines/this-computer.ts'
 import { machineServices } from './machines/services.ts'
 import { MACHINE_TOOLS, MACHINES_SERVER } from './machines/tools.ts'
+import { INSTANCE_PROVIDER } from './models/port.ts'
 import { fail, ok, type Result } from './result.ts'
 import { skillServices } from './skills/services.ts'
 import { noteServices } from './notes/services.ts'
@@ -807,7 +808,7 @@ export function wicaServices(options: WicaOptions): Services {
           const left = []
           for (const { id, personId: owner } of lent.value) {
             if (owner === personId) continue
-            const found = await ports.banks.left(id, personId)
+            const found = await ports.banks.left(id, personId, now())
             if (!found.ok) return found
             if (found.value !== null) left.push(found.value)
           }
@@ -859,6 +860,29 @@ export function wicaServices(options: WicaOptions): Services {
         agents: agents.agents,
         stillHolds: stillHolds(ports.auth, now),
         models: agents.models,
+        alone: agents.alone,
+        async paidBy(agent) {
+          const { askedBy: _asked, ...itself } = agent
+          const bank = await agents.paying.bankOf(itself)
+          // A bank that is gone pays for nothing, and no limit is needed for that.
+          if (!bank.ok) return bank.failure._tag === 'BankGone' ? 'owner' : null
+          if (bank.value !== null)
+            return bank.value.bank.personId === agent.owner ? 'owner' : 'someone'
+          const [chosen, reached] = await Promise.all([
+            agents.models.chosen(itself),
+            agents.models.models({
+              principal: asPerson(agent.owner),
+              agent: itself,
+            }),
+          ])
+          if (!chosen.ok || !reached.ok) return null
+          const model = reached.value.models.find(({ id }) => id === chosen.value.model)
+          return model?.access === 'instance' || model?.provider.id === INSTANCE_PROVIDER
+            ? 'instance'
+            : model?.access === 'shared'
+              ? 'someone'
+              : 'owner'
+        },
         log: shownOf(options, agents),
         sight: sightOf({ log: agents.log, knownTo: known }),
         now,

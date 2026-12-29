@@ -4,7 +4,9 @@
 
 import { platformFetch } from './fetch.ts'
 import type { ModelPort, ReasoningLevel } from '@workers-intelligence-commons/harness'
-import { genericProvider, multiProviderModel } from '@workers-intelligence-commons/multi-provider'
+import { genericProvider } from '../models/catalog.ts'
+import { withoutEcho } from '../secrets/port.ts'
+import { calledModel, type Line } from '../spending/port.ts'
 import { INSTANCE_PROVIDER, type InstanceModel, type ModelPrices } from '../models/port.ts'
 
 export type DefaultModelOptions = {
@@ -21,6 +23,14 @@ export type DefaultModelOptions = {
   readonly fetch?: typeof fetch
 }
 
+/** The port tells what the model is; a call without the line of the meter is refused (ADR 0088). */
+const UNPAID: Line = {
+  through: () =>
+    (async () => {
+      throw new Error('a call of the default model has no row in the ledger')
+    }) as unknown as typeof fetch,
+}
+
 export function defaultModel(options: DefaultModelOptions): InstanceModel {
   const { apiKey } = options
   const provider = genericProvider({
@@ -30,8 +40,9 @@ export function defaultModel(options: DefaultModelOptions): InstanceModel {
     api: 'responses',
     ...(apiKey ? { credential: { type: 'bearer' } } : {}),
   })
-  const portOf = (maxOutputTokens?: number): ModelPort => {
-    const made = multiProviderModel({
+  const send = withoutEcho(options.fetch ?? platformFetch)
+  const portOf = (line: Line, maxOutputTokens?: number): ModelPort => {
+    const made = calledModel(line, {
       provider,
       way: 'default',
       model: {
@@ -41,7 +52,7 @@ export function defaultModel(options: DefaultModelOptions): InstanceModel {
         reasoningLevels: options.reasoningLevels ?? ['off', 'low', 'medium', 'high'],
       },
       credential: () => apiKey ?? '',
-      fetch: options.fetch ?? platformFetch,
+      fetch: send,
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     })
     if ('_tag' in made) throw new Error(`the default model cannot be called: ${made._tag}`)
@@ -49,8 +60,8 @@ export function defaultModel(options: DefaultModelOptions): InstanceModel {
   }
   return {
     id: options.model,
-    port: portOf(),
-    shortened: portOf,
+    port: portOf(UNPAID),
+    calling: portOf,
     ...(options.prices ? { prices: options.prices } : {}),
   }
 }

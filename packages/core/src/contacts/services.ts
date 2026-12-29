@@ -37,7 +37,7 @@ export const HERE_MS = 60_000
 export type ContactServicesOptions = {
   readonly store: ContactStore
   readonly names: Usernames
-  readonly people: Pick<PeopleStore, 'get'>
+  readonly people: Pick<PeopleStore, 'get' | 'isGuest'>
   readonly rights: Pick<Rights, 'denyOwn'>
   readonly tries: Pick<SignInTryStore, 'take' | 'next'>
   /** Shares with `personId` what `from` promised them, as `from` may do now. */
@@ -96,8 +96,18 @@ export function contactServices(options: ContactServicesOptions): {
     if (it instanceof Refusal) return it
     return it.found.id === call.person ? new Refusal('InvalidRequest', 'This is you.') : it
   }
-  const nobody = async (call: ServiceCall, input: Readonly<Record<string, unknown>>) => {
+  /** Whoever has no account has no contact and no username, also with a bank (ADR 0089). */
+  const mayKnow = async (call: ServiceCall) => {
     const refused = await rights.denyOwn(call.principal, RIGHT)
+    if (refused) return refused
+    const guest = await people.isGuest(call.person)
+    if (!guest.ok) return unavailable()
+    return guest.value
+      ? new Refusal('Forbidden', 'Make an account first, to have a username and contacts.')
+      : null
+  }
+  const nobody = async (call: ServiceCall, input: Readonly<Record<string, unknown>>) => {
+    const refused = await mayKnow(call)
     if (refused) return refused
     const it = await other(call, input.person)
     return it instanceof Refusal ? it : null
@@ -167,7 +177,7 @@ export function contactServices(options: ContactServicesOptions): {
     {
       name: 'change_username',
       kind: 'permission',
-      right: RIGHT,
+      right: mayKnow,
       description:
         'Change the username of the person, by which others find them to share. It is unique on this Wica: 2 to 30 small letters, digits and hyphens. The ones they had before still lead to them.',
       input: object({ username: text('The new username, such as `sam`.') }, ['username']),

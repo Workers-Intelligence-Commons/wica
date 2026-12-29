@@ -114,6 +114,8 @@ export type BankView = {
   readonly amount: number
   readonly spent: number
   readonly left: number
+  /** What replies under way may take of what is left. */
+  readonly held: number
   readonly perPerson: number | null
   /** What was put in it last. */
   readonly step: number
@@ -178,6 +180,9 @@ export type NewBankBody = {
 export const SPENDING_STOPS = {
   quota: 'The spending limit of this month is reached.',
   bankEmpty: 'The bank that pays for this is empty.',
+  bankLow: 'The bank that pays for this has too little left to go on.',
+  bankBusy: 'Other replies hold what is left in the bank until they end.',
+  quotaBusy: 'Other replies hold what is left of the spending limit until they end.',
   bankLimit: 'You spent what the bank lets each person spend.',
   bankClosed: 'The bank that paid for this is closed.',
   takenAway: 'What paid for this was taken away while it was written.',

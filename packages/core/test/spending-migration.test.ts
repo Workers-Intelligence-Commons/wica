@@ -78,11 +78,20 @@ for (const [dialect, open] of Object.entries(upgraded))
     ).toEqual({ ok: true, value: 3 })
     expect(await ports.spending.earlier({ personId: 'bob' })).toEqual({ ok: true, value: null })
     expect(
-      await ports.spending.taken([
-        { scope: { payer: ada }, since: new Date(at) },
-        { scope: { payer: { kind: 'instance' } }, since: new Date(at) },
-      ]),
-    ).toEqual({ ok: true, value: [0, 0] })
+      await ports.spending.taken(
+        [
+          { scope: { payer: ada }, since: new Date(at) },
+          { scope: { payer: { kind: 'instance' } }, since: new Date(at) },
+        ],
+        new Date(at),
+      ),
+    ).toEqual({
+      ok: true,
+      value: [
+        { spent: 0, held: 0 },
+        { spent: 0, held: 0 },
+      ],
+    })
     // Its owner still pays for what they had shared, and no bank does.
     const given = await ports.access.of('agent', 'garden')
     expect(given.ok && given.value.map(({ to, paidBy }) => [to, paidBy])).toEqual([
@@ -93,10 +102,10 @@ for (const [dialect, open] of Object.entries(upgraded))
       ['link', undefined],
     ])
     expect(await ports.banks.payerOf('garden')).toEqual({ ok: true, value: null })
-    // The dollar nobody had given is gone, so that this model's price is said to be unknown.
+    // Nothing tells a dollar Wica wrote by itself from one an administrator chose: it stays.
     const [kept] = await query(`SELECT value FROM "settings" WHERE name = 'model'`)
     const setting = typeof kept!.value === 'string' ? JSON.parse(kept!.value) : kept!.value
-    expect(setting).toEqual({ baseUrl: 'https://models.example/v1', model: 'house' })
+    expect(setting).toEqual(JSON.parse(model(EACH_ONE)))
     await close()
   })
 

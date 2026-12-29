@@ -1,6 +1,6 @@
 // What Wica counts as spent (ADR 0088), over each way it is deployed, with invented providers.
 
-import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import { responsesText } from '../models/fake-net.ts'
 import {
   callsTool,
@@ -12,9 +12,11 @@ import {
   type SpendingWorld,
   WAYS,
   type WorldOptions,
+  warmUp,
+  WARM_UP_MS,
 } from '../fixtures/spending-world.ts'
 
-setDefaultTimeout(60_000)
+beforeAll(warmUp, WARM_UP_MS)
 
 type Read = {
   readonly spent: number

@@ -12,6 +12,7 @@ import {
   type SpendingStore,
   type SpendingSum,
   type StorageUnavailable,
+  type Taken,
 } from '../port.ts'
 
 const attempt = async <T>(run: () => Promise<T>): Promise<Result<T, StorageUnavailable>> => {
@@ -131,15 +132,28 @@ export function spendingStore(db: PostgresDatabase | SqliteDatabase): SpendingSt
           sql`delete from spendings where id = ${id} and state = 'held' returning id`,
         )
       }),
-    taken: (scopes) =>
+    underWay: (payer) =>
       attempt(async () => {
-        const found: number[] = []
+        const rows = await rowsFrom<{ person_id: string }>(
+          db,
+          sql`select distinct person_id from spendings
+            where ${paidBy(payer)} and state = 'held' and person_id is not null order by person_id`,
+        )
+        return rows.map((row) => row.person_id)
+      }),
+    taken: (scopes, now) =>
+      attempt(async () => {
+        const found: Taken[] = []
+        const begun = time(new Date(now.getTime() - HELD_MS))
         for (const { scope, since } of scopes) {
-          const [row] = await rowsFrom<{ total: number | string }>(
+          const [row] = await rowsFrom<{ total: number | string; held: number | string }>(
             db,
-            sql`select ${sum(scope, since)} as total`,
+            sql`select coalesce(sum(amount), 0) as total,
+                coalesce(sum(case when state = 'held' and at >= ${begun} then amount else 0 end), 0) as held
+              from spendings where ${among(scope, since)}`,
           )
-          found.push(Number(row?.total ?? 0))
+          const held = Number(row?.held ?? 0)
+          found.push({ spent: Number(row?.total ?? 0) - held, held })
         }
         return found
       }),

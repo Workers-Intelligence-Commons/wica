@@ -6,9 +6,13 @@ import type { AuthStores, Principal } from '../auth/port.ts'
 import { ok, type Result } from '../result.ts'
 import type { Authorization } from './actions.ts'
 
-/** Counts one answer the principal has a model make; `false` when none is left today. */
+/**
+ * Counts one answer the principal has a model make; `false` when none is left today. `woken`: something
+ * woke an agent for them, and they did nothing themselves.
+ */
 export type CountAnswer = (
   principal: Principal,
+  woken?: boolean,
 ) => Promise<Result<boolean, { readonly _tag: string }>>
 
 /** Gives back one answer counted for the principal, for an action refused before any model was called. */
@@ -31,7 +35,7 @@ export function countAnswers({
   readonly guests: Pick<AuthStores['guests'], 'count' | 'forgetCountsBefore' | 'markActive'>
   readonly now: () => Date
 }): CountAnswer {
-  return async (principal) => {
+  return async (principal, woken = false) => {
     const limits = await authorization.limits(principal)
     if (!limits.ok) return limits
     const { dailyMessages } = limits.value
@@ -42,7 +46,8 @@ export function countAnswers({
     // next time: the count of today does not depend on it.
     await guests.forgetCountsBefore(day)
     const counted = await guests.count([keyOf(principal)], day, dailyMessages)
-    if (!counted.ok || !counted.value) return counted
+    // A timer must not keep for ever a guest who never comes back, and what pays for them.
+    if (!counted.ok || !counted.value || woken) return counted
     const guest = await authorization.isGuest(personId)
     if (!guest.ok) return guest
     if (!guest.value) return counted

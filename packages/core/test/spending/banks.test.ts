@@ -1,11 +1,18 @@
 // A bank as those who share it and spend from it live it (ADR 0089), over each way Wica is deployed,
 // with invented providers.
 
-import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import { responsesText } from '../models/fake-net.ts'
-import { PRICED_COST, spendingWorlds, type SpendingWorld } from '../fixtures/spending-world.ts'
-
-setDefaultTimeout(60_000)
+import { modelAccessId } from '../../src/authz/port.ts'
+import {
+  HOUSE,
+  PRICED,
+  PRICED_COST,
+  spendingWorlds,
+  type SpendingWorld,
+  warmUp,
+  WARM_UP_MS,
+} from '../fixtures/spending-world.ts'
 
 const KEY = 'sk-of-ada-never-told'
 type Page = {
@@ -16,6 +23,8 @@ type Page = {
   spenders: { person: string | null; spent: number }[]
 }
 type Item = { kind: string; text?: string }
+
+beforeAll(warmUp, WARM_UP_MS)
 
 let t: SpendingWorld
 afterEach(() => t.close())
@@ -52,6 +61,30 @@ const failureIn = async (person: string, id: string): Promise<string | undefined
 }
 const models = () => t.net.calls.filter(({ url }) => !url.endsWith('/embeddings'))
 
+/** Has the next replies begin and never end; whether one was cut. */
+const endless = () => {
+  const started = Promise.withResolvers<void>()
+  let cut = false
+  t.net.answer = () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              'data: {"type":"response.output_text.delta","delta":"Once"}\n\n',
+            ),
+          )
+          started.resolve()
+        },
+        cancel() {
+          cut = true
+        },
+      }),
+      { headers: { 'content-type': 'text/event-stream' } },
+    )
+  return { started: started.promise, isCut: () => cut }
+}
+
 for (const [name, world] of Object.entries(spendingWorlds)) {
   describe(name, () => {
     test('a stranger opens the link of a bank, makes a Wicamarade and talks with it, on the key of its owner', async () => {
@@ -74,6 +107,28 @@ for (const [name, world] of Object.entries(spendingWorlds)) {
       expect(JSON.stringify(lent)).not.toContain('spent')
       expect((await t.as('stranger', 'GET', `/api/banks/${bank.id}`)).status).toBe(404)
       expect(t.answers.join('\n')).not.toContain(KEY)
+    })
+
+    test('a limit is refused, with the reason, on a Wicamarade another key pays for', async () => {
+      t = await world({ settings: { model: { baseUrl: HOUSE, model: 'house' } as never } })
+      const limits = (
+        person: string,
+        agent: string,
+        cap: unknown = { kind: 'amount', amount: 1 },
+      ) => t.as(person, 'PUT', `/api/agents/${agent}/budget`, { cap })
+      // This Wica pays for its own model.
+      const refused = await limits('ada', t.agent)
+      expect(refused).toMatchObject({ status: 400 })
+      expect(JSON.stringify(refused.body)).toContain('This Wica pays')
+      // Taking a limit away is never refused.
+      expect((await limits('ada', t.agent, null)).status).toBeLessThan(300)
+      const bank = await bankOf(1)
+      await ok('ada', 'PUT', `/api/banks/payers/${t.agent}`, { bank: bank.id })
+      expect((await limits('ada', t.agent)).status).toBeLessThan(300)
+      await t.opens('stranger', await linkOf('bank', bank.id))
+      const theirs = await limits('stranger', await made('stranger'))
+      expect(theirs).toMatchObject({ status: 400 })
+      expect(JSON.stringify(theirs.body)).toContain('Someone else pays')
     })
 
     test('a stranger makes a Wicamarade by talking when a bank pays, and only then', async () => {
@@ -109,7 +164,7 @@ for (const [name, world] of Object.entries(spendingWorlds)) {
         })
       for (let i = 0; i < 9 && (await failureIn('stranger', agent)) === undefined; i++)
         await say('stranger', agent)
-      expect(await failureIn('stranger', agent)).toContain('is empty')
+      expect(await failureIn('stranger', agent)).toMatch(/is empty|too little left/u)
       const [ask] = (await page(bank)).asks
       expect(ask).toMatchObject({ credit: 0.2, more: 0 })
       const calls = models().length
@@ -158,6 +213,10 @@ for (const [name, world] of Object.entries(spendingWorlds)) {
       ['the bank is removed', (bank: Page) => ok('ada', 'DELETE', `/api/banks/${bank.id}`)],
       ['its owner blocks whoever spends', () => ok('ada', 'PUT', '/api/blocks/bob')],
       ['the key is removed', () => ok('ada', 'DELETE', '/api/models/access/person/openai')],
+      [
+        'a directory deactivates its owner',
+        () => t.ports.auth.people.setDeactivated('ada', { at: new Date(), by: 'scim' }),
+      ],
     ] as const)
       test(`a reply under way stops once ${how}`, async () => {
         t = await world({})
@@ -169,33 +228,46 @@ for (const [name, world] of Object.entries(spendingWorlds)) {
           givenAt: new Date(),
         })
         const agent = await made('bob')
-        const started = Promise.withResolvers<void>()
-        let cut = false
-        t.net.answer = () =>
-          new Response(
-            new ReadableStream({
-              start(controller) {
-                controller.enqueue(
-                  new TextEncoder().encode(
-                    'data: {"type":"response.output_text.delta","delta":"Once"}\n\n',
-                  ),
-                )
-                started.resolve()
-              },
-              cancel() {
-                cut = true
-              },
-            }),
-            { headers: { 'content-type': 'text/event-stream' } },
-          )
+        const { started, isCut } = endless()
         await ok('bob', 'POST', `/api/conversations/${agent}/messages`, { text: 'Tell me.' })
-        await started.promise
+        await started
         await end(bank)
         await t.settle()
-        expect(cut).toBe(true)
+        expect(isCut()).toBe(true)
         delete t.net.answer
         const calls = models().length
         await t.as('bob', 'POST', `/api/conversations/${agent}/messages`, { text: 'Again.' })
+        await t.settle()
+        expect(models()).toHaveLength(calls)
+      })
+
+    for (const [how, end] of [
+      ['taken away', () => ok('ada', 'DELETE', '/api/models/access/person/openai')],
+      [
+        'of someone a directory deactivates',
+        () => t.ports.auth.people.setDeactivated('ada', { at: new Date(), by: 'scim' }),
+      ],
+    ] as const)
+      test(`a key shared without a bank stops paying once it is ${how}`, async () => {
+        t = await world({})
+        await ok('ada', 'PUT', '/api/models/access/person/openai/key', { key: KEY })
+        const id = modelAccessId({ kind: 'person', personId: 'ada' }, 'openai')
+        await t.ports.access.give('model', id, {
+          to: { kind: 'person', personId: 'bob' },
+          level: 'use',
+          givenBy: 'ada',
+          givenAt: new Date(),
+        })
+        const agent = await made('bob')
+        const { started, isCut } = endless()
+        const send = { text: 'Tell me.', model: PRICED }
+        await ok('bob', 'POST', `/api/conversations/${agent}/messages`, send)
+        await started
+        await end()
+        await t.settle()
+        expect(isCut()).toBe(true)
+        const calls = models().length
+        await t.as('bob', 'POST', `/api/conversations/${agent}/messages`, send)
         await t.settle()
         expect(models()).toHaveLength(calls)
       })
@@ -221,6 +293,68 @@ for (const [name, world] of Object.entries(spendingWorlds)) {
       await say('ada', t.agent)
       expect(await failureIn('ada', t.agent)).toBeUndefined()
       expect(models()).toHaveLength(calls + 1)
+    })
+
+    test('what is shared further from an access a bank pays for stays paid by that bank', async () => {
+      t = await world({})
+      const bank = await bankOf(1)
+      const gives = (to: string, givenBy: string) =>
+        t.ports.access.give('agent', t.agent, {
+          to: { kind: 'person', personId: to },
+          level: 'manage',
+          givenBy,
+          givenAt: new Date(),
+          ...(givenBy === 'ada' ? { paidBy: { bankId: bank.id } } : { fromAccess: true as const }),
+        })
+      await t.as('cleo', 'GET', '/api/banks')
+      await gives('bob', 'ada')
+      await gives('cleo', 'bob')
+      // Two who share it with each other are held to it all the same.
+      await gives('bob', 'cleo')
+      const linkBy = async (who: string) =>
+        (
+          (await ok(who, 'POST', `/api/access/agent/${t.agent}/links`, { level: 'use' })) as {
+            token: string
+          }
+        ).token
+      await t.opens('near', await linkBy('bob'))
+      await t.opens('far', await linkBy('cleo'))
+      let calls = 0
+      for (const who of ['near', 'far', 'cleo']) {
+        await say(who, t.agent)
+        expect(models()).toHaveLength(++calls)
+        expect((await page(bank)).spent).toBeCloseTo(calls * PRICED_COST, 9)
+      }
+      // The access it came from ends an instant before what was shared from it: no key pays meanwhile.
+      for (const givenBy of ['ada', 'cleo'])
+        await t.ports.access.take('agent', t.agent, { kind: 'person', personId: 'bob' }, givenBy)
+      await t.as('cleo', 'POST', `/api/conversations/${t.agent}/messages`, { text: 'Between.' })
+      await t.settle()
+      expect(models()).toHaveLength(calls)
+      await gives('bob', 'ada')
+      // Once the bank is gone, nobody they brought spends the key of its owner.
+      await ok('ada', 'DELETE', `/api/banks/${bank.id}`)
+      for (const who of ['near', 'far', 'cleo', 'bob'])
+        await t.as(who, 'POST', `/api/conversations/${t.agent}/messages`, { text: 'Again.' })
+      await t.settle()
+      expect(models()).toHaveLength(calls)
+    })
+
+    test('who talks on a bank stays on it, whoever else talks there on the key of its owner', async () => {
+      t = await world({})
+      const bank = await bankOf(1)
+      await t.ports.access.give('agent', t.agent, {
+        to: { kind: 'person', personId: 'bob' },
+        level: 'use',
+        givenBy: 'ada',
+        givenAt: new Date(),
+      })
+      await t.opens('stranger', await linkOf('agent', t.agent, bank.id))
+      await say('stranger', t.agent)
+      expect((await page(bank)).spent).toBeCloseTo(PRICED_COST, 9)
+      await say('bob', t.agent)
+      expect(models()).toHaveLength(2)
+      expect((await page(bank)).spent).toBeCloseTo(PRICED_COST, 9)
     })
 
     test('blocking someone stops what they spend, also where the organization shares what the bank pays for', async () => {

@@ -243,7 +243,13 @@ export function personAgents(options: PersonAgentsOptions): {
 } {
   const { now } = options
   const wake = inProcessWake()
-  const endedHere = () => accessEndedOn(wake)(options.personId)
+  const endedHere = async () => {
+    await accessEndedOn(wake)(options.personId)
+    // Others may spend on a key of theirs, in objects of their own.
+    if (options.forward === undefined) return
+    const spending = await ports.spending.underWay({ kind: 'person', personId: options.personId })
+    if (spending.ok) await toldApart(options.forward, options.personId)(spending.value)
+  }
   const endedOf = options.forward ? accessEndedThrough(options.forward) : null
   const ports = sqlitePorts(
     options.wicaDb,

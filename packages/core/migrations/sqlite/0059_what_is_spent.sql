@@ -112,6 +112,4 @@ ALTER TABLE `channel_access` ADD `bank_id` text REFERENCES `banks`(`id`) ON DELE
 ALTER TABLE `links` ADD `by_bank` integer DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE `links` ADD `bank_id` text REFERENCES `banks`(`id`) ON DELETE set null;--> statement-breakpoint
 ALTER TABLE `contact_request_shares` ADD `by_bank` integer DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE `contact_request_shares` ADD `bank_id` text REFERENCES `banks`(`id`) ON DELETE set null;--> statement-breakpoint
--- A model set before this without its prices was given a dollar for each of them (ADR 0088).
-UPDATE `settings` SET `value` = json_remove(`value`, '$.prices') WHERE `name` = 'model' AND json_extract(`value`, '$.prices.input') = 1 AND json_extract(`value`, '$.prices.output') = 1 AND json_extract(`value`, '$.prices.cacheRead') = 1 AND json_extract(`value`, '$.prices.cacheWrite') = 1;
+ALTER TABLE `contact_request_shares` ADD `bank_id` text REFERENCES `banks`(`id`) ON DELETE set null;

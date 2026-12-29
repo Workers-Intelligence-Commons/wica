@@ -865,9 +865,11 @@ export function createRunner(deps: RunnerDeps): Runner {
       const tomorrow = new Date((Math.floor(deps.now().getTime() / DAY_MS) + 1) * DAY_MS)
       if (countsAsWake(next) && !charged.has(counted)) {
         // What someone asked for, and wakes the agent later, counts in their day as they do.
-        const left = goesOnAlone(next)
-          ? await deps.countAnswer?.(askersOf(next.source, agent.owner))
-          : undefined
+        // So does whatever wakes an agent of theirs, for whoever has a daily count (ADR 0089).
+        const left = await deps.countAnswer?.([
+          ...(goesOnAlone(next) ? askersOf(next.source, agent.owner) : []),
+          agent.owner,
+        ])
         if (left?.ok === false) return 'blocked'
         if (left?.value === false) {
           if (!(await putOff(next, tomorrow))) return 'blocked'

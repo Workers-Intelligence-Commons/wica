@@ -116,9 +116,12 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
     bank: Bank,
     keys: ModelAccessView,
   ): Promise<{ readonly view: BankView; readonly people: readonly BankPerson[] } | null> {
-    const [found, people] = await Promise.all([store.left(bank.id, null), store.people(bank.id)])
+    const [found, people] = await Promise.all([
+      store.left(bank.id, null, now()),
+      store.people(bank.id, now()),
+    ])
     if (!found.ok || !people.ok || found.value === null) return null
-    const { left } = found.value
+    const { left, held } = found.value
     return {
       people: people.value,
       view: {
@@ -129,6 +132,7 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
         amount: dollars(bank.amount),
         spent: dollars(people.value.reduce((sum, it) => sum + it.spent, 0)),
         left: dollars(left),
+        held: dollars(held),
         perPerson: bank.perPerson === null ? null : dollars(bank.perPerson),
         step: dollars(bank.step),
         since: bank.createdAt.toISOString(),
@@ -162,7 +166,10 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
 
   /** Those who had the bank, as they are told of what changes. */
   const having = async (bank: Bank): Promise<readonly string[]> => {
-    const [given, people] = await Promise.all([access.of('bank', bank.id), store.people(bank.id)])
+    const [given, people] = await Promise.all([
+      access.of('bank', bank.id),
+      store.people(bank.id, now()),
+    ])
     return [
       ...new Set([
         bank.personId,
@@ -180,7 +187,7 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
     if (!waiting.ok) return
     for (const { bankId, personId } of waiting.value) {
       if (bankId !== bank.id) continue
-      const found = await store.left(bankId, personId)
+      const found = await store.left(bankId, personId, now())
       if (!found.ok || found.value === null || found.value.own <= bank.step * LOW) continue
       const answered = await store.answer(bankId, personId, 0)
       if (answered.ok && answered.value?.roomId != null) await options.goOn(answered.value.roomId)
@@ -242,8 +249,8 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
         for (const bank of lent.value) {
           if (bank.personId === person) continue
           const [found, waiting] = await Promise.all([
-            store.left(bank.id, person),
-            store.people(bank.id),
+            store.left(bank.id, person, now()),
+            store.people(bank.id, now()),
           ])
           if (!found.ok || !waiting.ok) return unavailable()
           if (found.value === null) continue
@@ -514,7 +521,7 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
             : unavailable()
         if (found.value === null) return { bank: null, gone: false } satisfies PayerView
         const { bank } = found.value
-        const left = await store.left(bank.id, room.owner)
+        const left = await store.left(bank.id, room.owner, now())
         if (!left.ok) return unavailable()
         return {
           bank: { id: bank.id, name: bank.name, left: dollars(left.value?.own ?? 0) },

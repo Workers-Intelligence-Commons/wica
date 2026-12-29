@@ -109,10 +109,13 @@ export function spendingServices(options: SpendingServicesOptions): readonly Ser
       organizationId === null ? [] : [{ kind: 'organization', id: organizationId }]
     const [found, taken, named, banks] = await Promise.all([
       quotas.limits([whole, [...whole, { kind: 'person', id: personId }]]),
-      store.taken([
-        { scope: { payer }, since },
-        { scope: { payer, personId }, since },
-      ]),
+      store.taken(
+        [
+          { scope: { payer }, since },
+          { scope: { payer, personId }, since },
+        ],
+        at,
+      ),
       orgs.organizations(),
       organizationId === null ? options.lentTo(personId) : ok([]),
     ])
@@ -123,7 +126,7 @@ export function spendingServices(options: SpendingServicesOptions): readonly Ser
         : (named.value.find(({ id }) => id === organizationId)?.name ?? '')
     const view = (limit: Limit | undefined, i: number): SpendingLimitView[] => {
       // What everyone spent is said only where it says why the person can spend no more.
-      const spent = dollars(taken.value[i] ?? 0)
+      const spent = dollars(taken.value[i]?.spent ?? 0)
       if (limit?.limit == null || (i === 0 && spent < limit.limit)) return []
       return [
         {

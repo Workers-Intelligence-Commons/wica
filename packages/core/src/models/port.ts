@@ -25,6 +25,7 @@ import type {
 import type { Conversation } from '../agents/port.ts'
 import type { Refresh, SecretMaterial } from '../secrets/port.ts'
 import type { Principal } from '../auth/port.ts'
+import type { Line } from '../spending/port.ts'
 import type { Result } from '../result.ts'
 import type { Owner } from '../orgs/port.ts'
 
@@ -39,8 +40,11 @@ export type InstanceModel = {
   /** Its identifier at its server; the agents name it `wica/<id>`. */
   readonly id: string
   readonly port: ModelPort
-  /** The same model, which writes at most so many tokens; absent, it cannot be told. */
-  readonly shortened?: (maxOutputTokens: number) => ModelPort
+  /**
+   * The same model, whose request goes through `line`, and which writes at most so many tokens when
+   * a number is given; absent, it is called as it is.
+   */
+  readonly calling?: (line: Line, maxOutputTokens?: number) => ModelPort
   /** The longest prompt and reply are those of its port; what it costs, when someone said it. */
   readonly prices?: ModelPrices
 }

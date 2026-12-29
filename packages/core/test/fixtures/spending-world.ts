@@ -9,6 +9,7 @@ import { createInstanceSettings, DEFAULT_SETTINGS } from '../../src/settings/set
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import type { WicaPorts } from '../../src/options.ts'
 import type { Settings } from '../../src/settings/port.ts'
+import { accessEndedThrough } from '../../src/platform/cloudflare.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { arrive } from './signed-in.ts'
 import type { Answer, Person } from './two-people.ts'
@@ -213,7 +214,12 @@ const apart = (options: WorldOptions) =>
       await people(ports)
       await set(ports, options.settings ?? {})
     })
-    return { ...wica, ports: sqlitePorts(wica.db), fetch: (request) => wica.front.fetch(request) }
+    return {
+      ...wica,
+      // As the Worker has them: it tells the object of whoever loses their access.
+      ports: sqlitePorts(wica.db, {}, accessEndedThrough(wica.forward)),
+      fetch: (request) => wica.front.fetch(request),
+    }
   })
 
 export const spendingWorlds = {
@@ -221,6 +227,17 @@ export const spendingWorlds = {
   'one server on Postgres': oneServer('postgres'),
   'each person apart, as on Cloudflare': apart,
 } as const
+
+/**
+ * Opens each world once before the tests, which then keep the usual limit of time. The first Postgres
+ * of a process compiles its engine and runs every migration, which takes longer than that limit on a
+ * busy computer.
+ */
+export const WARM_UP_MS = 60_000
+export async function warmUp(): Promise<void> {
+  // oxlint-disable-next-line no-await-in-loop -- Each one puts its own `fetch` in place.
+  for (const world of Object.values(spendingWorlds)) await (await world({})).close()
+}
 
 export const WAYS = DEFAULT_SETTINGS.providers
 export type { Person }

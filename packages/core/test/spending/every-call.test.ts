@@ -2,7 +2,7 @@
 // provider here, over the real database, a row waits for it. A new use of a provider is one of
 // `USES`, and is tried here before this passes.
 
-import { afterEach, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterEach, beforeAll, expect, test } from 'bun:test'
 import { sql } from 'drizzle-orm'
 import { USES } from '../../src/spending/port.ts'
 import { rowsFrom } from '../../src/storage.ts'
@@ -13,9 +13,11 @@ import {
   SEARCH,
   spendingWorlds,
   type SpendingWorld,
+  warmUp,
+  WARM_UP_MS,
 } from '../fixtures/spending-world.ts'
 
-setDefaultTimeout(60_000)
+beforeAll(warmUp, WARM_UP_MS)
 
 let t: SpendingWorld
 afterEach(() => t.close())

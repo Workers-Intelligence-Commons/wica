@@ -116,6 +116,4 @@ ALTER TABLE "channel_access" ADD CONSTRAINT "channel_access_bank_id_banks_id_fk"
 ALTER TABLE "links" ADD CONSTRAINT "links_bank_id_banks_id_fk" FOREIGN KEY ("bank_id") REFERENCES "public"."banks"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "contact_request_shares" ADD COLUMN "by_bank" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "contact_request_shares" ADD COLUMN "bank_id" text;--> statement-breakpoint
-ALTER TABLE "contact_request_shares" ADD CONSTRAINT "contact_request_shares_bank_id_banks_id_fk" FOREIGN KEY ("bank_id") REFERENCES "public"."banks"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
--- A model set before this without its prices was given a dollar for each of them (ADR 0088).
-UPDATE "settings" SET "value" = ("value"::jsonb - 'prices')::text WHERE "name" = 'model' AND "value"::jsonb -> 'prices' @> '{"input":1,"output":1,"cacheRead":1,"cacheWrite":1}'::jsonb;
+ALTER TABLE "contact_request_shares" ADD CONSTRAINT "contact_request_shares_bank_id_banks_id_fk" FOREIGN KEY ("bank_id") REFERENCES "public"."banks"("id") ON DELETE set null ON UPDATE no action;

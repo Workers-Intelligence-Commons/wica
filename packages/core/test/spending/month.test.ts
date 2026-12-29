@@ -1,7 +1,7 @@
 // One month in which everything that can be spent was: whoever counts it finds the same amounts (ADR
 // 0088), in the rows, on the page, on the meter, in the limits and in the bank.
 
-import { afterEach, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterEach, beforeAll, expect, test } from 'bun:test'
 import { sql } from 'drizzle-orm'
 import type { OwnSpendingView } from '@workers-intelligence-commons/wica-client/api'
 import { monthOf } from '../../src/quotas/port.ts'
@@ -17,9 +17,11 @@ import {
   spendingWorlds,
   type SpendingWorld,
   WAYS,
+  warmUp,
+  WARM_UP_MS,
 } from '../fixtures/spending-world.ts'
 
-setDefaultTimeout(60_000)
+beforeAll(warmUp, WARM_UP_MS)
 
 const ADA: Owner = { kind: 'person', personId: 'ada' }
 const ACME: Owner = { kind: 'organization', organizationId: 'acme' }
@@ -47,9 +49,9 @@ async function rows(where: ReturnType<typeof sql>, kind: SpendingKind = 'amount'
 }
 async function limits(payer: Owner, personId?: string) {
   const scope = { payer, ...(personId === undefined ? {} : { personId }) }
-  const found = await t.ports.spending.taken([{ scope, since: monthOf(new Date()) }])
+  const found = await t.ports.spending.taken([{ scope, since: monthOf(new Date()) }], new Date())
   if (!found.ok) throw new Error('unread')
-  return found.value[0]! / NANO
+  return found.value[0]!.spent / NANO
 }
 
 for (const [name, world] of Object.entries(spendingWorlds))

@@ -124,6 +124,10 @@ export type AgentServicesOptions = {
   readonly stillHolds?: (principal: Principal) => ReturnType<StillHolds>
   /** Whether a message's model is one its conversation's access reaches, and which one answers. */
   readonly models: Pick<ModelAccess, 'reaches' | 'chosen' | 'models'>
+  /** Whether this is a Wica of one person, whose limits hold for every key. */
+  readonly alone: boolean
+  /** Who pays for the agent's next call, where no organization does; `null` when that cannot be read. */
+  readonly paidBy: (agent: Conversation) => Promise<'owner' | 'instance' | 'someone' | null>
   readonly log: Pick<SyncLog, 'snapshot'>
   /** What Wica hides in the calls of a conversation, which a waiting call is read without. */
   readonly sight: (conversation: Conversation) => Promise<Result<Sight, { readonly _tag: string }>>
@@ -1945,7 +1949,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'permission',
       // Whoever read the address keeps it, so only the owner makes one: someone who manages the
       // agent may stop doing so (ADR 0082).
-      right: onAgent('conversation.erase'),
+      right: async (call, input) =>
+        (await onAgent('conversation.erase')(call, input)) ?? refusedToGuests(call.person),
       makesSecret: true,
       description:
         'Give an agent a new address that wakes it, for an outside program to call; the old one stops working. The address is shown once, to the person alone.',
@@ -1990,6 +1995,18 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           return invalid(
             'An organization pays for this agent, so only those who manage the organization limit what it spends.',
           )
+        if (read.cap !== null && !options.alone) {
+          const payer = await options.paidBy(agent)
+          if (payer === null) return unavailable()
+          if (payer === 'instance')
+            return invalid(
+              'This Wica pays for the model this agent answers with, so only its administrators limit what it spends. A limit of yours holds once a key of yours pays.',
+            )
+          if (payer === 'someone')
+            return invalid(
+              'Someone else pays for the model this agent answers with, so a limit of yours would hold for nothing. It holds once a key of yours pays.',
+            )
+        }
         return given(agents.setBudget(agent.owner, agent.id, read.cap))
       }),
     },
