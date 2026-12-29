@@ -60,7 +60,7 @@ function SignUpRule(props: {
             ? props.bySso
               ? 'Fit for the SSO of your company. Turn it off if anyone can make an account there.'
               : 'Anyone who finds the address of this Wica can join and use its models.'
-            : 'Only the addresses you invite below can create an account, once each.'
+            : 'Only the addresses you invite below, and the guests you accept, can create an account, once each.'
         }
         // It turns at once, and turns back if Wica could not do it.
         checked={(mode === 'open') !== changes.on('mode')}

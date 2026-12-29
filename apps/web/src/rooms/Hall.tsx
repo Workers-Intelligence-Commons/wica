@@ -32,6 +32,8 @@ import { programAsks, ProgramSheet } from '../conversation/RequestSheet.tsx'
 import { Link, LinkButton } from '../Link.tsx'
 import { plainText } from '../markdown/plain.ts'
 import { navigate, pathOf, type Route } from '../navigation.ts'
+import { useAccountRequests } from '../people/account-requests.ts'
+import { AccountRequestSheet } from '../people/AccountRequestSheet.tsx'
 import { ContactSheet } from '../people/ContactSheet.tsx'
 import { Mates, useMates } from '../people/Face.tsx'
 import { useGiven } from '../people/given.ts'
@@ -167,13 +169,21 @@ export function Hall(props: {
   })
   const banks = useBanks()
   const credit = asking || banks.state !== 'ready' ? [] : creditAsks(banks.value)
+  const { requests } = useAccountRequests()
+  const accounts = asking ? [] : requests
   const [focal, ...rest] = waiting
   // A reply not read yet leads the hall when nothing else does, but it does not wait for the
   // person: its door counts it.
   const others = alsoWaiting(rest)
   // A program the person connected has no door: its request leads when no Wicamarade's does.
   const leads = focal === undefined || focal.kind === 'result' ? programsWaiting[0] : undefined
-  const stories = withPeople(storiesOf(waiting, programsWaiting, agents), contacts, given, credit)
+  const stories = withPeople(
+    storiesOf(waiting, programsWaiting, agents),
+    contacts,
+    given,
+    credit,
+    accounts,
+  )
   const piled = stories.length > 0 && !later
   // What the hall leads with: a press meant for one is not for the next one, nor for the doors.
   const frame = useRef<unknown>(null)
@@ -248,6 +258,14 @@ export function Hall(props: {
         ))}
       </WebView>
     )
+  const accountsWaiting =
+    accounts.length === 0 ? null : (
+      <WebView style={classes('wica-hall-contacts')}>
+        {accounts.slice(0, 1).map((request) => (
+          <AccountRequestSheet key={request.email} request={request} second />
+        ))}
+      </WebView>
+    )
   // The stories hold the slot of the toasts while they cover the hall: what fails there is told there.
   const slot = opened === null ? <ToastSlot /> : null
   const whole = phone ? (
@@ -256,6 +274,7 @@ export function Hall(props: {
       {othersWaiting}
       {contactsWaiting}
       {creditWaiting}
+      {accountsWaiting}
       {mayStart ? null : <OnlyReads organizationName={props.organizationName} />}
       {here.length === 0 && !isLoading && mayStart ? (
         <WebView style={classes('wica-hall-first')}>
@@ -286,7 +305,12 @@ export function Hall(props: {
             organizationId={props.organizationId}
             calm={
               asking &&
-              waits.length + programs.waiting.length + people.asks.length + asksOf(banks) > 0
+              waits.length +
+                programs.waiting.length +
+                people.asks.length +
+                asksOf(banks) +
+                requests.length >
+                0
                 ? 'Something waits for you. It shows once you leave this field.'
                 : contacts.length > 0
                   ? 'Someone would like to be in your contacts.'
@@ -298,6 +322,7 @@ export function Hall(props: {
       {othersWaiting}
       {contactsWaiting}
       {creditWaiting}
+      {accountsWaiting}
       <WebView style={classes('wica-hall-doors-head')}>
         <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
           Your Wicamarades

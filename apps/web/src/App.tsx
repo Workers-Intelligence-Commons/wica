@@ -32,6 +32,7 @@ import { PageTitle, RoomTitle } from './shell/title.tsx'
 import { NoticesProvider, useNotice } from './notices.tsx'
 import { Consents } from './screens/Consents.tsx'
 import { BanksProvider } from './spending/banks.ts'
+import { AccountRequestsProvider } from './people/account-requests.ts'
 import { GuestEntry, PaidLine, useSigning } from './people/GuestOfBank.tsx'
 import { GuestPages } from './people/GuestPages.tsx'
 import { forgetRoom, keptRoom } from './people/kept.ts'
@@ -264,28 +265,30 @@ function Session(props: { readonly page: ReactNode }) {
         <AroundProvider>
           <BanksProvider>
             <BackToKept />
-            <SetupFirst route={route}>
-              <OrganizationProvider>
-                <RoomsProvider currentRoom={roomOf(route)}>
-                  <YoloProvider>
-                    <WordsLeft />
-                    <FollowTheme client={client} />
-                    <FollowNotifications person={session.session.personId} />
-                    <ExplainProvider>
-                      <OnceProvider>
-                        <SignedIn
-                          route={route}
-                          name={name}
-                          personId={session.session.personId}
-                          onSignOut={singlePerson ? null : signOut}
-                          page={props.page}
-                        />
-                      </OnceProvider>
-                    </ExplainProvider>
-                  </YoloProvider>
-                </RoomsProvider>
-              </OrganizationProvider>
-            </SetupFirst>
+            <AccountRequestsProvider>
+              <SetupFirst route={route}>
+                <OrganizationProvider>
+                  <RoomsProvider currentRoom={roomOf(route)}>
+                    <YoloProvider>
+                      <WordsLeft />
+                      <FollowTheme client={client} />
+                      <FollowNotifications person={session.session.personId} />
+                      <ExplainProvider>
+                        <OnceProvider>
+                          <SignedIn
+                            route={route}
+                            name={name}
+                            personId={session.session.personId}
+                            onSignOut={singlePerson ? null : signOut}
+                            page={props.page}
+                          />
+                        </OnceProvider>
+                      </ExplainProvider>
+                    </YoloProvider>
+                  </RoomsProvider>
+                </OrganizationProvider>
+              </SetupFirst>
+            </AccountRequestsProvider>
           </BanksProvider>
         </AroundProvider>
       </Arrival>

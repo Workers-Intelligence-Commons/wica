@@ -12,6 +12,8 @@ import {
 import { Badge, Button, Dialog } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useAccountRequests } from '../people/account-requests.ts'
+import { useAccountAnswer } from '../people/AccountRequestSheet.tsx'
 import {
   Aside,
   Failure,
@@ -65,6 +67,7 @@ export function Accounts(props: {
     <Stack>
       <Description>Every account on this Wica, and who may create one.</Description>
       <TurnedAway />
+      <Asking />
       <SignUp bySso={bySso} />
       <Heading level={3}>Accounts</Heading>
       <Loaded resource={accounts} label="Loading the accounts of this Wica">
@@ -166,6 +169,45 @@ export function Accounts(props: {
         />
       ) : null}
     </Stack>
+  )
+}
+
+/** The guests who ask for an account (ADR 0096), each answered in one press. */
+function Asking() {
+  const { requests } = useAccountRequests()
+  const { answer, busy } = useAccountAnswer()
+  if (requests.length === 0) return null
+  return (
+    <>
+      <Heading level={3}>Asking for an account</Heading>
+      <Rows>
+        {requests.map((request) => (
+          <RowItem key={request.email}>
+            <View style={styles.account}>
+              <WebText style={text.cue}>{request.email}</WebText>
+              <Aside>Asked on {dateText(request.askedAt)}</Aside>
+            </View>
+            <Spacer />
+            <Row gap={space[1]}>
+              <Button
+                variant="ink"
+                busy={busy.on(`accept ${request.email}`)}
+                disabled={busy.any}
+                onClick={() => answer(request, 'accept')}
+                label="Accept"
+              />
+              <Button
+                variant="quiet"
+                busy={busy.on(`refuse ${request.email}`)}
+                disabled={busy.any}
+                onClick={() => answer(request, 'refuse')}
+                label="Refuse"
+              />
+            </Row>
+          </RowItem>
+        ))}
+      </Rows>
+    </>
   )
 }
 
