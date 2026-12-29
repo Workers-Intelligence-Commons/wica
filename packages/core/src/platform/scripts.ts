@@ -5,3 +5,4 @@ export {
   type ScriptProcess,
   serveScripts,
 } from '../scripts/adapters/process/scripts.ts'
+export type { Scripts } from '../scripts/port.ts'

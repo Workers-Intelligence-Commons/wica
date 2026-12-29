@@ -5,14 +5,21 @@ import { parse } from 'node:path'
 import type { ScriptProcess } from '../scripts.ts'
 
 /**
- * Starts `command`, which runs `child.ts`. The process receives none of Wica's environment, and it
- * starts at the root of the disk, where no `.env` file is read in its place.
+ * Starts `command`, which runs `child.ts`. The process receives none of Wica's environment, only
+ * `needed`, what its program needs to start. It starts at the root of the disk, where no `.env` file
+ * is read in its place.
  */
-export function startScriptProcess([program = '', ...args]: readonly string[]): ScriptProcess {
+export function startScriptProcess(
+  [program = '', ...args]: readonly string[],
+  needed: Readonly<Record<string, string>> = {},
+): ScriptProcess {
   const root = process.env.SystemRoot
   const child = spawn(program, args, {
     // Windows starts no program without this one.
-    env: process.platform === 'win32' && root !== undefined ? { SystemRoot: root } : {},
+    env: {
+      ...needed,
+      ...(process.platform === 'win32' && root !== undefined ? { SystemRoot: root } : {}),
+    },
     cwd: parse(process.execPath).root,
     stdio: ['pipe', 'pipe', 'ignore'],
     windowsHide: true,

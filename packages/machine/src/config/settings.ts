@@ -255,6 +255,20 @@ export class LiveSettings {
     })
   }
 
+  /** Reads settings.json again, as another program may have changed it. */
+  reload(): Promise<Result<void, SettingsFailure>> {
+    const done = this.#writing.then(() => this.#read())
+    this.#writing = done.catch(() => undefined)
+    return done
+  }
+
+  async #read(): Promise<Result<void, SettingsFailure>> {
+    const read = await readSettings(this.#path, this.#home)
+    if (!read.ok) return read
+    this.#policy = this.#closing(read.value)
+    return ok(undefined)
+  }
+
   /** Rewrites settings.json as `edit` gives it, one write at a time. */
   #change(
     edit: (text: string | null) => Promise<string | null>,
@@ -299,9 +313,6 @@ export class LiveSettings {
         return fail({ _tag: 'SettingsUnwritable', path, cause })
       }
     }
-    const read = await readSettings(path, this.#home)
-    if (!read.ok) return read
-    this.#policy = this.#closing(read.value)
-    return ok(undefined)
+    return this.#read()
   }
 }

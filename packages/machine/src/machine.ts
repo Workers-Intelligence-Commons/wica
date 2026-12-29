@@ -6,7 +6,7 @@ import { dirname } from 'node:path'
 import type { Transport } from '@modelcontextprotocol/client'
 import { type AttachFailure, type Attachment, AttachedTools } from './attach/attached.ts'
 import { type ListenFailure, type ListenOptions, listenForTools } from './attach/socket.ts'
-import { machinePaths } from './config/paths.ts'
+import { type MachinePaths, machinePaths } from './config/paths.ts'
 import { machineOffer, type MachineOffer } from './config/offer.ts'
 import {
   LiveSettings,
@@ -25,6 +25,7 @@ import type { OpenSocket } from './connection/socket.ts'
 import { fileKeyStore } from './keys/adapters/file.ts'
 import { macKeychainKeyStore, secretToolKeyStore } from './keys/adapters/keychain.ts'
 import type { KeyStore } from './keys/port.ts'
+import type { Policy } from './policy/policy.ts'
 import { fail, ok, type Result } from './result.ts'
 import type { Suite } from '@workers-intelligence-commons/wica-core/protocol/suites'
 import { describeMachine } from './tools/description.ts'
@@ -101,6 +102,8 @@ export type RunningMachine = {
   readonly machineId: string
   /** What this computer offers its agents, for the program that runs the machine to change. */
   readonly offer: MachineOffer
+  /** Reads the settings again; a file that is not valid changes nothing. */
+  readonly reload: () => Promise<Result<void, SettingsFailure>>
   /**
    * Adds the tools of the MCP server at the other end of `transport`, from this process, until
    * the attachment is detached or its transport closes.
@@ -108,6 +111,26 @@ export type RunningMachine = {
   readonly attach: (transport: Transport) => Promise<Result<Attachment, AttachFailure>>
   /** Closes the connection, stops the processes, the Local servers and the attached tools. */
   readonly stop: () => Promise<void>
+}
+
+async function liveSettings(paths: MachinePaths, home: string, policy: Policy) {
+  // The settings may be a link to a file kept elsewhere, such as with the person's dotfiles.
+  const own = [dirname(paths.state), dirname(paths.settings), paths.settings]
+  const closed = (await Promise.all(own.map((path) => realFolder(path, home)))).filter(
+    (path) => path !== null,
+  )
+  return new LiveSettings(paths.settings, home, policy, closed)
+}
+
+/** What this computer offers, to read and change while no machine runs in this process. */
+export async function openOffer(
+  options: Pick<StartOptions, 'env' | 'home'> = {},
+): Promise<Result<MachineOffer, SettingsFailure>> {
+  const home = options.home ?? homedir()
+  const paths = machinePaths(options.env ?? process.env, home)
+  const policy = await readSettings(paths.settings, home)
+  if (!policy.ok) return policy
+  return ok(machineOffer(await liveSettings(paths, home, policy.value), runningAccount))
 }
 
 /** Starts a paired machine: reads its settings and state, and connects it to its server. */
@@ -123,12 +146,7 @@ export async function startMachine(
   if (!state.ok) return state
   if (state.value === null) return fail({ _tag: 'NotPaired' })
 
-  // The settings may be a link to a file kept elsewhere, such as with the person's dotfiles.
-  const own = [dirname(paths.state), dirname(paths.settings), paths.settings]
-  const closed = (await Promise.all(own.map((path) => realFolder(path, home)))).filter(
-    (path) => path !== null,
-  )
-  const settings = new LiveSettings(paths.settings, home, policy.value, closed)
+  const settings = await liveSettings(paths, home, policy.value)
   const guard = settingsGuard(settings, {
     confirm: options.confirm,
     ask: options.ask,
@@ -165,6 +183,7 @@ export async function startMachine(
     connection,
     machineId: state.value.machineId,
     offer: machineOffer(settings, runningAccount),
+    reload: () => settings.reload(),
     attach: (transport) => attached.attach(transport),
     stop: async () => {
       await connection.stop()

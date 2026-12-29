@@ -65,6 +65,12 @@ function migrated(): Uint8Array {
   return copy
 }
 
+/**
+ * Another driver of SQLite for the suites, such as the one of the desktop application: the module
+ * that `WICA_TEST_SQLITE` names opens its databases.
+ */
+const otherSqlite = process.env['WICA_TEST_SQLITE']
+
 /** Fresh databases, migrated like a new server: PGlite for Postgres, bun:sqlite and D1 for SQLite. */
 export const databases: ConformanceDatabases = {
   async postgres() {
@@ -74,6 +80,12 @@ export const databases: ConformanceDatabases = {
     return { db, close: () => client.close() }
   },
   async sqlite() {
+    if (otherSqlite) {
+      const { openSqlite } = (await import(otherSqlite)) as {
+        openSqlite: ConformanceDatabases['sqlite']
+      }
+      return openSqlite()
+    }
     const client = Database.deserialize((migratedSqlite ??= migrated()))
     const db = drizzleSqlite(client)
     client.run('PRAGMA foreign_keys = ON')

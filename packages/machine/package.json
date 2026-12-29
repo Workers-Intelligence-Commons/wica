@@ -5,14 +5,23 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./programs": "./src/programs/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.2.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",
+    "@workers-intelligence-commons/acp": "workspace:*",
+    "@workers-intelligence-commons/harness": "workspace:*",
+    "@workers-intelligence-commons/question-tools": "workspace:*",
+    "@workers-intelligence-commons/wica-client": "workspace:*",
     "@workers-intelligence-commons/wica-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@workers-intelligence-commons/testing": "workspace:*"
   }
 }

@@ -50,6 +50,7 @@ export {
 export type { KeyStore, KeyStoreFailure } from './keys/port.ts'
 export {
   keyStores,
+  openOffer,
   type RunningMachine,
   type StartFailure,
   type StartOptions,
