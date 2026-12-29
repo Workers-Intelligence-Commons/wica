@@ -38,7 +38,7 @@ import { REQUESTED_SUMMARY_PROMPT, requestedRange, summaryRequest } from './comp
 import { askNotice, newsNotices, type Notice, stoppedNotice } from './notices.ts'
 import type { Notifier } from './notifier.ts'
 import { ok, type Result } from '../result.ts'
-import { type Say, sayIn } from '../texts/texts.ts'
+import { type Say, sayIn } from '../texts/port.ts'
 import {
   currentJournal,
   DEADLINE_TIMER,

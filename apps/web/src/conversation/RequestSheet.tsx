@@ -197,12 +197,12 @@ function Agreement(props: {
     if (failure) notice({ text: describe(failure), warn: true })
   }, [failure, notice])
   const decided = async (decision: CallDecision) => {
-    const kept = await decide.run(conversationId, { callId: request.callId, decision })
-    if (!kept.ok) return
+    const done = await decide.run(conversationId, { callId: request.callId, decision })
+    if (!done.ok) return
     forgetForm(formPlace(`${AGENT_CALLER}${conversationId}`, request.callId))
     // What was agreed may be a change of permission.
     reloadYolo()
-    showOnce(kept.value.secret)
+    showOnce(done.value.secret)
   }
   // Wica says what the person would let go ahead so that the next call like this one does not ask,
   // and nothing when an answer they do not choose would still ask.

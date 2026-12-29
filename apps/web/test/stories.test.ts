@@ -437,8 +437,7 @@ describe('what the person began in a story', () => {
 })
 
 test('of the guests who ask for an account, one makes a story, which needs an answer', () => {
-  const request = (email: string) => ({ email, askedAt: at })
-  const requests = [request('zoe@example.com'), request('bob@example.com')]
+  const requests = ['zoe@example.com', 'bob@example.com'].map((email) => ({ email, askedAt: at }))
   const stories = withPeople([], [], [], [], requests)
   expect(stories.map(keyOf)).toEqual(['account:zoe@example.com'])
   expect(pileWords(stories)).toEqual({ title: '1 story for you', asks: '1 needs your answer' })

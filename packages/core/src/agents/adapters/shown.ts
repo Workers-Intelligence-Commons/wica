@@ -2,7 +2,7 @@
 
 import { type Language, SOURCE_LANGUAGE } from '@workers-intelligence-commons/wica-client/api'
 import type { Message } from '@workers-intelligence-commons/wica-client/notifications'
-import { type Say, sayIn } from '../../texts/texts.ts'
+import { type Say, sayIn } from '../../texts/port.ts'
 import type { NamedNotification } from '../port.ts'
 
 /** The identifiers one message carries at most: a push service takes about 4000 bytes. */

@@ -55,7 +55,7 @@ import { asAsked, askedForCall, askedForPage, NO_LONGER, waitingForOthers } from
 import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
 import { checkNotice, heldNotice, stillWaits } from './notices.ts'
 import { createNotifier, type Later } from './notifier.ts'
-import { sayIn } from '../texts/texts.ts'
+import { sayIn } from '../texts/port.ts'
 import {
   type ChannelPlace,
   channelPlace,

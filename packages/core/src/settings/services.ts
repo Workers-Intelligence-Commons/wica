@@ -4,7 +4,7 @@
 // work changes nothing. A saved secret is never given back, and serves only the address it was
 // saved for: another address asks for it again.
 
-import { languageAsked } from '../texts/texts.ts'
+import { languageAsked } from '../texts/port.ts'
 import type {
   FilesPlaceView,
   ProxyTrialView,

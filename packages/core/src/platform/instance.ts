@@ -2,7 +2,7 @@
 // platform. Each adapter is built when its setting is first used, and again only once the setting
 // changed, so a change applies to the next use without a restart.
 
-import { sayIn } from '../texts/texts.ts'
+import { sayIn } from '../texts/port.ts'
 import type { Embeddings } from '../agents/port.ts'
 import { countedSearch, type SpentForNow } from './search.ts'
 import type { Ledger } from '../spending/meter.ts'

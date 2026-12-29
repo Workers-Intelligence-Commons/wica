@@ -1,7 +1,7 @@
 // The emails of Wica's own sign-in, each written with `say`, in the language of whoever gets it.
 
 import type { Email } from '../../../email/port.ts'
-import type { Say } from '../../../texts/texts.ts'
+import type { Say } from '../../../texts/port.ts'
 
 const email = (to: string, subject: string, ...paragraphs: readonly string[]): Email => ({
   to,

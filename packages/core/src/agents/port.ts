@@ -27,7 +27,6 @@ export type Maker =
 
 export type { AnswerState } from './answer.ts'
 import { type Grants, placed } from '../authz/port.ts'
-import type { PermissionTarget } from '../permissions/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Result } from '../result.ts'
 import type { SeenMark } from '../seen/port.ts'

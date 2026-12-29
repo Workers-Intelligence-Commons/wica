@@ -391,10 +391,10 @@ export function Conversation(props: {
   refused.current = props.led?.onRefused
   useEffect(() => {
     if (!failure) return
-    const say = () => notice({ text: describe(failure), warn: true })
-    if (refused.current === undefined) return say()
+    const tell = () => notice({ text: describe(failure), warn: true })
+    if (refused.current === undefined) return tell()
     void refused.current().then((said) => {
-      if (!said) say()
+      if (!said) tell()
     })
   }, [failure, notice])
 
@@ -425,7 +425,7 @@ export function Conversation(props: {
   // Read once for the room, not under each answer.
   const { reads } = useVoice({ room: id, organizationId: null })
   useEffect(() => hush, [id])
-  const say = async (text: string, attached: readonly Attached[] = []) => {
+  const sendWords = async (text: string, attached: readonly Attached[] = []) => {
     const { model, reasoning } = sentChoice(choice)
     const given = await give(client, id, attached)
     if (!given.ok) return given
@@ -443,7 +443,7 @@ export function Conversation(props: {
 
   /** Sends the request of one of the person's buttons. */
   const sendOwn = async (text: string) => {
-    const taken = await say(text)
+    const taken = await sendWords(text)
     if (!taken.ok) notice({ text: describe(taken.failure), warn: true })
   }
 
@@ -825,7 +825,7 @@ export function Conversation(props: {
                 disabled={saying !== null && saying !== words}
                 onClick={() => {
                   setSaying(words)
-                  void say(words).finally(() => setSaying(null))
+                  void sendWords(words).finally(() => setSaying(null))
                 }}
               />
             ))}
@@ -901,7 +901,7 @@ export function Conversation(props: {
               }
               // An answer is words alone: files that came with it follow in a message.
               if (!inWords || files.length > 0) {
-                const taken = await say(inWords ? '' : text, files)
+                const taken = await sendWords(inWords ? '' : text, files)
                 if (!taken.ok) throw new Error(describe(taken.failure))
               }
               end.toEnd()

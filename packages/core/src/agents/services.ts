@@ -1755,8 +1755,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (!found.ok) return agentRefusal(found.failure)
         const { yolo, no, askedBy } = found.value
         // Whoever manages it for its owner sets none of their answers.
-        const placed = (on: typeof yolo) =>
-          on === null || it.owner !== call.person ? null : placeOf(on)
+        const placed = (answer: typeof yolo) =>
+          answer === null || it.owner !== call.person ? null : placeOf(answer)
         return {
           allow: placed(yolo),
           refuse: placed(no),

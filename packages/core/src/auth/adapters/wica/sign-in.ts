@@ -1,5 +1,5 @@
 import { type Context, Hono } from 'hono'
-import { languageAsked, reasonIn, sayIn } from '../../../texts/texts.ts'
+import { languageAsked, reasonIn, sayIn } from '../../../texts/port.ts'
 import type {
   ApiError,
   ApiErrorTag,

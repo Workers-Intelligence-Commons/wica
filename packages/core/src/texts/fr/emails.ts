@@ -1,5 +1,5 @@
 import type { emails as english } from '../en/emails.ts'
-import type { Translated } from '../texts.ts'
+import type { Translated } from '../translated.ts'
 
 export const emails: Translated<typeof english> = {
   unasked: 'Si tu n’as rien demandé, ignore cet e-mail : il ne se passera rien.',

@@ -14,7 +14,7 @@ import {
 } from '../authz/port.ts'
 import type { Placement } from '../orgs/port.ts'
 import { askerOf, type Deciding, harnessAnswer } from '../permissions/port.ts'
-import type { Permission, PermissionTarget } from '../permissions/port.ts'
+import type { Permission } from '../permissions/port.ts'
 import type { Result } from '../result.ts'
 import { Known } from '../secrets/port.ts'
 import {

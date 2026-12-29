@@ -26,7 +26,6 @@ import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import { LOAD_SKILL_TOOL } from '@workers-intelligence-commons/harness/skills'
 import { Effect, Result } from 'effect'
 import { MACHINE_TOOL_META } from '../permissions/port.ts'
-import type { PermissionTarget } from '../permissions/port.ts'
 import {
   type Agreement,
   type Lasting,

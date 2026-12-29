@@ -26,7 +26,6 @@ import { askUserTools } from '@workers-intelligence-commons/question-tools'
 import { Effect, Stream } from 'effect'
 import { type Action, asAgent, type Authorization, type Resource } from '../authz/port.ts'
 import { askerOf, type Deciding, harnessAnswer } from '../permissions/port.ts'
-import type { PermissionTarget } from '../permissions/port.ts'
 import {
   type Agreement,
   isOwnTool,

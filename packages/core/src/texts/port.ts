@@ -16,9 +16,6 @@ import { reasons } from './fr/reasons.ts'
 const en = { emails, notices } as const
 type Texts = typeof en
 
-/** The same keys as the English texts, with any words. */
-export type Translated<T> = { readonly [K in keyof T]: string }
-
 const texts = createInstance()
 // With its texts given here and nothing to load, it is ready as soon as this returns.
 void texts.init({

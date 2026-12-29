@@ -40,8 +40,6 @@ export function KeptImage(props: {
   readonly mediaType: string
   readonly label: string
 }) {
-  const t = useWords()
-
   const client = useWicaClient()
   const { file, mediaType } = props
   const [uri, setUri] = useState<string | 'unread' | null>(null)
