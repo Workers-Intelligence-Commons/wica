@@ -1,7 +1,7 @@
 // What waits for the person, answered where it shows: the same sheet in the room and in the hall, and
 // in the hall alone for a program the person connected, which has no room.
 
-import type { RequestView, Wait } from '@workers-intelligence-commons/wica-client'
+import type { PermissionPlace, RequestView, Wait } from '@workers-intelligence-commons/wica-client'
 import { FormPlace, forgetForm } from './form.ts'
 import {
   useAction,
@@ -193,13 +193,13 @@ function Agreement(props: {
   useEffect(() => {
     if (failure) notice({ text: describe(failure), warn: true })
   }, [failure, notice])
-  const allow = async (decision: CallDecision) => {
-    const decided = await decide.run(conversationId, { callId: request.callId, decision })
-    if (!decided.ok) return
+  const decided = async (decision: CallDecision) => {
+    const kept = await decide.run(conversationId, { callId: request.callId, decision })
+    if (!kept.ok) return
     forgetForm(formPlace(`${AGENT_CALLER}${conversationId}`, request.callId))
     // What was agreed may be a change of permission.
     reloadYolo()
-    showOnce(decided.value.secret)
+    showOnce(kept.value.secret)
   }
   // Wica says what the person would let go ahead so that the next call like this one does not ask,
   // and nothing when an answer they do not choose would still ask.
@@ -207,23 +207,22 @@ function Agreement(props: {
     (c) => c.lastingPermission(conversationId, request.callId),
     request.callId,
   )
-  const on = lasting.state === 'ready' ? lasting.value.on : null
+  const { allow: yolo = null, refuse: no = null } = lasting.state === 'ready' ? lasting.value : {}
   const named = lastingWords(request.tool)
-  const always = async () => {
-    if (on === null) return
+  const always = async (on: PermissionPlace, lasts: 'yolo' | 'no') => {
     const before = await client.permissions({ level: 'person' })
     const answered = before.ok
       ? before.value.permissions.find((it) => samePlace(it.on, on))?.answer
       : undefined
-    const set = await setPermission.run({ level: 'person' }, { ...on, answer: 'yolo' })
+    const set = await setPermission.run({ level: 'person' }, { ...on, answer: lasts })
     setWarning(false)
     if (!set.ok) return
     reloadYolo()
-    await allow({ answer: 'allow' })
+    await decided(lasts === 'yolo' ? { answer: 'allow' } : { answer: 'deny', reason: 'Refused.' })
     // The answer outlives this call, so the person is told it now holds and where it is kept, and
     // can take back exactly this one at once.
     notice({
-      text: `“${named}” is now on YOLO for your Wicamarades; change it in Settings, under ${YOUR_TITLES.permissions}.`,
+      text: `“${named}” is now on ${lasts === 'yolo' ? 'YOLO' : 'No'} for your Wicamarades; change it in Settings, under ${YOUR_TITLES.permissions}.`,
       action: {
         label: 'Undo',
         run: async () => {
@@ -254,23 +253,26 @@ function Agreement(props: {
         }
         unsure={loading || lasting.state === 'loading'}
         joint={kept?.wait.for === 'agreement' ? kept.wait.joint : undefined}
-        always={
-          on === null
+        lasting={
+          yolo === null && no === null
             ? undefined
             : {
                 named,
-                onAlways:
-                  lasting.state === 'ready' && !lasting.value.warned
-                    ? async () => setWarning(true)
-                    : always,
+                onAllow:
+                  yolo === null
+                    ? undefined
+                    : lasting.state === 'ready' && !lasting.value.warned
+                      ? async () => setWarning(true)
+                      : () => always(yolo, 'yolo'),
+                onRefuse: no === null ? undefined : () => always(no, 'no'),
               }
         }
-        onDecide={allow}
+        onDecide={decided}
       />
       <YoloWarning
         open={warning}
         busy={setPermission.pending > 0}
-        onConfirm={() => void always()}
+        onConfirm={() => void (yolo && always(yolo, 'yolo'))}
         onCancel={() => setWarning(false)}
       />
     </>

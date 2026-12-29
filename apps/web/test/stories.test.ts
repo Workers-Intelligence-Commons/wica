@@ -128,7 +128,9 @@ test('a story that is over says the answer the conversation kept', () => {
   expect(answeredWords([asks('q'), answer('q')], 'q')).toBe('Answered: Monday')
   expect(answeredWords(decided('allow'), 'w')).toBe('You allowed it.')
   expect(answeredWords(decided('deny'), 'w')).toBe('You refused it.')
-  expect(answeredWords(decided('deny', { sentence: true }), 'w')).toBe('Answered in your words.')
+  expect(answeredWords(decided('deny', { sentence: true }), 'w')).toBe(
+    'You wrote instead of answering.',
+  )
 })
 
 describe('what it chooses to say makes one', () => {
@@ -306,7 +308,7 @@ describe('the stories', () => {
     expect(storyFrom(stories, 2, -1, new Set())).toBeNull()
   })
 
-  test('name the one the person answers when several ask in the same channel (ADR 0063)', () => {
+  test('name the one the person answers when several ask in the same channel (ADR 0090)', () => {
     const stories = [ask('a', '1', 'kitchen'), ask('b', '2', 'kitchen'), ask('c', '3')]
     expect(addressed('Yes', stories[0]!, stories)).toBe('@A Yes')
     expect(addressed('Yes', stories[0]!, [stories[0]!, stories[2]!])).toBe('Yes')

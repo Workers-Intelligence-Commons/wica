@@ -151,7 +151,7 @@ test('"Always allow" on an agent\'s request lets its next call through, and neve
   expect(await send(principal, 'p1')).toMatchObject({ type: 'waiting' })
 
   const first = await waiting('SEND Hello')
-  const { on, warned } = await lasting(first)
+  const { allow: on, warned } = await lasting(first)
   expect({ on, warned }).toEqual({ on: { action: 'send_to_conversation' }, warned: false })
   await does('set_permission', { level: 'person', ...on, answer: 'yolo' })
   expect((await lasting(first)).warned).toBe(true)
@@ -172,7 +172,7 @@ test('"Always allow" on an agent\'s request lets its next call through, and neve
 test('"Always allow" is offered only when nothing above the person still asks', async () => {
   await open()
   const free = await waiting('SEND One')
-  expect((await lasting(free)).on).toEqual({ action: 'send_to_conversation' })
+  expect((await lasting(free)).allow).toEqual({ action: 'send_to_conversation' })
   await does('decide_call', {
     conversation: t.agent,
     callId: free,
@@ -198,7 +198,10 @@ test('"Always allow" is offered only when nothing above the person still asks', 
       answer: 'ask',
     })
     const asking = await waiting(`SEND ${level}`, agent)
-    expect([level, (await lasting(asking, agent)).on]).toEqual([level, null])
+    const offered = await lasting(asking, agent)
+    expect([level, offered.allow]).toEqual([level, null])
+    // Ada may still refuse it for good: their No is stricter than what asks above them.
+    expect(offered.refuse).toEqual({ action })
     const listed = await does<{ requests: { callId: string; wait: object }[] }>('list_requests', {})
     expect(listed.requests.find(({ callId }) => callId === asking)?.wait).toEqual({
       for: 'agreement',
@@ -217,6 +220,24 @@ const proposed = async (action: string) =>
     tool: 'set_permission',
     input: { action, answer: 'no' },
   })
+
+test('"Always refuse" sets No where "Always allow" sets YOLO, and the next call is refused unasked', async () => {
+  await open()
+  const first = await waiting('SEND Hello')
+  const { allow, refuse } = await lasting(first)
+  expect(refuse).toEqual(allow)
+  await does('set_permission', { level: 'person', ...refuse, answer: 'no' })
+  await does('decide_call', {
+    conversation: t.agent,
+    callId: first,
+    decision: { answer: 'deny', reason: 'Refused.' },
+  })
+  await t.settle()
+  await does('send_to_conversation', { conversation: t.agent, text: 'SEND Hello again' })
+  await t.settle()
+  const { requests } = await does<{ requests: { caller: string }[] }>('list_requests', {})
+  expect(requests.map(({ caller }) => caller)).not.toContain(`agent:${t.agent}`)
+})
 
 test('a person or their Wicamarade gives an answer for every tool a conversation has', async () => {
   await open()

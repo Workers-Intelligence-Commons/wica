@@ -209,12 +209,18 @@ describe('a request that waits in a room the person may only read', () => {
           .fill('Write this down with the tool: flour on Monday')
         await member.page.keyboard.press('Enter')
         // While they may answer, the request offers Allow and counts for them.
-        await member.page.getByRole('button', { name: 'Allow', exact: true }).waitFor()
+        await member.page.getByRole('button', { name: 'Allow once', exact: true }).waitFor()
         expect((await role('viewer')).status).toBeLessThan(300)
         await member.page.goto(`${wica.url}/a/${made.body.id}`)
         await member.page.getByText(`${name} waits for an admin of ${NAME}.`).waitFor()
         await member.page.getByText('May it use the tool “Write note”?').waitFor()
-        for (const button of ['Allow', 'Refuse', 'Always allow', 'Refuse and say why'])
+        for (const button of [
+          'Allow once',
+          'Refuse once',
+          'Always allow',
+          'Always refuse',
+          'Refuse and say why',
+        ])
           expect(
             await member.page.getByRole('button', { name: new RegExp(`^${button}`) }).count(),
           ).toBe(0)
@@ -224,9 +230,9 @@ describe('a request that waits in a room the person may only read', () => {
         await member.page.getByText(`Your role in ${NAME} lets you read`).waitFor()
         expect(await member.page.getByText(`${name} asks you`).count()).toBe(0)
         expect(await member.page.locator('[aria-label^="Home: one thing waits"]').count()).toBe(0)
-        expect(await member.page.getByRole('button', { name: 'Allow', exact: true }).count()).toBe(
-          0,
-        )
+        expect(
+          await member.page.getByRole('button', { name: 'Allow once', exact: true }).count(),
+        ).toBe(0)
       } finally {
         expect((await role('member')).status).toBeLessThan(300)
         // What it asked and said does not stay for the tests that follow.

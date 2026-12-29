@@ -48,7 +48,7 @@ describe('whom a message of a channel goes to (ADR 0086)', () => {
     expect(recipients(place, 'a', [])).toEqual({ wake: [], told: ['b', 'c'] })
   })
 
-  test('that calls none goes to the only agent whose request waits (ADR 0063)', () => {
+  test('that calls none goes to the only agent whose request waits (ADR 0090)', () => {
     expect(recipients(place, null, [], ['b'])).toEqual({ wake: ['b'], told: ['a', 'c'] })
     // One that calls an agent goes to it, whoever waits.
     expect(recipients(place, null, ['c'], ['b'])).toEqual({ wake: ['c'], told: ['a', 'b'] })

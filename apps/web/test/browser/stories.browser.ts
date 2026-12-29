@@ -142,7 +142,9 @@ const story = (page: Page, name: string) =>
   page.getByRole('dialog').getByRole('heading', { level: 3, name, exact: true })
 const pile = (page: Page) => page.locator('.wica-pile')
 const field = (page: Page, name: string) =>
-  page.getByRole('textbox', { name: `Answer ${name} in your words` })
+  page.getByRole('textbox', {
+    name: new RegExp(`^(?:Answer ${name} in your words|Write to ${name} instead)$`, 'u'),
+  })
 
 const middleOf = async (page: Page, name: string) => {
   const box = (await crab(page, name).boundingBox())!
@@ -299,7 +301,7 @@ describe('the stories', () => {
       await field(page, 'Garden').fill('Neither, on Sunday')
       await press(button(page, 'Send'))
       await page.getByRole('dialog').waitFor({ state: 'detached' })
-      // It now asks for leave to write, which a sentence answers too (ADR 0063).
+      // It now asks for leave to write, which a sentence sets aside and never gives (ADR 0090).
       await press(button(page, 'Open it'))
       await page.getByText('May it use the tool').waitFor()
       await field(page, 'Garden').fill('yes')
@@ -830,7 +832,7 @@ describe('what the person begins in a story', () => {
       await tell('Papers', 'ask')
       // Once allowed, its tool asks for details.
       await page.goto(`${url}/a/${ids['Garden']}`)
-      await press(button(page, 'Allow'))
+      await press(button(page, 'Allow once'))
       await page.getByLabel('People').waitFor()
       await page.goto(url)
       await page.getByText('2 stories for you').waitFor()
@@ -949,7 +951,7 @@ describe('what the person began in a story that is gone', () => {
     inHall(['Garden'], { width: 1280 }, async ({ page, url, ids, tell }) => {
       await tell('Garden', 'form')
       await page.goto(`${url}/a/${ids['Garden']}`)
-      await press(button(page, 'Allow'))
+      await press(button(page, 'Allow once'))
       await page.getByLabel('People').waitFor()
       await page.goto(url)
       await pile(page).waitFor()

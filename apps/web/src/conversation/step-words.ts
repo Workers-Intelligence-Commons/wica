@@ -239,7 +239,7 @@ const NOTE_MAX = 90
 export function stepNote(call: Call, several = false): string | undefined {
   const who = several ? 'a person' : 'you'
   if (call.refusedBy === 'person') return `${who} refused it`
-  if (call.refusedBy === 'words') return `${who} answered it in words`
+  if (call.refusedBy === 'words') return `${who} wrote instead of answering`
   if (call.refusedBy === 'permissions') return 'it is not allowed'
   if (call.state === 'next') return 'waits its turn'
   if (call.state === 'stopped') return `stopped by ${who}`

@@ -415,6 +415,12 @@ export function Conversation(props: {
   /** The question that waits, which a message written below answers in the person's own words. */
   const question =
     readsFor === undefined ? view.entries.findLast((e) => e.type === 'question') : undefined
+  /** Whether a request for the person's permission waits here. */
+  const asksLeave =
+    readsFor === undefined &&
+    [...view.entries, ...turns.flatMap((turn) => turn.requests)].some(
+      (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
+    )
   const stopEditing = (key: string) => {
     setEditing(null)
     // The focus goes back to the pencil that opened the edit, once it is drawn again.
@@ -824,17 +830,16 @@ export function Conversation(props: {
             answersWith={answersWith}
             draft={id}
             {...(byKey ? {} : { focus: 'keyboard' as const })}
-            {...(question ||
-            (readsFor === undefined &&
-              [...view.entries, ...turns.flatMap((turn) => turn.requests)].some(
-                (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
-              ))
+            {...(question || (asksLeave && props.led?.sheet !== undefined)
               ? { placeholder: 'Or answer in your own words' }
-              : answers !== null
-                ? { placeholder: answers.placeholder }
-                : props.placeholder === undefined
-                  ? {}
-                  : { placeholder: props.placeholder })}
+              : asksLeave
+                ? // Only a button allows what waits (ADR 0090).
+                  { placeholder: 'Or write something else' }
+                : answers !== null
+                  ? { placeholder: answers.placeholder }
+                  : props.placeholder === undefined
+                    ? {}
+                    : { placeholder: props.placeholder })}
             onSend={async (text) => {
               // The composer keeps the text when the promise rejects.
               if (question?.type === 'question') {

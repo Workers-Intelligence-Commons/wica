@@ -327,7 +327,7 @@ export function storyFrom(
 
 /**
  * The person's words for `story`, as they go into a channel where several Wicamarades ask: a
- * sentence there answers the one it names (ADR 0063), so it starts with the `@` of the one shown.
+ * sentence there is for the one it names (ADR 0090), so it starts with the `@` of the one shown.
  */
 export function addressed(text: string, story: Story, stories: readonly Story[]): string {
   if (story.kind !== 'request' || !story.seat?.channel) return text

@@ -29,6 +29,8 @@ import {
   type CallWay,
   CUT_SHORT,
   type JointChange,
+  type Lasting,
+  NOTHING_LASTS,
   type ManagersSettle,
   Ran,
   Refusal,
@@ -396,27 +398,28 @@ export function createServices({
     return { service, given, fields }
   }
 
-  /** The YOLO of the person that would spare them the next call like this one, if one would. */
-  async function lastingOf(
-    caller: Caller,
-    service: Service,
-    given: Input,
-  ): Promise<PermissionTarget | null> {
+  /** The lasting answers of the person that would hold for the next call like this one (ADR 0090). */
+  async function lastingOf(caller: Caller, service: Service, given: Input): Promise<Lasting> {
     const { personId } = caller.principal
     // A program has its own answers, which its key or its settings show.
-    if (caller.principal.kind !== 'agent') return null
-    // What someone else asked for is agreed to one call at a time (ADR 0082).
-    if (askersIn(caller.principal).length > 0) return null
+    if (caller.principal.kind !== 'agent') return NOTHING_LASTS
+    // What erases for good is answered one call at a time (ADR 0084).
+    if (service.kind === 'erases') return NOTHING_LASTS
     const on = await permissions.targetOf(personId, {
       tool: service.name,
       input: given,
       meta: { ...SERVICE_META, ...service.ruled?.meta },
     })
-    if (!on.ok) return null
-    const answer = await ruled(caller, service, given, undefined, [
-      { level: { kind: 'person', personId }, on: on.value, answer: 'yolo' },
-    ])
-    return !(answer instanceof Refusal) && answer.answer === 'allow' ? on.value : null
+    if (!on.ok) return NOTHING_LASTS
+    const holds = async (answer: 'yolo' | 'no') => {
+      const then = await ruled(caller, service, given, undefined, [
+        { level: { kind: 'person', personId }, on: on.value, answer },
+      ])
+      return !(then instanceof Refusal) && then.answer === (answer === 'yolo' ? 'allow' : 'deny')
+    }
+    // What someone else asked for is agreed to one call at a time (ADR 0082).
+    const yolo = askersIn(caller.principal).length === 0 && (await holds('yolo'))
+    return { yolo: yolo ? on.value : null, no: (await holds('no')) ? on.value : null }
   }
 
   /** A new call of `caller`, as it is kept. */
@@ -793,7 +796,7 @@ export function createServices({
 
     async lasting(caller, name, input) {
       const found = await read(caller, name, input)
-      if (found instanceof Refusal || found.fields.length > 0) return null
+      if (found instanceof Refusal || found.fields.length > 0) return NOTHING_LASTS
       return lastingOf(caller, found.service, found.given)
     },
 
@@ -815,7 +818,7 @@ export function createServices({
       )
     },
 
-    async check(caller, name, input, passed = false) {
+    async check(caller, name, input, agreed = null) {
       const found = await read(caller, name, input)
       if (found instanceof Refusal) return deny(found)
       const { service, given, fields } = found
@@ -825,10 +828,10 @@ export function createServices({
       // The call itself asks the person for the secret, which is their agreement.
       if (fields.length > 0) return { answer: 'allow', decidedBy: 'wica' }
       const joint = (await service.joint?.(callOf(caller, undefined), given)) ?? null
-      // The person's sentence about a call like this one is their agreement, for this call alone;
-      // what the person must answer themselves still waits for them.
+      // Their sentence about a new agent is their agreement, for this call alone (ADR 0074); what
+      // the person must answer themselves still waits for them.
       if (
-        passed !== false &&
+        agreed !== null &&
         joint === null &&
         (await settled(caller, service, given)).by === null &&
         !byThemself(service, given) &&
@@ -837,7 +840,7 @@ export function createServices({
       ) {
         const kept = await calls.open({
           ...opened(caller, service, given, fields, 'allowed'),
-          ...(passed === true ? {} : stateOf(service, { agreed: passed })),
+          ...stateOf(service, { agreed }),
         })
         if (!kept.ok) return deny(unavailable())
         if (!sameCall(kept.value, service, given))
@@ -852,7 +855,7 @@ export function createServices({
           fields,
           'waiting',
           joint,
-          joint === null && (await lastingOf(caller, service, given)) !== null,
+          joint === null && (await lastingOf(caller, service, given)).yolo !== null,
         ),
       )
       if (!kept.ok) return deny(unavailable())
@@ -897,7 +900,7 @@ export function createServices({
           waits &&
             joint === null &&
             fields.length === 0 &&
-            (await lastingOf(caller, service, given)) !== null,
+            (await lastingOf(caller, service, given)).yolo !== null,
         ),
       )
       if (!first.ok) return refused(unavailable())

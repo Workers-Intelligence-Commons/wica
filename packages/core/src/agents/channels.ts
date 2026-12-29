@@ -67,7 +67,7 @@ export const channelPlace = (conversation: Pick<Conversation, 'place'>): Channel
 /**
  * Who answers a message in a channel, and who only reads it (ADR 0086). A message wakes the agents
  * it calls with an `@`, and nobody when it calls none, but for two cases that call by themselves: a
- * sentence of a person that answers the only request that waits (ADR 0063), and what one of two
+ * sentence of a person that answers the only request that waits (ADR 0090), and what one of two
  * agents says in their own conversation, which the other one answers.
  * `waiting`: the agents whose request waits for a person.
  */
@@ -1127,7 +1127,7 @@ export function createChannels(deps: ChannelsDeps) {
 
     /**
      * The seats of the channel whose request waits for `writer` and that a sentence of theirs is for,
-     * called or the only one that waits (ADR 0063): the sentence answers each request.
+     * called or the only one that waits (ADR 0090): the sentence answers each request.
      */
     async answeredBy(
       channel: Conversation,

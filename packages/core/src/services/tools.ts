@@ -29,6 +29,7 @@ import { MACHINE_TOOL_META } from '../permissions/port.ts'
 import type { PermissionTarget } from '../permissions/port.ts'
 import {
   type Agreement,
+  type Lasting,
   type Caller,
   type CallWay,
   Ran,
@@ -411,7 +412,7 @@ export function lastingFor(
   services: Services,
   caller: Caller,
   request: PermissionRequest,
-): Promise<PermissionTarget | null> {
+): Promise<Lasting> {
   const kind = kindOfTool(request)
   if (kind !== null) return services.lasting(caller, serviceOf(null, kind, request), request.input)
   const { tool: name, input } = calledTool(request.tool, request.input)
@@ -423,15 +424,15 @@ export async function servicePermission(
   services: Services,
   caller: Caller,
   request: PermissionRequest,
-  /** A sentence of the person gave a call like this one a pass (ADR 0056). */
-  passed: boolean | Agreement = false,
+  /** Who a new agent is for, when a sentence of the person accepted it (ADR 0074). */
+  agreed: Agreement | null = null,
 ): Promise<PermissionAnswer> {
   if (request.tool === FIND_TOOLS) return { answer: 'allow', decidedBy: 'wica' }
   const kind = kindOfTool(request)
   if (kind !== null)
-    return services.check(caller, serviceOf(null, kind, request), request.input, passed)
+    return services.check(caller, serviceOf(null, kind, request), request.input, agreed)
   const earlier =
     request.meta.source === EARLIER.meta?.source ? earlierCall(request.tool, request.input) : null
   const { tool: name, input } = earlier ?? calledTool(request.tool, request.input)
-  return services.check(caller, name, input, passed)
+  return services.check(caller, name, input, agreed)
 }

@@ -1716,14 +1716,16 @@ export type DecisionBody = {
 export type WaitingCallView = { readonly call: { readonly input: unknown } | null }
 
 /**
- * What “Always allow” sets to YOLO for the person, for a call that waits for their permission;
- * `null` when no answer of theirs would spare them the next call like it.
+ * What the lasting answers to a call that waits for the person's permission set for them (ADR
+ * 0090): what “Always allow” sets to YOLO and what “Always refuse” sets to No, on the same thing.
+ * `null` for an answer that would not hold for the next call like it.
  */
 export type LastingView = {
-  readonly on: PermissionPlace | null
+  readonly allow: PermissionPlace | null
+  readonly refuse: PermissionPlace | null
   /**
    * The names of those, besides the owner of the Wicamarade, who asked for the call (ADR 0082); such
-   * a call is allowed one time only, so `on` is then `null`.
+   * a call is allowed one time only, so `allow` is then `null`.
    */
   readonly askedBy: readonly string[]
   /** Whether the person was told what YOLO means, which Wica says once. */

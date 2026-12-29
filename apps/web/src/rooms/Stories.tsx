@@ -398,8 +398,8 @@ const roomTalkOf = (story: Talk) => {
 
 /**
  * The field that answers a story in the person's own words: a question takes them as its answer, a
- * request that asks for leave is answered by the sentence (ADR 0063), and anything else is a
- * message.
+ * request that asks for leave is set aside by them, since only a button allows it (ADR 0090), and
+ * anything else is a message.
  */
 function Reply(props: {
   readonly story: Talk
@@ -504,7 +504,12 @@ function Field(props: {
     notice({ text: words, warn: true })
     return new Error(words)
   }
-  const words = `Answer ${name} in your words`
+  const asksLeave =
+    story.kind === 'request' &&
+    !over &&
+    (story.request.type === 'approval' ||
+      (story.request.type === 'wait' && story.request.wait.for === 'agreement'))
+  const words = asksLeave ? `Write to ${name} instead` : `Answer ${name} in your words`
   return (
     <MessageComposer
       label={words}

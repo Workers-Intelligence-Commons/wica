@@ -178,10 +178,10 @@ const NOT_THEIRS = 'The person may not use this, so they cannot give it: see lis
 
 /** What the agent reads in place of a button when the person answers its request in words. */
 export const ANSWERED_IN_WORDS =
-  'The person did not press a button: they answered this request with the message that follows. ' +
-  'Read it. If they agree, make the same call again, the same tool with the same input, and it ' +
-  'goes once without asking. If they do not, or say something else, do not make it, and answer ' +
-  'what they wrote.'
+  'The person did not press a button: they wrote the message that follows, and this call was not ' +
+  'made. Read it and answer it. Nothing they write allows a call, even a yes: only a button of ' +
+  'theirs does. If their message shows that they want this call, make it again, and Wica shows ' +
+  'them the buttons again. Otherwise do not make it.'
 
 /** Messages one read returns at most. */
 const READ_LIMIT = 200
@@ -567,8 +567,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   }
 
   /**
-   * The person's sentence is the answer to the request that waits for them: the agent reads it, and
-   * a call like the one asked for goes once if the agent makes it again (ADR 0056). A request the
+   * The person's sentence ends the wait of the request that waits for them: the call is not made, the
+   * agent reads the sentence, and the same call made again asks again (ADR 0090). A request the
    * person must answer themselves keeps waiting. Where this cannot be done, the sentence stays a
    * message and the request keeps waiting, so nothing is lost.
    */
@@ -579,7 +579,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     answers: SendBody['answers'],
   ) => {
     // In a channel, the requests wait in the seats of its Wicamarades: the sentence answers those
-    // of the seat it is for (ADR 0063).
+    // of the seat it is for (ADR 0090).
     if (conversation.place?.kind === 'channel') {
       const seats = await agents.seatsAnswered(
         conversation.owner,
@@ -1741,7 +1741,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'read',
       right: on('conversation.approve'),
       description:
-        'Read what the person would set to yolo so that calls like one waiting for their permission go on without asking, which they may do as they allow it; nothing when no answer of theirs would, such as when this Wica or an organization asks.',
+        'Read what the person would set to yolo or to no so that calls like one waiting for their permission go on, or are refused, without asking, which they may do as they answer it; nothing for an answer of theirs that would not hold, such as yolo when this Wica or an organization asks.',
       input: object({ conversation: CONVERSATION, callId: text('The call that waits.') }, [
         'conversation',
         'callId',
@@ -1752,10 +1752,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (!warned.ok) return unavailable()
         const found = await agents.lastingPermission(it.owner, it.id, input.callId)
         if (!found.ok) return agentRefusal(found.failure)
-        const { on: yolo, askedBy } = found.value
+        const { yolo, no, askedBy } = found.value
+        // Whoever manages it for its owner sets none of their answers.
+        const placed = (on: typeof yolo) =>
+          on === null || it.owner !== call.person ? null : placeOf(on)
         return {
-          // Whoever manages it for its owner sets none of their answers.
-          on: yolo === null || it.owner !== call.person ? null : placeOf(yolo),
+          allow: placed(yolo),
+          refuse: placed(no),
           askedBy: await options.askerNames(askedBy),
           warned: warned.value,
         } satisfies LastingView

@@ -1,5 +1,5 @@
 // A sentence of the person answers the request of a Wicamarade that waits in a channel as it does
-// in a room (ADR 0063): the sentence goes to the Wicamarade that asks, named or the only one that
+// in a room (ADR 0090): the sentence goes to the Wicamarade that asks, named or the only one that
 // waits, the request ends at once, and that Wicamarade reads the sentence. Through a whole Wica,
 // its real rules and a scripted model.
 
@@ -97,6 +97,19 @@ test('a sentence that names the one that asks answers its request', async () => 
   await tell('@Papers, yes go ahead')
   expect(await asking()).toEqual([])
   expect(read(t.other, '@Papers, yes go ahead')).toBe(true)
+})
+
+test('no sentence allows the call: made again, it asks again', async () => {
+  await open()
+  await tell('@Papers, SEND hello')
+  const { requests: before } = await does<{ requests: { callId: string }[] }>('list_requests', {})
+  // Papers takes the yes for an agreement, and makes the very same call.
+  await tell('@Papers, yes go ahead, SEND hello')
+  expect(await asking()).toEqual([t.other])
+  const { requests: after } = await does<{ requests: { callId: string }[] }>('list_requests', {})
+  expect(after.map(({ callId }) => callId)).not.toEqual(before.map(({ callId }) => callId))
+  // Nothing reached the room of the other one.
+  expect(t.model.requests.some((it) => it.conversationId === t.agent)).toBe(false)
 })
 
 test('a sentence that names nobody answers none when several wait: the person says which', async () => {
