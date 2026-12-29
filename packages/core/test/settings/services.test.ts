@@ -270,7 +270,7 @@ test("the instance's model and search by meaning reach their server before they 
   const search = { baseUrl: server.url, model: 'small' }
   expect((await t.ada('PUT', `${SETTINGS}/search`, { ...search, key: 'no' })).status).toBe(422)
   const found = await t.ada('PUT', `${SETTINGS}/search`, { ...search, key: 'sk-good' })
-  expect(found.body.search).toEqual({ ...search, key: true })
+  expect(found.body.search).toEqual({ ...search, price: null, key: true })
   expect(server.asked).toContain('/v1/embeddings')
 })
 
