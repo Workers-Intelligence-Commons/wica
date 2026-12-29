@@ -6,6 +6,7 @@ import type { LinkView } from '@workers-intelligence-commons/wica-client'
 import { useSession, useWayIn, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Skeleton, TextInput } from '@workers-intelligence-commons/components'
 import { useCallback, useEffect, useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { describe } from '../failures.ts'
 import { forgetHere } from '../forget.ts'
 import { LinkButton } from '../Link.tsx'
@@ -34,6 +35,7 @@ const SIGN_IN: Route = { page: 'sign-in', error: null }
 const YOUR_WAYS: Route = { page: 'settings', place: { group: 'you', section: 'sign-in' } }
 
 export function Enter() {
+  const t = useWords()
   const client = useWicaClient()
   const way = useWayIn()
   const bySso =
@@ -64,23 +66,20 @@ export function Enter() {
     <Standalone>
       <WicaMark height={56} />
       {read.state === 'loading' ? (
-        <Skeleton lines={3} label="Reading the link" />
+        <Skeleton lines={3} label={t('signing:readingLink')} />
       ) : read.state === 'failed' ? (
         <>
-          <Heading>Come in</Heading>
+          <Heading>{t('signing:comeIn')}</Heading>
           <Unread onRetry={look}>{read.text}</Unread>
         </>
       ) : read.state === 'ended' ? (
         <>
-          <Heading>This link no longer works</Heading>
+          <Heading>{t('signing:linkEnded')}</Heading>
           <P>
-            It was used already, it is too old, or a newer change replaced it.{' '}
-            {bySso
-              ? 'Ask an administrator of this Wica for a new one.'
-              : 'Ask for a new one on the sign-in page.'}
+            {`${t('signing:linkEndedWhy')} ${bySso ? t('signing:askAdministratorLink') : t('signing:askSignInLink')}`}
           </P>
           <Row>
-            <LinkButton look="primary" to={SIGN_IN} label="Go to sign-in" />
+            <LinkButton look="primary" to={SIGN_IN} label={t('signing:goToSignIn')} />
           </Row>
         </>
       ) : read.link.kind === 'tie' ? (
@@ -100,6 +99,7 @@ function ComeIn(props: {
   readonly link: LinkView
   readonly onEnded: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const session = useSession()
   const { link } = props
@@ -126,12 +126,14 @@ function ComeIn(props: {
   }
   return (
     <Form box={fields.box}>
-      <Heading>{isNew ? 'Welcome to Wica' : `Welcome back, ${link.name}`}</Heading>
+      <Heading>
+        {isNew ? t('signing:welcomeToWica') : t('signing:welcomeBack', { name: link.name })}
+      </Heading>
       {isNew ? (
         <>
-          <P>Your address {link.email} is confirmed. What should Wica call you?</P>
+          <P>{t('signing:addressConfirmed', { email: link.email ?? '' })}</P>
           <TextInput
-            label="Your name"
+            label={t('signing:yourName')}
             autoComplete="name"
             value={name}
             error={fields.wrong.name}
@@ -145,7 +147,7 @@ function ComeIn(props: {
           />
         </>
       ) : (
-        <P>This link brings you in to your account in this browser.</P>
+        <P>{t('signing:linkBringsIn')}</P>
       )}
       <Failure>{failure}</Failure>
       <Row>
@@ -153,7 +155,7 @@ function ComeIn(props: {
           variant="primary"
           busy={busy}
           onClick={() => void enter()}
-          label={isNew ? 'Create my account' : 'Come in'}
+          label={isNew ? t('signing:createMyAccount') : t('signing:comeIn')}
         />
       </Row>
     </Form>
@@ -166,6 +168,7 @@ function Tie(props: {
   readonly name: string
   readonly onEnded: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const way = useWayIn()
   const [busy, setBusy] = useState(false)
@@ -186,18 +189,15 @@ function Tie(props: {
   }
   return (
     <>
-      <Heading>{`Welcome back, ${props.name}`}</Heading>
-      <P>
-        This Wica now lets people in through {sso}. Sign in there with your own account: it opens
-        your account here from then on, with everything you had.
-      </P>
+      <Heading>{t('signing:welcomeBack', { name: props.name })}</Heading>
+      <P>{t('signing:nowThrough', { sso })}</P>
       <Failure>{failure}</Failure>
       <Row>
         <Button
           variant="primary"
           busy={busy}
           onClick={() => void go()}
-          label={`Continue to ${sso}`}
+          label={t('signing:continueTo', { sso })}
         />
       </Row>
     </>
@@ -209,6 +209,7 @@ function ConfirmAddress(props: {
   readonly email: string
   readonly onEnded: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -229,40 +230,41 @@ function ConfirmAddress(props: {
   if (end === 'done')
     return (
       <>
-        <Heading>Your address is confirmed</Heading>
-        <P>
-          From now on, Wica emails you a link at {props.email} whenever you need one to come in.
-        </P>
+        <Heading>{t('signing:confirmed')}</Heading>
+        <P>{t('signing:confirmedNext', { email: props.email })}</P>
         <Row>
-          <LinkButton look="primary" to={YOUR_WAYS} label="Go on" />
+          <LinkButton look="primary" to={YOUR_WAYS} label={t('signing:goOn')} />
         </Row>
       </>
     )
   if (end !== null)
     return (
       <>
-        <Heading>{end === 'other' ? 'Another account is open here' : 'Sign in first'}</Heading>
-        <P>
-          {end === 'other'
-            ? 'This link confirms the address of another account than the one signed in here. Sign out, sign in with the account that asked for it, then open the link again.'
-            : 'Sign in with the account that asked for this link, in this browser, then open the link again.'}
-        </P>
+        <Heading>
+          {end === 'other' ? t('signing:otherAccountOpen') : t('signing:signInFirst')}
+        </Heading>
+        <P>{end === 'other' ? t('signing:otherAccountHow') : t('signing:signInFirstHow')}</P>
         <Row>
           {end === 'other' ? (
-            <LinkButton look="primary" to={{ page: 'home' }} label="Go to Home" />
+            <LinkButton look="primary" to={{ page: 'home' }} label={t('signing:goHome')} />
           ) : (
-            <LinkButton look="primary" to={SIGN_IN} label="Go to sign-in" />
+            <LinkButton look="primary" to={SIGN_IN} label={t('signing:goToSignIn')} />
           )}
         </Row>
       </>
     )
   return (
     <>
-      <Heading>Is this your address?</Heading>
-      <P>Wica will use {props.email} for your account, to email you a link when you need one.</P>
+      <Heading>{t('signing:yourAddressAsk')}</Heading>
+      <P>{t('signing:addressUse', { email: props.email })}</P>
       <Failure>{failure}</Failure>
       <Row>
-        <Button variant="primary" busy={busy} onClick={() => void confirm()} label="Yes, use it" />
+        <Button
+          variant="primary"
+          busy={busy}
+          onClick={() => void confirm()}
+          label={t('signing:yesUseIt')}
+        />
       </Row>
     </>
   )

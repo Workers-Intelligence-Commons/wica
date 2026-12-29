@@ -4,6 +4,8 @@
 
 import type { CheckRow, TimerRow } from '@workers-intelligence-commons/wica-client'
 import { type CheckView, regularAfter } from '@workers-intelligence-commons/wica-client/api'
+import { dates, wholeDay } from '../language/format.ts'
+import { say } from '../language/i18n.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -17,55 +19,55 @@ const midnight = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getD
 const daysBetween = (now: Date, at: Date) =>
   Math.round((midnight(at).getTime() - midnight(now).getTime()) / DAY)
 
+const weekday = dates({ weekday: 'long' })
+const dayOfYear = dates({ day: 'numeric', month: 'long' })
+const shortMonth = dates({ month: 'short' })
+
 function dayWords(at: Date, now: Date): string {
   const days = daysBetween(now, at)
-  if (days === 0) return 'today'
-  if (days === 1) return 'tomorrow'
-  if (days === -1) return 'yesterday'
-  if (days > 1 && days < 7) return at.toLocaleDateString('en-GB', { weekday: 'long' })
-  return at.toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    // The year is said once the same day could be meant in another one.
-    ...(Math.abs(days) < 300 ? {} : { year: 'numeric' }),
-  })
+  if (days === 0) return say('planned:today')
+  if (days === 1) return say('planned:tomorrow')
+  if (days === -1) return say('planned:yesterday')
+  if (days > 1 && days < 7) return weekday(at)
+  // The year is said once the same day could be meant in another one.
+  return say('planned:onDate', { date: Math.abs(days) < 300 ? dayOfYear(at) : wholeDay(at) })
 }
 
 /** A moment as a person says it, such as "tomorrow, 8:00". */
-export const momentWords = (at: Date, now: Date) =>
-  `${dayWords(at, now)}, ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
+export const momentWords = (at: Date, now: Date): string =>
+  say('planned:moment', {
+    day: dayWords(at, now),
+    time: `${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`,
+  })
 
 /** When something planned wakes: its moment, unless that has come. */
 export function whenWords(at: Date, now: Date): string {
   const late = now.getTime() - at.getTime()
-  if (late >= 0 && late < MOMENTS) return 'now'
+  if (late >= 0 && late < MOMENTS) return say('planned:now')
   const said = momentWords(at, now)
-  return late > 0 ? `waiting since ${said}` : said
+  return late > 0 ? say('planned:waitingSince', { when: said }) : said
 }
 
 /** When a stopped line would have woken it; once that has passed, putting it back wakes it now. */
-export const wasWords = (at: Date, now: Date) =>
-  at > now ? `it was ${whenWords(at, now)}` : 'its time has passed, so putting it back wakes it now'
+export const wasWords = (at: Date, now: Date): string =>
+  at > now ? say('planned:was', { when: whenWords(at, now) }) : say('planned:wasPassed')
 
 /** The page of a paper calendar for the day of `at`. */
 export const calendarPage = (at: Date) => ({
-  month: at.toLocaleDateString('en-GB', { month: 'short' }),
+  month: shortMonth(at),
   day: String(at.getDate()),
 })
 
-const every = (count: number, unit: string) =>
-  count === 1 ? `every ${unit}` : `every ${count} ${unit}s`
-
 /** Whether it repeats, such as "every day". */
 export function repeatWords(everyMs: number | null): string {
-  if (everyMs === null) return 'once'
+  if (everyMs === null) return say('planned:once')
   for (const [length, unit] of [
-    [7 * DAY, 'week'],
-    [DAY, 'day'],
-    [HOUR, 'hour'],
+    [7 * DAY, 'planned:everyWeek'],
+    [DAY, 'planned:everyDay'],
+    [HOUR, 'planned:everyHour'],
   ] as const)
-    if (everyMs % length === 0) return every(everyMs / length, unit)
-  return every(Math.max(1, Math.round(everyMs / MINUTE)), 'minute')
+    if (everyMs % length === 0) return say(unit, { count: everyMs / length })
+  return say('planned:everyMinute', { count: Math.max(1, Math.round(everyMs / MINUTE)) })
 }
 
 export type Choice = { readonly label: string; readonly at: Date }
@@ -96,14 +98,14 @@ export function laterChoices(
     return later
   }
   const choices = [
-    { label: 'One hour later', at: new Date(from.getTime() + HOUR) },
-    { label: 'One day later', at: days(1) },
-    { label: 'One week later', at: days(7) },
+    { label: say('planned:hourLater'), at: new Date(from.getTime() + HOUR) },
+    { label: say('planned:dayLater'), at: days(1) },
+    { label: say('planned:weekLater'), at: days(7) },
   ]
   if (following === null) return choices
   return [
     ...choices.filter((choice) => choice.at < following),
-    ...(at < following ? [{ label: 'With the next one', at: following }] : []),
+    ...(at < following ? [{ label: say('planned:withNext'), at: following }] : []),
   ]
 }
 
@@ -120,9 +122,9 @@ export const isCheck = (row: PlannedRow): row is CheckRow => 'state' in row
 
 /** What a check is doing; `paused` while its Wicamarade is, whose checks wait with it. */
 export function watchWords(state: CheckRow['state'], paused: boolean): string {
-  if (state === 'stopped') return 'no longer watching'
-  if (state === 'waiting') return 'waiting for your agreement'
-  return paused ? 'not watching during the break' : 'watching'
+  if (state === 'stopped') return say('planned:watchedNoMore')
+  if (state === 'waiting') return say('planned:watchAsks')
+  return paused ? say('planned:watchOnBreak') : say('planned:watching')
 }
 
 /** The beginning of a text, for a line that only has room for a sentence. */
@@ -141,12 +143,14 @@ export function lookWords(
   name: string,
 ): string {
   if (last === undefined) return ''
-  if (last === null) return 'It has not finished looking yet.'
-  const when = `Last looked ${momentWords(new Date(last.at), now)}`
+  if (last === null) return say('planned:looking')
+  const when = momentWords(new Date(last.at), now)
   const said = short((last.text ?? '').replaceAll(/\s+/gu, ' ').trim(), 200)
-  if (last.answer === 'no') return `${when}: nothing new.`
-  if (last.answer === 'yes') return `${when}, and found: “${said}”`
-  return `${when}, and that failed. ${stopped ? `It has stopped, and ${name} was woken to repair it.` : 'It will look again.'}`
+  if (last.answer === 'no') return say('planned:lookedNothing', { when })
+  if (last.answer === 'yes') return say('planned:lookedFound', { when, found: said })
+  return stopped
+    ? say('planned:lookedFailedStopped', { when, name })
+    : say('planned:lookedFailed', { when })
 }
 
 /** The wake-up the paper shows: none while a check waits for the person, which matters more. */
@@ -157,13 +161,13 @@ export const onPaper = (rows: readonly PlannedRow[]): TimerRow | undefined =>
 
 /** Where a line belongs. Pausing a channel does not hold what is planned in it. */
 export const placeWords = (title: string, paused: boolean): string =>
-  paused ? `${title}, which is paused, though this goes on` : title
+  paused ? say('planned:pausedPlace', { place: title }) : title
 
 /** What the calendar says when nothing has a date, because its Wicamarade only watches. */
 export function watchingWords(checks: readonly CheckRow[], paused: boolean): string {
-  if (checks.some(({ state }) => state === 'waiting')) return 'waits for you'
-  if (checks.every(({ state }) => state === 'stopped')) return 'watch stopped'
-  return paused ? 'on a break' : 'watching'
+  if (checks.some(({ state }) => state === 'waiting')) return say('planned:waitsForYou')
+  if (checks.every(({ state }) => state === 'stopped')) return say('planned:watchStopped')
+  return paused ? say('planned:onBreak') : say('planned:watching')
 }
 
 /** What tells a timer from the others, in a window that also shows those of its channels. */

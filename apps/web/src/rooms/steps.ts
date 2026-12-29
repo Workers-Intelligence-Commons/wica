@@ -3,14 +3,17 @@
 
 import type { SheetStep, SheetView, WicaClient } from '@workers-intelligence-commons/wica-client'
 import { type Mentionable, mentionOf } from '@workers-intelligence-commons/wica-client/api'
+import { say } from '../language/i18n.ts'
 
 export const isWaiting = ({ state }: SheetStep) => state === 'waits_for_person'
 
 /** How far the errand is, in a few words. */
 export function progressWords({ steps }: SheetView): string {
   const done = steps.filter(({ state }) => state === 'done').length
-  if (steps.length === 0) return 'No step yet'
-  return done === steps.length ? 'All done' : `${done} of ${steps.length} done`
+  if (steps.length === 0) return say('rooms:noStep')
+  return done === steps.length
+    ? say('rooms:allDone')
+    : say('rooms:doneOf', { count: done, all: steps.length })
 }
 
 /**
@@ -28,7 +31,10 @@ export async function answerStep(
     state: words === null ? 'done' : 'to_do',
   })
   if (!changed.ok) return changed
-  const said = words === null ? `“${step.name}” is done.` : `About “${step.name}”: ${words}`
+  const said =
+    words === null
+      ? say('rooms:saidDone', { step: step.name })
+      : say('rooms:saidAbout', { step: step.name, words })
   const text = to === undefined ? said : `${mentionOf(to, [])} ${said}`
   const sent = await client.send(room, { parts: [{ type: 'text', text }] })
   // Nobody heard of it, so it still waits.

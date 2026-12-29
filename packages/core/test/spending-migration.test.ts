@@ -1,4 +1,4 @@
-// A Wica of the code of ed7e34bd, whose last migration is 0058, opens once each spending has a row
+// A Wica from before the ledger, whose last migration is 0055, opens once each spending has a row
 // (ADR 0088) and a bank may pay (ADR 0089): it keeps all it held, what was shared stays paid as it
 // was, and the totals of before are read, and count in no limit.
 
@@ -33,18 +33,6 @@ const held = (prices: object): Rows => ({
     { ...used, person_id: 'ada', period_start: Date.UTC(2026, 10, 1), amount: 2 },
   ],
   quota_caps: [{ ...node, person_id: 'ada', kind: 'amount', value: 5 }],
-  links: [
-    {
-      id: 'link',
-      token: 'token',
-      room_id: 'garden',
-      kind: 'agent',
-      level: 'use',
-      made_by: 'ada',
-      from_access: 0,
-      created_at: at,
-    },
-  ],
   agent_access: [
     {
       agent_id: 'garden',
@@ -61,7 +49,7 @@ const held = (prices: object): Rows => ({
 for (const [dialect, open] of Object.entries(upgraded))
   test(`a Wica of before opens on ${dialect} with all it held, and its totals`, async () => {
     const HELD = held(EACH_ONE)
-    const { db, query, close } = await open(HELD, 58)
+    const { db, query, close } = await open(HELD, 55)
     for (const [table, rows] of Object.entries(HELD))
       expect([table, (await query(`SELECT * FROM "${table}"`)).length]).toEqual([
         table,
@@ -97,10 +85,6 @@ for (const [dialect, open] of Object.entries(upgraded))
     expect(given.ok && given.value.map(({ to, paidBy }) => [to, paidBy])).toEqual([
       [{ kind: 'person', personId: 'bob' }, undefined],
     ])
-    const links = await ports.links.of(['garden'])
-    expect(links.ok && links.value.map(({ id, paidBy }) => [id, paidBy])).toEqual([
-      ['link', undefined],
-    ])
     expect(await ports.banks.payerOf('garden')).toEqual({ ok: true, value: null })
     // Nothing tells a dollar Wica wrote by itself from one an administrator chose: it stays.
     const [kept] = await query(`SELECT value FROM "settings" WHERE name = 'model'`)
@@ -112,7 +96,7 @@ for (const [dialect, open] of Object.entries(upgraded))
 for (const [dialect, open] of Object.entries(upgraded))
   test(`prices an administrator gave stay as they are on ${dialect}`, async () => {
     const prices = { ...EACH_ONE, output: 2 }
-    const { query, close } = await open(held(prices), 58)
+    const { query, close } = await open(held(prices), 55)
     const [kept] = await query(`SELECT value FROM "settings" WHERE name = 'model'`)
     const setting = typeof kept!.value === 'string' ? JSON.parse(kept!.value) : kept!.value
     expect(setting.prices).toEqual(prices)

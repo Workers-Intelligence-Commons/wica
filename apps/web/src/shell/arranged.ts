@@ -1,8 +1,9 @@
 // How the sidebar arranges the rooms the person arranged (ADR 0057): favorites at the top, then
 // each folder by its name, then the others; what is hidden is apart, counted, with how many of
-// those wait for the person. Pure.
+// those wait for the person.
 
 import type { AgentRow, ChannelRow } from '@workers-intelligence-commons/wica-client'
+import { say } from '../language/i18n.ts'
 
 /** A room of the list: a Wicamarade's or a channel's. */
 export type Listed =
@@ -45,8 +46,10 @@ export function arrangedList(
 }
 
 /** The words of the row that shows the hidden rooms. */
-export const hiddenWords = (count: number, waiting: number) =>
-  `${count} hidden${waiting === 0 ? '' : `, ${waiting} ${waiting === 1 ? 'waits' : 'wait'} for you`}`
+export function hiddenWords(count: number, waiting: number): string {
+  const hidden = say('shell:hiddenCount', { count })
+  return waiting === 0 ? hidden : say('shell:hiddenWaiting', { hidden, count: waiting })
+}
 
 /** The folders the person's list holds for `organizationId`, by name: those a room can go into. */
 export function foldersOf(

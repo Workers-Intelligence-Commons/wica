@@ -7,6 +7,7 @@ import { Button } from '@workers-intelligence-commons/components'
 import type { PersonView } from '@workers-intelligence-commons/wica-client/api'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Pressable } from 'react-native'
+import { useWords } from '../language/i18n.ts'
 import { explains } from '../explain/explanations.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { LiveCrab } from './Avatar.tsx'
@@ -49,6 +50,7 @@ export function Pile(props: {
   readonly onOpen: (key: string) => void
   readonly onLater: () => void
 }) {
+  const t = useWords()
   const { stories, covered, onOpen } = props
   const zone = useRef<unknown>(null)
   const pile = useRef<unknown>(null)
@@ -84,16 +86,16 @@ export function Pile(props: {
           <Button
             variant="primary"
             onClick={() => first && onOpen(keyOf(first))}
-            label={stories.length === 1 ? 'Open it' : 'Open them'}
+            label={stories.length === 1 ? t('hall:openIt') : t('hall:openThem')}
           />
         </WebView>
-        <Button variant="quiet" onClick={props.onLater} label="Later" />
+        <Button variant="quiet" onClick={props.onLater} label={t('hall:later')} />
       </WebView>
       {crowd.map(({ agent, face, story }) => (
         <Pressable
           key={agent.id}
           role="button"
-          aria-label={`See what ${agent.name} has for you`}
+          aria-label={t('hall:seeWhat', { name: agent.name })}
           onPress={() => onOpen(keyOf(story))}
           {...{ dataSet: { crab: agent.id, ...(face === undefined ? {} : { person: '' }) } }}
           style={classes('wica-pointing wic-focus')}

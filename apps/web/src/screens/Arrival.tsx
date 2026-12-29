@@ -7,6 +7,8 @@ import { useAccount, useWayIn, useWicaClient } from '@workers-intelligence-commo
 import { Button, Skeleton, TextInput } from '@workers-intelligence-commons/components'
 import { type ReactNode, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useWords } from '../language/i18n.ts'
+import { Words } from '../language/Words.tsx'
 import { describe } from '../failures.ts'
 import { navigate } from '../navigation.ts'
 import { Form, useFields, useFirstField } from '../signing/form.tsx'
@@ -49,6 +51,7 @@ export const cameIn = () => keep(CAME_IN, !passkeyUsedHere())
 
 /** The person's pages, after what Wica asks as they arrive. */
 export function Arrival(props: { readonly children: ReactNode }) {
+  const t = useWords()
   const account = useAccount()
   const [noCode, setNoCode] = useState(() => kept(NOT_NOW))
   // Read as the person arrives, so that the offer of a passkey takes the focus of what it follows.
@@ -58,7 +61,7 @@ export function Arrival(props: { readonly children: ReactNode }) {
     return (
       <View style={styles.fill}>
         <PageTitle route={null} />
-        <Skeleton lines={6} label="Loading" />
+        <Skeleton lines={6} label={t('signing:loading')} />
       </View>
     )
   if (account.state === 'failed')
@@ -100,6 +103,7 @@ function FirstAdministrator(props: {
   readonly onDone: () => Promise<void>
   readonly onLater: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -108,31 +112,25 @@ function FirstAdministrator(props: {
   useFirstField(fields.box, true, 'code')
   const send = async () => {
     if (busy) return
-    if (!fields.check({ code: code.trim() === '' ? 'Paste the code from the server.' : null }))
-      return
+    if (!fields.check({ code: code.trim() === '' ? t('signing:giveCode') : null })) return
     setBusy(true)
     setFailure(null)
     const used = await client.useSetupToken(code.trim())
     if (used.ok) return props.onDone()
     setBusy(false)
     setFailure(
-      used.failure._tag === 'InvalidSetupToken'
-        ? 'This is not the code, or it was replaced: the server writes a new one each time it starts. Take the last one.'
-        : describe(used.failure),
+      used.failure._tag === 'InvalidSetupToken' ? t('signing:codeWrong') : describe(used.failure),
     )
   }
   return (
     <Standalone>
-      <PageTitle route={null} page="First administrator" />
+      <PageTitle route={null} page={t('signing:firstAdministrator')} />
       <WicaMark height={56} />
       <Form box={fields.box}>
-        <Heading>Welcome, {props.account.name}</Heading>
-        <P>
-          Nobody looks after this Wica yet. If you installed it, paste the code its server wrote
-          when it started: you become its administrator, and choose its settings next.
-        </P>
+        <Heading>{t('signing:welcome', { name: props.account.name })}</Heading>
+        <P>{t('signing:nobodyAdministers')}</P>
         <TextInput
-          label="Code from the server"
+          label={t('signing:code')}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
@@ -150,15 +148,18 @@ function FirstAdministrator(props: {
             variant="primary"
             busy={busy}
             onClick={() => void send()}
-            label="Become the administrator"
+            label={t('signing:becomeAdministrator')}
           />
-          <Button variant="quiet" disabled={busy} onClick={props.onLater} label="Not me" />
+          <Button
+            variant="quiet"
+            disabled={busy}
+            onClick={props.onLater}
+            label={t('signing:notMe')}
+          />
         </Row>
-        <Fold title="Where is the code?">
+        <Fold title={t('signing:whereCode')}>
           <P>
-            In what the server wrote, on a line that says that this Wica has no administrator yet.
-            With Docker, <Ledger>docker compose logs wica</Ledger> shows it. On Cloudflare, it is in
-            the logs of the Worker.
+            <Words of="signing:codeIsThere" parts={{ c: <Ledger /> }} />
           </P>
         </Fold>
       </Form>
@@ -168,6 +169,7 @@ function FirstAdministrator(props: {
 
 /** Offers to save a passkey here. */
 function OfferPasskey(props: { readonly onEnd: () => void }) {
+  const t = useWords()
   const client = useWicaClient()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -178,25 +180,23 @@ function OfferPasskey(props: { readonly onEnd: () => void }) {
     const end = await makePasskey(client)
     setBusy(false)
     if (end.state === 'done') return props.onEnd()
-    setFailure(
-      end.state === 'left'
-        ? 'No passkey was saved. Try again, or do it later in the settings, under Sign-in.'
-        : describe(end.failure),
-    )
+    setFailure(end.state === 'left' ? t('signing:passkeyNotSaved') : describe(end.failure))
   }
   return (
     <Standalone>
-      <PageTitle route={null} page="Next time" />
+      <PageTitle route={null} page={t('signing:nextTime')} />
       <WicaMark height={56} />
-      <Heading>Come in with one press next time</Heading>
-      <P>
-        Save a passkey: this device then knows you by your finger, your face or the code that
-        unlocks it. There is nothing to remember, and nobody can steal it from Wica.
-      </P>
+      <Heading>{t('signing:onePress')}</Heading>
+      <P>{t('signing:passkeyAbout')}</P>
       <Failure>{failure}</Failure>
       <Row>
-        <Button variant="primary" busy={busy} onClick={() => void save()} label="Save a passkey" />
-        <Button variant="quiet" disabled={busy} onClick={props.onEnd} label="Not now" />
+        <Button
+          variant="primary"
+          busy={busy}
+          onClick={() => void save()}
+          label={t('signing:savePasskey')}
+        />
+        <Button variant="quiet" disabled={busy} onClick={props.onEnd} label={t('signing:notNow')} />
       </Row>
     </Standalone>
   )

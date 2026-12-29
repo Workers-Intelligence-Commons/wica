@@ -19,6 +19,8 @@ import {
 } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
+import { say, useWords } from '../language/i18n.ts'
+import { Words } from '../language/Words.tsx'
 import { useBusy } from '../ui/busy.ts'
 import { describe, signUpClosed } from '../failures.ts'
 import { LinkButton, OutButton } from '../Link.tsx'
@@ -27,9 +29,9 @@ import {
   Form,
   nameWrong,
   newPasswordWrong,
-  PASSWORD_HINT,
   PASSWORD_MAX,
   PASSWORD_MIN,
+  passwordHint,
   useFields,
   useFirstField,
 } from '../signing/form.tsx'
@@ -55,25 +57,24 @@ import { space } from '../ui/theme.ts'
 import { cameIn } from './Arrival.tsx'
 import { InApplication } from './InApplication.tsx'
 
-/** What Wica's `?error=` after a failed sign-in through the SSO means. */
-const SIGN_IN_ERRORS: Record<string, string> = {
-  AccessDenied: 'The sign-in was refused there. Try again, or ask whoever manages your accounts.',
-  FlowExpired: 'The sign-in took too long, or began in another browser. Start it again.',
-  ProofRefused: 'Wica could not check what came back from there. Start again.',
-  SsoUnreachable:
-    'The server that signs people in does not answer. Try again in a moment, or tell your administrator.',
-  StorageUnavailable: 'Wica could not do this right now. Try again in a moment.',
-  PersonDeactivated:
-    'This account has no access to this Wica any more. Ask an administrator of this Wica.',
-  SignUpClosed: `${signUpClosed()} If you already used this Wica, your account is still there: ask for the link that ties it to you.`,
-  NotInDirectory:
-    'Your company did not tell this Wica who you are, so it cannot let you in. Ask an administrator of this Wica.',
-  LinkEnded:
-    'The link that ties your account was used already, or is too old. Ask an administrator for a new one.',
-  OtherAccount:
-    'You already have another account on this Wica, so the link could not give you this one. If you do not need the other one, sign in, delete it in Settings under Your data, then open the link again.',
+/** The key of what Wica's `?error=` after a failed sign-in through the SSO means. */
+const SIGN_IN_ERRORS = {
+  AccessDenied: 'signing:errorAccessDenied',
+  FlowExpired: 'signing:errorFlowExpired',
+  ProofRefused: 'signing:errorProofRefused',
+  SsoUnreachable: 'signing:errorSsoUnreachable',
+  StorageUnavailable: 'signing:errorStorageUnavailable',
+  PersonDeactivated: 'signing:errorPersonDeactivated',
+  NotInDirectory: 'signing:errorNotInDirectory',
+  LinkEnded: 'signing:errorLinkEnded',
+  OtherAccount: 'signing:errorOtherAccount',
   // The session ended while the person was on a page of the settings.
-  SessionEnded: 'You were signed out. Sign in again to continue.',
+  SessionEnded: 'signing:errorSessionEnded',
+} as const
+
+function signInError(error: string): string {
+  if (error === 'SignUpClosed') return `${signUpClosed()} ${say('signing:accountStillThere')}`
+  return say(SIGN_IN_ERRORS[error as keyof typeof SIGN_IN_ERRORS] ?? 'signing:errorUnfinished')
 }
 
 type Wica = Extract<WayInView, { readonly way: 'wica' }>
@@ -93,13 +94,10 @@ export type Joining = {
 function comesAlong({ made }: Joining, creating: boolean, eitherWay: boolean): string {
   if (made !== true)
     return creating && !eitherWay
-      ? 'The conversation stays yours: you find it in your account, with everything said in it.'
-      : 'The conversation comes with you: you find it in your account.'
-  if (eitherWay)
-    return 'A new account keeps everything you have here. In an account you already have, you find the conversations shared with you, but not the Wicamarades you made here.'
-  return creating
-    ? 'A new account keeps everything you have here, your Wicamarades included.'
-    : 'The conversations shared with you come with you. The Wicamarades you made here do not: only a new account keeps them.'
+      ? say('signing:conversationStays')
+      : say('signing:conversationComes')
+  if (eitherWay) return say('signing:madeEitherWay')
+  return creating ? say('signing:madeNew') : say('signing:madeKnown')
 }
 
 export function SignIn(props: {
@@ -107,6 +105,7 @@ export function SignIn(props: {
   readonly onSignedIn: () => void
   readonly joining?: Joining
 }) {
+  const t = useWords()
   const { joining } = props
   const read = useWayIn()
   const client = useWicaClient()
@@ -125,39 +124,42 @@ export function SignIn(props: {
       <WicaMark height={56} />
       <Heading>
         {way?.mode === 'single-person'
-          ? 'Open Wica'
+          ? t('signing:openWica')
           : creating
-            ? 'Create an account'
+            ? t('signing:createAnAccount')
             : props.error === 'NoAccountFound'
-              ? 'Are you new here?'
-              : 'Sign in'}
+              ? t('signing:newHere')
+              : t('signing:signIn')}
       </Heading>
       {props.error === 'NoAccountFound' ? null : props.error ? (
-        <Notice title={props.error === 'SessionEnded' ? 'sign in again' : 'the sign-in failed'}>
-          {SIGN_IN_ERRORS[props.error] ?? 'The sign-in did not finish. Start it again.'}
+        <Notice
+          title={
+            props.error === 'SessionEnded' ? t('signing:signInAgain') : t('signing:signInFailed')
+          }
+        >
+          {signInError(props.error)}
         </Notice>
       ) : null}
       {joining === undefined ? null : <P>{comesAlong(joining, creating, eitherWay)}</P>}
       {failure ? <Unread onRetry={read.reload}>{failure}</Unread> : null}
       {way === null ? (
         failure ? null : (
-          <Skeleton lines={4} label="Loading the way to sign in" />
+          <Skeleton lines={4} label={t('signing:loadingWay')} />
         )
       ) : way.mode === 'single-person' ? (
-        <Notice title="this Wica is for one person">
-          It has no sign-in: it opens signed in on the computer it runs on. On that computer, run{' '}
-          <Ledger>wica</Ledger> and it opens this page for you.
+        <Notice title={t('signing:onePerson')}>
+          <Words of="signing:onePersonHow" parts={{ c: <Ledger /> }} />
         </Notice>
       ) : way.way === 'sso' && props.error === 'NoAccountFound' ? (
         <NoAccountFound sso={way.name} />
       ) : way.way === 'sso' ? (
         <>
-          <P>You sign in with your usual account, on {way.name}. You then come back here.</P>
+          <P>{t('signing:usualAccount', { sso: way.name })}</P>
           <Row>
             <OutButton
               href={client.ssoAddress()}
               look="primary"
-              label={`Continue to ${way.name}`}
+              label={t('signing:continueTo', { sso: way.name })}
             />
           </Row>
           {props.error ? <StillIn failed /> : null}
@@ -170,9 +172,13 @@ export function SignIn(props: {
               setCreating(true)
               setOffering(false)
             }}
-            label="Create an account"
+            label={t('signing:createAnAccount')}
           />
-          <Button variant="ink" onClick={() => setOffering(false)} label="Sign in anyway" />
+          <Button
+            variant="ink"
+            onClick={() => setOffering(false)}
+            label={t('signing:signInAnyway')}
+          />
         </Row>
       ) : (
         <ByWica
@@ -185,7 +191,11 @@ export function SignIn(props: {
       {joining === undefined && way?.mode === 'sign-in' ? <InApplication /> : null}
       {joining === undefined ? null : (
         <Row>
-          <Button variant="quiet" onClick={joining.onBack} label="Back to the conversation" />
+          <Button
+            variant="quiet"
+            onClick={joining.onBack}
+            label={t('signing:backToConversation')}
+          />
         </Row>
       )}
     </Standalone>
@@ -197,17 +207,14 @@ export function SignIn(props: {
  * a second one would be empty, and look as if everything was lost.
  */
 function NoAccountFound(props: { readonly sso: string }) {
+  const t = useWords()
   const client = useWicaClient()
   return (
     <>
-      <P>
-        {props.sso} let you in, and this Wica found no account for you. If you already used this
-        Wica, your account is still there: ask an administrator for the link that ties it to{' '}
-        {props.sso}. A new account would be empty.
-      </P>
+      <P>{t('signing:noAccountFound', { sso: props.sso })}</P>
       <Row>
-        <OutButton href={client.ssoNewAddress()} look="primary" label="I am new here" />
-        <OutButton href={client.ssoAddress()} look="quiet" label="Try again" />
+        <OutButton href={client.ssoNewAddress()} look="primary" label={t('signing:iAmNew')} />
+        <OutButton href={client.ssoAddress()} look="quiet" label={t('common:tryAgain')} />
       </Row>
       <StillIn failed={false} />
     </>
@@ -222,6 +229,7 @@ function StillIn(props: { readonly failed: boolean }) {
   ) : null
 }
 function WayBack({ failed }: { readonly failed: boolean }) {
+  const t = useWords()
   const account = useAccount()
   return (
     <Row>
@@ -229,10 +237,10 @@ function WayBack({ failed }: { readonly failed: boolean }) {
         <LinkButton
           look="ink"
           to={{ page: 'settings', place: { group: 'wica', section: 'sign-in' } }}
-          label="See what is wrong"
+          label={t('signing:seeWrong')}
         />
       ) : null}
-      <LinkButton look="quiet" to={{ page: 'home' }} label="Go back to Wica" />
+      <LinkButton look="quiet" to={{ page: 'home' }} label={t('signing:backToWica')} />
     </Row>
   )
 }
@@ -246,6 +254,7 @@ function ByWica(props: {
   readonly onCreating: (creating: boolean) => void
   readonly joining?: Joining | undefined
 }) {
+  const t = useWords()
   const { way, onSignedIn } = props
   const [shown, setForm] = useState<Shown>(
     way.emailLinks ? 'link' : props.joining?.isNew ? 'new' : 'password',
@@ -271,11 +280,11 @@ function ByWica(props: {
               variant="primary"
               busy={passkey.busy}
               onClick={passkey.enter}
-              label="Use your passkey"
+              label={t('signing:useYourPasskey')}
             />
           </Row>
           <Failure>{passkey.failure}</Failure>
-          <P>Or come in another way:</P>
+          <P>{t('signing:otherWay')}</P>
         </View>
       ) : null}
       {shown === 'link' ? (
@@ -297,10 +306,10 @@ function ByWica(props: {
       )}
       {passkeys && !here && shown !== 'new' ? (
         <View style={{ gap: space[3] }}>
-          <P>Did you save a passkey, on this device or on your phone? It brings you in at once.</P>
+          <P>{t('signing:passkeyAsk')}</P>
           <Failure>{passkey.failure}</Failure>
           <Row>
-            <Button busy={passkey.busy} onClick={passkey.enter} label="Use a passkey" />
+            <Button busy={passkey.busy} onClick={passkey.enter} label={t('signing:useAPasskey')} />
           </Row>
         </View>
       ) : null}
@@ -320,11 +329,9 @@ function usePasskey(on: boolean, onSignedIn: () => void) {
     setBusy(false)
     if (end.state === 'failed')
       setFailure(
-        end.failure._tag === 'NotFound'
-          ? 'No account here has this passkey any more. Come in another way.'
-          : describe(end.failure),
+        end.failure._tag === 'NotFound' ? say('signing:passkeyUnknown') : describe(end.failure),
       )
-    else if (pressed) setFailure('No passkey was used. Try again, or come in another way.')
+    else if (pressed) setFailure(say('signing:passkeyUnused'))
   }
   useEffect(() => {
     if (!on) return
@@ -386,15 +393,17 @@ function EmailField(props: {
   readonly hint?: string
   readonly onEnter?: () => void
 }) {
+  const t = useWords()
   const { form, fields } = props
   return (
     <TextInput
       type="email"
       name="username"
+      // no translation: the names of fields for the browser.
       autoComplete={form.passkeys ? 'username webauthn' : 'username'}
       autoCapitalize="none"
       spellCheck={false}
-      label="Your email address"
+      label={t('signing:yourEmail')}
       {...(props.hint ? { hint: props.hint } : {})}
       value={form.email}
       error={fields.wrong.email}
@@ -418,6 +427,7 @@ function LinkForm(
     readonly onPassword: () => void
   },
 ) {
+  const t = useWords()
   const client = useWicaClient()
   const { busy, failure, run } = useAttempt()
   const [sent, setSent] = useState(props.sent)
@@ -435,49 +445,40 @@ function LinkForm(
     return (
       <Form box={fields.box}>
         <View role="status" style={{ gap: space[3] }}>
-          <Heading level={2}>Look at your emails</Heading>
+          <Heading level={2}>{t('signing:lookAtEmails')}</Heading>
           <P>
-            If {sent.to} can come in here, a link is on its way to it.{' '}
-            {props.here
-              ? 'Open it in this browser, so that the conversation comes with you: it brings you in, once.'
-              : 'Open it on the device you want to use: it brings you in, once.'}{' '}
-            The email says how long it works.
+            {[
+              t('signing:linkOnItsWay', { email: sent.to }),
+              props.here ? t('signing:openLinkHere') : t('signing:openLinkAnywhere'),
+              t('signing:linkTime'),
+            ].join(' ')}
           </P>
-          <P>
-            Nothing after a minute? Look among the junk mail, check the address, or use the link of
-            the last email you had from this Wica. An administrator can help you too.
-          </P>
-          {sent.crowded ? (
-            <P>
-              Many people are asking for a link at this moment, so an email may not leave. If none
-              comes, ask again in a quarter of an hour.
-            </P>
-          ) : null}
+          <P>{t('signing:nothingCame')}</P>
+          {sent.crowded ? <P>{t('signing:crowded')}</P> : null}
         </View>
         <Failure>{failure}</Failure>
         <Row>
-          <Button busy={busy.any} onClick={send} label="Send it again" />
-          <Button variant="quiet" onClick={() => setSent(null)} label="Change the address" />
+          <Button busy={busy.any} onClick={send} label={t('signing:sendAgain')} />
+          <Button
+            variant="quiet"
+            onClick={() => setSent(null)}
+            label={t('signing:changeAddress')}
+          />
         </Row>
       </Form>
     )
   return (
     <Form box={fields.box}>
-      <EmailField
-        form={props}
-        fields={fields}
-        hint="Wica emails you a link that brings you in, also if you are new here."
-        onEnter={send}
-      />
+      <EmailField form={props} fields={fields} hint={t('signing:linkHint')} onEnter={send} />
       <Failure>{failure}</Failure>
       <Row>
         <Button
           variant={props.leads ? 'primary' : 'ink'}
           busy={busy.any}
           onClick={send}
-          label="Email me a link"
+          label={t('signing:emailLink')}
         />
-        <Button variant="quiet" onClick={props.onPassword} label="Use a password" />
+        <Button variant="quiet" onClick={props.onPassword} label={t('signing:usePassword')} />
       </Row>
     </Form>
   )
@@ -490,6 +491,7 @@ function PasswordForm(
     readonly onOther: () => void
   },
 ) {
+  const t = useWords()
   const client = useWicaClient()
   const { busy, failure, run } = useAttempt()
   const [password, setPassword] = useState('')
@@ -510,7 +512,7 @@ function PasswordForm(
     if (busy.any) return
     const whole = fields.check({
       email: emailWrong(props.email),
-      password: password === '' ? 'Write your password.' : null,
+      password: password === '' ? t('signing:givePassword') : null,
     })
     if (!whole) return
     void run(
@@ -526,12 +528,8 @@ function PasswordForm(
     <Form box={fields.box}>
       <EmailField form={props} fields={fields} />
       <CurrentPasswordField
-        label="Password"
-        hint={
-          props.emailLinks
-            ? 'Forgotten, or none yet? Have a link emailed instead.'
-            : 'Forgotten? An administrator of this Wica can give you a link that brings you in.'
-        }
+        label={t('signing:password')}
+        hint={props.emailLinks ? t('signing:forgottenLink') : t('signing:forgottenAsk')}
         value={password}
         error={fields.wrong.password}
         onChange={(e) => {
@@ -547,13 +545,13 @@ function PasswordForm(
           variant={props.leads && !sendsLink ? 'primary' : 'ink'}
           busy={busy.any}
           onClick={submit}
-          label="Sign in"
+          label={t('signing:signIn')}
         />
         <Button
           variant={!sendsLink ? 'quiet' : props.leads ? 'primary' : 'ink'}
           disabled={busy.any}
           onClick={sendsLink ? sendLink : props.onOther}
-          label={props.emailLinks ? 'Email me a link' : 'Create an account'}
+          label={props.emailLinks ? t('signing:emailLink') : t('signing:createAnAccount')}
         />
       </Row>
     </Form>
@@ -562,6 +560,7 @@ function PasswordForm(
 
 /** A new account, on a Wica that sends no email: the person chooses a password. */
 function NewAccountForm(props: FormProps & { readonly onKnown: () => void }) {
+  const t = useWords()
   const client = useWicaClient()
   const { busy, failure, run } = useAttempt()
   const [name, setName] = useState('')
@@ -586,12 +585,9 @@ function NewAccountForm(props: FormProps & { readonly onKnown: () => void }) {
   }
   return (
     <Form box={fields.box}>
-      <P>
-        Some Wicas create accounts on invitation only. If yours does, use the address that was
-        invited, or ask its administrator to invite you.
-      </P>
+      <P>{t('signing:invitationOnly')}</P>
       <TextInput
-        label="Your name"
+        label={t('signing:yourName')}
         autoComplete="name"
         value={name}
         error={fields.wrong.name}
@@ -604,8 +600,8 @@ function NewAccountForm(props: FormProps & { readonly onKnown: () => void }) {
       />
       <EmailField form={{ ...props, passkeys: false }} fields={fields} />
       <NewPasswordField
-        label="Password"
-        hint={PASSWORD_HINT}
+        label={t('signing:password')}
+        hint={passwordHint()}
         minLength={PASSWORD_MIN}
         maxLength={PASSWORD_MAX}
         value={password}
@@ -623,13 +619,13 @@ function NewAccountForm(props: FormProps & { readonly onKnown: () => void }) {
           variant={props.leads ? 'primary' : 'ink'}
           busy={busy.any}
           onClick={submit}
-          label="Create the account"
+          label={t('signing:createTheAccount')}
         />
         <Button
           variant="quiet"
           disabled={busy.any}
           onClick={props.onKnown}
-          label="I have an account"
+          label={t('signing:haveAccount')}
         />
       </Row>
     </Form>

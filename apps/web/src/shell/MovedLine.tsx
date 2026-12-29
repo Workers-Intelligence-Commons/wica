@@ -4,11 +4,13 @@
 
 import { Icon } from '@workers-intelligence-commons/icons'
 import { useAccount, useWayIn, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { useWords } from '../language/i18n.ts'
 import { LinkButton, OutButton } from '../Link.tsx'
 import { dateText } from '../settings/tree.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 
 export function MovedLine() {
+  const t = useWords()
   const client = useWicaClient()
   const account = useAccount()
   const way = useWayIn()
@@ -21,20 +23,26 @@ export function MovedLine() {
   const accounts = { page: 'settings', place: { group: 'wica', section: 'accounts' } } as const
   const words = byAddress
     ? day === null
-      ? `People now come in to this Wica through ${name}. Try it first: nobody loses their access before an administrator came in that way. It finds your account if it knows you by ${email}.`
-      : `Sign in once through ${name} before ${day}. It finds your account if it knows you by ${email}; if not, ${administrator ? 'make a link for yourself under Accounts' : 'ask an administrator for a link'}. Without that, this Wica stops for you that day, until you do. You lose nothing.`
+      ? t('shell:movedTry', { name, email: email ?? '' })
+      : t(administrator ? 'shell:movedBeforeAdmin' : 'shell:movedBefore', {
+          name,
+          day,
+          email: email ?? '',
+        })
     : administrator
-      ? `${name} cannot find your account by an address. Make a link for yourself under Accounts, which ties it to ${name}. ${day === null ? 'Nobody loses their access before an administrator came in that way.' : `Do it before ${day}, or this Wica stops for you until you do. You lose nothing.`}`
-      : `From ${day}, only ${name} lets people in, and it cannot find your account by an address. Ask an administrator for a link before that day. You lose nothing.`
+      ? day === null
+        ? t('shell:movedLink', { name })
+        : t('shell:movedLinkBefore', { name, day })
+      : t('shell:movedAsk', { name, day: day ?? '' })
   return (
     <WebView role="status" style={classes('wica-reach')}>
       <WebView style={classes('wica-reach-line wica-moved-line')}>
         <Icon name="warning" size={20} />
         <WebText style={classes('wica-reach-words')}>{words}</WebText>
         {byAddress ? (
-          <OutButton href={client.ssoAddress()} look="quiet" label="Sign in there" />
+          <OutButton href={client.ssoAddress()} look="quiet" label={t('shell:signInThere')} />
         ) : administrator ? (
-          <LinkButton look="quiet" to={accounts} label="Open Accounts" />
+          <LinkButton look="quiet" to={accounts} label={t('shell:openAccounts')} />
         ) : null}
       </WebView>
     </WebView>

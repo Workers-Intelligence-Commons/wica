@@ -20,6 +20,7 @@ import {
 
 import { useState } from 'react'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { ConnectorBoxes, useConnectorList } from './AgentConnectors.tsx'
 import { usable } from '../rooms/gift.ts'
 import { useFocusWhenOpen } from '../ui/focus.ts'
@@ -39,6 +40,7 @@ export function NewAgent(props: {
   /** Who it works for at first: the organization the person is in, `null` for the person. */
   readonly organizationId?: string | null
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const [name, setName] = useState(props.defaultName ?? '')
   /** What it is for and should know, which it reads once as it is born; empty, nothing. */
@@ -90,23 +92,15 @@ export function NewAgent(props: {
 
   return (
     <Dialog
-      title={
-        props.fromConversation === undefined
-          ? 'New Wicamarade'
-          : 'Give this conversation a Wicamarade'
-      }
+      title={props.fromConversation === undefined ? t('setup:newWicamarade') : t('setup:giveOne')}
       open={props.open}
       onClose={props.onClose}
     >
       <Stack>
-        {props.fromConversation === undefined ? null : (
-          <P>
-            The Wicamarade starts with what was said here, and this conversation stays as it is.
-          </P>
-        )}
+        {props.fromConversation === undefined ? null : <P>{t('setup:giveWhy')}</P>}
         <TextInput
-          label="Name"
-          hint="Who it is for you, such as Paperwork or Garden. You shape it by talking to it."
+          label={t('common:name')}
+          hint={t('setup:nameHint')}
           value={name}
           ref={field}
           onChange={(e) => setName(e.target.value)}
@@ -117,8 +111,8 @@ export function NewAgent(props: {
         {/* A Wicamarade given a conversation already knows what was said there. */}
         {props.fromConversation === undefined ? (
           <TextArea
-            label="What it should know (optional)"
-            hint="What it is for, and what it needs to know from the start, in your own words. It keeps what it needs in its notes."
+            label={t('setup:context')}
+            hint={t('setup:contextHint')}
             value={context}
             onChange={(e) => setContext(e.target.value)}
             maxLength={20_000}
@@ -128,14 +122,14 @@ export function NewAgent(props: {
         <WorksFor
           value={organizationId}
           onChange={setOrganizationId}
-          hint="A Wicamarade that works for an organization uses its models and counts against its limits."
+          hint={t('setup:worksForHint')}
         />
         {/* Without a tool to give, the choice is not shown: a name is all it needs. */}
         {list.state === 'ready' && all.length === 0 ? null : (
           <Stack gap={0}>
-            <WebText style={text.cue}>Tools it uses</WebText>
+            <WebText style={text.cue}>{t('setup:tools')}</WebText>
             {list.state === 'loading' ? (
-              <Skeleton lines={2} label="Loading your tools" />
+              <Skeleton lines={2} label={t('setup:loadingTools')} />
             ) : list.state === 'failed' ? (
               <Unread onRetry={list.reload}>{describe(list.failure)}</Unread>
             ) : (
@@ -156,9 +150,7 @@ export function NewAgent(props: {
             busy={busy}
             disabled={!name.trim() || list.state === 'loading'}
             onClick={() => void create()}
-            label={
-              props.fromConversation === undefined ? 'Make the Wicamarade' : 'Give it a Wicamarade'
-            }
+            label={props.fromConversation === undefined ? t('setup:make') : t('setup:give')}
           />
         </Row>
       </Stack>

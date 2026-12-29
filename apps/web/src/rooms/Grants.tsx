@@ -8,6 +8,7 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
 import { Pressable } from 'react-native'
+import { useWords } from '../language/i18n.ts'
 import { describe } from '../failures.ts'
 import { useNotice } from '../notices.tsx'
 import { AgentPermissions } from '../settings/Permissions.tsx'
@@ -17,13 +18,14 @@ import { usesNow } from './gift.ts'
 import type { Receiver } from './Tools.tsx'
 
 const KINDS = [
-  { kind: 'machine', list: 'machines', title: 'Machines' },
-  { kind: 'skill', list: 'skills', title: 'Skills' },
-  { kind: 'model', list: 'models', title: 'Models' },
+  { kind: 'machine', list: 'machines', title: 'rooms:machines' },
+  { kind: 'skill', list: 'skills', title: 'rooms:skills' },
+  { kind: 'model', list: 'models', title: 'rooms:models' },
 ] as const
 
 /** The machines, skills and models of a Wicamarade, and what it does without asking. */
 export function AgentResources(props: { readonly receiver: Receiver }) {
+  const t = useWords()
   const { receiver } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -36,23 +38,23 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
     else void agent.reload()
   }
   if (options.state === 'loading' || agent.state === 'loading')
-    return <Skeleton lines={1} label="Loading what it may use" />
+    return <Skeleton lines={1} label={t('rooms:loadingMayUse')} />
   if (options.state === 'failed')
     return <Unread onRetry={options.reload}>{describe(options.failure)}</Unread>
   if (agent.state === 'failed')
     return <Unread onRetry={agent.reload}>{describe(agent.failure)}</Unread>
   const view = agent.value
   return (
-    <WebView role="region" aria-label="What it may use" style={classes('wica-tray')}>
+    <WebView role="region" aria-label={t('rooms:mayUse')} style={classes('wica-tray')}>
       <WebText style={classes('wica-tray-hint')}>
-        {`Press what ${receiver.name} may use. A pressed one is one it uses.`}
+        {t('rooms:mayUseHint', { name: receiver.name })}
       </WebText>
       {KINDS.map(({ kind, list, title }) => {
         const all = options.value[list]
         if (all.length === 0) return null
         return (
-          <WebView key={kind} role="group" aria-label={title}>
-            <WebText style={classes('wica-tray-hint')}>{title}</WebText>
+          <WebView key={kind} role="group" aria-label={t(title)}>
+            <WebText style={classes('wica-tray-hint')}>{t(title)}</WebText>
             <WebView role="list" style={classes('wica-tray-tags')}>
               {all.map((resource) => {
                 const on = usesNow(view, kind, resource.id)
@@ -63,8 +65,8 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
                       aria-pressed={on}
                       aria-label={
                         on
-                          ? `${resource.name}: ${receiver.name} uses it; press to take it back`
-                          : `${resource.name}: press to give it to ${receiver.name}`
+                          ? t('rooms:pressToTake', { tool: resource.name, name: receiver.name })
+                          : t('rooms:pressToGive', { tool: resource.name, name: receiver.name })
                       }
                       onPress={() => void press(kind, resource.id, on)}
                       style={classes(`wica-tool wic-focus${on ? ' wica-tool-on' : ''}`)}

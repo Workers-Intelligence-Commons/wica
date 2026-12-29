@@ -5,6 +5,8 @@ import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Sheet, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useWords } from '../../language/i18n.ts'
+import { Words } from '../../language/Words.tsx'
 import { Failure, Heading, Help, Ledger, P, Row, Stack } from '../../ui/kit.tsx'
 import { useFocusBack } from '../../ui/focus.ts'
 import { space } from '../../ui/theme.ts'
@@ -17,6 +19,7 @@ export const seesNobody = ({ visitors }: InstanceSection['settings']) =>
   visitors !== null && visitors.address === null
 
 export function Visitors({ settings, reload }: InstanceSection) {
+  const t = useWords()
   const client = useWicaClient()
   const { visitors } = settings
   const [changing, setChanging] = useState(false)
@@ -27,34 +30,28 @@ export function Visitors({ settings, reload }: InstanceSection) {
   const set = () => setChanging(true)
   return (
     <>
-      <Heading level={3}>How Wica tells visitors apart</Heading>
+      <Heading level={3}>{t('instance:visitors')}</Heading>
       {address === null ? (
         <View role="alert">
-          <Sheet tone="red" title="Unknown visitors">
+          <Sheet tone="red" title={t('instance:unknownVisitors')}>
             <View style={styles.sheet}>
               <P>
                 {proxy !== null
-                  ? 'The proxy you set no longer says who opened this page. Everyone who comes this way looks the same to Wica.'
+                  ? t('instance:proxySilent')
                   : through === null
-                    ? 'Wica does not see where you come from. Everyone who comes this way looks the same to it.'
-                    : `You come to this Wica from ${through}, an address inside a private network. If other people come from the internet, they all have this same address for Wica.`}
+                    ? t('instance:addressUnseen')
+                    : t('instance:addressPrivate', { address: through })}
               </P>
-              <P>
-                One stranger who tries many passwords can then keep everyone from using theirs on a
-                new device. Links, passkeys and devices already known go on working.
-              </P>
-              <P>
-                If only people of your own network open this Wica, there is nothing to do. If it is
-                behind a proxy, such as nginx or Traefik, tell Wica which one. If it runs on Docker
-                in rootless mode, Docker hides the addresses, and its page about rootless mode says
-                how to keep them.
-              </P>
+              <P>{t('instance:unknownRisk')}</P>
+              <P>{t('instance:unknownRemedy')}</P>
               {changing ? null : (
                 <Row>
                   <Button
                     ref={button}
                     onClick={set}
-                    label={proxy === null ? 'Set the proxy' : 'Change the proxy'}
+                    label={
+                      proxy === null ? t('instance:setTheProxy') : t('instance:changeTheProxy')
+                    }
                   />
                 </Row>
               )}
@@ -63,9 +60,7 @@ export function Visitors({ settings, reload }: InstanceSection) {
         </View>
       ) : (
         <P>
-          Wica sees you at <Ledger>{address}</Ledger>, and counts the passwords tried from each
-          address apart. If this is not your address on the internet, a proxy stands in front of
-          this Wica, and you can say here how it names its visitors.
+          <Words of="instance:seenAt" values={{ address }} parts={{ c: <Ledger /> }} />
         </P>
       )}
       {changing ? (
@@ -79,24 +74,28 @@ export function Visitors({ settings, reload }: InstanceSection) {
         />
       ) : proxy !== null ? (
         <Saved
-          title={`The proxy writes them in ${proxy.header}`}
-          about={`${proxy.count === 1 ? 'One proxy writes' : `${proxy.count} proxies write`} in it${proxy.from.length === 0 ? '' : `, from ${proxy.from.join(', ')}`}.`}
+          title={t('instance:proxyHeader', { header: proxy.header })}
+          about={
+            proxy.from.length === 0
+              ? t('instance:proxies', { count: proxy.count })
+              : t('instance:proxiesFrom', { count: proxy.count, addresses: proxy.from.join(', ') })
+          }
         >
           {address === null ? null : (
-            <Button ref={button} variant="quiet" onClick={set} label="Change" />
+            <Button ref={button} variant="quiet" onClick={set} label={t('instance:change')} />
           )}
-          <Button variant="quiet" onClick={() => removal.ask(true)} label="Remove" />
+          <Button variant="quiet" onClick={() => removal.ask(true)} label={t('instance:remove')} />
         </Saved>
       ) : address === null ? null : (
         <Row>
-          <Button ref={button} variant="quiet" onClick={set} label="Set a proxy" />
+          <Button ref={button} variant="quiet" onClick={set} label={t('instance:setAProxy')} />
         </Row>
       )}
       <Confirm
         {...removal.props}
-        title="Remove the proxy"
-        action="Remove"
-        question="Stop reading who visitors are from the proxy? Wica then sees the address of the proxy for everyone who comes through it."
+        title={t('instance:removeProxy')}
+        action={t('instance:remove')}
+        question={t('instance:removeProxyAsk')}
       />
     </>
   )
@@ -107,6 +106,7 @@ function ProxyForm(props: {
   readonly onDone: () => Promise<void>
   readonly onCancel: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { proxy, address, through } = props.visitors
   const changes = useChanges()
@@ -128,17 +128,17 @@ function ProxyForm(props: {
   }
   return (
     <SettingForm
-      label="The proxy in front of this Wica"
+      label={t('instance:proxyForm')}
       typed={JSON.stringify([header, count, from])}
-      saved="Wica reads who visitors are from the proxy."
-      wrong={() => (header.trim() === '' ? 'Give the name of the header.' : null)}
+      saved={t('instance:proxySaved')}
+      wrong={() => (header.trim() === '' ? t('instance:giveHeader') : null)}
       save={() => client.setProxy(body())}
       onDone={props.onDone}
       onCancel={props.onCancel}
     >
       <TextInput
-        label="Header with the address of the visitor"
-        hint="Most proxies write X-Forwarded-For. Cloudflare in front of your server writes CF-Connecting-IP."
+        label={t('instance:header')}
+        hint={t('instance:headerHint')}
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
@@ -146,8 +146,8 @@ function ProxyForm(props: {
         onChange={typed(setHeader)}
       />
       <TextInput
-        label="Proxies one behind the other"
-        hint="Without counting the one that comes with Wica. With too small a number, everyone has the address of a proxy. With too large a one, a visitor can choose the address Wica sees."
+        label={t('instance:proxyCount')}
+        hint={t('instance:proxyCountHint')}
         type="number"
         min={1}
         max={10}
@@ -155,11 +155,11 @@ function ProxyForm(props: {
         onChange={typed(setCount)}
       />
       <TextInput
-        label="Addresses of the proxy"
+        label={t('instance:proxyAddresses')}
         hint={
           through === null && address !== null
-            ? `Needed when the proxy is on the internet. This page came to Wica from ${address}. Ranges such as 203.0.113.0/24 work too.`
-            : 'Only for a proxy on the internet. Leave it empty for one on the network of this Wica.'
+            ? t('instance:proxyNeeded', { address })
+            : t('instance:proxyOptional')
         }
         autoCapitalize="none"
         autoCorrect="off"
@@ -169,22 +169,23 @@ function ProxyForm(props: {
       />
       <Stack gap={space[2]}>
         <Row>
-          <Button variant="quiet" busy={changes.busy} onClick={() => void look()} label="Try it" />
+          <Button
+            variant="quiet"
+            busy={changes.busy}
+            onClick={() => void look()}
+            label={t('instance:tryIt')}
+          />
         </Row>
         <WebView role="status">
           {seen === null ? null : (
             <P>
-              With this, Wica sees you at <Ledger>{seen}</Ledger>. Save it if this is your own
-              address. If it is the one of a proxy, raise the number.
+              <Words of="instance:wouldSee" values={{ address: seen }} parts={{ c: <Ledger /> }} />
             </P>
           )}
         </WebView>
         <Failure>{changes.failure}</Failure>
       </Stack>
-      <Help>
-        Set this only if everyone comes through the proxy. Someone who reaches this Wica without it
-        could write any address in that header.
-      </Help>
+      <Help>{t('instance:proxyWarning')}</Help>
     </SettingForm>
   )
 }

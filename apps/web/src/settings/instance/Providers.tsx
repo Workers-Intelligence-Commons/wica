@@ -5,6 +5,7 @@ import type { InstanceSettingsView } from '@workers-intelligence-commons/wica-cl
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, SecretField, Switch, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { useWords } from '../../language/i18n.ts'
 import { Failure, Heading, Help, P, Row, Stack } from '../../ui/kit.tsx'
 import { useFocusBack } from '../../ui/focus.ts'
 import { maybeInvented } from '../../spending/words.ts'
@@ -23,6 +24,7 @@ import {
 
 /** The model this Wica gives everyone, served by a server of its own. */
 export function OwnModel({ settings, reload }: InstanceSection) {
+  const t = useWords()
   const client = useWicaClient()
   const { model } = settings
   const [changing, setChanging] = useState(false)
@@ -31,18 +33,15 @@ export function OwnModel({ settings, reload }: InstanceSection) {
   const removal = useConfirm(() => client.removeInstanceModel(), reload)
   return (
     <Stack>
-      <Heading level={3}>A model of this Wica</Heading>
+      <Heading level={3}>{t('instance:ownModel')}</Heading>
       {model === null || changing ? null : (
         <Problem
           check={check}
-          meanwhile="Until then, Wicamarades that use it do not answer."
+          meanwhile={t('instance:ownModelMeanwhile')}
           onChange={() => setChanging(true)}
         />
       )}
-      <P>
-        If you run a model yourself, or rent one for everyone here, people can use it with nothing
-        to connect.
-      </P>
+      <P>{t('instance:ownModelAbout')}</P>
       {changing ? (
         <OwnModelForm
           model={model}
@@ -58,30 +57,39 @@ export function OwnModel({ settings, reload }: InstanceSection) {
             ref={button}
             variant="quiet"
             onClick={() => setChanging(true)}
-            label="Set its address"
+            label={t('instance:setAddress')}
           />
         </Row>
       ) : (
-        <Saved title={model.model} about={`At ${model.baseUrl}.`}>
-          <Button ref={button} variant="quiet" onClick={() => setChanging(true)} label="Change" />
-          <Button variant="quiet" onClick={() => removal.ask(undefined)} label="Remove" />
+        <Saved title={model.model} about={t('instance:at', { address: model.baseUrl })}>
+          <Button
+            ref={button}
+            variant="quiet"
+            onClick={() => setChanging(true)}
+            label={t('instance:change')}
+          />
+          <Button
+            variant="quiet"
+            onClick={() => removal.ask(undefined)}
+            label={t('instance:remove')}
+          />
         </Saved>
       )}
       <Confirm
         {...removal.props}
-        title="Remove the model"
-        action="Remove"
-        question={`Remove ${model?.model ?? 'the model'}? Wicamarades that used it take another model they reach, or stop answering until one is connected.`}
+        title={t('instance:removeModel')}
+        action={t('instance:remove')}
+        question={t('instance:removeModelAsk', { model: model?.model ?? t('instance:theModel') })}
       />
     </Stack>
   )
 }
 
 const PRICES = [
-  ['input', 'What it reads'],
-  ['output', 'What it writes'],
-  ['cacheRead', 'What it reads again'],
-  ['cacheWrite', 'What it keeps to read again'],
+  ['input', 'instance:priceInput'],
+  ['output', 'instance:priceOutput'],
+  ['cacheRead', 'instance:priceCacheRead'],
+  ['cacheWrite', 'instance:priceCacheWrite'],
 ] as const
 
 function OwnModelForm(props: {
@@ -89,6 +97,7 @@ function OwnModelForm(props: {
   readonly onDone: () => Promise<void>
   readonly onCancel: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { model } = props
   const [baseUrl, setBaseUrl] = useState(model?.baseUrl ?? '')
@@ -102,15 +111,15 @@ function OwnModelForm(props: {
   const unsaid = PRICES.every(([kind]) => clean(prices[kind] ?? '') === '')
   return (
     <SettingForm
-      label="The model of this Wica"
-      saved="Everyone can use this model from now on."
+      label={t('instance:ownModelForm')}
+      saved={t('instance:ownModelSaved')}
       wrong={() =>
         clean(baseUrl) === ''
-          ? 'Give the address of the model.'
+          ? t('instance:giveModelAddress')
           : clean(name) === ''
-            ? 'Give the name of the model.'
+            ? t('instance:giveModelName')
             : !unsaid && PRICES.some(([kind]) => (priceOf(kind) ?? -1) < 0)
-              ? 'Give all four prices, each a number of dollars, 0 or more, or none of them.'
+              ? t('instance:pricesWrong')
               : null
       }
       save={() =>
@@ -134,40 +143,31 @@ function OwnModelForm(props: {
       onCancel={props.onCancel}
     >
       <TextInput
-        label="Address"
+        label={t('instance:address')}
         type="url"
-        hint="Of a server that speaks the Open Responses API, such as https://models.example.org/v1."
+        hint={t('instance:ownModelAddressHint')}
         value={baseUrl}
         onChange={(e) => setBaseUrl(e.target.value)}
       />
       <TextInput
-        label="Name of the model"
-        hint="As its server names it."
+        label={t('instance:modelName')}
+        hint={t('instance:modelNameHint')}
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
       <SecretField
-        label="API key, if it needs one"
+        label={t('instance:apiKey')}
         hint={secretHint(model?.key === true && model.baseUrl === clean(baseUrl))}
         value={key}
         onChange={(e) => setKey(e.target.value)}
       />
-      <Fold title="What it costs">
-        <Help>
-          In US dollars for a million tokens, which is about 750,000 words. The spending limits
-          count with these. Leave all four empty if you do not know: what is spent then shows as an
-          unknown price, and nobody held to a limit can use this model. 0 is for what costs nothing.
-        </Help>
-        {maybeInvented(model?.prices) ? (
-          <Help>
-            Wica once wrote $1 everywhere when nobody gave a price. If that is not what this model
-            costs, change it, or empty all four.
-          </Help>
-        ) : null}
+      <Fold title={t('instance:costs')}>
+        <Help>{t('instance:costsAbout')}</Help>
+        {maybeInvented(model?.prices) ? <Help>{t('instance:costsInvented')}</Help> : null}
         {PRICES.map(([kind, label]) => (
           <TextInput
             key={kind}
-            label={label}
+            label={t(label)}
             type="number"
             min={0}
             step="any"
@@ -227,16 +227,14 @@ export function ConditionedWays({ settings, reload }: InstanceSection) {
 
 /** Which providers people on this Wica may connect. */
 export function OfferedProviders(props: InstanceSection) {
+  const t = useWords()
   const { settings, reload } = props
   const client = useWicaClient()
   const changes = useChanges(reload)
   const conditioned = new Set(settings.ways.map(({ id }) => id))
   return (
-    <Fold title="What people may connect">
-      <P>
-        People and organizations connect their own access to these providers. One you turn off is
-        used by nobody, and what was connected comes back if you turn it on again.
-      </P>
+    <Fold title={t('instance:offered')}>
+      <P>{t('instance:offeredAbout')}</P>
       {settings.providers
         .filter(({ id }) => !conditioned.has(id))
         .map((provider) => (
@@ -250,7 +248,7 @@ export function OfferedProviders(props: InstanceSection) {
           />
         ))}
       <Failure>{changes.failure}</Failure>
-      <P>Two subscriptions are open only to some Wicas:</P>
+      <P>{t('instance:conditioned')}</P>
       <ConditionedWays {...props} />
       {settings.offers.linkedBilling ? <LinkedBilling {...props} /> : null}
     </Fold>
@@ -259,27 +257,26 @@ export function OfferedProviders(props: InstanceSection) {
 
 /** On a Wica of one person, only the subscriptions that need a yes. */
 export function Subscriptions(props: InstanceSection) {
+  const t = useWords()
   return (
     <Stack>
-      <Description>
-        Two subscriptions can write your replies only under a condition of their provider. Once
-        turned on, connect yours in Models.
-      </Description>
+      <Description>{t('instance:subscriptions')}</Description>
       <ConditionedWays {...props} />
     </Stack>
   )
 }
 
 const BILLING = [
-  ['clientId', 'Client ID of the OAuth app'],
-  ['federationRuleId', 'Federation rule'],
-  ['organizationId', 'Organization of the operator'],
-  ['serviceAccountId', 'Service account'],
-  ['workspaceId', 'Workspace, if the rule covers several'],
+  ['clientId', 'instance:billingClientId'],
+  ['federationRuleId', 'instance:billingRule'],
+  ['organizationId', 'instance:billingOrganization'],
+  ['serviceAccountId', 'instance:billingAccount'],
+  ['workspaceId', 'instance:billingWorkspace'],
 ] as const
 
 /** The registration through which people link their Claude organization, on the official Wica. */
 function LinkedBilling({ settings, reload }: InstanceSection) {
+  const t = useWords()
   const client = useWicaClient()
   const { linkedBilling } = settings
   const [changing, setChanging] = useState(false)
@@ -289,17 +286,15 @@ function LinkedBilling({ settings, reload }: InstanceSection) {
   const field = (name: string) => clean(typed[name] ?? '')
   return (
     <Stack>
-      <Heading level={3}>Linked Claude organizations</Heading>
-      <P>
-        People link their Claude organization, which Anthropic then bills for what they use here.
-      </P>
+      <Heading level={3}>{t('instance:linked')}</Heading>
+      <P>{t('instance:linkedAbout')}</P>
       {changing ? (
         <SettingForm
-          label="The registration with Anthropic"
-          saved="People can link their Claude organization."
+          label={t('instance:linkedForm')}
+          saved={t('instance:linkedSaved')}
           wrong={() =>
             BILLING.some(([name]) => name !== 'workspaceId' && field(name) === '')
-              ? 'Give the four identifiers of the registration.'
+              ? t('instance:giveFour')
               : null
           }
           save={() =>
@@ -320,7 +315,7 @@ function LinkedBilling({ settings, reload }: InstanceSection) {
           {BILLING.map(([name, label]) => (
             <TextInput
               key={name}
-              label={label}
+              label={t(label)}
               value={typed[name] ?? ''}
               onChange={(e) => setTyped({ ...typed, [name]: e.target.value })}
             />
@@ -332,18 +327,26 @@ function LinkedBilling({ settings, reload }: InstanceSection) {
             ref={button}
             variant="quiet"
             onClick={() => setChanging(true)}
-            label={linkedBilling === null ? 'Set the registration' : 'Change the registration'}
+            label={
+              linkedBilling === null
+                ? t('instance:setRegistration')
+                : t('instance:changeRegistration')
+            }
           />
           {linkedBilling === null ? null : (
-            <Button variant="quiet" onClick={() => removal.ask(undefined)} label="Remove" />
+            <Button
+              variant="quiet"
+              onClick={() => removal.ask(undefined)}
+              label={t('instance:remove')}
+            />
           )}
         </Row>
       )}
       <Confirm
         {...removal.props}
-        title="Remove the registration"
-        action="Remove"
-        question="Stop offering people to link their Claude organization? Those who linked one stop reaching its models."
+        title={t('instance:removeRegistration')}
+        action={t('instance:remove')}
+        question={t('instance:removeLinkedAsk')}
       />
     </Stack>
   )

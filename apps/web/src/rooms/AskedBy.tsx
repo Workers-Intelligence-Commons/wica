@@ -3,6 +3,7 @@
 
 import { useConversation } from '@workers-intelligence-commons/wica-react'
 import { useMemo } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { Spoken } from '../composer/Passages.tsx'
 import { conversationView, type Request } from '../conversation/view.ts'
 import { usePeople } from '../people/people.ts'
@@ -15,6 +16,7 @@ export function AskedBy(props: {
   /** The Wicamarade that asks. */
   readonly name: string
 }) {
+  const t = useWords()
   const { items, live } = useConversation(props.conversationId)
   const { personOf, met } = usePeople()
   const view = useMemo(() => conversationView(items, live), [items, live])
@@ -25,13 +27,17 @@ export function AskedBy(props: {
   if (led?.type !== 'person' && led?.type !== 'agent') return null
   const who =
     led.type === 'agent'
-      ? (met.get(led.from)?.name ?? 'Another Wicamarade')
+      ? (met.get(led.from)?.name ?? t('rooms:anotherWicamarade'))
       : led.by === undefined
-        ? 'You'
+        ? null
         : personOf(led.by, led.byName).name
   return (
     <WebView style={classes('wica-asked-by')}>
-      <Help>{`${who} wrote this to ${props.name}:`}</Help>
+      <Help>
+        {who === null
+          ? t('rooms:youWroteTo', { name: props.name })
+          : t('rooms:wroteTo', { who, name: props.name })}
+      </Help>
       <Spoken text={led.text} />
     </WebView>
   )

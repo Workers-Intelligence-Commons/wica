@@ -4,6 +4,7 @@
 
 import type { WicaClient } from '@workers-intelligence-commons/wica-client'
 import { heldBy, type ToWorker } from './messages.ts'
+import { say } from '../language/i18n.ts'
 import { application, computerHere } from '../application.ts'
 import { basePath } from '../navigation.ts'
 
@@ -37,28 +38,32 @@ export function ability(): Ability {
   return Notification.permission === 'denied' ? 'refused' : 'possible'
 }
 
+/** The browsers by their name, each with its sign, the first that matches being the one. */
+const BROWSERS: Readonly<Record<string, RegExp>> = {
+  Edge: /Edg/u,
+  Opera: /OPR\//u,
+  'Samsung Internet': /SamsungBrowser/u,
+  Firefox: /Firefox|FxiOS/u,
+  Chrome: /Chrome|CriOS/u,
+  Safari: /Safari/u,
+}
+const SYSTEMS: Readonly<Record<string, RegExp>> = {
+  iPhone: /iPhone/u,
+  iPad: /iPad/u,
+  Android: /Android/u,
+  Windows: /Windows/u,
+  Mac: /Macintosh/u,
+  ChromeOS: /CrOS/u,
+  Linux: /Linux/u,
+}
+const signed = (names: Readonly<Record<string, RegExp>>, agent: string) =>
+  Object.entries(names).find(([, sign]) => sign.test(agent))?.[0]
+
 /** What the person recognizes a browser by, from what it says of itself. */
 export function browserName(agent: string): string {
-  const found = (names: readonly (readonly [RegExp, string])[]) =>
-    names.find(([sign]) => sign.test(agent))?.[1]
-  const browser = found([
-    [/Edg/u, 'Edge'],
-    [/OPR\//u, 'Opera'],
-    [/SamsungBrowser/u, 'Samsung Internet'],
-    [/Firefox|FxiOS/u, 'Firefox'],
-    [/Chrome|CriOS/u, 'Chrome'],
-    [/Safari/u, 'Safari'],
-  ])
-  const system = found([
-    [/iPhone/u, 'iPhone'],
-    [/iPad/u, 'iPad'],
-    [/Android/u, 'Android'],
-    [/Windows/u, 'Windows'],
-    [/Macintosh/u, 'Mac'],
-    [/CrOS/u, 'ChromeOS'],
-    [/Linux/u, 'Linux'],
-  ])
-  return [browser ?? 'A browser', ...(system ? [`on ${system}`] : [])].join(' ')
+  const browser = signed(BROWSERS, agent) ?? say('notifications:aBrowser')
+  const system = signed(SYSTEMS, agent)
+  return system === undefined ? browser : say('notifications:browserOn', { browser, system })
 }
 
 /** What this browser keeps: whose notifications it receives, and at which address. */
@@ -177,7 +182,9 @@ async function addComputer(client: WicaClient, person: string): Promise<TurnedOn
   if (computer === null) return { state: 'unreached' }
   const added = await client.addNotificationDevice({
     computer,
-    name: `Wica on ${browserName(navigator.userAgent).split(' on ').at(-1)}`,
+    name: say('notifications:wicaOn', {
+      system: signed(SYSTEMS, navigator.userAgent) ?? browserName(navigator.userAgent),
+    }),
   })
   if (!added.ok) return { state: 'failed', failure: added.failure }
   keep({ person, endpoint: computer })

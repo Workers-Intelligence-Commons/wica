@@ -1,7 +1,8 @@
-// The names of the "Comment" buttons of a text, one beside each paragraph (ADR 0073). Pure.
+// The names of the "Comment" buttons of a text, one beside each paragraph (ADR 0073).
 
 import { type Block, blocksOf } from '@workers-intelligence-commons/wica-client/merge'
 import { beginningOf } from '@workers-intelligence-commons/wica-client/passage'
+import { say } from '../language/i18n.ts'
 
 /** The first words of a paragraph: with "Comment on", six words at most, as a tooltip takes. */
 function beginning(words: string, most: number): string {
@@ -25,9 +26,9 @@ export function commentNames(text: string): (block: Block) => string {
   return (block) => {
     const begins = beginning(wordsOf(block), 4)
     const number = blocks.filter(({ start }) => start < block.start).length + 1
-    if (begins === '') return `Comment on paragraph ${number}`
+    if (begins === '') return say('shelf:commentNumber', { number })
     return (times.get(begins) ?? 0) > 1
-      ? `Comment on ${number}, “${beginning(wordsOf(block), 3)}”`
-      : `Comment on “${begins}”`
+      ? say('shelf:commentBoth', { number, words: beginning(wordsOf(block), 3) })
+      : say('shelf:comment', { words: begins })
   }
 }

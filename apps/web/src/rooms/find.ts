@@ -2,6 +2,8 @@
 // through": the room's search is on its wall). Pure: the room's find bar gives it what it found on
 // the page.
 
+import { say } from '../language/i18n.ts'
+
 /** The match after `current` of `count`, or before it with `back`, going round at either end. */
 export function stepMatch(current: number, count: number, back: boolean): number {
   if (count === 0) return -1
@@ -22,8 +24,8 @@ export function startMatch(tops: readonly number[], viewTop: number): number {
 /** What the find bar says of its matches. */
 export function countWords(current: number, count: number, query: string): string {
   if (query.trim() === '') return ''
-  if (count === 0) return 'No match'
-  return `${current + 1} of ${count}`
+  if (count === 0) return say('rooms:noMatch')
+  return say('rooms:matchOf', { at: current + 1, all: count })
 }
 
 /** The keys that act on the find bar, from anywhere in the room or from its field. */

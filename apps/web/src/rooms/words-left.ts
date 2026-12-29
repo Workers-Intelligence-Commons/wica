@@ -6,6 +6,7 @@
 
 import type { AgentRow, ChannelRow, SheetRow } from '@workers-intelligence-commons/wica-client'
 import { seatId } from '@workers-intelligence-commons/wica-client'
+import { say } from '../language/i18n.ts'
 import { draftFor, waitingOf, withHeld, withSteps } from './waiting.ts'
 import type { ProgramRequests, RoomState } from './watch.tsx'
 
@@ -42,7 +43,7 @@ export function leftFor(
     channels,
   )
   if (stories.some((story) => draftFor(story) === place)) return null
-  return agent?.name ?? (channel?.title || 'Untitled')
+  return agent?.name ?? (channel?.title || say('common:untitled'))
 }
 
 /** Whether the request a form was begun for waits no more. */

@@ -4,6 +4,7 @@
 import type { AgentRow } from '@workers-intelligence-commons/wica-client'
 import { useAction, useModels, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { useEffect } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { FailureSheet } from '../conversation/FailureSheet.tsx'
 import { ProgramSheet, RequestSheet } from '../conversation/RequestSheet.tsx'
 import { describe } from '../failures.ts'
@@ -67,6 +68,7 @@ export function WaitingSheet(props: {
  * it, such as fixing a refused key in Settings, which resuming alone cannot.
  */
 function StoppedAgent(props: { readonly agent: AgentRow; readonly failure: string }) {
+  const t = useWords()
   const client = useWicaClient()
   const resume = useAction(client.resume)
   const notice = useNotice()
@@ -86,7 +88,11 @@ function StoppedAgent(props: { readonly agent: AgentRow; readonly failure: strin
       busy={resume.pending > 0}
       onResume={() => void resume.run(agent.id)}
     >
-      <LinkButton look="quiet" to={{ page: 'agent', agentId: agent.id }} label="Go into its room" />
+      <LinkButton
+        look="quiet"
+        to={{ page: 'agent', agentId: agent.id }}
+        label={t('hall:goIntoItsRoom')}
+      />
     </FailureSheet>
   )
 }

@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react'
 import { reveal } from '../conversation/in-sight.ts'
 import { editsOf, keepEdits } from '../conversation/kept.ts'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { useNotice } from '../notices.tsx'
 import { usable } from '../rooms/gift.ts'
 import { ConnectorBoxes, useConnectorList } from '../screens/AgentConnectors.tsx'
@@ -33,6 +34,7 @@ import { classes, WebText, WebView } from '../ui/web.ts'
 import { changesOf, placeWords, proposalOf } from './proposal.ts'
 
 /** What the crab reads when the person presses the button that refuses. */
+// no translation: a model reads it.
 const NOT_THIS = 'They want something else, and did not say what.'
 
 export function ProposalSheet(props: {
@@ -50,6 +52,7 @@ export function ProposalSheet(props: {
   /** Moves the conversation, and so the Wicamarade to be, to who it works for. */
   readonly onWorksFor: (organizationId: string | null) => Promise<unknown>
 }) {
+  const t = useWords()
   const { organizationId } = props
   const client = useWicaClient()
   const decide = useAction(client.decide)
@@ -138,14 +141,13 @@ export function ProposalSheet(props: {
   const worksFor =
     organizationId === null
       ? organizations.some((o) => startsWorkFor(o.role))
-        ? 'you'
+        ? t('setup:you')
         : null
-      : (organizations.find((o) => o.id === organizationId)?.name ??
-        'an organization you are no longer in')
+      : (organizations.find((o) => o.id === organizationId)?.name ?? t('setup:lostOrganization'))
   return (
     <Sheet
       from={props.from}
-      question={props.said ?? `Shall ${proposed.name} start working for you?`}
+      question={props.said ?? t('setup:shall', { name: proposed.name })}
       onSubmit={(event) => {
         event.preventDefault()
         accept()
@@ -159,7 +161,7 @@ export function ProposalSheet(props: {
             disabled={
               (waits && !busy.on('yes') && given !== 'yes') || name === '' || taken || !whole
             }
-            label="Yes, make it"
+            label={t('setup:yes')}
           />
           <Button
             busy={busy.on('no') || given === 'no'}
@@ -168,30 +170,31 @@ export function ProposalSheet(props: {
               answer('no', {
                 answer: 'deny',
                 reason:
+                  // no translation: a model reads it.
                   said === null ? NOT_THIS : `${NOT_THIS} On the sheet, they had changed ${said}.`,
               })
             }
-            label="Not quite"
+            label={t('setup:notQuite')}
           />
           <Button
             variant="quiet"
             aria-expanded={open}
             onClick={() => setOpen(!open)}
-            label={open ? 'Show less' : 'See its details'}
+            label={open ? t('setup:less') : t('setup:details')}
           />
         </>
       }
     >
       <WebView ref={body as never} style={classes('wica-proposal')}>
         <TextInput
-          label="Name"
+          label={t('common:name')}
           value={wanted.name}
           maxLength={200}
-          error={taken ? `You already have a Wicamarade named ${name}.` : undefined}
+          error={taken ? t('setup:nameTaken', { name }) : undefined}
           onChange={(e) => setWanted({ ...wanted, name: e.target.value })}
         />
         {whole ? null : lost === null ? (
-          <Skeleton lines={1} label="Loading your tools" />
+          <Skeleton lines={1} label={t('setup:loadingTools')} />
         ) : (
           <Unread onRetry={lost.reload}>{describe(lost.failure)}</Unread>
         )}
@@ -202,14 +205,14 @@ export function ProposalSheet(props: {
           <>
             {wanted.context === '' ? null : (
               <Stack gap={0}>
-                <WebText style={text.cue}>What it knows from the start</WebText>
+                <WebText style={text.cue}>{t('setup:knows')}</WebText>
                 <Paragraphs text={wanted.context} />
               </Stack>
             )}
             <WorksFor
               value={organizationId}
               onChange={(to) => void busy.run('works', () => props.onWorksFor(to))}
-              hint="A Wicamarade that works for an organization uses its models and counts against its limits."
+              hint={t('setup:worksForHint')}
             />
             {list.state === 'failed' ? (
               whole ? (
@@ -217,7 +220,7 @@ export function ProposalSheet(props: {
               ) : null
             ) : (
               <Stack gap={0}>
-                <WebText style={text.cue}>Tools it uses</WebText>
+                <WebText style={text.cue}>{t('setup:tools')}</WebText>
                 <ConnectorBoxes
                   connectors={connectors}
                   chosen={new Set(wanted.connectors)}
@@ -227,9 +230,9 @@ export function ProposalSheet(props: {
             )}
             {folders.length === 0 ? null : (
               <Choice
-                label="Folder"
+                label={t('setup:folder')}
                 options={[
-                  { value: '', label: 'None' },
+                  { value: '', label: t('setup:noFolder') },
                   ...folders.map((folder) => ({ value: folder, label: folder })),
                 ]}
                 value={wanted.folder}

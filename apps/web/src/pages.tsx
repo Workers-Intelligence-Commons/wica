@@ -4,6 +4,7 @@
 // does not name one of its own, such as an owner that is a fixed page of Wica.
 
 import { createContext, useContext } from 'react'
+import { useWords } from './language/i18n.ts'
 import { LinkButton } from './Link.tsx'
 import { useRoute } from './navigation.ts'
 import { Consent, Pair, SignInCode } from './screens/Approvals.tsx'
@@ -172,14 +173,15 @@ export function ModelSignInPage() {
 }
 
 export function NotFoundPage() {
+  const t = useWords()
   return (
     <Page>
       <PageBody>
         <Blocking
-          title="No such page"
-          action={<LinkButton look="primary" to={{ page: 'home' }} label="Back to Home" />}
+          title={t('common:noPage')}
+          action={<LinkButton look="primary" to={{ page: 'home' }} label={t('common:backHome')} />}
         >
-          This address leads to no page of Wica. It may have changed, or been mistyped.
+          {t('common:noPageWhy')}
         </Blocking>
       </PageBody>
     </Page>

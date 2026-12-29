@@ -10,6 +10,7 @@
 // Everything a page asks goes through the handlers below, then Wica's server and its rules; what
 // needs the person is asked here, outside the frame, where the page cannot draw.
 
+import { say, useWords } from '../language/i18n.ts'
 import { useStill } from '../ui/still.ts'
 import { Button, Question } from '@workers-intelligence-commons/components'
 import {
@@ -101,6 +102,7 @@ const handOver = (frame: HTMLIFrameElement, document: string) =>
  * A page that tries to open a direct connection to another computer, with the policy every page
  * gets: it says `closed` when the browser refuses, and `open` when it gathers a way to connect.
  */
+// no translation: a script.
 const PROBE = `<script>
 const say = (word) => parent.postMessage(word, '*')
 try {
@@ -131,6 +133,7 @@ export function closesEveryWay(): Promise<boolean> {
     frame.setAttribute('sandbox', 'allow-scripts')
     frame.setAttribute('allow', DENIED)
     frame.setAttribute('aria-hidden', 'true')
+    // no translation: hidden from everyone.
     frame.title = 'A check of this browser'
     frame.style.display = 'none'
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -194,8 +197,7 @@ function usePage(conversationId: string, page: ShownPage, maker: string): Loaded
     void client.readPage(conversationId, page.callId).then((read) => {
       if (!live) return
       if (!read.ok) setLoaded({ state: 'failed', text: describe(read.failure) })
-      else if ('failure' in read.value)
-        setLoaded({ state: 'failed', text: 'The page could not be read from where it comes from.' })
+      else if ('failure' in read.value) setLoaded({ state: 'failed', text: say('pages:unread') })
       else
         setLoaded({
           state: 'ready',
@@ -237,8 +239,10 @@ function answered(answer: PageAnswer): Awaited<ReturnType<NonNullable<PageHandle
     const { failure } = answer
     return isFailure(failure)
       ? (failure as McpAppFailure)
-      : { refused: 'The server did not answer.' }
+      : // no translation: the page reads it, and no person does.
+        { refused: 'The server did not answer.' }
   }
+  // no translation: the page reads it, and no person does.
   return { refused: 'The person did not agree.' }
 }
 
@@ -264,6 +268,7 @@ export function PageFrame(props: {
     readonly id: string
   }) => ReturnType<WicaClient['sendFromPage']>
 }) {
+  const t = useWords()
   const { conversationId, page, maker, kept } = props
   const shelf = useShelfPlace()
   const client = useWicaClient()
@@ -293,7 +298,7 @@ export function PageFrame(props: {
     const document = framedDocument(html, pagePolicy(addresses))
     const element = makeFrame(
       runs,
-      page.kind === 'agent' ? `Page made by ${by}` : `Page from ${by}`,
+      page.kind === 'agent' ? t('pages:madeBy', { name: by }) : t('pages:from', { name: by }),
     )
     element.style.height = `${height}px`
     host.append(element)
@@ -319,11 +324,13 @@ export function PageFrame(props: {
     const handlers: PageHandlers = {
       async message({ content }) {
         if (!limits.message())
+          // no translation: the page reads it, and no person does.
           return { refused: 'A page sends one message each time the person acts in it.' }
         const text = content
           .flatMap((part) => (part.type === 'text' ? [part.text] : []))
           .join('\n')
           .trim()
+        // no translation: the page reads it, and no person does.
         if (text === '') return { refused: 'The page sent no words.' }
         const message = { text, id: crypto.randomUUID() }
         const sent = await (kept === undefined
@@ -332,8 +339,10 @@ export function PageFrame(props: {
         return sent.ok ? undefined : { refused: describe(sent.failure) }
       },
       async openLink(url) {
+        // no translation: the page reads it, and no person does.
         if (!/^https?:\/\//iu.test(url)) return { refused: 'Wica opens only web addresses.' }
         const open = await ask<boolean>((answer) => ({ kind: 'link', url, answer }))
+        // no translation: the page reads it, and no person does.
         if (!open) return { refused: 'The person did not open it.' }
         globalThis.open(url, '_blank', 'noopener,noreferrer')
         return undefined
@@ -354,6 +363,7 @@ export function PageFrame(props: {
         ? {
             async server(request) {
               const { acted, allowed: may } = limits.call()
+              // no translation: the page reads it, and no person does.
               if (!may) return { refused: 'The page asked too much before the person acted in it.' }
               const send = (agreed: boolean) =>
                 client.passPageRequest(conversationId, page.callId, {
@@ -364,6 +374,7 @@ export function PageFrame(props: {
               if (!first.ok) return { refused: describe(first.failure) }
               if (!('ask' in first.value)) return answered(first.value)
               // A call that needs the person waits until they acted in the page, then asks them here.
+              // no translation: the page reads it, and no person does.
               if (!acted) return { refused: 'The person has to act in the page first.' }
               const { tool, input } = first.value.ask
               const decision = await ask<CallDecision>((answer) => ({
@@ -454,15 +465,15 @@ export function PageFrame(props: {
   if (closed)
     return (
       <WebView style={classes('wica-page wica-page-closed')}>
-        <Help>You closed the page from {by}.</Help>
-        <Button variant="quiet" label="Show it again" onClick={() => setClosed(false)} />
+        <Help>{t('pages:closed', { name: by })}</Help>
+        <Button variant="quiet" label={t('pages:showAgain')} onClick={() => setClosed(false)} />
       </WebView>
     )
   return (
     <WebView ref={sheet as never} style={classes(`wica-page${placed ? '' : ' wica-page-moving'}`)}>
       <WebView style={classes('wica-page-edge')}>
         <WebText style={classes('wica-page-by')}>
-          {page.kind === 'agent' ? `Page made by ${by}` : `Page from ${by}`}
+          {page.kind === 'agent' ? t('pages:madeBy', { name: by }) : t('pages:from', { name: by })}
         </WebText>
         {kept === undefined && page.kind === 'agent' && shelf !== null ? (
           <KeepPage
@@ -473,38 +484,44 @@ export function PageFrame(props: {
           />
         ) : null}
         {kept === undefined ? (
-          <IconButton icon="x" label="Close the page" tip="left" onPress={() => setClosed(true)} />
+          <IconButton
+            icon="x"
+            label={t('pages:close')}
+            tip="left"
+            onPress={() => setClosed(true)}
+          />
         ) : null}
       </WebView>
       {asking?.kind === 'call' ? (
         <Approval
           tool={asking.tool}
           input={asking.input}
-          from={`The page from ${by} asks`}
+          from={t('pages:asks', { name: by })}
           onDecide={async (decision) => asking.answer(decision)}
         />
       ) : null}
       {asking?.kind === 'link' ? (
         <Question
-          from={`The page from ${by} asks`}
-          question={`Open this address? ${asking.url}`}
+          from={t('pages:asks', { name: by })}
+          question={t('pages:openAddress', { url: asking.url })}
           actions={
             <>
-              <Button variant="primary" label="Open it" onClick={() => asking.answer(true)} />
-              <Button label="Stay here" onClick={() => asking.answer(false)} />
+              <Button
+                variant="primary"
+                label={t('pages:open')}
+                onClick={() => asking.answer(true)}
+              />
+              <Button label={t('pages:stay')} onClick={() => asking.answer(false)} />
             </>
           }
         />
       ) : null}
       {closes === false && !allowed && loaded.state === 'ready' ? (
         <WebView style={classes('wica-page-still')}>
-          <Help>
-            This page is shown without its scripts: this browser cannot stop them from sending out
-            what the page shows.
-          </Help>
+          <Help>{t('pages:noScripts')}</Help>
           <Button
             variant="quiet"
-            label="Let it run"
+            label={t('pages:letRun')}
             onClick={() => {
               letRun(browserStorage(), choice)
               setAllowed(true)
@@ -513,7 +530,7 @@ export function PageFrame(props: {
         </WebView>
       ) : null}
       {loaded.state === 'failed' ? <Help>{loaded.text}</Help> : null}
-      {loaded.state === 'loading' ? <Help>Opening the page…</Help> : null}
+      {loaded.state === 'loading' ? <Help>{t('pages:opening')}</Help> : null}
       {loaded.state === 'ready' && closes !== null ? (
         <WebView ref={holder as never} style={classes('wica-page-holder')} />
       ) : null}

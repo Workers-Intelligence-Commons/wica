@@ -13,6 +13,7 @@ import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Sheet } from '@workers-intelligence-commons/components'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { say, useWords } from '../../language/i18n.ts'
 import { useNotice } from '../../notices.tsx'
 import { Failure, Help, P, Row, RowItem, Rows, RowWords, Spacer } from '../../ui/kit.tsx'
 import { useFocusFirstField } from '../../ui/focus.ts'
@@ -71,19 +72,25 @@ export function Problem(props: {
   /** Another way out, beside the usual ones. */
   readonly children?: ReactNode
 }) {
+  const t = useWords()
   const { problem, busy, check } = props.check
   if (problem === null) return null
   return (
     <View role="alert">
-      <Sheet tone="red" title="Not working">
+      <Sheet tone="red" title={t('instance:notWorking')}>
         <View style={styles.sheet}>
           <P>{problem}</P>
           <P>{props.meanwhile}</P>
           <Row gap={space[2]}>
             {props.onChange === undefined ? null : (
-              <Button onClick={props.onChange} label="Change it" />
+              <Button onClick={props.onChange} label={t('instance:changeIt')} />
             )}
-            <Button variant="quiet" busy={busy} onClick={() => void check()} label="Try again" />
+            <Button
+              variant="quiet"
+              busy={busy}
+              onClick={() => void check()}
+              label={t('common:tryAgain')}
+            />
             {props.children}
           </Row>
         </View>
@@ -118,7 +125,8 @@ export function Saved(props: {
  */
 export function SettingForm(props: {
   readonly label: string
-  readonly action?: 'Save' | 'Copy the files there'
+  /** What its button says, « Save » when it is absent. */
+  readonly action?: string
   /** What is wrong with the fields before they are sent; `null` when they may be. */
   readonly wrong: () => string | null
   readonly save: () => ClientResult<InstanceSettingsView>
@@ -130,6 +138,7 @@ export function SettingForm(props: {
   readonly typed?: string
   readonly children: ReactNode
 }) {
+  const t = useWords()
   const changes = useChanges(props.onDone)
   const { setFailure } = changes
   useEffect(() => setFailure(null), [props.typed, setFailure])
@@ -151,10 +160,15 @@ export function SettingForm(props: {
           variant="primary"
           busy={changes.busy}
           onClick={() => void save()}
-          label={props.action ?? 'Save'}
+          label={props.action ?? t('instance:save')}
         />
         {props.onCancel === undefined ? null : (
-          <Button variant="quiet" disabled={changes.busy} onClick={props.onCancel} label="Cancel" />
+          <Button
+            variant="quiet"
+            disabled={changes.busy}
+            onClick={props.onCancel}
+            label={t('common:cancel')}
+          />
         )}
       </Row>
     </Panel>
@@ -163,10 +177,6 @@ export function SettingForm(props: {
 
 /** The hint of a field for a secret, which says whether one is kept. */
 export const secretHint = (kept: boolean, lost = false) =>
-  kept
-    ? 'One is saved. Leave this empty to keep it.'
-    : lost
-      ? 'Wica can no longer read the saved one. Give it again.'
-      : 'Wica encrypts it and never shows it again.'
+  kept ? say('instance:secretKept') : lost ? say('instance:secretLost') : say('instance:secretNew')
 
 const styles = StyleSheet.create({ sheet: { gap: space[3] } })

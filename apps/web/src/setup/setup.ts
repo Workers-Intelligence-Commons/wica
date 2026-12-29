@@ -5,6 +5,7 @@
 // organization of theirs.
 
 import type { ModelsView, ProviderAccessView } from '@workers-intelligence-commons/wica-client'
+import { say } from '../language/i18n.ts'
 
 /** Whether a model reaches the person through access of their own, which they pay for. */
 export const ownModels = (models: ModelsView): boolean =>
@@ -67,18 +68,14 @@ export const setupName = (provider: Pick<ProviderAccessView, 'id' | 'name' | 'si
 export function providerWords(provider: Pick<ProviderAccessView, 'id' | 'signIn'>): string {
   switch (provider.id) {
     case 'openai':
-      return provider.signIn?.subscription
-        ? 'Use the ChatGPT subscription you already pay for.'
-        : "OpenAI's models, with a key from your OpenAI account."
+      return provider.signIn?.subscription ? say('setup:chatgpt') : say('setup:openai')
     case 'openrouter':
-      return 'Many models in one account, which you top up as you go.'
+      return say('setup:openrouter')
     case 'anthropic':
-      return provider.signIn
-        ? 'Claude, billed to your Claude organization.'
-        : 'Claude, with a key from your Anthropic account.'
+      return provider.signIn ? say('setup:anthropic') : say('setup:anthropicKey')
     case APART:
-      return 'For coding, on a Wica that runs for you alone, as its terms ask.'
+      return say('setup:opencode')
     default:
-      return 'With a key, which you copy from your account there.'
+      return say('setup:otherProvider')
   }
 }

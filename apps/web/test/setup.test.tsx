@@ -19,7 +19,7 @@ import './web-build.ts'
 const setup = await import('../src/setup/setup.ts')
 const { Setup, ownOnly } = await import('../src/setup/Setup.tsx')
 const { Blocking, HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
-const { EMPTY_HALL } = await import('../src/rooms/Hall.tsx')
+const { emptyHall } = await import('../src/rooms/Hall.tsx')
 const { emptyCard } = await import('../src/conversation/Conversation.tsx')
 const { placeBeside } = await import('../src/explain/Explain.tsx')
 const { EXPLANATIONS, EXPLANATION_MAX, explanationOf } =
@@ -200,10 +200,10 @@ describe('the stage of setup', () => {
 
 describe("the house crab's other places", () => {
   test('an empty hall and an empty conversation give it a card, never a bubble', () => {
-    expect(EMPTY_HALL).toBe('No Wicamarade here yet.')
+    expect(emptyHall()).toBe('No Wicamarade here yet.')
     expect(emptyCard('Rex')).toBe('Say hello below, and ask Rex what it can do.')
     expect(emptyCard(null)).toBe('Nothing yet. Write the first message below.')
-    const out = html(<HouseCrab>{EMPTY_HALL}</HouseCrab>)
+    const out = html(<HouseCrab>{emptyHall()}</HouseCrab>)
     expect(out).toMatch(/wica-house-card[^>]*>[\s\S]*No Wicamarade here yet\./u)
   })
 

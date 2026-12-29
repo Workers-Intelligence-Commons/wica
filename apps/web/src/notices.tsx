@@ -17,6 +17,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { Pressable } from 'react-native'
+import { useWords } from './language/i18n.ts'
 import { countdown } from './ui/countdown.ts'
 import { IconButton } from './ui/IconButton.tsx'
 import { classes, WebText, WebView } from './ui/web.ts'
@@ -135,6 +136,7 @@ export function Toast(props: {
   readonly more: number
   readonly onClose: () => void
 }) {
+  const t = useWords()
   const { notice, onClose } = props
   const [busy, setBusy] = useState(false)
   const [hovered, setHovered] = useState(false)
@@ -164,7 +166,10 @@ export function Toast(props: {
       <Icon name={notice.warn ? 'warning' : 'info'} size={16} />
       <WebText style={classes('wica-toast-text')}>{notice.text}</WebText>
       {props.more > 0 ? (
-        <WebText style={classes('wica-toast-more')} aria-label={`${props.more} more`}>
+        <WebText
+          style={classes('wica-toast-more')}
+          aria-label={t('common:more', { number: props.more })}
+        >
           +{props.more}
         </WebText>
       ) : null}
@@ -188,7 +193,7 @@ export function Toast(props: {
       <IconButton
         icon="x"
         size={16}
-        label="Close"
+        label={t('common:close')}
         tip="down"
         look="wica-toast-close"
         onPress={onClose}

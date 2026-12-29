@@ -29,6 +29,7 @@ import { Conversation } from '../conversation/Conversation.tsx'
 import type { Answers, Led } from '../conversation/led.ts'
 import { CRAB } from '../conversation/TurnView.tsx'
 import { describe } from '../failures.ts'
+import { say, useWords } from '../language/i18n.ts'
 import { navigate, type Route } from '../navigation.ts'
 import { KeyWindow, SignInWindow } from '../settings/Models.tsx'
 import { keepOrganization, keptOrganization } from '../shell/organization.tsx'
@@ -37,25 +38,18 @@ import { Failure, Unread, WicaMark } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { providerWords, setupName, setupProviders } from './setup.ts'
 
-/** Who answers in setup, as a screen reader hears it. */
-export const HOUSE_CRAB = 'The house crab'
-
 /** The languages the crab offers, each in its own words; the person writes any other. */
-const LANGUAGES = [
-  'English',
-  'Français',
-  'Español',
-  'Deutsch',
-  'Português',
-  'Italiano',
-  'العربية',
-  '中文',
-]
+// no translation: each language names itself.
+const LANGUAGES = 'English|Français|Español|Deutsch|Português|Italiano|العربية|中文'.split('|')
 
 /** The languages stand under the crab's question about them. */
 const languagesOf: Led['answersTo'] = (last): Answers | null =>
   last.meta?.['house'] === 'language'
-    ? { label: 'Languages', choices: LANGUAGES, placeholder: 'Or write another language' }
+    ? {
+        label: say('setup:languages'),
+        choices: LANGUAGES,
+        placeholder: say('setup:otherLanguage'),
+      }
     : null
 
 /** The section of the settings that opens the conversation again. */
@@ -109,6 +103,7 @@ export function Setup(props: {
   /** Setup ended, finished or skipped, or the person leaves the conversation; the page goes to `to`. */
   readonly onEnd: (to: Route) => void
 }) {
+  const t = useWords()
   const reopened = props.reopened === true
   const client = useWicaClient()
   const [opened, setOpened] = useState<Opened | null>(null)
@@ -158,7 +153,7 @@ export function Setup(props: {
         <WebView style={classes('wica-setup-mark')}>
           <WicaMark height={36} />
           <WebText role="heading" aria-level={1} style={classes('wica-setup-title')}>
-            {reopened ? 'The house crab' : 'Setting up Wica'}
+            {reopened ? t('common:houseCrab') : t('setup:title')}
           </WebText>
         </WebView>
         <WebView style={classes('wica-setup-end')}>
@@ -166,7 +161,9 @@ export function Setup(props: {
             variant="quiet"
             busy={busy}
             onClick={() => void end()}
-            label={reopened ? 'Go back' : opened?.talks ? 'Finish setup' : 'Skip setup'}
+            label={
+              reopened ? t('setup:goBack') : opened?.talks ? t('setup:finish') : t('setup:skip')
+            }
           />
         </WebView>
       </WebView>
@@ -177,13 +174,16 @@ export function Setup(props: {
       )}
       {payer === undefined ? null : (
         <WebText style={classes('wica-setup-payer')}>
-          {`${payer.name} pays for this conversation, and the Wicamarades made here work for it. Nobody there reads what you say here.`}
+          {t('setup:pays', { name: payer.name })}
         </WebText>
       )}
       <WebView style={classes('wica-setup-talk')}>
         {opened === null ? (
           failure === null ? (
-            <Skeleton lines={4} label={reopened ? 'Opening the conversation' : 'Opening setup'} />
+            <Skeleton
+              lines={4}
+              label={reopened ? t('setup:openingConversation') : t('setup:openingSetup')}
+            />
           ) : (
             <Unread onRetry={open}>{failure}</Unread>
           )
@@ -191,9 +191,9 @@ export function Setup(props: {
           <Conversation
             conversation={opened.conversation}
             models={own}
-            replier={HOUSE_CRAB}
+            replier={t('common:houseCrab')}
             crab={null}
-            placeholder="Write to Wica"
+            placeholder={t('setup:write')}
             led={{
               figure: () => <Crab house pose="hold" size={CRAB} />,
               look: 'wica-house-turn',
@@ -216,8 +216,10 @@ export function Setup(props: {
 
 /** The conversation opened again from the settings, once setup is over, full screen as setup is. */
 export function HouseAgain() {
+  const t = useWords()
   const account = useAccount()
-  if (account.state === 'loading') return <Skeleton lines={6} label="Opening the conversation" />
+  if (account.state === 'loading')
+    return <Skeleton lines={6} label={t('setup:openingConversation')} />
   if (account.state === 'failed')
     return <Unread onRetry={account.reload}>{describe(account.failure)}</Unread>
   return <Setup account={account.value} reopened onEnd={navigate} />
@@ -237,10 +239,11 @@ function Paper(props: { readonly label: string; readonly children: ReactNode }) 
  * need a key, then OpenCode Go apart.
  */
 export function ProviderPapers(props: { readonly onConnected: () => void }) {
+  const t = useWords()
   const access = useModelAccess({ kind: 'person' })
   const [keyFor, setKeyFor] = useState<ProviderAccessView | null>(null)
   const [signInTo, setSignInTo] = useState<ProviderAccessView | null>(null)
-  if (access.state === 'loading') return <Skeleton lines={3} label="Loading the providers" />
+  if (access.state === 'loading') return <Skeleton lines={3} label={t('setup:loadingProviders')} />
   if (access.state === 'failed')
     return <Unread onRetry={access.reload}>{describe(access.failure)}</Unread>
   const { notice, providers } = access.value
@@ -260,11 +263,11 @@ export function ProviderPapers(props: { readonly onConnected: () => void }) {
         <WebText style={classes('wica-paper-text')}>{providerWords(provider)}</WebText>
         <WebView style={classes('wica-paper-act')}>
           {provider.connection !== null ? (
-            <Badge status="admitted">Connected</Badge>
+            <Badge status="admitted">{t('setup:connected')}</Badge>
           ) : (
             <Button
               onClick={() => (signs ? setSignInTo(provider) : setKeyFor(provider))}
-              label={signs ? (provider.signIn?.name ?? 'Sign in') : 'Add a key'}
+              label={signs ? (provider.signIn?.name ?? t('setup:signIn')) : t('setup:addKey')}
             />
           )}
         </WebView>
@@ -279,19 +282,19 @@ export function ProviderPapers(props: { readonly onConnected: () => void }) {
     )
   return (
     <WebView style={classes('wica-setup-providers')}>
-      {group('Sign in', first)}
+      {group(t('setup:signIn'), first)}
       {keys.length === 0 ? null : (
         <WebText role="heading" aria-level={2} style={classes('wica-setup-group')}>
-          With a key
+          {t('setup:withKey')}
         </WebText>
       )}
-      {group('With a key', keys)}
+      {group(t('setup:withKey'), keys)}
       {apart.length === 0 ? null : (
         <WebText role="heading" aria-level={2} style={classes('wica-setup-group')}>
-          For coding
+          {t('setup:forCoding')}
         </WebText>
       )}
-      {group('For coding', apart)}
+      {group(t('setup:forCoding'), apart)}
       {keyFor ? (
         <KeyWindow
           provider={keyFor}

@@ -18,6 +18,7 @@ import { Conversation } from '../conversation/Conversation.tsx'
 import type { Answers, Led } from '../conversation/led.ts'
 import { CRAB } from '../conversation/TurnView.tsx'
 import { describe } from '../failures.ts'
+import { say, useWords } from '../language/i18n.ts'
 import { LinkButton } from '../Link.tsx'
 import { navigate } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
@@ -33,9 +34,6 @@ import { classes, WebView } from '../ui/web.ts'
 import { sawBorn } from './Birth.tsx'
 import { ProposalSheet } from './ProposalSheet.tsx'
 
-/** Who speaks here, as a screen reader hears it and as a sheet names it. */
-const NEWCOMER = 'Your new Wicamarade'
-
 /** How long the page waits for the new one in the person's list before it goes to its room anyway. */
 const LISTED_MS = 1500
 
@@ -44,7 +42,11 @@ const firstAnswers: Led['answersTo'] = (last): Answers | null => {
   const first = last.meta?.['newcomer'] as { readonly answers?: readonly string[] } | undefined
   return first?.answers === undefined
     ? null
-    : { label: 'Answers', choices: first.answers, placeholder: 'Or say it in your own words' }
+    : {
+        label: say('setup:answers'),
+        choices: first.answers,
+        placeholder: say('setup:ownWords'),
+      }
 }
 
 const figure = (state: State) => <Crab blank size={CRAB} state={state} />
@@ -55,6 +57,9 @@ export function NewWicamarade(props: {
   /** Who it works for at first: where the person is, `null` for themselves. */
   readonly organizationId: string | null
 }) {
+  const t = useWords()
+  /** Who speaks here, as a screen reader hears it and as a sheet names it. */
+  const newcomer = t('setup:newcomer')
   const client = useWicaClient()
   const notice = useNotice()
   const account = useAccount()
@@ -147,14 +152,14 @@ export function NewWicamarade(props: {
   /** Said for as long as the page is open, since who pays is not a passing news. */
   const left =
     returned === undefined ? null : (
-      <Help>{`You can no longer make a Wicamarade for ${returned.name ?? 'this organization'}, so this one works for you.`}</Help>
+      <Help>{t('setup:returned', { name: returned.name ?? t('setup:thisOrganization') })}</Help>
     )
   const worksFor = (
     <WorksFor
       key={returned?.organizationId ?? ''}
       value={organizationId}
       onChange={(to) => void workFor(to)}
-      hint="It uses the models of who it works for, and so does this conversation."
+      hint={t('setup:payerHint')}
     />
   )
   const payer =
@@ -167,7 +172,7 @@ export function NewWicamarade(props: {
   }
   return (
     <Room
-      title="New Wicamarade"
+      title={t('setup:newWicamarade')}
       crab={null}
       figure={(size) => <Crab blank size={size} state="rest" />}
       {...(id === null ? {} : { roomId: id })}
@@ -176,13 +181,13 @@ export function NewWicamarade(props: {
       actions={
         // While nobody can answer, the form is the way on, and its button leads the page.
         opened?.talks === false ? null : (
-          <Button variant="quiet" onClick={() => showForm()} label="Use a form instead" />
+          <Button variant="quiet" onClick={() => showForm()} label={t('setup:useForm')} />
         )
       }
     >
       {opened === null ? (
         failure === null ? (
-          <Skeleton lines={4} label="Opening the conversation" />
+          <Skeleton lines={4} label={t('setup:openingConversation')} />
         ) : (
           <Unread onRetry={begin}>{failure}</Unread>
         )
@@ -190,9 +195,9 @@ export function NewWicamarade(props: {
         <Conversation
           conversation={{ ...opened.conversation, organizationId }}
           models={heard}
-          replier={NEWCOMER}
+          replier={newcomer}
           crab={null}
-          placeholder="Write your answer"
+          placeholder={t('setup:writeAnswer')}
           led={{
             figure,
             look: 'wica-newcomer-turn',
@@ -206,7 +211,7 @@ export function NewWicamarade(props: {
               request.tool === 'create_agent' ? (
                 <ProposalSheet
                   key={`${request.callId} ${returned?.organizationId ?? ''}`}
-                  from={NEWCOMER}
+                  from={newcomer}
                   conversationId={opened.conversation.id}
                   callId={request.callId}
                   input={request.input}
@@ -220,12 +225,14 @@ export function NewWicamarade(props: {
             instead: opened.talks ? null : (
               <WebView style={classes('wica-newcomer-mute')}>
                 <HouseCrab>
-                  {payer === undefined
-                    ? 'No model can answer yet, so your new Wicamarade cannot talk with you. Connect one below, or make it with the form.'
-                    : `${payer.name} has no model that can answer yet, so your new Wicamarade cannot talk with you. You can still make it with the form.`}
+                  {payer === undefined ? t('setup:mute') : t('setup:muteFor', { name: payer.name })}
                 </HouseCrab>
                 <WebView style={classes('wica-newcomer-ways')}>
-                  <Button variant="primary" onClick={() => showForm()} label="Use the form" />
+                  <Button
+                    variant="primary"
+                    onClick={() => showForm()}
+                    label={t('setup:useTheForm')}
+                  />
                   {payer !== undefined && manages(payer.role) ? (
                     <LinkButton
                       look="quiet"
@@ -237,12 +244,12 @@ export function NewWicamarade(props: {
                           section: 'models',
                         },
                       }}
-                      label="Connect a model"
+                      label={t('setup:connectModel')}
                     />
                   ) : null}
                 </WebView>
                 {payer !== undefined && !manages(payer.role) ? (
-                  <Help>{`An admin of ${payer.name} can connect a model for it.`}</Help>
+                  <Help>{t('setup:askAdmin', { name: payer.name })}</Help>
                 ) : null}
                 {worksFor}
                 {payer === undefined ? <ProviderPapers onConnected={reload} /> : null}

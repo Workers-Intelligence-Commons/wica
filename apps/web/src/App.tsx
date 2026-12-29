@@ -19,6 +19,7 @@ import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
+import { say, useWords } from './language/i18n.ts'
 import { serverAddress, withCookies } from './server.ts'
 import { ExplainProvider } from './explain/Explain.tsx'
 import { navigate, pathOf, type Route, useRoute } from './navigation.ts'
@@ -115,32 +116,40 @@ export function App(props: { readonly page: ReactNode }) {
 }
 
 /** In place of a page that failed to draw, which would otherwise leave an empty window. */
-const Broken = () => (
-  <Standalone>
-    <PageTitle route={null} />
-    <Blocking
-      title="This page broke"
-      action={
-        <Row>
-          <Button variant="primary" onClick={() => location.reload()} label="Load it again" />
-          <Button
-            variant="ink"
-            onClick={() => location.assign(pathOf({ page: 'home' }))}
-            label="Go to Home"
-          />
-        </Row>
-      }
-    >
-      Your conversations are safe. If it breaks again, go to Home.
-    </Blocking>
-  </Standalone>
-)
+function Broken() {
+  const t = useWords()
+  return (
+    <Standalone>
+      <PageTitle route={null} />
+      <Blocking
+        title={t('common:broke')}
+        action={
+          <Row>
+            <Button
+              variant="primary"
+              onClick={() => location.reload()}
+              label={t('common:loadAgain')}
+            />
+            <Button
+              variant="ink"
+              onClick={() => location.assign(pathOf({ page: 'home' }))}
+              label={t('common:goHome')}
+            />
+          </Row>
+        }
+      >
+        {t('common:brokeSafe')}
+      </Blocking>
+    </Standalone>
+  )
+}
 
 /** After a sign-in, the page loads again with the new session: every stream starts over. */
 const signedIn = (route: Route) => () =>
   location.assign(route.page === 'sign-in' ? pathOf({ page: 'home' }) : location.href)
 
 function Session(props: { readonly page: ReactNode }) {
+  const t = useWords()
   const session = useSession()
   const client = useWicaClient()
   // A Wica that runs for one person opens signed in from the command line, with no way back in.
@@ -151,7 +160,7 @@ function Session(props: { readonly page: ReactNode }) {
     return (
       <View style={styles.fill}>
         <PageTitle route={null} />
-        <Skeleton lines={6} label="Loading" />
+        <Skeleton lines={6} label={t('common:loading')} />
       </View>
     )
   // A link that lets someone in opens the same page whether a session is open or not, and so does the code to
@@ -181,18 +190,16 @@ function Session(props: { readonly page: ReactNode }) {
           <PageTitle route={null} />
           <WicaMark height={56} />
           <Blocking
-            title="Wica does not answer"
+            title={t('common:noAnswer')}
             action={
               <Button
                 variant="primary"
                 onClick={() => (unreached ? client.connection.check() : location.reload())}
-                label="Try again"
+                label={t('common:tryAgain')}
               />
             }
           >
-            {unreached
-              ? 'Check your connection. This page opens by itself as soon as Wica answers.'
-              : describe(session.failure)}
+            {unreached ? t('common:noAnswerWhy') : describe(session.failure)}
           </Blocking>
         </Standalone>
       )
@@ -218,7 +225,7 @@ function Session(props: { readonly page: ReactNode }) {
                             <WordsLeft />
                             <SignedIn
                               route={route}
-                              name="Guest"
+                              name={t('shell:guest')}
                               personId={session.session.personId}
                               onSignOut={null}
                               page={props.page}
@@ -308,6 +315,7 @@ function Session(props: { readonly page: ReactNode }) {
  * where they are open: whoever has just become its administrator chooses them before anything else.
  */
 function SetupFirst(props: { readonly route: Route; readonly children: ReactNode }) {
+  const t = useWords()
   const account = useAccount()
   const agents = useResource((client) => client.listAgents())
   const { house, isLoading: housesLoading } = useConversations()
@@ -346,12 +354,12 @@ function SetupFirst(props: { readonly route: Route; readonly children: ReactNode
     return (
       <View style={styles.fill}>
         <PageTitle route={null} />
-        <Skeleton lines={6} label="Loading" />
+        <Skeleton lines={6} label={t('common:loading')} />
       </View>
     )
   return (
     <>
-      <PageTitle route={null} page="Setup" />
+      <PageTitle route={null} page={t('setup:tab')} />
       <Setup
         account={account.value}
         onEnd={(to) => {
@@ -397,6 +405,8 @@ function SignedIn(props: {
   /** Whoever a bank pays for without an account of their own (ADR 0089). */
   readonly guest?: boolean
 }) {
+  // What `JUST_ME` is named follows the language.
+  useWords()
   const { route } = props
   const signing = useSigning()
   const layout = useLayout()
@@ -512,11 +522,11 @@ function BackToKept() {
     // Only now: the page may be drawn anew on the way there.
     forgetRoom()
     notice({
-      text: `Welcome @${username}. ${kept.name} is in your list.`,
+      text: say('shell:welcome', { username, name: kept.name }),
       ...(kept.isNew
         ? {
             action: {
-              label: 'Change my username',
+              label: say('shell:changeUsername'),
               run: () =>
                 navigate({ page: 'settings', place: { group: 'you', section: 'profile' } }),
             },
