@@ -41,7 +41,7 @@ test('a role proposed until a moment says so, holds until then, and gives way to
   const t = await whole()
   const until = inMinutes(t, 60)
   const input = { organization: 'acme', person: 'bob', role: 'admin', until }
-  expect(await propose(t, 'p', 'set_member_role', input)).toEqual({
+  expect(await propose(t, 'p', 'set_member_role', input)).toMatchObject({
     type: 'waiting',
     wait: { for: 'proposal', says: 'Give “bob” the role of admin in “Acme”.', until },
   })

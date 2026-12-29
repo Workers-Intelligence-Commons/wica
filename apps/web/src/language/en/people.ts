@@ -186,24 +186,6 @@ export const people = {
   cameOn: 'came {{date}}',
   cameOnNamed: '{{handle}}, came {{date}}',
 
-  // What sharing gives, as the server says it too (sharingWords of the client).
-  readsAll: '{{who}} can read all of {{name}}, old messages too. They can {{acts}}.',
-  readsAllOnly: '{{who}} can read all of {{name}}, old messages too, but not write there.',
-  readsAgent:
-    '{{who}} can read every conversation of {{name}}, old ones too, and all it knows. They can {{acts}}. It can repeat your personal notes.',
-  readsAgentOnly:
-    '{{who}} can read every conversation of {{name}}, old ones too, and all it knows, but not write there.',
-  actWrite: 'write there',
-  actWake: 'wake its Wicamarades with all their tools',
-  actTalk: 'talk to it',
-  actEveryTool: 'have it use all your tools',
-  actTools: 'have it use {{tools}}',
-  actSettings: 'change its settings',
-  actAgree: 'agree to what it asks',
-  actShare: 'share it',
-  moreTools: '{{number}} more',
-  actsAlone: '{{name}} acts without asking you, so it does what they ask at once.',
-
   // The wall of a room of someone else.
   letsRead: '{{who}} lets you read it',
   ofManaged: 'Of {{who}}, and you manage it too',

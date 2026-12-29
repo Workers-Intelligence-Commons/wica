@@ -16,6 +16,7 @@ import { scryptPasswords } from '../src/auth/adapters/wica/node/passwords.ts'
 import type { AuthStores } from '../src/auth/port.ts'
 import { startMiniflare } from './miniflare.ts'
 
+/** The migration that brings the accounts over. Those after it run too, since the stores read today's tables. */
 const MIGRATION = 47
 /** What the library kept for `correct horse battery staple`. */
 const HASH =
@@ -128,7 +129,7 @@ const AT = String(Date.UTC(2026, 0, 1))
 const sqlite = () => [
   ...statements('sqlite', 0, MIGRATION - 1),
   ...before(AT, '1', '0'),
-  ...statements('sqlite', MIGRATION, MIGRATION),
+  ...statements('sqlite', MIGRATION, Infinity),
 ]
 
 test('on Postgres, the accounts come over with what lets people in', async () => {
@@ -136,7 +137,7 @@ test('on Postgres, the accounts come over with what lets people in', async () =>
   for (const statement of [
     ...statements('postgres', 0, MIGRATION - 1),
     ...before("'2026-01-01T00:00:00Z'", 'true', 'false'),
-    ...statements('postgres', MIGRATION, MIGRATION),
+    ...statements('postgres', MIGRATION, Infinity),
   ])
     await client.exec(statement)
   await check(

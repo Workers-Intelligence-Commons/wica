@@ -186,25 +186,6 @@ export const people: Translated<typeof english> = {
   cameOn: 'arrivée le {{date}}',
   cameOnNamed: '{{handle}}, arrivée le {{date}}',
 
-  readsAll:
-    '{{who}} peut lire tout ce qui est dans {{name}}, même les anciens messages, et aussi {{acts}}.',
-  readsAllOnly:
-    '{{who}} peut lire tout ce qui est dans {{name}}, même les anciens messages, mais pas y écrire.',
-  readsAgent:
-    '{{who}} peut lire toutes les conversations avec {{name}}, même les anciennes, et tout ce que ce Wicamarade sait. Cette personne peut aussi {{acts}}. Ce Wicamarade peut répéter tes notes personnelles.',
-  readsAgentOnly:
-    '{{who}} peut lire toutes les conversations avec {{name}}, même les anciennes, et tout ce que ce Wicamarade sait, mais pas y écrire.',
-  actWrite: 'y écrire',
-  actWake: 'réveiller ses Wicamarades avec tous leurs outils',
-  actTalk: 'lui parler',
-  actEveryTool: 'lui faire utiliser tous tes outils',
-  actTools: 'lui faire utiliser {{tools}}',
-  actSettings: 'changer ses réglages',
-  actAgree: 'accepter ce qu’il demande',
-  actShare: 'le partager',
-  moreTools: '{{number}} de plus',
-  actsAlone: '{{name}} agit sans te demander : il fait tout de suite ce qu’on lui demande.',
-
   letsRead: '{{who}} te laisse le lire',
   ofManaged: 'À {{who}}, et tu le gères aussi',
   ofOwner: 'À {{who}}',
