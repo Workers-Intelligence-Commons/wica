@@ -89,6 +89,7 @@ const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
   folder: null,
   favorite: false,
   hidden: false,
+  sheet: null,
   createdAt: at(0),
   deletedAt: null,
   ...overrides,
@@ -172,6 +173,13 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 
 /** The storage of one person's agents, where those of others are in other databases (ADR 0082). */
 const APART = 'sqlite, each person apart'
+
+const sheet = (title: string, revision: number, takenAt: string | null = null) => ({
+  title,
+  steps: [],
+  revision,
+  takenAt,
+})
 
 /** Runs the behavior `AgentStore` promises against every adapter of the port. */
 export function agentStoreConformance(
@@ -379,6 +387,39 @@ export function agentStoreConformance(
         expect(back).not.toHaveProperty('folder')
         expect(back).not.toHaveProperty('favorite')
         expect(back).not.toHaveProperty('hidden')
+        await close()
+      })
+
+      test('writes a sheet only over the one it was made from, and gives it to the index', async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent()))
+        const shown = async () =>
+          value(await log.snapshot(indexStream('ada'))).entries.find((e) => e.key === 'sheet:a1')
+            ?.value
+        expect(value(await store.writeSheet('a1', sheet('Move', 1), 0)).sheet).toEqual(
+          sheet('Move', 1),
+        )
+        // Two changes from the same sheet: the second changes nothing.
+        const both = await Promise.all([
+          store.writeSheet('a1', sheet('One', 2), 1),
+          store.writeSheet('a1', sheet('Two', 2), 1),
+        ])
+        expect(both.filter(({ ok }) => ok)).toHaveLength(1)
+        expect(both.find(({ ok }) => !ok)).toMatchObject({ failure: { _tag: 'Stale' } })
+        const { title } = value(await store.conversation('a1'))!.sheet!
+        expect(await shown()).toEqual({ conversationId: 'a1', sheet: { title, steps: [] } })
+        // The rest of the conversation changes without it.
+        value(await store.updateConversation('a1', { title: 'Ada’s' }))
+        expect(value(await store.conversation('a1'))!.sheet!.title).toBe(title)
+        value(await store.trash('a1', at(5)))
+        expect(await shown()).toBeUndefined()
+        value(await store.trash('a1', null))
+        expect(await shown()).toBeDefined()
+        value(await store.writeSheet('a1', sheet(title, 3, at(6).toISOString()), 2))
+        expect(await shown()).toBeUndefined()
+        expect(await store.writeSheet('gone', sheet('x', 1), 0)).toMatchObject({
+          failure: { _tag: 'UnknownConversation' },
+        })
         await close()
       })
 

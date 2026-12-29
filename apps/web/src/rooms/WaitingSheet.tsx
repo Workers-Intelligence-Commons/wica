@@ -15,6 +15,7 @@ import { useBanks } from '../spending/banks.ts'
 import { CreditSheet } from '../spending/CreditSheet.tsx'
 import { usePeople } from '../people/people.ts'
 import { AskedBy } from './AskedBy.tsx'
+import { StepSheet } from './Errand.tsx'
 import { asksWords, type FromSomeone, type Story } from './waiting.ts'
 import { useProgramRequests } from './watch.tsx'
 
@@ -32,6 +33,8 @@ export function WaitingSheet(props: {
       return <CreditSheet asked={waiting.asked} onDone={banks.reload} />
     case 'held':
       return <HeldSheet id={waiting.channel.id} members={waiting.channel.members} />
+    case 'step':
+      return <StepSheet waiting={waiting} />
     case 'failure':
       return <StoppedAgent agent={waiting.agent} failure={waiting.failure} />
     case 'program':

@@ -1,0 +1,211 @@
+/* The sheet of a long errand on a room's wall (Errand.tsx) and its window. */
+
+/* A sheet held by a strip of tape, beside the calendar. The scrap behind it tilts, not its words. */
+#root .wica-errand {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  width: calc(100px + 50px * var(--text-size, 1));
+  margin-top: 6px;
+  cursor: pointer;
+  transition: transform var(--motion-quick) var(--ease-paste);
+}
+#root .wica-errand::before {
+  content: '';
+  position: absolute;
+  inset: 2px -3px -4px 2px;
+  background: var(--line-strong);
+  transform: rotate(calc(-1 * var(--tilt-2)));
+  clip-path: polygon(0 1%, 99% 0, 100% 98%, 2% 100%);
+}
+#root .wica-errand-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 60px;
+  padding: var(--space-2) var(--space-3) var(--space-2) 26px;
+  /* The margin where the ticks go, ruled as in an exercise book. */
+  background:
+    linear-gradient(var(--line-strong), var(--line-strong)) 18px 0 / 1px 100% no-repeat,
+    var(--paper);
+  clip-path: polygon(0 0, 100% 1%, 99% 99%, 1% 100%);
+}
+#root .wica-errand-title {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 19px;
+  color: var(--ink);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+#root .wica-errand-far {
+  font-family: var(--font-gothic);
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--ink-muted);
+}
+#root .wica-errand:hover {
+  transform: translateY(2px);
+}
+/* A narrow room has it as one strip under the name. */
+@container room (max-width: 720px) {
+  #root .wica-wall:has(> .wica-errand) {
+    flex-wrap: wrap;
+  }
+  #root .wica-errand {
+    order: 9;
+    flex: 1 0 100%;
+    width: auto;
+    margin: 0 0 var(--space-2);
+  }
+  #root .wica-errand-sheet {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--space-3);
+    min-height: 44px;
+    padding-block: var(--space-1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .wica-errand {
+    transition: none;
+  }
+  #root .wica-errand:hover {
+    transform: none;
+  }
+}
+
+#root .wica-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+#root .wica-steps-far {
+  font-family: var(--font-gothic);
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink-muted);
+}
+#root .wica-steps-list {
+  display: flex;
+  flex-direction: column;
+}
+#root .wica-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+#root .wica-step-tick {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+#root .wica-step-box {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--ink);
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+#root .wica-step-name {
+  min-width: 0;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#root .wica-step-done .wica-step-name {
+  font-weight: 400;
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+#root .wica-step-acts {
+  display: flex;
+  flex-direction: row;
+}
+#root .wica-step-more {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-left: 36px;
+}
+#root .wica-step-waits {
+  padding: 0 var(--space-2);
+  background: var(--ochre);
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--on-ochre);
+}
+#root .wica-step-thing {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+}
+#root .wica-step-thing-name {
+  min-width: 0;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#root .wica-step-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+}
+#root .wica-steps-add {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+#root .wica-steps-add > .wic-field {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+}
+#root .wica-steps-foot {
+  display: flex;
+  flex-direction: row;
+}
+#root .wica-step-story {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 24px;
+  line-height: 30px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}

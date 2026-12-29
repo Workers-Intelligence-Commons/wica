@@ -1,3 +1,4 @@
+import { sheetView } from '../sheet/sheet.ts'
 import type { Item } from '@workers-intelligence-commons/harness'
 import type {
   AgentView,
@@ -75,6 +76,7 @@ export const conversationView = (conversation: Conversation): ConversationView =
     : {}),
   journal: currentJournal(conversation),
   ...threadOf(conversation),
+  ...(sheetView(conversation.sheet) === null ? {} : { sheet: sheetView(conversation.sheet)! }),
   createdAt: conversation.createdAt.toISOString(),
   deletedAt: conversation.deletedAt?.toISOString() ?? null,
 })

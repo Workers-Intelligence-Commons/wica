@@ -7,13 +7,16 @@ import {
   INDEX_CONVERSATION_PREFIX,
   INDEX_SEAT_PREFIX,
   INDEX_CHECK_PREFIX,
+  INDEX_SHEET_PREFIX,
   INDEX_TIMER_PREFIX,
   type IndexCheck,
+  type IndexSheet,
   type IndexTimer,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type SQL, sql } from 'drizzle-orm'
 import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import { NO_GRANT } from '../../authz/port.ts'
+import { type Sheet, sheetView } from '../../sheet/sheet.ts'
 import type { ChangeInput, Json } from '../../sync/port.ts'
 import {
   type Branch,
@@ -62,6 +65,8 @@ export type ConversationRow = {
   folder: string | null
   favorite: boolean
   hidden: boolean
+  /** The sheet on the wall (ADR 0093), as JSON. */
+  sheet: string | null
   createdAt: Date
   deletedAt: Date | null
 }
@@ -131,12 +136,14 @@ export const toConversation = ({
   earlier,
   place,
   members,
+  sheet,
   ...row
 }: ConversationRow): Conversation => ({
   ...row,
   place: placeOf(place, members),
   branches: branches === null ? [] : (JSON.parse(branches) as Branch[]),
   earlier: earlier === null ? [] : (JSON.parse(earlier) as number[]),
+  sheet: sheet === null ? null : (JSON.parse(sheet) as Sheet),
   agent: row.agent as Conversation['agent'],
   reasoning: row.reasoning as Conversation['reasoning'],
   toolMode: row.toolMode as Conversation['toolMode'],
@@ -147,15 +154,18 @@ export const toConversation = ({
 /** A list kept as JSON text, `null` when empty. */
 const listOrNull = (list: readonly unknown[]) => (list.length === 0 ? null : JSON.stringify(list))
 
+export const sheetColumn = (sheet: Sheet | null) => (sheet === null ? null : JSON.stringify(sheet))
+
 /** The columns of a conversation's row that hold the conversation itself. */
 export const conversationColumns = (
-  { grants: _grants, branches, earlier, place, ...conversation }: Conversation,
+  { grants: _grants, branches, earlier, place, sheet, ...conversation }: Conversation,
   away: readonly string[] = [],
 ): Omit<ConversationRow, 'members'> => ({
   ...conversation,
   place: placeColumn(place, away),
   branches: listOrNull(branches),
   earlier: listOrNull(earlier),
+  sheet: sheetColumn(sheet),
 })
 
 /**
@@ -318,6 +328,24 @@ export function indexChanges(
     })
   return changes
 }
+
+/**
+ * The entry of the sheet of a conversation in its person's index (ADR 0093), apart from that of the
+ * conversation so that neither is written again when the other changes; none once it is off the
+ * wall, or with its conversation in the trash.
+ */
+export function sheetChange(conversation: Conversation): { stream: string; change: ChangeInput } {
+  const shown = conversation.deletedAt === null ? sheetView(conversation.sheet) : null
+  const value: IndexSheet | null = shown && { conversationId: conversation.id, sheet: shown }
+  return {
+    stream: indexStream(conversation.owner),
+    change: { key: `${INDEX_SHEET_PREFIX}${conversation.id}`, value },
+  }
+}
+
+/** The same, for a change of the conversation that may show or take away a sheet it has. */
+export const sheetChanges = (conversation: Conversation) =>
+  conversation.sheet === null ? [] : [sheetChange(conversation)]
 
 export const encodeWake = (wake: Wake): string =>
   JSON.stringify({

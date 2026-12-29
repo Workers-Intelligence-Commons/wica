@@ -234,6 +234,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'add_connector_account',
     'add_endpoint',
     'add_model_server',
+    'change_button',
     'change_place_without_missing_files',
     'check_instance_setting',
     'connect_model_key',
@@ -260,6 +261,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'list_all_organizations',
     'list_api_keys',
     'list_banks',
+    'list_buttons',
     'list_candidates',
     'list_contacts',
     'list_endpoints',
@@ -293,6 +295,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'read_sign_up',
     'read_spending',
     'read_waiting_request',
+    'remove_button',
     'remove_connector',
     'remove_connector_account',
     'remove_connector_client',
@@ -323,10 +326,6 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'set_proxy',
     'set_server_limits',
     'set_spending_limit',
-    'list_buttons',
-    'make_button',
-    'change_button',
-    'remove_button',
     'set_text_size',
     'set_theme',
     'sign_in_connector_account',
@@ -340,6 +339,8 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'update_connector',
     'update_skill',
   ],
+  // The same, in its own room as in any other.
+  'refused refused, refused refused, refused refused': ['make_button'],
   // Its own notes.
   'refused done, refused done, - done': ['move_note'],
   // Its own notes, read or written.
@@ -396,6 +397,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'read_answer',
     'read_conversation_details',
     'read_messages',
+    'read_sheet',
     'resume_conversation',
     'show_branch',
   ],
@@ -403,6 +405,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
   'unseen invalid, unseen invalid, - done': ['change_kept_page'],
   // The same.
   'unseen invalid, unseen invalid, refused done': [
+    'add_steps',
     'answer_tool_question',
     'keep_page_on_shelf',
     'read_channel_now',
@@ -437,8 +440,14 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
   ],
   // It is no channel.
   'unseen refused, unseen unseen, refused done': ['change_channel'],
-  // No such file is there.
-  'unseen unseen, unseen unseen, refused done': ['keep_file_on_shelf'],
+  // No such file, and no sheet, is there.
+  'unseen unseen, unseen unseen, refused done': [
+    'change_step',
+    'keep_file_on_shelf',
+    'put_back_sheet',
+    'remove_step',
+    'take_down_sheet',
+  ],
 }
 
 test('every service, in a turn asked by someone else, stays within the agent and what they may reach', async () => {

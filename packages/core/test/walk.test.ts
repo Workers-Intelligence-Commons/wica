@@ -57,6 +57,7 @@ const reaches = (standing: Standing, needs: Needs) => RANK[standing] >= RANK[nee
 const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
   see: [
     'read_channel_now',
+    'read_sheet',
     'list_shelf',
     'read_from_shelf',
     'list_text_versions',
@@ -98,6 +99,11 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     'write_to_agent',
     'create_channel',
     'make_button',
+    'add_steps',
+    'change_step',
+    'remove_step',
+    'take_down_sheet',
+    'put_back_sheet',
   ],
   manage: [
     'make_link',

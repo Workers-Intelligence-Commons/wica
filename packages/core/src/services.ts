@@ -9,7 +9,7 @@ import { settingServices } from './settings/services.ts'
 import { accountServices } from './account/services.ts'
 import { grantable } from './agents/grantable.ts'
 import { filesIn } from './agents/files.ts'
-import { reachAgentOf, readableBy, reachOf } from './agents/reach.ts'
+import { agentRefusal, reachAgentOf, readableBy, reachOf } from './agents/reach.ts'
 import { AGENT_TOOLS, PAGE_MAX, toolsOfOthers } from './agents/tools.ts'
 import { agentServices } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
@@ -47,6 +47,7 @@ import {
   rightsOf,
   UNKNOWN_ASKER,
 } from './authz/port.ts'
+import { roomWith } from './agents/room.ts'
 import { conversationView } from './agents/views.ts'
 import { aroundServices } from './around/services.ts'
 import { usernames } from './contacts/people.ts'
@@ -69,6 +70,7 @@ import { noteServices } from './notes/services.ts'
 import { folderResource } from './shelf/port.ts'
 import { buttonServices } from './buttons/services.ts'
 import { saidServices } from './said/services.ts'
+import { sheetServices } from './sheet/services.ts'
 import { shelfServices } from './shelf/services.ts'
 import {
   type CallKey,
@@ -825,6 +827,23 @@ export function wicaServices(options: WicaOptions): Services {
         filesIn,
         pageMax: PAGE_MAX,
         messageMax: PAGE_MESSAGE_MAX,
+      }),
+      ...sheetServices({
+        room: roomWith({
+          authorization,
+          conversationOf: (call, id, action) =>
+            reachOf(agents.agents, rights)(call.principal, id, action),
+          readableBy,
+        }),
+        write: ({ owner, id }, sheet, revision) =>
+          agents.agents.writeSheet(owner, id, sheet, revision),
+        refusal: agentRefusal,
+        async thingsOf(room) {
+          const found = await agents.shelf.of([room])
+          return found.ok ? new Set(found.value.map(({ id }) => id)) : null
+        },
+        now,
+        newId,
       }),
       ...consentServices({
         ...(options.consents ? { consents: options.consents } : {}),

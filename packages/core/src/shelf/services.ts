@@ -14,6 +14,7 @@ import { changesBetween } from '@workers-intelligence-commons/wica-client/merge'
 import { readPlace } from '@workers-intelligence-commons/wica-client/passage'
 import { seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { type Conversation, journalsOf } from '../agents/port.ts'
+import { placeOf, type Reached, roomWith } from '../agents/room.ts'
 import { type Action, askersIn, type Authorization, union, UNKNOWN_ASKER } from '../authz/port.ts'
 import type { Files, StoredFile } from '../files/port.ts'
 import {
@@ -199,19 +200,11 @@ const THING = text('The id of the thing, as list_shelf gives it.')
 
 const isAgent = (call: ServiceCall) => call.principal.kind === 'agent'
 
-/** The conversation a Wicamarade calls from: its own, or its seat in a channel. */
-const placeOf = ({ principal }: ServiceCall) =>
-  principal.kind === 'agent' ? (principal.conversationId ?? principal.agentId) : undefined
-
 const writer = ({ principal }: ServiceCall): Writer =>
   principal.kind === 'agent' ? `agent:${principal.agentId}` : `person:${principal.personId}`
 
 /** Everyone whose words the call carries, whoever the shelf belongs to. */
 const wordsIn = ({ principal }: ServiceCall) => union(askersIn(principal), [principal.personId])
-
-/** Whether the shelf of the conversation is the Wicamarade's own: its room's, or its channel's. */
-const isOwn = (agentId: string, { id, place }: Conversation) =>
-  id === agentId || (place?.kind === 'channel' && place.members.includes(agentId))
 
 const saidBy = ({ principal }: ServiceCall, by: ThingView['by']) =>
   by.kind === 'person'
@@ -265,26 +258,7 @@ const saved = (call: ServiceCall, thing: WholeThing, twice: boolean, joined: boo
 export function shelfServices(options: ShelfServicesOptions): readonly Service[] {
   const { shelf, files } = options
 
-  /** The room of a conversation: a seat's is the channel it is in. */
-  async function roomOf(call: ServiceCall, id: unknown, action: Action) {
-    const named = id ?? placeOf(call)
-    let conversation = await options.conversationOf(call, named, action)
-    if (conversation instanceof Refusal) return conversation
-    if (conversation.place?.kind === 'seat')
-      conversation = await options.conversationOf(call, conversation.place.channel, action)
-    if (conversation instanceof Refusal) return conversation
-    if (
-      call.principal.kind === 'agent' &&
-      !isOwn(call.principal.agentId, conversation) &&
-      !options.readableBy(call.principal.agentId, conversation)
-    )
-      return new Refusal('UnknownConversation')
-    if (action === 'conversation.see') return conversation
-    const guest = await options.authorization.isGuest(call.person)
-    if (!guest.ok) return unavailable()
-    if (guest.value) return new Refusal('Forbidden', 'Sign in to keep things on a shelf.')
-    return conversation.deletedAt === null ? conversation : new Refusal('InTrash')
-  }
+  const { named: roomOf, reaching } = roomWith(options)
 
   /**
    * The room of a thing whose folder alone is shared with the caller (ADR 0082): they read what the
@@ -328,7 +302,6 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
     return folder instanceof Refusal ? room : folder.room
   }
 
-  type Reached = (call: ServiceCall, input: Input) => Promise<Conversation | Refusal>
   const inRoom =
     (action: Action): Reached =>
     (call, input) =>
@@ -340,18 +313,6 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
       return found instanceof Refusal ? found : found.room
     }
 
-  /** The right a service needs, and whether an agent's call of it changes only its own shelf. */
-  const reaching = (reached: Reached) => ({
-    right: async (call: ServiceCall, input: Input) => {
-      const room = await reached(call, input)
-      return room instanceof Refusal ? room : null
-    },
-    own: async (call: ServiceCall, input: Input) => {
-      if (call.principal.kind !== 'agent') return false
-      const room = await reached(call, input)
-      return !(room instanceof Refusal) && isOwn(call.principal.agentId, room)
-    },
-  })
   const seeing = (reached: Reached) => ({ right: reaching(reached).right })
 
   /** The words of a file that is a text; `null` for any other one. */

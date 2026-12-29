@@ -129,6 +129,7 @@ describe('editing an earlier message', () => {
         folder: null,
         favorite: false,
         hidden: false,
+        sheet: null,
         createdAt: fx.clock.now,
         deletedAt: null,
       }),

@@ -751,6 +751,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       folder: null,
       favorite: false,
       hidden: false,
+      sheet: null,
       createdAt: deps.now(),
       deletedAt: null,
     }
@@ -1283,6 +1284,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       folder: null,
       favorite: false,
       hidden: false,
+      sheet: null,
       createdAt: deps.now(),
       deletedAt: null,
     })
@@ -2218,6 +2220,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const said = { id: deps.newId(), agentId: fromAgentId, parts, trust, askedBy }
       const written = await keeper.value.say(channel.id, said)
       return written.ok ? ok(channel) : written
+    },
+    async writeSheet(personId, conversationId, sheet, revision) {
+      const found = await live(personId, conversationId)
+      if (!found.ok) return found
+      if (found.value.agent === 'seat') return fail({ _tag: 'UnknownConversation', conversationId })
+      return store.writeSheet(conversationId, sheet, revision)
     },
     async arrange(personId, conversationId, arrangement) {
       const found = await owned(personId, conversationId)

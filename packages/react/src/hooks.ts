@@ -10,6 +10,7 @@ import type {
   Item,
   NewAgentBody,
   CheckRow,
+  SheetRow,
   TimerRow,
   ReasoningLevel,
   SeenRow,
@@ -167,6 +168,15 @@ export function useWatching(agentId: string): readonly CheckRow[] {
   const query = useLiveQuery(() => (person === null ? undefined : client.watching(person)))
   return useOwn<CheckRow>(query.data, agentId, words)
 }
+
+/** The sheet of a long errand on the wall of each of the person's rooms (ADR 0093), kept current. */
+export function useSheets(): readonly SheetRow[] {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.sheets(person)))
+  return query.data ?? NO_SHEETS
+}
+const NO_SHEETS: readonly SheetRow[] = []
 
 /**
  * The checks of every agent that wait for the person, by name in one text, which changes as soon as

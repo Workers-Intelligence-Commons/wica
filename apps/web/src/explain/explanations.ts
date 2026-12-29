@@ -28,6 +28,7 @@ export const EXPLANATIONS = {
   pile: 'What waits for you. Open it, or click a crab to begin with its story. Crabs can be thrown.',
   wall: 'The wall of this room: its name, the way back Home, and what you can do with it.',
   planned: 'When this Wicamarade wakes next. Click it to see all it planned and watches for.',
+  errand: 'A long errand, step by step. Click it to tick a step, add one or correct one.',
   'back-room':
     'The back room: the shelf, what Wica told you, the notes, the machines, and the transcript.',
   shelf:

@@ -67,6 +67,10 @@ import {
   INDEX_SEEN_PREFIX,
   type SeenMark,
   INDEX_CHECK_PREFIX,
+  INDEX_SHEET_PREFIX,
+  type IndexSheet,
+  type SheetResult,
+  type StepWords,
   INDEX_TIMER_PREFIX,
   type AccessView,
   type AgentResourcesView,
@@ -226,6 +230,8 @@ export type SeenRow = SeenMark
 /** A row of the planned collection: a timer that waits. */
 export type TimerRow = IndexTimer
 export type CheckRow = IndexCheck
+/** A row of the sheets collection: the sheet on the wall of a room. */
+export type SheetRow = IndexSheet
 
 /** A row of a conversation's collection: an item, keyed by its id, and its place. */
 export type ItemRow = ConversationEntry & { readonly id: string }
@@ -720,6 +726,25 @@ export function createWicaClient(options: WicaClientOptions) {
       call<ConversationView>('PATCH', apiPaths.channel(channelId), body),
     /** Lets the agents of a channel answer each other again, past the limit of their replies. */
     letGoOn: (channelId: string) => call<ConversationView>('POST', apiPaths.goOn(channelId)),
+    // The sheet of a long errand on the wall of a room (ADR 0093)
+    /** Adds steps, at the end or before another; `title` hangs a new sheet or renames it. */
+    addSteps: (
+      conversationId: string,
+      body: {
+        readonly title?: string
+        readonly steps: readonly (StepWords & { readonly name: string })[]
+        readonly before?: string
+      },
+    ) => call<SheetResult>('POST', apiPaths.sheetSteps(conversationId), body),
+    changeStep: (conversationId: string, step: string, words: StepWords) =>
+      call<SheetResult>('PATCH', apiPaths.sheetStep(conversationId, step), words),
+    removeStep: (conversationId: string, step: string) =>
+      call<SheetResult>('DELETE', apiPaths.sheetStep(conversationId, step)),
+    /** Takes the sheet off the wall; it can be put back until another is hung. */
+    takeDownSheet: (conversationId: string) =>
+      call<SheetResult>('PUT', apiPaths.sheetOff(conversationId), {}),
+    putBackSheet: (conversationId: string) =>
+      call<SheetResult>('DELETE', apiPaths.sheetOff(conversationId)),
     /** Puts a conversation in a folder, among the favorites, or hides it (ADR 0057). */
     arrange: (conversationId: string, body: ArrangementBody) =>
       call<ConversationView>('PUT', apiPaths.arrangement(conversationId), body),
@@ -1460,6 +1485,15 @@ export function createWicaClient(options: WicaClientOptions) {
         INDEX_TIMER_PREFIX,
         (_key, value) => value as TimerRow,
         (row) => `${row.conversationId}/${row.id}`,
+      ),
+
+    /** The sheets on the walls of the person's rooms (ADR 0093), kept current. */
+    sheets: (personId: string): Collection<SheetRow, string> =>
+      collectionOf<SheetRow>(
+        indexStream(personId),
+        INDEX_SHEET_PREFIX,
+        (_key, value) => value as SheetRow,
+        (row) => row.conversationId,
       ),
 
     /** The checks of every agent of the person (ADR 0076), kept current. */

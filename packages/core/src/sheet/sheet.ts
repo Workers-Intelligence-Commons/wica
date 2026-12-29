@@ -1,0 +1,70 @@
+// What a change makes of the sheet of a long errand (ADR 0093): its title and its steps, in the
+// order they are done. Pure: `services.ts` reads the sheet, changes it here and writes it back.
+
+import type { SheetStep, SheetView, StepState } from '@workers-intelligence-commons/wica-client/api'
+
+/** The sheet as it is kept. `revision` grows at each change, and a write names the one it read. */
+export type Sheet = SheetView & {
+  readonly revision: number
+  /** When it was taken down, an ISO 8601 date; `null` while it is on the wall. */
+  readonly takenAt: string | null
+}
+
+export const STEPS_MAX = 60
+export const TITLE_MAX = 80
+export const NAME_MAX = 120
+export const DESCRIPTION_MAX = 2000
+/** Things of the shelf one step shows. */
+export const THINGS_MAX = 10
+
+export type StepWords = {
+  readonly name?: string
+  readonly description?: string
+  readonly state?: StepState
+  readonly things?: readonly string[]
+}
+
+/** The sheet with `steps` before the step `before`, or at its end when that one is not there. */
+export function withSteps(
+  sheet: Sheet,
+  steps: readonly SheetStep[],
+  before: string | undefined,
+): Sheet {
+  const at = sheet.steps.findIndex(({ id }) => id === before)
+  const place = at === -1 ? sheet.steps.length : at
+  return {
+    ...sheet,
+    steps: [...sheet.steps.slice(0, place), ...steps, ...sheet.steps.slice(place)],
+  }
+}
+
+/** The sheet once `words` changed the step `id`, moved before `before`; `null` without that step. */
+export function withStep(
+  sheet: Sheet,
+  id: string,
+  words: StepWords,
+  now: Date,
+  before?: string,
+): Sheet | null {
+  const step = sheet.steps.find((it) => it.id === id)
+  if (step === undefined) return null
+  const state = words.state ?? step.state
+  const changed: SheetStep = {
+    ...step,
+    ...words,
+    state,
+    doneAt: state === 'done' ? (step.doneAt ?? now.toISOString()) : null,
+  }
+  if (before === undefined || before === id)
+    return { ...sheet, steps: sheet.steps.map((it) => (it.id === id ? changed : it)) }
+  return withSteps({ ...sheet, steps: sheet.steps.filter((it) => it.id !== id) }, [changed], before)
+}
+
+export const withoutStep = (sheet: Sheet, id: string): Sheet | null =>
+  sheet.steps.some((it) => it.id === id)
+    ? { ...sheet, steps: sheet.steps.filter((it) => it.id !== id) }
+    : null
+
+/** What everyone who sees the room sees of it; `null` with no sheet on the wall. */
+export const sheetView = (sheet: Sheet | null): SheetView | null =>
+  sheet === null || sheet.takenAt !== null ? null : { title: sheet.title, steps: sheet.steps }

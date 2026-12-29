@@ -19,6 +19,7 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import {
   useConnection,
   useConversations,
+  useSheets,
   useModels,
   useResource,
 } from '@workers-intelligence-commons/wica-react'
@@ -73,6 +74,7 @@ import {
   type Waits,
   waitingOf,
   withHeld,
+  withSteps,
   withPeople,
 } from './waiting.ts'
 import { WaitingSheet } from './WaitingSheet.tsx'
@@ -154,7 +156,13 @@ export function Hall(props: {
   const [asking, setAsking] = useState(false)
   const all = agents
   // What waits comes from every organization: it needs the person wherever it is.
-  const waits = withHeld(waitingOf(all, states, channels), channels)
+  const sheets = useSheets()
+  const waits = withSteps(
+    withHeld(waitingOf(all, states, channels), channels),
+    sheets,
+    all,
+    channels,
+  )
   const programs = useProgramRequests()
   const waiting = asking ? [] : waits
   const programsWaiting = asking ? [] : programs.waiting
@@ -587,9 +595,11 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
   const line =
     waiting.kind === 'request'
       ? asksWords(waiting)
-      : waiting.kind === 'failure'
-        ? `${waiting.agent.name} stopped: ${lowerFirst(failureWords(waiting.failure).text)}`
-        : `${waiting.agent.name} answered`
+      : waiting.kind === 'step'
+        ? `${waiting.title}: ${waiting.step.name}`
+        : waiting.kind === 'failure'
+          ? `${waiting.agent.name} stopped: ${lowerFirst(failureWords(waiting.failure).text)}`
+          : `${waiting.agent.name} answered`
   return (
     <WebView style={classes('wica-other')} {...giftPlace(waiting.agent)}>
       <WebView style={classes('wica-other-line')}>

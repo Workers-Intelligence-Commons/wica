@@ -2,6 +2,8 @@
 // none, each one long conversation that the SDK harness runs, woken by inputs that wait in a queue,
 // by timers and by events.
 
+import type { Sheet } from '../sheet/sheet.ts'
+import type { Stale } from '../shelf/port.ts'
 import type { Agreement } from '../services/port.ts'
 import type {
   InputBody,
@@ -261,6 +263,8 @@ export type Conversation = {
   readonly folder: string | null
   readonly favorite: boolean
   readonly hidden: boolean
+  /** The sheet of a long errand on the wall of its room (ADR 0093); `null` when none was hung. */
+  readonly sheet: Sheet | null
   readonly createdAt: Date
   /**
    * When the conversation went in its person's trash (ADR 0027), `null` outside it. A
@@ -773,6 +777,15 @@ export interface AgentStore {
     id: string,
     change: ConversationChange,
   ): Promise<Result<Conversation, StorageUnavailable | UnknownConversation>>
+  /**
+   * Writes the sheet of a conversation if it is still at `revision` (ADR 0093), 0 for none: of two
+   * changes made from the same sheet, the second finds it `Stale` and changes nothing.
+   */
+  writeSheet(
+    id: string,
+    sheet: Sheet,
+    revision: number,
+  ): Promise<Result<Conversation, StorageUnavailable | UnknownConversation | Stale>>
   agentByWebhook(token: string): Promise<Result<Conversation | null, StorageUnavailable>>
   /**
    * The person's conversations without agent whose title holds every word of `query`, case
@@ -1306,6 +1319,13 @@ export interface Agents {
    * conversation that is not theirs, such as one just erased, changes nothing.
    */
   markSeen(personId: string, marks: readonly SeenMark[]): Promise<Result<void, AgentFailure>>
+  /** Writes the sheet of a room if it is still at `revision` (ADR 0093), as the store does. */
+  writeSheet(
+    personId: string,
+    conversationId: string,
+    sheet: Sheet,
+    revision: number,
+  ): Promise<Result<Conversation, AgentFailure | Stale>>
   /** Puts a conversation in a folder, among the favorites, or hides it: nothing else changes. */
   arrange(
     personId: string,

@@ -38,6 +38,7 @@ import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Blocking, HouseCrab } from '../rooms/HouseCrab.tsx'
 import { adminOf, onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
 import { Planned } from '../rooms/Planned.tsx'
+import { Errand } from '../rooms/Errand.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { BornCrab, bornHere } from '../newcomer/Birth.tsx'
 import { RoomTray } from '../rooms/Tools.tsx'
@@ -243,7 +244,12 @@ function WithAgent(props: {
       {...(guest ? { find: false } : { shelf: { changes: reads === null && talks } })}
       {...(owner === null ? { receiver: { id: info.id, name } } : {})}
       under={tools ? <RoomTray receiver={{ id: info.id, name }} /> : null}
-      planned={<Planned agentId={info.id} name={name} reads={reads} paused={stopped} />}
+      planned={
+        <>
+          <Planned agentId={info.id} name={name} reads={reads} paused={stopped} />
+          {guest ? null : <Errand room={info.id} changes={reads === null && talks} />}
+        </>
+      }
       alone={props.above !== undefined}
       views={
         guest

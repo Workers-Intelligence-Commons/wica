@@ -367,10 +367,37 @@ export type ConversationView = Arranged & {
   readonly earlier: readonly string[]
   /** The branches a rewrite made in the thread (ADR 0061). */
   readonly branches: readonly BranchRecord[]
+  /** The sheet on the wall of its room (ADR 0093); left out when there is none. */
+  readonly sheet?: SheetView
   /** An ISO 8601 date. */
   readonly createdAt: string
   /** When the conversation went in the trash, an ISO 8601 date; `null` outside it (ADR 0027). */
   readonly deletedAt: string | null
+}
+
+export type StepState = 'to_do' | 'waits_for_person' | 'done'
+
+/** A step of the sheet of a long errand (ADR 0093). */
+export type SheetStep = {
+  readonly id: string
+  readonly name: string
+  /** What there is to know or do for it, in Markdown; empty for nothing more. */
+  readonly description: string
+  readonly state: StepState
+  /** The things of the room's shelf it needs or made, by identifier. */
+  readonly things: readonly string[]
+  /** Who added it. */
+  readonly by: { readonly kind: 'agent' | 'person'; readonly id: string }
+  /** When it was ticked, an ISO 8601 date; `null` while it is not. */
+  readonly doneAt: string | null
+}
+export type SheetView = { readonly title: string; readonly steps: readonly SheetStep[] }
+export type SheetResult = { readonly sheet: SheetView | null }
+export type StepWords = {
+  readonly name?: string
+  readonly description?: string
+  readonly state?: StepState
+  readonly things?: readonly string[]
 }
 
 export type TimerView = {
@@ -2361,6 +2388,11 @@ export type IndexCheck = {
 
 export const INDEX_CHECK_PREFIX = 'check:'
 
+/** The sheet on the wall of a room of the person (ADR 0093), under `sheet:<conversation>`. */
+export type IndexSheet = { readonly conversationId: string; readonly sheet: SheetView }
+
+export const INDEX_SHEET_PREFIX = 'sheet:'
+
 /**
  * The key of the item metadata that marks a message of a channel (ADR 0057), the person's or an
  * agent's, as Wica wrote it there for everyone in the channel.
@@ -2598,6 +2630,13 @@ export const apiPaths = {
   goOn: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}/go-on`,
   /** What the person has seen of their conversations (ADR 0075). */
   seen: () => `${API_PREFIX}/seen`,
+  sheet: (conversationId: string) => `${API_PREFIX}/conversations/${segment(conversationId)}/sheet`,
+  sheetSteps: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/sheet/steps`,
+  sheetStep: (conversationId: string, step: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/sheet/steps/${segment(step)}`,
+  sheetOff: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/sheet/off`,
   arrangement: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/arrangement`,
   /** The conversations without agent: start one, or search them by title. */

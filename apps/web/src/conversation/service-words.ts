@@ -532,6 +532,36 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Keeping a file on the shelf',
     icon: 'scroll',
   },
+  read_sheet: {
+    done: 'Read the sheet on the wall',
+    doing: 'Reading the sheet on the wall',
+    icon: 'list-checks',
+  },
+  add_steps: {
+    done: 'Added steps to the sheet on the wall',
+    doing: 'Adding steps to the sheet on the wall',
+    icon: 'list-checks',
+  },
+  change_step: {
+    done: 'Changed a step of the sheet',
+    doing: 'Changing a step of the sheet',
+    icon: 'list-checks',
+  },
+  remove_step: {
+    done: 'Took a step off the sheet',
+    doing: 'Taking a step off the sheet',
+    icon: 'list-checks',
+  },
+  take_down_sheet: {
+    done: 'Took the sheet off the wall',
+    doing: 'Taking the sheet off the wall',
+    icon: 'list-checks',
+  },
+  put_back_sheet: {
+    done: 'Put the sheet back on the wall',
+    doing: 'Putting the sheet back on the wall',
+    icon: 'list-checks',
+  },
   take_off_shelf: {
     done: 'Took something off the shelf',
     doing: 'Taking something off the shelf',
