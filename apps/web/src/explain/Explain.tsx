@@ -13,10 +13,11 @@ import {
   useRef,
   useState,
 } from 'react'
+import { say, useWords } from '../language/i18n.ts'
 import { HouseCrab } from '../rooms/HouseCrab.tsx'
 import { TABLET } from '../ui/layout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { EXPLANATIONS, explanationOf, isRegion, wordsOf } from './explanations.ts'
+import { explanationOf, isRegion, wordsOf } from './explanations.ts'
 
 type Asking = { readonly on: boolean; readonly toggle: (from?: Element | null) => void }
 
@@ -124,7 +125,7 @@ export function ExplainProvider(props: { readonly children: ReactNode }) {
     on,
     toggle: (from) =>
       setShown((current) =>
-        current === null ? { text: EXPLANATIONS.asking, element: from ?? null } : null,
+        current === null ? { text: say('explain:asking'), element: from ?? null } : null,
       ),
   }
   // The `?` key starts or stops asking, unless the person is typing.
@@ -134,7 +135,7 @@ export function ExplainProvider(props: { readonly children: ReactNode }) {
       event.preventDefault()
       const button = document.querySelector('[data-explain-toggle]')
       setShown((current) =>
-        current === null ? { text: EXPLANATIONS.asking, element: button } : null,
+        current === null ? { text: say('explain:asking'), element: button } : null,
       )
     }
     document.addEventListener('keydown', key)
@@ -194,6 +195,7 @@ export function ExplainProvider(props: { readonly children: ReactNode }) {
 
 /** The house crab beside the part explained, holding its explanation, and the way to stop. */
 function Explainer(props: { readonly shown: Shown; readonly onDone: () => void }) {
+  const t = useWords()
   const { shown } = props
   const [view, setView] = useState(() => ({ width: innerWidth, height: innerHeight }))
   const [, setMoved] = useState(0)
@@ -233,7 +235,7 @@ function Explainer(props: { readonly shown: Shown; readonly onDone: () => void }
           {shown.text}
         </WebText>
         <WebView style={classes('wica-explainer-done')}>
-          <Button variant="ink" onClick={props.onDone} label="Done" />
+          <Button variant="ink" onClick={props.onDone} label={t('common:done')} />
         </WebView>
       </HouseCrab>
     </WebView>

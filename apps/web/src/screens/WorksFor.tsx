@@ -2,6 +2,7 @@
 // pays for its models and whose limits it counts against.
 
 import { useAccount } from '@workers-intelligence-commons/wica-react'
+import { useWords } from '../language/i18n.ts'
 import { startsWorkFor } from '../settings/tree.ts'
 import { Choice } from '../ui/kit.tsx'
 
@@ -12,6 +13,7 @@ export function WorksFor(props: {
   readonly onChange: (organizationId: string | null) => void
   readonly hint: string
 }) {
+  const t = useWords()
   const account = useAccount()
   const organizations =
     account.state === 'ready'
@@ -20,10 +22,10 @@ export function WorksFor(props: {
   if (organizations.length === 0) return null
   return (
     <Choice
-      label="Works for"
+      label={t('setup:worksFor')}
       hint={props.hint}
       options={[
-        { value: '', label: 'Yourself' },
+        { value: '', label: t('setup:yourself') },
         ...organizations.map((o) => ({ value: o.id, label: o.name })),
       ]}
       value={props.value ?? ''}

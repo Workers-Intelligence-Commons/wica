@@ -11,6 +11,7 @@ import { ConnectionLine } from '../shell/ConnectionLine.tsx'
 import { MessageFieldContext } from '../shell/message-field.ts'
 import { useWaitingCount } from '../rooms/watch.tsx'
 import type { Layout } from '../ui/layout.ts'
+import { useWords } from '../language/i18n.ts'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { Pressable } from 'react-native'
@@ -71,6 +72,7 @@ function toWhatWaits() {
  * where there is no field, and to what waits in the hall.
  */
 function SkipLink(props: { readonly route: Route; readonly writes: boolean }) {
+  const t = useWords()
   const waiting = useWaitingCount() > 0
   const room = isTalk(props.route)
   if (!room && !(props.route.page === 'home' && waiting)) return null
@@ -83,9 +85,9 @@ function SkipLink(props: { readonly route: Route; readonly writes: boolean }) {
       <WebText>
         {room
           ? props.writes
-            ? 'Go to the message field'
-            : 'Go to the conversation'
-          : 'Go to what waits for you'}
+            ? t('shell:toField')
+            : t('shell:toConversation')
+          : t('shell:toWaiting')}
       </WebText>
     </Pressable>
   )

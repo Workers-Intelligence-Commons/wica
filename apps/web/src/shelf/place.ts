@@ -4,6 +4,8 @@
 import type { ShelfState } from '@workers-intelligence-commons/wica-react'
 import type { PassageRef } from '@workers-intelligence-commons/wica-client/passage'
 import { createContext, useContext } from 'react'
+import { clock, dates, wholeDay } from '../language/format.ts'
+import { say } from '../language/i18n.ts'
 
 export type ShelfPlace = ShelfState & {
   readonly room: string
@@ -57,15 +59,13 @@ export function nameFrom(text: string): string | null {
   return `${cut.slice(0, cut.lastIndexOf(' ') > 20 ? cut.lastIndexOf(' ') : 60)}…`
 }
 
+const dayOfYear = dates({ day: 'numeric', month: 'long' })
+
 /** When something was, as short as it stays clear: the time today, the day before that. */
 export function whenOf(at: string, now = new Date()): string {
   const date = new Date(at)
-  const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-  if (date.toDateString() === now.toDateString()) return `today at ${time}`
-  const day = date.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'long',
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-  })
-  return `${day} at ${time}`
+  const time = clock(date)
+  if (date.toDateString() === now.toDateString()) return say('shelf:todayAt', { time })
+  const day = date.getFullYear() === now.getFullYear() ? dayOfYear(date) : wholeDay(date)
+  return say('shelf:dayAt', { day, time })
 }

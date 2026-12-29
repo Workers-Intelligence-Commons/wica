@@ -1,5 +1,8 @@
 // What the crab with no name proposes to be (ADR 0074), as its sheet shows it and as the person
-// changes it before accepting. Pure.
+// changes it before accepting.
+
+import { listed } from '../language/format.ts'
+import { say } from '../language/i18n.ts'
 
 /** The Wicamarade proposed: what `create_agent` would make. */
 export type Proposal = {
@@ -36,11 +39,6 @@ export function changesOf(from: Proposal, to: Proposal): Readonly<Record<string,
   return Object.keys(changed).length === 0 ? null : changed
 }
 
-const joined = (names: readonly string[]) =>
-  names.length < 2
-    ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-
 /**
  * Who it works for, what it uses and where it goes, in one or two sentences: all the person has not
  * been told in the conversation. `worksFor` is `null` for someone in no organization.
@@ -50,9 +48,14 @@ export function placeWords(
   tools: readonly string[],
   folder: string,
 ): string {
-  const uses = tools.length === 0 ? 'uses none of your tools yet' : `uses ${joined(tools)}`
-  return [
-    worksFor === null ? `It ${uses}.` : `It works for ${worksFor}, and ${uses}.`,
-    ...(folder === '' ? [] : [`It goes in the folder ${folder}.`]),
-  ].join(' ')
+  const used = listed(tools)
+  const works =
+    worksFor === null
+      ? tools.length === 0
+        ? say('setup:usesNone')
+        : say('setup:uses', { tools: used })
+      : tools.length === 0
+        ? say('setup:worksUsesNone', { name: worksFor })
+        : say('setup:worksUses', { name: worksFor, tools: used })
+  return folder === '' ? works : `${works} ${say('setup:goesIn', { folder })}`
 }

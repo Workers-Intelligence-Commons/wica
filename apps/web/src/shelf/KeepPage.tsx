@@ -4,6 +4,7 @@
 import type { ClientResult } from '@workers-intelligence-commons/wica-client'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { useRef, useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { useStill } from '../ui/still.ts'
 import { classes, WebView } from '../ui/web.ts'
 import { IconButton } from '../ui/IconButton.tsx'
@@ -14,9 +15,11 @@ export function KeepOnShelf(props: {
   readonly place: ShelfPlace
   /** What the shelf says a thing was kept from, such as `file:<id>`. */
   readonly source: string
-  readonly label: 'Keep this page on the shelf' | 'Keep this file on the shelf'
+  /** What keeping it is, such as "Keep this page on the shelf". */
+  readonly label: string
   readonly keep: () => ClientResult<unknown>
 }) {
+  const t = useWords()
   const { place, source } = props
   const change = useChange()
   const [keeping, setKeeping] = useState(false)
@@ -25,7 +28,7 @@ export function KeepOnShelf(props: {
   return kept === undefined ? (
     <IconButton
       icon="scroll"
-      word="Keep"
+      word={t('shelf:keep')}
       label={props.label}
       busy={keeping}
       onPress={() => {
@@ -36,8 +39,8 @@ export function KeepOnShelf(props: {
   ) : (
     <IconButton
       icon="check"
-      word="On the shelf"
-      label="Open it on the shelf"
+      word={t('shelf:onTheShelf')}
+      label={t('shelf:openOnShelf')}
       onPress={() => place.show(kept.id)}
     />
   )
@@ -50,6 +53,7 @@ export function KeepPage(props: {
   /** Whether the page may still move. */
   readonly waits: boolean
 }) {
+  const t = useWords()
   const { conversationId, callId, place } = props
   const client = useWicaClient()
   const spot = useRef<unknown>(null)
@@ -62,7 +66,7 @@ export function KeepPage(props: {
       <KeepOnShelf
         place={place}
         source={`call:${callId}`}
-        label="Keep this page on the shelf"
+        label={t('shelf:keepPage')}
         keep={() => client.keepPage(conversationId, callId)}
       />
     </WebView>
