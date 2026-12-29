@@ -18,6 +18,7 @@ import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.
 import { postgresAgentsStorage, postgresPorts } from '../../src/platform/postgres.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { callerOfAgent } from '../../src/services.ts'
+import type { WicaPorts } from '../../src/options.ts'
 import type { Scripts } from '../../src/scripts/port.ts'
 import { scriptsHere } from '../scripts/engine.ts'
 import type { Wake } from '../../src/sync/port.ts'
@@ -73,6 +74,12 @@ export async function whole(
     readonly channels?: readonly NotificationChannel[]
     /** How people come in; a way nobody comes through when absent. */
     readonly signIn?: SignIn
+    /** The counting a server of several people does; that of a local Wica when absent. */
+    readonly quotas?: 'none' | 'caps'
+    /** This Wica has no model of its own. */
+    readonly noModel?: true
+    /** Writes what the server finds as it first starts. */
+    readonly before?: (ports: WicaPorts) => Promise<void>
   } = {},
 ) {
   const wake = inProcessWake()
@@ -118,8 +125,8 @@ export async function whole(
       upgradeWebSocket,
       auth: { mode: { kind: 'sign-in', signIn: options.signIn ?? closed } },
       now,
-      defaultModel: { id: 'scripted', port: holding(model) },
-      quotas: { kind: 'none' },
+      ...(options.noModel ? {} : { defaultModel: { id: 'scripted', port: holding(model) } }),
+      quotas: { kind: options.quotas ?? 'none' },
       modelFetch: options.modelFetch ?? nowhere,
       secrets,
       ...(options.tools ? { toolSources: () => [options.tools as ToolsPort] } : {}),
@@ -151,6 +158,7 @@ export async function whole(
         pending.add(tracked)
       },
     })
+  await options.before?.(ports)
   const wica = started()
   for (const id of ['ada', 'bob']) await ports.auth.people.create({ id, name: id, at: now() })
   await ports.orgs.setInstanceAdmin('ada', true)

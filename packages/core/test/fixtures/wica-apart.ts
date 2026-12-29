@@ -29,7 +29,8 @@ const noneFails = () => undefined
 /** `mode` is how people come in, one person alone when absent; `before` writes what it starts with. */
 export async function cloudflareLikeWica(
   mode: AuthMode = ALONE,
-  script: Script = () => reply('Noted.'),
+  /** What the model of this Wica replies; `null` when it has none. */
+  script: Script | null = () => reply('Noted.'),
   before?: (db: SqliteDatabase) => Promise<void>,
 ) {
   const closing: (() => Promise<void>)[] = []
@@ -66,7 +67,9 @@ export async function cloudflareLikeWica(
       files: store,
       personId,
       auth: mode,
-      model: { id: 'scripted', port: holding(scriptedModel(script)) },
+      ...(script === null
+        ? {}
+        : { model: { id: 'scripted', port: holding(scriptedModel(script)) } }),
       now: () => new Date(Date.now() + ahead),
       scripts: scriptsHere(),
       masterKey: MASTER_KEY,
