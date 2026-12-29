@@ -92,7 +92,8 @@ describe("the composer's model button", () => {
       const made = await api(page, 'POST', '/api/agents', { name: `Seeds ${width}` })
       await page.goto(`${wica.url}/a/${made.body.id}`)
       const button = page.locator('.wica-model-button')
-      await button.waitFor()
+      // Until the models are read, the button says that they load.
+      await page.locator('.wica-model-button-words', { hasNotText: 'Loading' }).waitFor()
       // The instance's own model answers a Wicamarade nobody chose one for: its provider's mark,
       // then its name and its level, in sight with nothing hovered.
       await expect(button.locator('.wica-model-button-words').innerText()).resolves.toBe(
@@ -135,6 +136,8 @@ describe("the composer's model button", () => {
       )
       expect(kept).toMatchObject({ model: 'test/replies', reasoning: 'high' })
       await page.reload()
+      // Until the models are read, the button says that they load.
+      await page.locator('.wica-model-button-words', { hasNotText: 'Loading' }).waitFor()
       await expect(page.locator('.wica-model-button-words').innerText()).resolves.toBe(
         'Replies written in advance · High',
       )
