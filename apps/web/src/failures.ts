@@ -88,6 +88,10 @@ export function describe(failure: ClientFailure): string {
       return 'This file does not exist any more, or is not yours.'
     case 'FileTooLarge':
       return failure.reason ?? 'This file is larger than this Wica keeps.'
+    case 'NoVoice':
+      return 'Nobody connected a voice for this conversation.'
+    case 'VoiceFailed':
+      return failure.reason ?? 'The voice did not answer. Try again.'
     case 'FilesApart':
       return failure.reason ?? 'This server of Wica cannot keep files now. Tell who runs this Wica.'
     case 'UnknownSkill':
@@ -121,6 +125,10 @@ export function describe(failure: ClientFailure): string {
       return 'Wica could not reach the provider to check this key, so it did not keep it. Try again in a moment.'
     case 'UnknownSignIn':
       return 'This sign-in ended. Start it again.'
+    case 'UnknownButton':
+      return 'This button is not there any more.'
+    case 'TooManyButtons':
+      return failure.reason ?? 'You have as many buttons as Wica keeps. Remove one first.'
     case 'UnknownBank':
       return 'This bank does not exist any more, or is not open to you.'
     case 'UnknownServer':

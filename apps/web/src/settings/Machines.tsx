@@ -32,6 +32,7 @@ import {
   Stack,
   submitOnEnter,
 } from '../ui/kit.tsx'
+import { application } from '../application.ts'
 import { serverAddress } from '../server.ts'
 import { space, text } from '../ui/theme.ts'
 import { OutLink } from '../Link.tsx'
@@ -44,6 +45,7 @@ import { dateText } from './tree.ts'
 export function Machines(props: { readonly account: AccountView }) {
   return (
     <Stack>
+      <InTheApplication />
       <ThisComputer />
       <Paired account={props.account} />
       <Fold title="Advanced">
@@ -51,6 +53,23 @@ export function Machines(props: { readonly account: AccountView }) {
         <Programs />
       </Fold>
     </Stack>
+  )
+}
+
+/** The way to what only the application changes: what this computer opens, and how it starts. */
+function InTheApplication() {
+  const shown = application()
+  if (shown === null) return null
+  return (
+    <>
+      <Description>
+        You are in Wica on this computer. Its own settings say what it lets your Wicamarades use,
+        and whether it starts with the computer.
+      </Description>
+      <Row>
+        <Button onClick={() => shown.showSettings()} label="Settings of this computer" />
+      </Row>
+    </>
   )
 }
 

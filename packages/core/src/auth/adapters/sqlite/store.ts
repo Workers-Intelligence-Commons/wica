@@ -24,6 +24,7 @@ import {
   DEFAULT_SIGN_UP_MODE,
   SIGN_UP_MODES,
   type SignUpMode,
+  TEXT_SIZES,
   THEMES,
   GUEST_PROVIDER,
 } from '../../port.ts'
@@ -59,6 +60,7 @@ import type {
   WayInStore,
 } from '../../port.ts'
 import {
+  accountRequests,
   apiKeys,
   earlierPrograms,
   guestCounts,
@@ -183,6 +185,7 @@ const personOf = (row: typeof people.$inferSelect): Person => ({
   theme: THEMES.find((theme) => theme === row.theme) ?? null,
   language: isLanguage(row.language) ? row.language : 'system',
   systemLanguage: isLanguage(row.systemLanguage) ? row.systemLanguage : null,
+  textSize: TEXT_SIZES.find((size) => size === row.textSize) ?? null,
   deactivatedBy: row.deactivatedBy === 'sso' ? 'sso' : row.deactivatedAt === null ? null : 'scim',
 })
 const identityIs = ({ provider, subject }: Identity) =>
@@ -270,20 +273,11 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
           .returning({ id: people.id })
         return ok(updated.length > 0)
       }),
-    setTheme: (personId, theme) =>
+    show: (personId, display) =>
       attempt(async () => {
         const updated = await db
           .update(people)
-          .set({ theme })
-          .where(eq(people.id, personId))
-          .returning({ id: people.id })
-        return ok(updated.length > 0)
-      }),
-    setLanguage: (personId, spoken) =>
-      attempt(async () => {
-        const updated = await db
-          .update(people)
-          .set(spoken)
+          .set(display)
           .where(eq(people.id, personId))
           .returning({ id: people.id })
         return ok(updated.length > 0)
@@ -1201,6 +1195,77 @@ function signUpStore(db: SqliteDatabase): SignUpStore {
       attempt(async () =>
         ok(await db.select().from(signUpInvitations).orderBy(asc(signUpInvitations.email))),
       ),
+    ask: ({ personId, email, askedAt }, refusedSince) =>
+      attempt(async () => {
+        const address = email.toLowerCase()
+        const kept = await db
+          .insert(accountRequests)
+          .values({ personId, email: address, askedAt })
+          .onConflictDoUpdate({
+            target: accountRequests.personId,
+            set: { email: address, askedAt, answer: null, answeredAt: null },
+            setWhere: or(
+              isNull(accountRequests.answer),
+              ne(accountRequests.answer, 'refused'),
+              lte(accountRequests.answeredAt, refusedSince),
+            )!,
+          })
+          .returning({ personId: accountRequests.personId })
+        return ok(kept.length > 0)
+      }),
+    requestOf: (personId) =>
+      attempt(async () => {
+        const [row] = await db
+          .select()
+          .from(accountRequests)
+          .where(eq(accountRequests.personId, personId))
+        return ok(row ?? null)
+      }),
+    requests: () =>
+      attempt(async () => {
+        const rows = await db
+          .select()
+          .from(accountRequests)
+          .where(isNull(accountRequests.answer))
+          .orderBy(asc(accountRequests.askedAt), asc(accountRequests.personId))
+        const seen = new Set<string>()
+        return ok(rows.filter(({ email }) => !seen.has(email) && seen.add(email)))
+      }),
+    answer: (email, answer, { personId, at }) =>
+      attempt(async () => {
+        const address = email.toLowerCase()
+        const waits = and(eq(accountRequests.email, address), isNull(accountRequests.answer))
+        const answered = await together(db, (tx) => [
+          ...(answer === 'accepted'
+            ? [
+                insertIf(
+                  tx,
+                  signUpInvitations,
+                  { email: address, invitedBy: personId, invitedAt: at },
+                  exists(
+                    tx
+                      .select({ is: sql`1` })
+                      .from(accountRequests)
+                      .where(waits),
+                  ),
+                )
+                  .onConflictDoNothing()
+                  .returning({ email: signUpInvitations.email }),
+              ]
+            : []),
+          tx
+            .update(accountRequests)
+            .set({ answer, answeredAt: at })
+            .where(waits)
+            .returning({ personId: accountRequests.personId }),
+        ])
+        return ok((answered.at(-1) ?? []).length > 0)
+      }),
+    forgetRequest: (personId) =>
+      attempt(async () => {
+        await db.delete(accountRequests).where(eq(accountRequests.personId, personId))
+        return ok(undefined)
+      }),
   }
 }
 

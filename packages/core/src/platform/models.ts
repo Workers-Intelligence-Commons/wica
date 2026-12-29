@@ -7,6 +7,7 @@ import type { ModelPort, ReasoningLevel } from '@workers-intelligence-commons/ha
 import { genericProvider } from '../models/catalog.ts'
 import { withoutEcho } from '../secrets/port.ts'
 import { calledModel, type Line } from '../spending/port.ts'
+import { readable } from '../models/readable.ts'
 import { INSTANCE_PROVIDER, type InstanceModel, type ModelPrices } from '../models/port.ts'
 
 export type DefaultModelOptions = {
@@ -56,7 +57,7 @@ export function defaultModel(options: DefaultModelOptions): InstanceModel {
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     })
     if ('_tag' in made) throw new Error(`the default model cannot be called: ${made._tag}`)
-    return made
+    return readable(made, 'responses')
   }
   return {
     id: options.model,

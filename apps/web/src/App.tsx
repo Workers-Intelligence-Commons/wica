@@ -32,6 +32,7 @@ import { PageTitle, RoomTitle } from './shell/title.tsx'
 import { NoticesProvider, useNotice } from './notices.tsx'
 import { Consents } from './screens/Consents.tsx'
 import { BanksProvider } from './spending/banks.ts'
+import { AccountRequestsProvider } from './people/account-requests.ts'
 import { GuestEntry, PaidLine, useSigning } from './people/GuestOfBank.tsx'
 import { GuestPages } from './people/GuestPages.tsx'
 import { forgetRoom, keptRoom } from './people/kept.ts'
@@ -49,8 +50,8 @@ import { WordsLeft } from './rooms/WordsLeft.tsx'
 import { JUST_ME, Rail } from './shell/Rail.tsx'
 import { RoomList } from './shell/RoomList.tsx'
 import { OrganizationProvider, useOrganizationPlace } from './shell/organization.tsx'
-import { applyLanguage, readLanguage } from './language/choice.ts'
-import { applyTheme, readTheme } from './shell/theme.ts'
+import { readButtons } from './buttons/own.ts'
+import { applyDisplay, readDisplay } from './shell/display.ts'
 import { OnceProvider } from './conversation/Once.tsx'
 import { Caught } from './ui/Caught.tsx'
 import { Row, Standalone, Unread, WicaMark } from './ui/kit.tsx'
@@ -72,6 +73,8 @@ import './shell.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './house.css'
 // oxlint-disable-next-line import/no-unassigned-import
+import './rooms/errand.css'
+// oxlint-disable-next-line import/no-unassigned-import
 import './rooms/planned.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './people/people.css'
@@ -80,10 +83,8 @@ import './spending/spending.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './pages/page.css'
 
-// The theme this browser kept applies before the first page is drawn, then the one Wica keeps.
-applyTheme()
-// So does its language (ADR 0096).
-applyLanguage()
+// The look this browser kept applies before the first page is drawn, then the one Wica keeps.
+applyDisplay()
 
 // Outside the components, which a change of address may draw anew: what held the focus before counts.
 if (typeof document !== 'undefined') keepFocus(document)
@@ -267,28 +268,30 @@ function Session(props: { readonly page: ReactNode }) {
         <AroundProvider>
           <BanksProvider>
             <BackToKept />
-            <SetupFirst route={route}>
-              <OrganizationProvider>
-                <RoomsProvider currentRoom={roomOf(route)}>
-                  <YoloProvider>
-                    <WordsLeft />
-                    <FollowLook client={client} />
-                    <FollowNotifications person={session.session.personId} />
-                    <ExplainProvider>
-                      <OnceProvider>
-                        <SignedIn
-                          route={route}
-                          name={name}
-                          personId={session.session.personId}
-                          onSignOut={singlePerson ? null : signOut}
-                          page={props.page}
-                        />
-                      </OnceProvider>
-                    </ExplainProvider>
-                  </YoloProvider>
-                </RoomsProvider>
-              </OrganizationProvider>
-            </SetupFirst>
+            <AccountRequestsProvider>
+              <SetupFirst route={route}>
+                <OrganizationProvider>
+                  <RoomsProvider currentRoom={roomOf(route)}>
+                    <YoloProvider>
+                      <WordsLeft />
+                      <FollowDisplay client={client} />
+                      <FollowNotifications person={session.session.personId} />
+                      <ExplainProvider>
+                        <OnceProvider>
+                          <SignedIn
+                            route={route}
+                            name={name}
+                            personId={session.session.personId}
+                            onSignOut={singlePerson ? null : signOut}
+                            page={props.page}
+                          />
+                        </OnceProvider>
+                      </ExplainProvider>
+                    </YoloProvider>
+                  </RoomsProvider>
+                </OrganizationProvider>
+              </SetupFirst>
+            </AccountRequestsProvider>
           </BanksProvider>
         </AroundProvider>
       </Arrival>
@@ -360,14 +363,14 @@ function SetupFirst(props: { readonly route: Route; readonly children: ReactNode
   )
 }
 
-/** Takes the person's theme and language from Wica as they arrive, and as they come back to the page. */
-function FollowLook(props: { readonly client: WicaClient }) {
+/** Takes how Wica looks for the person, and their buttons, as they arrive, and as they come back to the page. */
+function FollowDisplay(props: { readonly client: WicaClient }) {
   const { client } = props
   useEffect(() => {
     const read = () => {
       if (document.visibilityState !== 'visible') return
-      void readTheme(client)
-      void readLanguage(client)
+      void readDisplay(client)
+      void readButtons(client)
     }
     read()
     document.addEventListener('visibilitychange', read)

@@ -599,6 +599,16 @@
   color: var(--ink);
 }
 
+/* The account a guest asks for: its field and its button side by side while they fit. */
+#root .wica-ask-account {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+  max-width: 100%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   #root :is(.wica-mate-alive, .wica-visitor, .wica-visitor-row, .wica-keep) {
     animation: none;

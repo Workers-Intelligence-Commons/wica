@@ -16,16 +16,10 @@ import {
   WAIT_QUESTION,
   type WaitQuestion,
 } from '@workers-intelligence-commons/wica-client/api'
+import { type FromAnother, fromAnother } from '@workers-intelligence-commons/wica-client/said'
 import { limitWords } from '@workers-intelligence-commons/wica-client/told'
 import { ASK_USER_TOOL, type AskUserInput } from '@workers-intelligence-commons/question-tools'
-import {
-  ASK_ANOTHER,
-  type Awaited,
-  awaitedIn,
-  type FromAnother,
-  fromAnother,
-  GIVE_TASK,
-} from './another.ts'
+import { ASK_ANOTHER, type Awaited, awaitedIn, GIVE_TASK } from './another.ts'
 import { pagesIn, type ShownPage } from '../pages/pages.ts'
 import { type RanCall, ranCallsOf } from './ran.ts'
 import { toolDoing } from './tool-label.ts'
@@ -278,9 +272,9 @@ export function answeredWords(items: readonly Item[], callId: string): string {
   // A question a tool asked while it ran comes after its permission, and its answer is a form.
   if (decided?.kind !== 'permission' || own.some((item) => item.kind === 'tool_question'))
     return 'Answered.'
-  // A sentence is kept as a refusal the Wicamarade reads (ADR 0063), whatever it says.
+  // A sentence is kept as a refusal the Wicamarade reads (ADR 0096), whatever it says.
   if ((decided.meta?.['wake'] as { sentence?: true } | undefined)?.sentence === true)
-    return 'Answered in your words.'
+    return 'You wrote instead of answering.'
   return decided.answer === 'allow'
     ? 'You allowed it.'
     : decided.answer === 'deny'

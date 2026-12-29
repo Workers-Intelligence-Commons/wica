@@ -1,4 +1,4 @@
-// Refuses a text written straight into a screen (ADR 0096): what a person reads lives in
+// Refuses a text written straight into a screen (ADR 0098): what a person reads lives in
 // `src/language`, once per language. It also reads the French texts, for what makes French French
 // and for the values each one must hold. A screen that waits to be translated is named in
 // `untranslated.json`, and a screen named there with nothing left to translate is refused too, so
@@ -102,7 +102,7 @@ for (const path of paths) {
     if (listing) for (const { line, text } of found) console.log(`${path}:${line} ${text}`)
   } else
     for (const { line, text } of found)
-      problems.push(`${path}:${line} “${text}” is written into the screen (ADR 0096).`)
+      problems.push(`${path}:${line} “${text}” is written into the screen (ADR 0098).`)
 }
 for (const path of waiting) problems.push(`untranslated.json names ${path}, which is not there.`)
 

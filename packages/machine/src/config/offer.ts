@@ -1,9 +1,9 @@
 // What this computer offers its agents, as its person changes it from the page of a local Wica
-// (ADR 0071): the folders its file tools reach, and the shell. The machine alone writes its
+// (ADR 0071): the folders its file tools reach, the shell, and the use of its applications. The machine alone writes its
 // settings, and checks each folder again when it opens it.
 
 import { isAbsolute, resolve } from 'node:path'
-import { checkPath, sameAccount } from '../policy/policy.ts'
+import { checkPath, type ComputerUse, sameAccount } from '../policy/policy.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
   folderAt,
@@ -21,6 +21,8 @@ export type OfferView = {
   /** Whether agents run commands here, with the rights of that account. */
   readonly shell: boolean
   readonly folders: readonly { readonly path: string; readonly write: boolean }[]
+  /** Which applications agents may use. */
+  readonly computer: ComputerUse
 }
 
 export type OfferFailure =
@@ -42,6 +44,7 @@ export type MachineOffer = {
   readonly closeFolder: (path: string) => Promise<Result<void, OfferFailure>>
   /** Opens the shell to the account the machine runs under, or closes it to every account. */
   readonly setShell: (open: boolean) => Promise<Result<void, OfferFailure>>
+  readonly setComputer: (computer: ComputerUse) => Promise<Result<void, OfferFailure>>
 }
 
 const pathOf = (entry: unknown): string | null => {
@@ -75,11 +78,12 @@ export function machineOffer(settings: LiveSettings, account: () => string | nul
   return {
     view: () => {
       const running = account()
-      const { shell, folders } = settings.policy
+      const { shell, folders, computer } = settings.policy
       return {
         account: running,
         shell: shell !== null && running !== null && sameAccount(shell, running),
         folders: folders.map((f) => ({ path: f.path, write: !f.readOnly })),
+        computer,
       }
     },
     folder,
@@ -101,5 +105,7 @@ export function machineOffer(settings: LiveSettings, account: () => string | nul
       if (open && running === null) return fail({ _tag: 'AccountUnknown' })
       return settings.set('shell', async () => (open ? running : null))
     },
+    setComputer: ({ use, apps }) =>
+      settings.set('computer', async () => ({ use, apps: [...new Set(apps)] })),
   }
 }

@@ -9,6 +9,7 @@ import {
   journalId,
   journalOf,
   type ModelsView,
+  seatId,
   sleepsAt,
   type Versions as Found,
   versionsOf,
@@ -49,11 +50,10 @@ import {
   useChoice,
 } from '../composer/MessageComposer.tsx'
 import { describe } from '../failures.ts'
-import { readLanguage } from '../language/choice.ts'
-import { readTheme } from '../shell/theme.ts'
+import { readDisplay } from '../shell/display.ts'
 // Without its extension, so that Metro takes `Markdown.native.tsx` on iOS and Android.
 import { Markdown } from '../markdown/Markdown'
-import { plainText } from '../markdown/plain.ts'
+import { plainText } from '@workers-intelligence-commons/wica-client/said'
 import { useNotice } from '../notices.tsx'
 import { useHasMessageField } from '../shell/message-field.ts'
 import { crabStateOf } from '../rooms/crab-state.ts'
@@ -66,7 +66,13 @@ import { space } from '../ui/theme.ts'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { programOf, senderLabel } from './another.ts'
-import { arrived, useArrival } from '../notifications/arrival.ts'
+import { readButtons } from '../buttons/own.ts'
+import { MakeButton, RoomButtons } from '../buttons/OwnButtons.tsx'
+import { type Attached, give } from '../composer/attached.ts'
+import { SentFiles } from './SentFiles.tsx'
+import { Listen } from '../voice/Listen.tsx'
+import { hush, useVoice } from '../voice/voice.ts'
+import { useCame } from './arrival.ts'
 import { Awaiting, StopButton } from './Awaiting.tsx'
 import type { Led } from './led.ts'
 import { FailureSheet, providerOf } from './FailureSheet.tsx'
@@ -77,7 +83,7 @@ import { RequestPointer } from './Pointer.tsx'
 import { ReadOnlyRequest, RequestSheet } from './RequestSheet.tsx'
 import { callDetails, replyCalls } from './stats.ts'
 import { TurnView } from './TurnView.tsx'
-import { type Block, type SeatFeed, seatedTurns } from './channel-turns.ts'
+import { type Block, type SeatFeed, seatedKey, seatedTurns } from './channel-turns.ts'
 import { timesOf, type Turn, turnsOf } from './turns.ts'
 import { stoppedWords } from './step-words.ts'
 import { conversationView, type Entry, heldBehindRequest, isRequest } from './view.ts'
@@ -233,12 +239,12 @@ export function Conversation(props: {
       ? calm
       : { ...calm, working: seated.working, doing: null, waiting: seated.waiting }
   }, [own, paused, seated])
-  // What the Wicamarade just did may have changed how Wica looks, such as the dark theme.
+  // What the Wicamarade just did may have changed how Wica looks, or made a button.
   const { working } = view
   useEffect(() => {
     if (working) return
-    void readTheme(client)
-    void readLanguage(client)
+    void readDisplay(client)
+    void readButtons(client)
   }, [working, client])
   const reread = useRef(props.reread)
   reread.current = props.reread
@@ -330,14 +336,6 @@ export function Conversation(props: {
     next.focus({ preventScroll: true })
     // What is said above the composer takes room from what was in view.
   }, [asked, offers, loading, noted])
-  // A notification leads to what it is about, once; what is not drawn by itself is at the end.
-  const arrival = useArrival()
-  useEffect(() => {
-    if (loading || arrival === null) return
-    const drawn = box.current as HTMLElement | null
-    reveal(drawn?.querySelector(`[data-entry="${CSS.escape(arrival)}"]`))
-    arrived()
-  }, [arrival, loading])
   const running = useMemo(
     () =>
       turns.flatMap((turn): Pinnable[] =>
@@ -355,6 +353,14 @@ export function Conversation(props: {
     [turns],
   )
   const folds = useFolds(box, running)
+  useCame(box, {
+    here: (journal) => journal === null || !thread.earlier.includes(journal),
+    settled: !loading && conversation.status === 'live',
+    turns,
+    folds,
+    // What a Wicamarade says in a channel is drawn in the turn of its seat.
+    keysOf: (item) => [item, seatedKey(item)],
+  })
   if (initial.current === null && !loading)
     initial.current = new Set(seated?.keys ?? view.entries.map((e) => e.key))
   // The person's own message was pasted when they sent it, before the conversation held it.
@@ -405,19 +411,40 @@ export function Conversation(props: {
   const answers =
     unread.length > 0 || last === undefined ? null : (props.led?.answersTo(last) ?? null)
   const wrote = unread.length > 0 || view.entries.some((e) => e.type === 'person')
-  const say = async (text: string) => {
+  // Read once for the room, not under each answer.
+  const { reads } = useVoice({ room: id, organizationId: null })
+  useEffect(() => hush, [id])
+  const say = async (text: string, attached: readonly Attached[] = []) => {
     const { model, reasoning } = sentChoice(choice)
+    const given = await give(client, id, attached)
+    if (!given.ok) return given
+    const files = given.value
     const after = conversation.items.at(-1)?.id ?? null
-    const taken = await send.run(text, reasoning, model, sheet.current ?? undefined)
+    const taken = await send.run(text, reasoning, model, sheet.current ?? undefined, files)
     if (!taken.ok) return taken
-    setSent((before) => [...before, { id: taken.value.id, text, after, branch: thread.journal }])
+    setSent((before) => [
+      ...before,
+      { id: taken.value.id, text, after, branch: thread.journal, files },
+    ])
     end.toEnd()
     return taken
+  }
+
+  /** Sends the request of one of the person's buttons. */
+  const sendOwn = async (text: string) => {
+    const taken = await say(text)
+    if (!taken.ok) notice({ text: describe(taken.failure), warn: true })
   }
 
   /** The question that waits, which a message written below answers in the person's own words. */
   const question =
     readsFor === undefined ? view.entries.findLast((e) => e.type === 'question') : undefined
+  /** Whether a request for the person's permission waits here. */
+  const asksLeave =
+    readsFor === undefined &&
+    [...view.entries, ...turns.flatMap((turn) => turn.requests)].some(
+      (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
+    )
   const stopEditing = (key: string) => {
     setEditing(null)
     // The focus goes back to the pencil that opened the edit, once it is drawn again.
@@ -450,8 +477,11 @@ export function Conversation(props: {
     readsOnly ? null : entry.type === 'person' ? (
       <>
         {replyTo(entry.text)}
-        {entry.files.length === 0 && mine(entry) ? (
+        {entry.text.trim() !== '' && mine(entry) ? (
           <IconButton icon="pencil-simple" label={EDIT} onPress={() => setEditing(entry.key)} />
+        ) : null}
+        {props.led === undefined && entry.text.trim() !== '' && writerOf(entry) === null ? (
+          <MakeButton room={id} text={entry.text} />
         ) : null}
       </>
     ) : ((entry.type === 'assistant' && !entry.streaming && calls.has(entry.key)) ||
@@ -520,7 +550,7 @@ export function Conversation(props: {
           onCancel={() => stopEditing(entry.key)}
           onSend={async (text, chosen) => {
             const { model, reasoning } = sentChoice(chosen)
-            const made = await edit.run(entry.key, text, model, reasoning)
+            const made = await edit.run(entry.key, text, model, reasoning, entry.files)
             if (!made.ok) throw new Error(describe(made.failure))
             setEditing(null)
           }}
@@ -578,6 +608,12 @@ export function Conversation(props: {
                   actions={
                     <>
                       {midway ? null : replyTo(entry.text, of?.agent)}
+                      {!reads || midway || entry.text.trim() === '' ? null : (
+                        <Listen
+                          conversation={of === undefined ? id : seatId(id, of.agent)}
+                          item={entry.key}
+                        />
+                      )}
                       {of === undefined ? actionsOf(entry, start) : null}
                     </>
                   }
@@ -752,6 +788,7 @@ export function Conversation(props: {
         {unread.map((message) => (
           <WebView key={message.id} style={classes('wica-now')}>
             <Message from="user" labelHidden entering>
+              <SentFiles room={id} parts={message.files ?? []} />
               <Spoken text={message.text} />
             </Message>
             {paused || view.working || view.waiting ? (
@@ -826,26 +863,33 @@ export function Conversation(props: {
             choice={choice}
             answersWith={answersWith}
             draft={id}
+            attaches={props.led === undefined}
+            speaks={{ room: id, organizationId: null }}
+            {...(props.led === undefined
+              ? { buttons: <RoomButtons room={id} onSend={sendOwn} /> }
+              : {})}
             {...(byKey ? {} : { focus: 'keyboard' as const })}
-            {...(question ||
-            (readsFor === undefined &&
-              [...view.entries, ...turns.flatMap((turn) => turn.requests)].some(
-                (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
-              ))
+            {...(question || (asksLeave && props.led?.sheet !== undefined)
               ? { placeholder: 'Or answer in your own words' }
-              : answers !== null
-                ? { placeholder: answers.placeholder }
-                : props.placeholder === undefined
-                  ? {}
-                  : { placeholder: props.placeholder })}
-            onSend={async (text) => {
+              : asksLeave
+                ? // Only a button allows what waits (ADR 0096).
+                  { placeholder: 'Or write something else' }
+                : answers !== null
+                  ? { placeholder: answers.placeholder }
+                  : props.placeholder === undefined
+                    ? {}
+                    : { placeholder: props.placeholder })}
+            onSend={async (text, files) => {
               // The composer keeps the text when the promise rejects.
-              if (question?.type === 'question') {
+              const inWords = question?.type === 'question' && text.trim() !== ''
+              if (inWords) {
                 const { callId } = question
                 const given = await answer.run(id, { callId, answer: { kind: 'text', text } })
                 if (!given.ok) throw new Error(describe(given.failure))
-              } else {
-                const taken = await say(text)
+              }
+              // An answer is words alone: files that came with it follow in a message.
+              if (!inWords || files.length > 0) {
+                const taken = await say(inWords ? '' : text, files)
                 if (!taken.ok) throw new Error(describe(taken.failure))
               }
               end.toEnd()

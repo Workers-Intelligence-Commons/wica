@@ -12,6 +12,7 @@ import {
 import { CAST, type Known } from '../../src/known-rows.ts'
 import type { Miniflare } from 'miniflare'
 import type { AgentStore } from '../../src/agents/port.ts'
+import type { SaidStore } from '../../src/said/port.ts'
 import type { SeenStore } from '../../src/seen/port.ts'
 import type { ShelfStore } from '../../src/shelf/port.ts'
 import type { SyncLog } from '../../src/sync/port.ts'
@@ -103,6 +104,7 @@ export type DurableAgentsStorage = {
   readonly journal: PromiseJournal
   readonly log: SyncLog
   readonly seen: SeenStore
+  readonly said: SaidStore
   readonly shelf: ShelfStore
   /** Runs `write` on a log over a transaction of the object's database, then rolls it back. */
   readonly rolledBack: (write: (log: SyncLog) => Promise<unknown>) => Promise<void>
@@ -137,6 +139,7 @@ export async function openDurableAgents(
     journal: port<PromiseJournal>('journal'),
     log: port<SyncLog>('log'),
     seen: port<SeenStore>('seen'),
+    said: port<SaidStore>('said'),
     shelf: port<ShelfStore>('shelf'),
     async rolledBack(write) {
       // The writes are recorded, then made inside the object's transaction.

@@ -56,6 +56,7 @@ export {
 export {
   FAILURE_META,
   MACHINE_TOOLS,
+  SHOW_NOTIFICATIONS,
   type ProcessTask,
   startedTaskId,
   type TaskStatus,

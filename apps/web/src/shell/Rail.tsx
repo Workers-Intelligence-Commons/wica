@@ -200,7 +200,7 @@ export function Rail(props: {
       <IconButton
         icon="magnifying-glass"
         tip={phone ? 'down' : 'right'}
-        label="Find a room"
+        label="Find a message or a room"
         explain="search"
         onPress={() => setSearching(true)}
       />

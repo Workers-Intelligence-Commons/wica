@@ -22,7 +22,7 @@ import type {
 import { REASONING_LEVELS } from '@workers-intelligence-commons/harness'
 import { isOneAddress } from '../email/port.ts'
 import { parseCap } from '../quotas/port.ts'
-import { type GivenNotificationSettings, MAX_TARGETS } from './port.ts'
+import { type GivenNotificationSettings, MAX_TARGETS, type NewDevice } from './port.ts'
 
 type Record_ = Record<string, unknown>
 
@@ -346,6 +346,8 @@ const isTarget = (value: unknown): boolean => {
   switch (value.channel) {
     case 'web-push':
       return isWebAddress(value.endpoint)
+    case 'computer':
+      return typeof value.endpoint === 'string'
     case 'email':
       return typeof value.address === 'string' && isOneAddress(value.address)
     case 'ntfy':
@@ -387,16 +389,20 @@ export function readNotificationSettings(body: unknown): GivenNotificationSettin
 const isKey = (value: unknown): value is string =>
   typeof value === 'string' && /^[\w-]{16,120}$/u.test(value)
 
-/** A browser that asks for the notifications: its subscription, and what the person calls it. */
-export function readNotificationDevice(body: unknown) {
-  if (!isRecord(body) || !isRecord(body.keys)) return null
-  const { endpoint, name, replaces } = body
+/** A device that asks for the notifications, and what the person calls it. */
+export function readNotificationDevice(body: unknown): NewDevice | null {
+  if (!isRecord(body)) return null
+  const { endpoint, name, replaces, computer } = body
+  if (typeof name !== 'string' || name.trim() === '' || name.length > 80) return null
+  if (typeof computer === 'string' && computer.length <= 200)
+    return { channel: 'computer', endpoint: computer, name: name.trim() }
+  if (!isRecord(body.keys)) return null
   const { p256dh, auth } = body.keys
   if (typeof endpoint !== 'string' || endpoint.length > 2000 || !isWebAddress(endpoint)) return null
-  if (typeof name !== 'string' || name.trim() === '' || name.length > 80) return null
   if (!isKey(p256dh) || !isKey(auth)) return null
   if (replaces !== undefined && typeof replaces !== 'string') return null
   return {
+    channel: 'web-push',
     endpoint,
     keys: { p256dh, auth },
     name: name.trim(),

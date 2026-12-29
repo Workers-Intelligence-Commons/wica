@@ -29,7 +29,7 @@ import {
   untilOf,
   WithSecret,
 } from '../services/port.ts'
-import type { Agents, ChannelTarget } from '../agents/port.ts'
+import { type Agents, type ChannelTarget, isDevice } from '../agents/port.ts'
 import type { Clock } from './authenticator.ts'
 import { ALL_RIGHTS, type AuthStores, basisOf, clientName, type SignIn, within } from './port.ts'
 import type { PermissionStore } from '../permissions/port.ts'
@@ -224,7 +224,7 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
     const { notified } = options
     if (!notified) return null
     const stays = (it: ChannelTarget) =>
-      (it.channel === 'web-push' && it.endpoint === endpoint) ||
+      (isDevice(it) && it.endpoint === endpoint) ||
       (it.channel === 'email' && it.address.toLowerCase() === own)
     const removed = await notified.removeNotificationPlaces(person, (it) => !stays(it))
     return removed.ok ? null : unavailable()
@@ -293,7 +293,7 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
           passkeys: others.passkeys.map(passkeyView),
           programs: others.programs,
           notified: places.map((it) =>
-            it.channel === 'web-push'
+            isDevice(it)
               ? it.name
               : it.channel === 'email'
                 ? it.address
@@ -311,9 +311,7 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
       description:
         'End everything that has access to the account of the person: browsers signed in, passkeys, API keys, connected programs, and notifications sent elsewhere than to their confirmed address. In their settings, under Profile, they do it themself. They stay signed in where they do it or accept it.',
       input: object({
-        endpoint: text(
-          'The browser whose notifications stay, by its endpoint; none when left out.',
-        ),
+        endpoint: text('The device whose notifications stay, by its endpoint; none when left out.'),
       }),
       async says({ person }, { endpoint }) {
         const all =
@@ -321,12 +319,10 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         if (endpoint === undefined) return `${all}.`
         const settings = await options.notified?.notificationSettings(person)
         if (settings && !settings.ok) return unavailable()
-        const kept = settings?.value.targets.find(
-          (it) => it.channel === 'web-push' && it.endpoint === endpoint,
-        )
-        return kept?.channel === 'web-push'
+        const kept = settings?.value.targets.find((it) => isDevice(it) && it.endpoint === endpoint)
+        return kept !== undefined && isDevice(kept)
           ? `${all}. The notifications of ${quoted(kept.name)} stay.`
-          : new Refusal('InvalidRequest', 'No browser of theirs has this endpoint.')
+          : new Refusal('InvalidRequest', 'No device of theirs has this endpoint.')
       },
       async run(call, input) {
         const others = await othersOf(call)

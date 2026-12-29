@@ -1,6 +1,6 @@
 # 0079. Wica is five packages and five applications, and a machine shares only the protocol with the server
 
-Status: not yet followed, 2026-12-27. The five packages are in place, and a check refuses an import that goes against the directions between them. The desktop application does not exist yet, so the command line still runs the local Wica, and is the only one to have the commands for editors and for signing in. It replaces the parts of [ADR 0018](0018-packages-and-thin-applications.md) that make every piece a package and that list the applications, the name of the server's package in [ADR 0025](0025-one-name-wica.md), and the list of applications in [ADR 0044](0044-apps-and-packaging.md). It adds the desktop application to the section of [ADR 0017](0017-protocols-at-the-edge.md) on editors.
+Status: enforced, 2026-12-29, by a check that refuses an import that goes against the directions between the packages, or from one application to another, and by the tests of the two commands in both programs. It replaces the parts of [ADR 0018](0018-packages-and-thin-applications.md) that make every piece a package and that list the applications, the name of the server's package in [ADR 0025](0025-one-name-wica.md), and the list of applications in [ADR 0044](0044-apps-and-packaging.md). It adds the desktop application to the section of [ADR 0017](0017-protocols-at-the-edge.md) on editors.
 
 ## Context
 

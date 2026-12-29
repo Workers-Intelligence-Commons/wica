@@ -27,7 +27,10 @@ Wica is a place, not a report. Each Wicamarade has a room, Home is the hall wher
 - **A room** has a wall at the top: the Wicamarade's name in cut lettering, its crab standing on a cut bar of its ink, a way back to the hall, the toast slot and the room's search. Under the wall come the conversation, then the composer.
 - **The wall holds what the person does on most visits, and nothing else.** What a room offers only sometimes, such as giving a tool, renaming, pausing the Wicamarade or putting it in the trash, waits in one menu of words behind the three dots; the trash stands last there, after a rule, in red-ink, so that a hand aiming at another row cannot reach it. A row of bare icons leaves the person guessing, and on a phone there is no hover to ask. The design system's README holds this rule for every app, under "Shown or hidden", and its Menu draws the menu.
 - **A paper calendar hangs on the wall** of a Wicamarade that has something planned, or watches for something, beside its name, and only then. It is an object of the room, drawn as cut paper, and says when the Wicamarade wakes next in the words a person uses, such as "tomorrow, 8:00". One click opens everything the Wicamarade planned: when, to do what, and whether it repeats. Each line has a button to postpone it, with ready moments to click, and one to stop it, and what was stopped is put back in one click. Postponing one time of what repeats moves that one alone, no later than the next. What the Wicamarade watches for with a script is in the same list, after what has a date: what it watches for, how often it looks, when it last looked and what it answered, whether it waits for the person, with the way to answer, and the same buttons to stop it and put it back. The paper never shows when a script looks next, because most looks wake nobody; with nothing else planned it shows an eye instead of a day. Someone who may only read the room sees what is planned and is offered no change.
+- **The sheet of a long errand hangs beside the calendar**, once a Wicamarade or the person wrote a first step, and only then ([ADR 0102](../../../docs/adr/0102-a-long-errand-has-a-sheet-on-the-wall-of-its-room.md)). The paper says how many steps are done. One click opens the steps, in order: each has its name and a box to tick, and what it holds more, such as a description or a thing of the shelf, opens under it. The person ticks, adds, changes and takes off a step there, and brings back what they took off in one click. A step that waits for the person is a story, with one button to say that it is done and a field to say something else.
 - **Moving** into a room plays the door every time. The room opens like a door from the side it was entered, in under 500 ms, and the crab walks in. Under `prefers-reduced-motion` the room simply appears.
+
+- **The search leads to the message**, not to its room ([ADR 0099](../../../docs/adr/0099-the-search-reads-what-was-said-and-opens-it.md)). A result says the room, who wrote it, when, and the words around those looked for. A press opens the room with that message whole in sight, a strip of ochre beside it and its words marked, and gives it the focus. The work or the earlier conversation that hides it opens by itself, and nothing brings the person back to the end.
 
 Test: from any screen, the person can say which place they are in and how to get back to the hall by reading the screen alone, because it shows either a wall with a name and a way back, or the hall itself. A screen with no wall that is neither the hall nor setup fails. On a room's wall, count the icons that are not the way back, the search or the dock: more than the button of the menu fails. The paper calendar is not one of them, and fails when it hangs in a room where nothing is planned or watched for, or when what fires, is added or is stopped while it is looked at does not show by itself.
 From: "the goal is playful, a sandbox: an environment you move through, I go into this room, I do this there"; the owner chose rooms as places, and the door plays on every entry. The wall was five bare icons with the trash among the everyday ones, and a phone has no hover to ask what they do. Of the calendar on the wall: "it will be cute".
@@ -183,6 +186,40 @@ The design system's README holds this rule for every app of the association: wha
 Tests: (1) For each piece of information, ask "does the person need this on most visits to this screen to understand or act?" If not and it is shown in full, it fails. (2) On a finished reply, reasoning is folded. (3) Without a mouse, every tooltip's content can be reached. (4) Without hovering, the composer shows the provider's logo, the model's name and the thinking level, and no reply chip.
 From: "information useful only sometimes (stats, reasoning, ids, advanced settings) is an icon alone, details on hover or click"; the reasoning then left its icon for its place in the conversation; the model button shows the provider's logo, so the person knows whose credit a reply uses, with the model and the thinking level, and choosing there sets the Wicamarade's model; no one-tap reply chips at all.
 
+## The person's own buttons
+
+A request the person sends often is a button of theirs ([ADR 0100](../../../docs/adr/0100-a-button-of-a-person-sends-a-request-of-theirs.md)).
+
+- **One press sends it**, and the button itself becomes "Undo" for a few seconds, in the same place. Nothing leaves before then, so that taking it back leaves nothing done.
+- **It is made from a message already sent**, in one press under that message, or by asking a Wicamarade. No form comes first.
+- **It stands at the bottom of the message field** in the room it speaks to, never above it, and on Home when no story waits. A person who has none sees nothing of it.
+
+Tests: `apps/web/test/browser/buttons.browser.ts`. (1) Press twice at once: if two requests leave, or the second press takes the first one back, it fails. (2) Press, then leave the page: if the request is lost, it fails.
+From: the owner asked for buttons of their own for frequent requests, with a few seconds to undo, "at the bottom of the message field, not above it", and on Home when there are no stories.
+
+## A photo or a file with a message
+
+A file goes with the words, from the same field ([ADR 0101](../../../docs/adr/0101-a-message-names-the-files-its-person-adds.md)).
+
+- **It comes in one gesture**: the paperclip in the row of the field, a paste, or a drop anywhere on the page. A finger also finds the camera beside the paperclip.
+- **It lies over the field until the message is sent**, with its picture or its paper, its name and its size, and one press takes it back. Nobody has received it before then. It can be sent without a word.
+- **It stays in its message**, where it opens, and one press puts it on the shelf, then leads to it there.
+
+Test: `apps/web/test/browser/files.browser.ts`. Add three files, take one back and send: if the one taken back is anywhere in Wica, it fails.
+From: the owner asked for a photo or a file with a message, by a paperclip, a paste, a drop or the phone's camera, kept in the message and put on the shelf in one click.
+
+## Speaking and listening
+
+The person can dictate a message and have an answer read aloud, where someone's key can do it ([ADR 0103](../../../docs/adr/0103-the-voice-has-two-parts-each-paid-like-a-call-to-a-model.md)).
+
+- **A part that nobody pays for shows no button**, and nothing says that it is missing outside Settings.
+- **Dictating is one press to begin and one to end**, on the same button in the row of the field. While it records, the time runs beside it, and one more button, or Escape, forgets what was said.
+- **What was said comes in the field**, after what is there, with the cursor in it. It never leaves by itself.
+- **"Listen" stands under each answer**, and becomes "Stop". One answer is heard at a time, and leaving the room stops it.
+
+Test: `apps/web/test/browser/voice.browser.ts`. Dictate after words already written: if one of them is lost, or the message leaves by itself, it fails.
+From: the owner dictates most of what they write, and asked for the voice in two separate parts, with the dictated words in the field to correct before sending.
+
 ## Several people: one list, and who else is there
 
 What someone shares with the person stands among the person's own things, and each thing shows who else is in it ([ADR 0085](../../../docs/adr/0085-people-find-each-other-by-an-exact-name-and-share-once-both-agree.md), [ADR 0086](../../../docs/adr/0086-in-a-channel-only-an-at-sign-wakes-an-agent.md), [ADR 0087](../../../docs/adr/0087-a-link-is-an-access-of-its-own-and-the-only-way-to-be-a-guest.md)).
@@ -317,7 +354,7 @@ From: the owner's idea that the button opens "a conversation with a Wicamarade t
 - An agent is a **Wicamarade** (plural Wicamarades) in every text the person reads, whoever made it: a Wicamarade another one made is a Wicamarade like the others, in the same list ([ADR 0057](../../../docs/adr/0057-an-agent-has-many-conversations-and-channels-gather-several.md)). A conversation without a Wicamarade is a **quick question**.
 - Words such as agent, sub-agent, harness, journal, session, token, environment, MCP or tool call never appear in the interface. The page of spending is the one place that counts in tokens, because the person asks for them there. Where the person must deal with the thing, use the word of daily life: a machine, a tool, a model, a key. A Connector keeps its name only in Settings.
 - Texts are plain, and say what the person can do and what will happen, never how Wica works ([ADR 0026](../../../docs/adr/0026-interface-structure.md)).
-- Every text exists in English, the source, and in French, and the page shows the language of the person ([ADR 0096](../../../docs/adr/0096-wica-speaks-the-language-of-the-person.md)). No text is written in a screen: it lives in `apps/web/src/language`, by area. A French text says the meaning at its place on the screen rather than the English words, says « tu » to the person, and keeps out the words listed above in French too. Being longer, it is looked at on a phone before it is kept.
+- Every text exists in English, the source, and in French, and the page shows the language of the person ([ADR 0098](../../../docs/adr/0098-wica-speaks-the-language-of-the-person.md)). No text is written in a screen: it lives in `apps/web/src/language`, by area. A French text says the meaning at its place on the screen rather than the English words, says « tu » to the person, and keeps out the words listed above in French too. Being longer, it is looked at on a phone before it is kept.
 - In French, a Wicamarade keeps its name, a quick question is a « question rapide », a room a « pièce », a channel a « salon », the shelf the « étagère », and a bank a « banque ».
 
 Test: search the interface strings for those words, and every hit outside Settings fails. This belongs in a check over the strings.
@@ -343,6 +380,11 @@ The theme and the language follow the system, with a manual choice of each in Se
 
 Tests: (1) With no choice made, switching the system's theme switches Wica's. (2) Grep Wica's styles for hexadecimal colours, and any hit fails.
 From: "theme follows the system, with a manual choice in settings."
+
+**The size of the text** is chosen in the same place, in one press, and holds for the whole interface on every device of the person. It makes letters and lines bigger, not the rest: what is read grows by the same share everywhere, a title by no more than what is read, and boxes make room for it. So a size of letters or of lines is never written where the build does not see it: in a stylesheet it follows by itself, and in a style of React Native it goes through `letters` (`apps/web/src/ui/letters.ts`).
+
+Test: at the largest size, at 360 and 1280 pixels, no word is cut, nothing scrolls sideways, and every text that is read is half as big again (`apps/web/test/browser/text-size.browser.ts`).
+From: "ok", of the size of the text among the ideas proposed; then "a global variable".
 
 ## Where a component lives
 

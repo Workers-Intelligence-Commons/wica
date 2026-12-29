@@ -3,7 +3,12 @@ import type { Translated } from '../texts.ts'
 
 export const settings: Translated<typeof english> = {
   appearance:
-    'Wica prend l’apparence et la langue de ton système, sauf si tu choisis ici. Ton choix te suit sur tous tes appareils.',
+    'Ce que tu choisis ici te suit sur tous tes appareils. Tes Wicamarades peuvent aussi le changer, si tu leur demandes.',
+  textSize: 'Taille du texte',
+  usual: 'Normale',
+  large: 'Grande',
+  larger: 'Plus grande',
+  largest: 'La plus grande',
   theme: 'Thème',
   asTheSystem: 'Comme le système',
   light: 'Clair',

@@ -527,7 +527,7 @@ describe('the keyboard alone in the hall', () => {
       await page.waitForFunction(() => document.activeElement?.closest('.wica-pile') != null)
       // What this test asked for does not stay waiting for the tests that follow.
       await page.goto(`${wica.url}/a/${id}`)
-      await page.getByRole('button', { name: 'Refuse', exact: true }).click()
+      await page.getByRole('button', { name: 'Refuse once', exact: true }).click()
       await page.locator('.wic-question').waitFor({ state: 'detached' })
       await context.close()
     })
@@ -554,7 +554,7 @@ describe('the keyboard alone in the hall, before what waits is ready', () => {
       () => document.activeElement?.closest('.wica-main .wica-focal') != null,
     )
     await page.goto(`${wica.url}/a/${id}`)
-    await page.getByRole('button', { name: 'Refuse', exact: true }).click()
+    await page.getByRole('button', { name: 'Refuse once', exact: true }).click()
     await page.locator('.wic-question').waitFor({ state: 'detached' })
     await context.close()
   })
@@ -568,7 +568,7 @@ const setNotes = (page: Page, path: string, answer: string) =>
 const allowForGood = async (page: Page) => {
   const sheet = page.locator('.wic-question')
   const { warned } = (await api(page, 'GET', PERMISSIONS)).body as { warned: boolean }
-  await sheet.getByRole('button', { name: 'Always allow “Write note”' }).click()
+  await sheet.getByRole('button', { name: 'Always allow' }).click()
   if (!warned) await page.getByRole('button', { name: 'Turn YOLO on' }).click()
 }
 
@@ -578,25 +578,20 @@ describe('a request of a Wicamarade', () => {
       const { context, page } = await open(width, 740)
       await newRoom(page, `Asking${width}`)
       await say(page, 'Use the tool')
-      await page.getByRole('button', { name: 'Refuse', exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Refuse once', exact: true }).waitFor()
       await page.waitForTimeout(400)
       expect(await inSight(page, '.wic-question .wic-btn')).toBe(true)
-      // On a phone, the ways after Allow and Refuse wait behind one button with a word, which a
-      // finger can reach; a wide screen shows them as buttons.
-      const more = page.getByRole('button', { name: 'More ways to answer' })
-      if (width < 768) {
-        expect(await more.textContent()).toBe('More')
-        const box = (await more.boundingBox())!
+      // The same four answers show at every width, each large enough for a finger.
+      for (const name of ['Allow once', 'Refuse once', 'Always allow', 'Always refuse']) {
+        const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!
         expect(box.width).toBeGreaterThanOrEqual(44)
         expect(box.height).toBeGreaterThanOrEqual(44)
-        await more.click()
-        await page.getByRole('button', { name: 'Always allow “Write note”' }).waitFor()
-      } else expect(await more.count()).toBe(0)
+      }
       await page.getByRole('button', { name: 'Refuse and say why' }).click()
       await page.waitForTimeout(400)
       expect(await inSight(page, '.wic-question .wic-btn')).toBe(true)
       await page.getByRole('button', { name: 'Back', exact: true }).click()
-      await page.getByRole('button', { name: 'Refuse', exact: true }).click()
+      await page.getByRole('button', { name: 'Refuse once', exact: true }).click()
       await page.locator('.wic-question').waitFor({ state: 'detached' })
       await context.close()
     })
@@ -647,8 +642,25 @@ describe('a request of a Wicamarade', () => {
       .locator('.wica-step-text', { hasText: '“Write note” is now on YOLO for your Wicamarades' })
       .waitFor()
     await say(page, 'Use the tool once more')
-    await sheet.getByRole('button', { name: 'Refuse', exact: true }).click()
+    await sheet.getByRole('button', { name: 'Refuse once', exact: true }).click()
     await sheet.waitFor({ state: 'detached' })
+    await setNotes(page, PERMISSIONS, 'above')
+    await context.close()
+  })
+
+  test('can be refused for good from it, and is then refused without asking', async () => {
+    const { context, page } = await open(1280)
+    await newRoom(page, 'Refused')
+    await say(page, 'Use the tool')
+    const sheet = page.locator('.wic-question')
+    await sheet.getByRole('button', { name: 'Always refuse' }).click()
+    await sheet.waitFor({ state: 'detached' })
+    const { permissions } = (await api(page, 'GET', PERMISSIONS)).body as {
+      permissions: readonly { on: unknown; answer: string }[]
+    }
+    expect(permissions).toContainEqual(
+      expect.objectContaining({ on: { action: 'write_note' }, answer: 'no' }),
+    )
     await setNotes(page, PERMISSIONS, 'above')
     await context.close()
   })
@@ -663,11 +675,11 @@ describe('a request of a Wicamarade', () => {
       const sheet = page.locator('.wic-question')
       // Once Wica said which ways there are, every button can be pressed.
       await sheet
-        .getByRole('button', { name: 'Allow', exact: true })
+        .getByRole('button', { name: 'Allow once', exact: true })
         .and(page.locator(':enabled'))
         .waitFor()
       expect(await sheet.getByRole('button', { name: /^Always allow/u }).count()).toBe(0)
-      await sheet.getByRole('button', { name: 'Refuse', exact: true }).click()
+      await sheet.getByRole('button', { name: 'Refuse once', exact: true }).click()
       await sheet.waitFor({ state: 'detached' })
     } finally {
       await setNotes(page, instance, 'above')
@@ -692,15 +704,15 @@ describe('a request of a Wicamarade', () => {
     await context.close()
   })
 
-  test('answers a request with a sentence, which the conversation says', async () => {
+  test('sets a request aside with a sentence, which allows nothing, and the conversation says so', async () => {
     const { context, page } = await open(1280)
     await newRoom(page, 'Hushed')
     await say(page, 'Use the tool')
     const sheet = page.locator('.wic-question', { hasText: 'May it use the tool' })
     await sheet.waitFor()
-    // The field says that words answer, as it says it for a question.
+    // The field does not say that words answer it, as it says for a question: only a button does.
     expect(await page.getByRole('textbox', { name: 'Message' }).getAttribute('placeholder')).toBe(
-      'Or answer in your own words',
+      'Or write something else',
     )
     await say(page, 'Yes, go ahead')
     // The sentence ended the wait at once: the request is gone, and nothing says it still waits.
@@ -708,9 +720,10 @@ describe('a request of a Wicamarade', () => {
     expect(await page.locator('.wica-not-read').count()).toBe(0)
     // The demonstration model does not make the call again: it answers the sentence, as it does any.
     await page.locator('.wic-message-assistant', { hasText: 'You said: Yes, go ahead' }).waitFor()
-    // The conversation says the sentence answered the request, in the work of the turn.
+    // The call was not made, and the work of the turn says why.
+    expect(await page.getByText('The tool answered').count()).toBe(0)
     await page.locator('button.wic-work-line').first().click()
-    await page.getByText('you answered it in words').waitFor()
+    await page.getByText('you wrote instead of answering').waitFor()
     expect(await page.getByText('you refused it').count()).toBe(0)
     await context.close()
   })
@@ -723,7 +736,7 @@ describe('a request of a Wicamarade', () => {
     const sheet = page.locator('.wic-question')
     await sheet.waitFor()
     expect(await page.getByRole('textbox', { name: 'Message' }).getAttribute('placeholder')).toBe(
-      'Or answer in your own words',
+      'Or write something else',
     )
     await say(page, 'Yes, go ahead')
     const note = page.locator('.wica-not-read')
@@ -733,7 +746,7 @@ describe('a request of a Wicamarade', () => {
     await page.waitForTimeout(2_000)
     expect(await note.count()).toBe(1)
     expect(await sheet.isVisible()).toBe(true)
-    await sheet.getByRole('button', { name: 'Refuse', exact: true }).click()
+    await sheet.getByRole('button', { name: 'Refuse once', exact: true }).click()
     await note.waitFor({ state: 'detached' })
     await context.close()
   })
@@ -768,26 +781,26 @@ describe('a room at 360 pixels', () => {
       // The request sends two things, so it is tall.
       expect(await sheet.locator('.wica-sent > *').count()).toBeGreaterThanOrEqual(2)
       const composer = (await page.locator('.wic-composer').boundingBox())!
-      for (const name of ['Allow', 'Refuse']) {
+      for (const name of ['Allow once', 'Refuse once']) {
         const button = sheet.getByRole('button', { name, exact: true })
         expect(await inSight(page, `.wic-question .wic-btn:text-is("${name}")`)).toBe(true)
         expect(
           (await button.boundingBox())!.y + (await button.boundingBox())!.height,
         ).toBeLessThanOrEqual(composer.y)
       }
-      await press(sheet.getByRole('button', { name: 'Refuse', exact: true }))
+      await press(sheet.getByRole('button', { name: 'Refuse once', exact: true }))
       await sheet.waitFor({ state: 'detached' })
       await context.close()
     })
 
-  test('shows a request of several fields with one red and one ink button, and its other ways on top of everything, each on one line', async () => {
+  test('shows a request of several fields with one red and one ink button, and its other ways in sight, each on one line', async () => {
     const { context, page } = await open(360, 740)
     await newRoom(page, 'Vault ways')
     await say(page, 'Use the vault')
     const sheet = page.locator('.wic-question')
     await sheet.getByText('hidden by Wica').waitFor({ timeout: 15_000 })
     await sheet
-      .getByRole('button', { name: 'Allow', exact: true })
+      .getByRole('button', { name: 'Allow once', exact: true })
       .and(page.locator(':enabled'))
       .waitFor()
     await page.waitForTimeout(600)
@@ -799,8 +812,8 @@ describe('a room at 360 pixels', () => {
         all.map((b) => [b.className.includes('primary') ? 'red' : 'ink', b.textContent]),
       )
     expect(filled).toEqual([
-      ['red', 'Allow'],
-      ['ink', 'Refuse'],
+      ['red', 'Allow once'],
+      ['ink', 'Refuse once'],
     ])
     // Every control of the sheet stands above the composer.
     const composer = (await page.locator('.wic-composer').boundingBox())!
@@ -808,9 +821,8 @@ describe('a room at 360 pixels', () => {
       .locator('button')
       .evaluateAll((all) => all.map((b) => b.getBoundingClientRect().bottom)))
       expect(box).toBeLessThanOrEqual(composer.y)
-    await sheet.getByRole('button', { name: 'More ways to answer' }).click()
-    for (const name of ['Always allow “Write note”', 'Refuse and say why']) {
-      const row = page.getByRole('button', { name, exact: true })
+    for (const name of ['Always allow', 'Always refuse', 'Refuse and say why']) {
+      const row = sheet.getByRole('button', { name, exact: true })
       await row.waitFor()
       // Nothing covers it, and its words keep to one line.
       expect(
@@ -840,7 +852,7 @@ describe('a room at 360 pixels', () => {
       await say(page, 'Use the tool')
       await page
         .locator('.wic-question')
-        .getByRole('button', { name: 'Allow', exact: true })
+        .getByRole('button', { name: 'Allow once', exact: true })
         .waitFor()
       await page.waitForTimeout(600)
       const list = page.locator('.wic-messages')
@@ -1157,7 +1169,7 @@ describe('what must stay on the screen', () => {
       await makeWaiting(page, 'Letters')
       await page.goto(wica.url)
       await later(page)
-      await page.getByRole('button', { name: 'Allow' }).first().waitFor({ timeout: 15_000 })
+      await page.getByRole('button', { name: 'Allow once' }).first().waitFor({ timeout: 15_000 })
       await addsARoom(page)
       // The end of the list is not left under it: scrolled to, the last room is above it.
       await page
@@ -1171,20 +1183,23 @@ describe('what must stay on the screen', () => {
 })
 
 describe('finding a room', () => {
-  test('finds it by words said in it', async () => {
+  test('opens it from words said in it', async () => {
     const { context, page } = await open(1280)
-    await page.getByRole('button', { name: 'Find a room' }).click()
-    await page.getByRole('textbox', { name: 'Name, title or words' }).fill('receipt shed')
-    const said = page.getByRole('list', { name: 'Rooms where it was said' })
-    await said.getByRole('link', { name: /Papers/ }).click()
+    await page.getByRole('button', { name: 'Find a message or a room' }).click()
+    await page.getByRole('textbox', { name: 'Words, a name or a title' }).fill('receipt shed')
+    const said = page.getByRole('list', { name: 'Messages found' })
+    await said
+      .getByRole('link', { name: /Papers/ })
+      .first()
+      .click()
     await page.getByRole('heading', { level: 1, name: 'Papers' }).waitFor()
     await context.close()
   })
 
   test('by the keyboard alone: the arrows walk the rooms, and Enter opens the first', async () => {
     const { context, page } = await open(1280)
-    await page.getByRole('button', { name: 'Find a room' }).click()
-    const field = page.getByRole('textbox', { name: 'Name, title or words' })
+    await page.getByRole('button', { name: 'Find a message or a room' }).click()
+    const field = page.getByRole('textbox', { name: 'Words, a name or a title' })
     await field.fill('Garden')
     await page.getByRole('list', { name: 'Rooms found' }).getByRole('link').first().waitFor()
     await page.keyboard.press('ArrowDown')
@@ -1200,15 +1215,17 @@ describe('finding a room', () => {
 describe('a dialog that asks for words', () => {
   test('takes what the person types as it opens: the search, and the name of a new Wicamarade', async () => {
     const { context, page } = await open(1280)
-    await page.getByRole('button', { name: 'Find a room' }).click()
+    await page.getByRole('button', { name: 'Find a message or a room' }).click()
     await page.waitForTimeout(200)
     await page.keyboard.type('Pap')
-    expect(await page.getByRole('textbox', { name: 'Name, title or words' }).inputValue()).toBe(
+    expect(await page.getByRole('textbox', { name: 'Words, a name or a title' }).inputValue()).toBe(
       'Pap',
     )
     // One Escape closes the dialog, words and all.
     await page.keyboard.press('Escape')
-    await page.getByRole('dialog', { name: 'Find a room' }).waitFor({ state: 'detached' })
+    await page
+      .getByRole('dialog', { name: 'Find a message or a room' })
+      .waitFor({ state: 'detached' })
     await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
     await page.getByRole('button', { name: 'Use a form instead' }).click()
     await page.waitForTimeout(200)
@@ -1353,7 +1370,7 @@ describe('the hall on a tablet', () => {
       await page.goto(wica.url)
       await later(page)
       // Its own request, the only one in this Wica.
-      await page.getByRole('button', { name: 'Allow' }).first().waitFor({ timeout: 15_000 })
+      await page.getByRole('button', { name: 'Allow once' }).first().waitFor({ timeout: 15_000 })
       const door = page.locator('[role="main"] [role="link"][aria-label^="Notes"]')
       expect(await door.isVisible()).toBe(true)
       await context.close()
@@ -1392,7 +1409,7 @@ describe('the hall with two Wicamarades that wait', () => {
           const waiting: Record<string, string> = { Letters: await makeWaiting(page, 'Letters') }
           await page.goto(wica.url)
           await later(page)
-          await page.getByRole('button', { name: 'Allow' }).first().waitFor()
+          await page.getByRole('button', { name: 'Allow once' }).first().waitFor()
           waiting.Parcels = await makeWaiting(page, 'Parcels')
           await page.goto(wica.url)
           await later(page)

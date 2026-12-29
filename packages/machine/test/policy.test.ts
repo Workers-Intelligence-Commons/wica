@@ -135,6 +135,7 @@ describe('settings', () => {
         localServers: ['git'],
         deniedLocalServers: [],
         programs: ['zed'],
+        computer: { use: 'none', apps: [] },
         deniedPrograms: [],
         destinations: { allow: [], deny: [] },
       },

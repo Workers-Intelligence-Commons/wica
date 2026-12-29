@@ -1,4 +1,4 @@
-// Dates, numbers and lists as the language shown writes them (ADR 0096).
+// Dates, numbers and lists as the language shown writes them (ADR 0098).
 
 import type { Language } from '@workers-intelligence-commons/wica-client/api'
 import { shownLanguage } from './i18n.ts'

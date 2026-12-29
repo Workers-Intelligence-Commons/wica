@@ -1,5 +1,5 @@
 // The texts Wica writes to a person from the server, such as an email or a notification, in the
-// language they read (ADR 0096). What goes to a model stays in English and is not here.
+// language they read (ADR 0098). What goes to a model stays in English and is not here.
 
 import {
   firstSpoken,

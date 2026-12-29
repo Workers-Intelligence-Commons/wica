@@ -23,7 +23,7 @@ export type AuthorizedEnv = {
   }
 }
 
-/** An English `reason` in the language the page that asks shows (ADR 0096). */
+/** An English `reason` in the language the page that asks shows (ADR 0098). */
 export const reasonFor = (c: Context, reason: string) =>
   reasonIn(languageAsked(c.req.header('accept-language')), reason)
 

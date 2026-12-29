@@ -67,7 +67,7 @@ export type LiveText = {
 }
 
 export type RunnerDeps = {
-  /** The language a person reads, which what notifies them is written in (ADR 0096). */
+  /** The language a person reads, which what notifies them is written in (ADR 0098). */
   readonly languageOf: (personId: string) => Promise<Language>
   readonly store: AgentStore
   /**

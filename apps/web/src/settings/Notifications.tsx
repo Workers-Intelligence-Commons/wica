@@ -105,7 +105,9 @@ export function Editor(props: {
   // A Wica that sends no notification has nothing to set here, so it says that once.
   if (props.offered.length === 0 && current.targets.length === 0)
     return <P>This Wica sends no notification.</P>
-  const elsewhere = current.targets.filter(({ channel }) => channel !== 'web-push')
+  const elsewhere = current.targets.filter(
+    ({ channel }) => channel !== 'web-push' && channel !== 'computer',
+  )
   return (
     <>
       {props.offered.includes('web-push') ? (
@@ -166,7 +168,7 @@ function Test(props: {
   const changes = useChanges(props.reload)
   const { targets } = props.current
   const receives = targets.some((it) =>
-    it.channel === 'web-push' ? !it.off : it.channel === 'ntfy' || it.confirmed !== false,
+    'endpoint' in it ? !it.off : it.channel === 'ntfy' || it.confirmed !== false,
   )
   if (!receives) return null
   const send = async () => {
@@ -175,7 +177,7 @@ function Test(props: {
     if (done === null) return
     const named = ({ channel, place }: (typeof done.tested)[number]) => {
       const target = targets.find((it) =>
-        it.channel === 'web-push'
+        'endpoint' in it
           ? it.endpoint === place
           : it.channel === channel && (it.channel !== 'email' || it.address === place),
       )

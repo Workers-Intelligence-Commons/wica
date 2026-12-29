@@ -53,6 +53,7 @@ import {
 } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { cameIn } from './Arrival.tsx'
+import { InApplication } from './InApplication.tsx'
 
 /** What Wica's `?error=` after a failed sign-in through the SSO means. */
 const SIGN_IN_ERRORS: Record<string, string> = {
@@ -83,6 +84,8 @@ export type Joining = {
   readonly isNew: boolean
   /** They made Wicamarades of their own, which only a new account keeps (ADR 0089). */
   readonly made?: boolean
+  /** The address an administrator accepted, for which the account is made (ADR 0097). */
+  readonly email?: string
   readonly onBack: () => void
 }
 
@@ -179,6 +182,7 @@ export function SignIn(props: {
           joining={joining && { ...joining, isNew: creating }}
         />
       )}
+      {joining === undefined && way?.mode === 'sign-in' ? <InApplication /> : null}
       {joining === undefined ? null : (
         <Row>
           <Button variant="quiet" onClick={joining.onBack} label="Back to the conversation" />
@@ -252,7 +256,7 @@ function ByWica(props: {
     setForm(next)
     props.onCreating(next === 'new')
   }
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(props.joining?.email ?? '')
   const passkeys = way.passkeys && takesPasskeys()
   // Known once: using a passkey here must not move the button under the person's hand.
   const [here] = useState(() => passkeys && passkeyUsedHere())

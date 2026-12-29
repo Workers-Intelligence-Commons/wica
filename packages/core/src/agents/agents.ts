@@ -35,7 +35,7 @@ import {
 } from '../authz/port.ts'
 import type { Deciding } from '../permissions/port.ts'
 import type { Permission, PermissionStore } from '../permissions/port.ts'
-import { programNamed } from '../services/port.ts'
+import { NOTHING_LASTS, programNamed } from '../services/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { SyncLog } from '../sync/port.ts'
@@ -93,7 +93,8 @@ import {
   type NotificationChannel,
   type NotificationSettings,
   MAX_TARGETS,
-  type PushTarget,
+  type DeviceTarget,
+  isDevice,
   type StillHolds,
   type Rewrite,
   type Stopper,
@@ -144,12 +145,12 @@ const callsIn = (items: readonly Item[]): string[] =>
 /** A list of resources without repeats; `null` stays every resource of the kind. */
 const unique = (list: readonly string[] | null) => (list === null ? null : [...new Set(list)])
 
-/** The browsers of the person that receive notifications, or that they turned off. */
-const devicesIn = ({ targets }: NotificationSettings): readonly PushTarget[] =>
-  targets.filter((target) => target.channel === 'web-push')
+/** The devices of the person that receive notifications, or that they turned off. */
+const devicesIn = ({ targets }: NotificationSettings): readonly DeviceTarget[] =>
+  targets.filter(isDevice)
 const samePlace = (a: ChannelTarget, b: ChannelTarget): boolean =>
-  a.channel === 'web-push'
-    ? b.channel === 'web-push' && a.endpoint === b.endpoint
+  isDevice(a)
+    ? isDevice(b) && a.endpoint === b.endpoint
     : a.channel === 'email'
       ? b.channel === 'email' && a.address === b.address
       : b.channel === 'ntfy' && a.server === b.server && a.topic === b.topic
@@ -157,7 +158,7 @@ const isAmong = (place: ChannelTarget, places: readonly ChannelTarget[]) =>
   places.some((it) => samePlace(it, place))
 const NO_DEVICES = fail({
   _tag: 'NotOffered',
-  reason: 'This server sends no notification to browsers.',
+  reason: 'This server sends no notification to this device.',
 } as const)
 
 export type AgentsDeps = {
@@ -195,6 +196,13 @@ export type AgentsDeps = {
     conversationIds: readonly string[],
   ) => Promise<Result<void, { readonly _tag: string }>>
   /**
+   * Forgets what is kept elsewhere about rooms that are being erased, such as the buttons that lead
+   * to them (ADR 0100).
+   */
+  readonly forgetRooms?: (
+    ids: readonly string[],
+  ) => Promise<Result<void, { readonly _tag: string }>>
+  /**
    * The files kept with the conversations (ADR 0072), which go where their conversation goes;
    * absent, the journals hold what calls return.
    */
@@ -227,7 +235,7 @@ export type AgentsDeps = {
   readonly authorization: Authorization
   /** How a person is called, for the agents of others. */
   readonly personName: (personId: string) => Promise<string>
-  /** The language a person reads, which what notifies them is written in (ADR 0096). */
+  /** The language a person reads, which what notifies them is written in (ADR 0098). */
   readonly languageOf: (personId: string) => Promise<Language>
   /** The username of each of the people who has one (ADR 0085). */
   readonly usernames: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>
@@ -757,6 +765,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       folder: null,
       favorite: false,
       hidden: false,
+      sheet: null,
       createdAt: deps.now(),
       deletedAt: null,
     }
@@ -1138,6 +1147,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     const programs = await deps.leavePrograms?.(tree.value.map(({ id }) => id))
     if (programs && !programs.ok)
       return fail({ _tag: 'StorageUnavailable', cause: programs.failure })
+    const around = await deps.forgetRooms?.(tree.value.map(({ id }) => id))
+    if (around && !around.ok) return fail({ _tag: 'StorageUnavailable', cause: around.failure })
     const files = await deps.files?.forget(tree.value.map(({ id }) => id))
     if (files && !files.ok) return files
     const shelves = await deps.shelf?.forget(tree.value.map(({ id }) => id))
@@ -1287,6 +1298,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       folder: null,
       favorite: false,
       hidden: false,
+      sheet: null,
       createdAt: deps.now(),
       deletedAt: null,
     })
@@ -1768,6 +1780,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!gathered.ok) return gathered
       return ok([...own.value, ...gathered.value].filter((it) => it.deletedAt === null))
     },
+    async withoutAgent(personId) {
+      const found = await store.agentsOf(personId, null)
+      return found.ok
+        ? ok(found.value.filter((it) => it.deletedAt === null && !isAside(it)))
+        : found
+    },
     get: owned,
     find: (agentId) => store.conversation(agentId),
     async workingIn(channel) {
@@ -2217,6 +2235,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const written = await keeper.value.say(channel.id, said)
       return written.ok ? ok(channel) : written
     },
+    async writeSheet(personId, conversationId, sheet, revision) {
+      const found = await live(personId, conversationId)
+      if (!found.ok) return found
+      if (found.value.agent === 'seat') return fail({ _tag: 'UnknownConversation', conversationId })
+      return store.writeSheet(conversationId, sheet, revision)
+    },
     async arrange(personId, conversationId, arrangement) {
       const found = await owned(personId, conversationId)
       if (!found.ok) return found
@@ -2338,9 +2362,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const items = await journalOf(found.value.id)
       if (!items.ok) return items
       const request = pendingCall(items.value, found.value.id, callId)
-      if (request === null) return ok({ on: null, askedBy: [] })
+      if (request === null) return ok({ ...NOTHING_LASTS, askedBy: [] })
       const asked = asAsked(found.value, items.value, callId)
-      const on = await lastingPermission(
+      const lasting = await lastingPermission(
         {
           permissions: deps.permissions,
           ...(deps.services ? { services: deps.services } : {}),
@@ -2348,7 +2372,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         asked,
         { ...request, at: deps.now().toISOString() },
       )
-      return ok({ on, askedBy: asked.askedBy ?? [] })
+      return ok({ ...lasting, askedBy: asked.askedBy ?? [] })
     },
     async decide(personId, agentId, callId, decision, inWords) {
       const agent = await owned(personId, agentId)
@@ -2623,8 +2647,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const targets: ChannelTarget[] = []
       const devices = new Map(devicesIn(before.value).map((device) => [device.endpoint, device]))
       for (const target of settings.targets) {
-        if (target.channel === 'web-push') {
-          // A browser subscribes by itself (`addNotificationDevice`): the settings only choose
+        if (isDevice(target)) {
+          // A device adds itself (`addNotificationDevice`): the settings only choose
           // among those known, and what is important enough for each.
           const device = devices.get(target.endpoint)
           if (device !== undefined) targets.push({ ...device, minimum: target.minimum })
@@ -2675,8 +2699,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       targets.push(...[...devices.values()].filter(({ endpoint }) => !named.has(endpoint)))
       return addingPlaces(personId, still, (current) => ({
         ...current,
-        // A browser that left meanwhile stays gone.
-        targets: targets.filter((it) => it.channel !== 'web-push' || isAmong(it, current.targets)),
+        // A device that left meanwhile stays gone.
+        targets: targets.filter((it) => !isDevice(it) || isAmong(it, current.targets)),
         quietHours: settings.quietHours,
         confirmationsSent: sent,
       }))
@@ -2689,16 +2713,19 @@ export function createAgents(deps: AgentsDeps): Agents & {
       console.error('no key for the notifications of browsers', key.failure)
       return fail({ _tag: 'NotOffered', reason: 'Wica could not make its key for notifications.' })
     },
-    async addNotificationDevice(personId, { replaces, ...device }, still) {
-      if (!deps.channels().some((c) => c.channel === 'web-push')) return NO_DEVICES
+    async addNotificationDevice(personId, given, still) {
+      const channel = deps.channels().find((c) => c.channel === given.channel)
+      if (channel === undefined) return NO_DEVICES
+      const theirs = await channel.belongsTo?.(given.endpoint, personId)
+      if (theirs !== undefined && !(theirs.ok && theirs.value)) return NO_DEVICES
+      const { replaces, ...device } = { replaces: undefined, ...given }
       let full = false
       const added = await addingPlaces(personId, still, (settings) => {
         const { targets } = settings
         const before = devicesIn(settings).find(
           ({ endpoint }) => endpoint === device.endpoint || endpoint === replaces,
         )
-        const target: PushTarget = {
-          channel: 'web-push',
+        const target: DeviceTarget = {
           minimum: before?.minimum ?? 'low',
           addedAt: before?.addedAt ?? deps.now().toISOString(),
           ...device,
@@ -2706,12 +2733,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
         }
         const others = targets.filter(
           (it) =>
-            it.channel !== 'web-push' ||
-            (it.endpoint !== device.endpoint && it.endpoint !== before?.endpoint),
+            !isDevice(it) || (it.endpoint !== device.endpoint && it.endpoint !== before?.endpoint),
         )
         full = others.length >= MAX_TARGETS
         if (full) return settings
-        // The browser keeps its place in the list when its address changes.
+        // The device keeps its place in the list when its address changes.
         const at = before === undefined ? others.length : targets.indexOf(before)
         return { ...settings, targets: others.toSpliced(at, 0, target) }
       })
@@ -2727,7 +2753,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const turned = await store.setNotificationSettings(personId, (settings) => ({
         ...settings,
         targets: settings.targets.map((it) => {
-          if (it.channel !== 'web-push' || it.endpoint !== endpoint) return it
+          if (!isDevice(it) || it.endpoint !== endpoint) return it
           known = true
           return { ...it, off: !on }
         }),
@@ -2736,7 +2762,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
     removeNotificationPlaces: withoutPlaces,
     removeNotificationDevice: (personId, endpoint) =>
-      withoutPlaces(personId, (it) => it.channel === 'web-push' && it.endpoint === endpoint),
+      withoutPlaces(personId, (it) => isDevice(it) && it.endpoint === endpoint),
     testNotifications: (personId) => notifier.test(personId),
     waitingNotifications: (personId) => notifier.waiting(personId),
     async confirmTarget(personId, token) {

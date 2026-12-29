@@ -1,15 +1,8 @@
-import { type Language, SOURCE_LANGUAGE } from '@workers-intelligence-commons/wica-client/api'
-import { sayIn } from '../../../texts/texts.ts'
 import { importJWK, SignJWT } from 'jose'
 import { fail, ok } from '../../../result.ts'
 import type { Result } from '../../../result.ts'
-import type {
-  ChannelFailure,
-  NamedNotification,
-  NotificationChannel,
-  PushTarget,
-  Urgency,
-} from '../../port.ts'
+import type { ChannelFailure, NotificationChannel, PushTarget, Urgency } from '../../port.ts'
+import { newMessage, waitingMessage } from '../shown.ts'
 
 /** Wica's key pair (RFC 8292), as base64url: the raw public point and the private scalar. */
 export type KeyPair = { readonly publicKey: string; readonly privateKey: string }
@@ -130,48 +123,6 @@ export async function vapidAuthorization(
   return `vapid t=${jwt}, k=${vapid.publicKey}`
 }
 
-/** The identifiers one message carries at most: a push service takes about 4000 bytes. */
-const MAX_WAITING = 100
-
-/**
- * What the browser shows (ADR 0077): who needs the person and why, never what was said, since the
- * screen may be locked, or shared.
- */
-function shownWords(
-  { who, about }: NamedNotification,
-  language: Language | undefined,
-): { title: string; text: string } {
-  const say = sayIn(language ?? SOURCE_LANGUAGE)
-  const { name } = who
-  switch (about.kind) {
-    case 'news':
-      return { title: say('notices', 'newsTitle', { name }), text: say('notices', 'shownNewsText') }
-    case 'question':
-      return {
-        title: say('notices', 'shownQuestionTitle', { name }),
-        text: say('notices', 'shownAnswerText'),
-      }
-    case 'permission':
-    case 'check':
-      return {
-        title: say('notices', 'shownPermissionTitle', { name }),
-        text: say('notices', 'shownAnswerText'),
-      }
-    case 'held':
-      return {
-        title: say('notices', 'shownHeldTitle', { name }),
-        text: say('notices', 'shownHeldText'),
-      }
-    case 'stopped':
-      return {
-        title: say('notices', 'stoppedTitle', { name }),
-        text: say('notices', 'shownStoppedText'),
-      }
-    case 'test':
-      return { title: say('notices', 'testTitle'), text: say('notices', 'testText') }
-  }
-}
-
 /** Whether the browser takes a message that shows nothing: Safari ends a subscription over it. */
 const takesSilence = (endpoint: string) =>
   !/(^|\.)push\.apple\.com$/u.test(new URL(endpoint).hostname)
@@ -227,25 +178,14 @@ export function webPushChannel(options: {
   return {
     channel: 'web-push',
     send: (target, notification, waiting, language) =>
-      push(
-        target,
-        {
-          notification: {
-            id: notification.id,
-            from: { id: notification.who.id, name: notification.who.name },
-            kind: notification.about.kind,
-            path: notification.path,
-            ...shownWords(notification, language),
-          },
-          waiting: waiting.slice(-MAX_WAITING),
-        },
-        { Urgency: URGENCY[notification.urgency] },
-      ),
+      push(target, newMessage(notification, waiting, language), {
+        Urgency: URGENCY[notification.urgency],
+      }),
     async takeBack(target, waiting) {
       if (!takesSilence(target.endpoint)) return ok(false)
       // A browser that was offline needs only the last word on what still waits.
       const headers = { Urgency: 'low', Topic: 'waiting' }
-      const pushed = await push(target, { waiting: waiting.slice(-MAX_WAITING) }, headers)
+      const pushed = await push(target, waitingMessage(waiting), headers)
       return pushed.ok ? ok(true) : pushed
     },
     async publicKey() {

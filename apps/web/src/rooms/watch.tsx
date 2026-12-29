@@ -3,7 +3,8 @@
 // the rail. One watcher follows each Wicamarade's conversation, through the client's shared
 // streams, and reports what it sees.
 
-import type { AgentRow, RequestView } from '@workers-intelligence-commons/wica-client'
+import { isWaiting } from './steps.ts'
+import type { AgentRow, RequestView, SheetRow } from '@workers-intelligence-commons/wica-client'
 import { journalOf, seatId } from '@workers-intelligence-commons/wica-client'
 import {
   useAgents,
@@ -11,6 +12,7 @@ import {
   useConversation,
   useResource,
   useSeatsElsewhere,
+  useSheets,
 } from '@workers-intelligence-commons/wica-react'
 import {
   createContext,
@@ -26,6 +28,7 @@ import { isSeen } from '@workers-intelligence-commons/wica-client/api'
 import { awaitingWords } from '../conversation/another.ts'
 import { conversationView, isRequest, type Request } from '../conversation/view.ts'
 import { crabStateOf, type State } from './crab-state.ts'
+import { useAccountRequests } from '../people/account-requests.ts'
 import { creditAsks, useBanks } from '../spending/banks.ts'
 import { usePeople, useRooms } from '../people/people.ts'
 import { type Presence, presenceOf } from './presence.ts'
@@ -88,6 +91,8 @@ type Rooms = {
   readonly held: readonly string[]
   readonly report: (id: string, state: RoomState | null) => void
   readonly programs: ProgramRequests
+  /** The sheets of long errands, whose steps may wait for the person (ADR 0102). */
+  readonly sheets: readonly SheetRow[]
 }
 
 /** What programs and the checks of Wicamarades (ADR 0076) wait for, which no room shows. */
@@ -108,6 +113,7 @@ const RoomsContext = createContext<Rooms>({
   held: [],
   report: () => {},
   programs: NO_PROGRAM,
+  sheets: [],
 })
 
 /** What the rooms show from one conversation, with `unread` replies and `news` to tell. */
@@ -405,6 +411,7 @@ export function RoomsProvider(props: {
   const { agents: ownAgents } = useAgents()
   const people = usePeople()
   const elsewhere = useSeatsElsewhere()
+  const sheets = useSheets()
   const [states, setStates] = useState<ReadonlyMap<string, RoomState>>(new Map())
   // The rooms report together: with many Wicamarades, one drawing for each report that arrives at
   // the same time would make React give up after fifty.
@@ -454,8 +461,8 @@ export function RoomsProvider(props: {
   // What a Wicamarade asks in a channel makes it wait wherever its row, door or dot shows.
   const seen = useMemo(() => withSeatsWaiting(states, channels), [states, channels])
   const value = useMemo(
-    () => ({ states: seen, held, report, programs }),
-    [seen, held, report, programs],
+    () => ({ states: seen, held, report, programs, sheets }),
+    [seen, held, report, programs, sheets],
   )
   return (
     <SeenContext value={account}>
@@ -599,11 +606,22 @@ export const useProgramRequests = (): ProgramRequests => useContext(RoomsContext
 
 /** How many things wait for the person anywhere but in `roomId`, the room they are in. */
 export function useWaitingCount(roomId: string | null = null): number {
-  const { states, held, programs } = useContext(RoomsContext)
+  const { states, held, programs, sheets } = useContext(RoomsContext)
   const { asks } = usePeople()
   const banks = useBanks()
   const credit = banks.state === 'ready' ? creditAsks(banks.value).length : 0
-  return waitingElsewhere(states, roomId, held) + programs.waiting.length + asks.length + credit
+  const accounts = useAccountRequests().requests.length
+  const steps = sheets
+    .filter(({ conversationId }) => conversationId !== roomId)
+    .reduce((sum, { sheet }) => sum + sheet.steps.filter(isWaiting).length, 0)
+  return (
+    waitingElsewhere(states, roomId, held) +
+    programs.waiting.length +
+    asks.length +
+    credit +
+    accounts +
+    steps
+  )
 }
 
 /** How many replies the person has not read in a channel, whoever wrote them there. */

@@ -27,8 +27,14 @@ import { Effect, Stream } from 'effect'
 import { type Action, asAgent, type Authorization, type Resource } from '../authz/port.ts'
 import { askerOf, type Deciding, harnessAnswer } from '../permissions/port.ts'
 import type { PermissionTarget } from '../permissions/port.ts'
-import { type Agreement, isOwnTool, kindOfTool } from '../services/port.ts'
-import { agreedInWords, passes } from './pass.ts'
+import {
+  type Agreement,
+  isOwnTool,
+  kindOfTool,
+  type Lasting,
+  NOTHING_LASTS,
+} from '../services/port.ts'
+import { agreedInWords } from './pass.ts'
 import type { Result } from '../result.ts'
 import { withPinnedMemory } from './compaction.ts'
 import { withDefaultReasoning, withSenderReasoning } from './reasoning.ts'
@@ -114,16 +120,10 @@ export type AgentServices = {
   readonly check: (
     agent: Conversation,
     request: PermissionRequest,
-    passed?: boolean | Agreement,
+    agreed?: Agreement | null,
   ) => Promise<PermissionAnswer>
-  /**
-   * The YOLO of the person that would let the next call like this one of a tool of Wica's own pass
-   * without asking anyone; `null` when none would.
-   */
-  readonly lasting: (
-    agent: Conversation,
-    request: PermissionRequest,
-  ) => Promise<PermissionTarget | null>
+  /** The lasting answers of the person that would hold for the next call like this one. */
+  readonly lasting: (agent: Conversation, request: PermissionRequest) => Promise<Lasting>
   /**
    * Erases what is kept of the conversation's calls: those named, as a rewrite removes them, or
    * every one, as the conversation is erased.
@@ -233,31 +233,33 @@ export function answeredPermissions(
 }
 
 /**
- * The YOLO of the person that would let the next call like `request` pass without asking anyone,
- * through the same check the call went through; `null` when none would, such as when the instance
- * asks.
+ * The lasting answers of the person that would hold for the next call like `request`, through the
+ * same check the call went through (ADR 0096).
  */
 export async function lastingPermission(
   deps: Pick<AssembleDeps, 'permissions' | 'services'>,
   agent: Conversation,
   request: PermissionRequest,
-): Promise<PermissionTarget | null> {
-  if (isOwnTool(request)) return deps.services ? deps.services.lasting(agent, request) : null
-  // What someone else asked for is agreed to one call at a time (ADR 0082).
-  if ((agent.askedBy ?? []).length > 0) return null
+): Promise<Lasting> {
+  if (isOwnTool(request)) return (await deps.services?.lasting(agent, request)) ?? NOTHING_LASTS
   const { owner: personId } = agent
   const on = await deps.permissions.targetOf(personId, request)
-  if (!on.ok) return null
-  const decided = await deps.permissions.decide(askerOfAgent(agent), request, unsetOf(request), [
-    { level: { kind: 'person', personId }, on: on.value, answer: 'yolo' },
-  ])
-  return decided.ok && decided.value.answer === 'yolo' ? on.value : null
+  if (!on.ok) return NOTHING_LASTS
+  const holds = async (answer: 'yolo' | 'no') => {
+    const decided = await deps.permissions.decide(askerOfAgent(agent), request, unsetOf(request), [
+      { level: { kind: 'person', personId }, on: on.value, answer },
+    ])
+    return decided.ok && decided.value.answer === answer
+  }
+  // What someone else asked for is agreed to one call at a time (ADR 0082).
+  const yolo = (agent.askedBy ?? []).length === 0 && (await holds('yolo'))
+  return { yolo: yolo ? on.value : null, no: (await holds('no')) ? on.value : null }
 }
 
 /**
- * The services answer for every tool of Wica's own, and the permissions for those of a Connector. A call
- * that the person's sentence gave a pass to goes once without asking, unless it is one the person
- * must always answer themselves (ADR 0056).
+ * The services answer for every tool of Wica's own, and the permissions for those of a Connector.
+ * Nothing the person wrote allows a call (ADR 0096), but for the new agent they accept in the
+ * conversation that makes it (ADR 0074).
  */
 function permissionsOf(
   deps: AssembleDeps,
@@ -268,23 +270,13 @@ function permissionsOf(
   const answered = answeredPermissions(deps.permissions, agent)
   return {
     check: (request) =>
-      Effect.flatMap(
-        Effect.promise(async () => {
-          const items = await read(request.conversationId)
-          const pass = isNewcomer(agent)
-            ? (agreedInWords(items, request) ?? false)
-            : passes(items, request)
-          return { pass, asked: asAsked(agent, items, request.callId) }
-        }),
-        ({ pass, asked }) =>
-          isOwnTool(request) && services
-            ? Effect.promise(() => services.check(asked, request, pass))
-            : Effect.map(answered.check(request), (answer) =>
-                pass !== false && answer.answer === 'pending'
-                  ? ({ answer: 'allow', decidedBy: 'person' } as const)
-                  : answer,
-              ),
-      ),
+      isOwnTool(request) && services
+        ? Effect.promise(async () => {
+            const items = await read(request.conversationId)
+            const agreed = isNewcomer(agent) ? agreedInWords(items, request) : null
+            return services.check(asAsked(agent, items, request.callId), request, agreed)
+          })
+        : answered.check(request),
   }
 }
 

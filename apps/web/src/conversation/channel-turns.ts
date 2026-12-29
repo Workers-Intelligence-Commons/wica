@@ -41,6 +41,12 @@ export type Seated = {
 /** The key of an entry of a seat, which another seat's entry may share: item identifiers repeat. */
 const keyIn = (seat: string, key: string) => `${seat}~${key}`
 
+/** The key under which a channel draws the message `item` of its own journal. */
+export function seatedKey(item: string): string {
+  const [, seat, key] = /^said:(.*):([^:]*)$/u.exec(item) ?? []
+  return seat === undefined || key === undefined ? item : keyIn(seat, key)
+}
+
 /** The message of the channel that woke the Wicamarade, as the journal's item records it. */
 const saidOf = (item: Item | undefined): string | undefined =>
   (item?.meta?.['wake'] as { readonly said?: string } | undefined)?.said

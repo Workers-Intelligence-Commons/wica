@@ -22,6 +22,7 @@ import {
   isNewcomer,
   type NotificationChannel,
 } from '../agents/port.ts'
+import { computerChannel } from '../agents/adapters/computer/channel.ts'
 import { ANSWERED_IN_WORDS } from '../agents/services.ts'
 import { NEWCOMER_SERVICES } from '../agents/newcomer.ts'
 import { createModelAccess, type PayingBank } from '../models/access.ts'
@@ -89,6 +90,9 @@ import { generalNoteOf } from '../notes/services.ts'
 import { createQuotas } from '../quotas/quotas.ts'
 import { guardsOf } from '../spending/limits.ts'
 import { createLedger } from '../spending/meter.ts'
+import type { SpentFor } from '../spending/port.ts'
+import { mistralVoice } from '../voice/adapters/mistral.ts'
+import { createVoice } from '../voice/voice.ts'
 import { spentForOf } from '../spending/spent-for.ts'
 import type { Elsewhere, Neighbour } from '../agents/elsewhere.ts'
 import { type AgentsRuntimeOptions, agentsRuntime } from '../runtime.ts'
@@ -310,19 +314,20 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     if (!late.store) throw new Error('the agents are not built yet')
     return budgetPath(late.store, agent)
   })
+  /** Whoever's bank it is reads that someone waits, wherever they are. */
+  const bankSpent = async (bankId: string, { personId }: SpentFor, agent: Conversation) => {
+    if (personId === null) return
+    const bank = await ports.banks.get(bankId)
+    if (!bank.ok || bank.value === null) return
+    const asked = await ports.banks.ask({ bankId, personId, roomId: agent.id, askedAt: now() })
+    if (asked.ok && asked.value) await tell([bank.value.personId])
+  }
   const ledger = createLedger({
     store: ports.spending,
     spentFor,
     guards: guardsOf(quotas, options.alone),
     bankRoom: ports.banks.left,
-    // Whoever's bank it is reads that someone waits, wherever they are.
-    async bankSpent(bankId, { personId }, agent) {
-      if (personId === null) return
-      const bank = await ports.banks.get(bankId)
-      if (!bank.ok || bank.value === null) return
-      const asked = await ports.banks.ask({ bankId, personId, roomId: agent.id, askedAt: now() })
-      if (asked.ok && asked.value) await tell([bank.value.personId])
-    },
+    bankSpent,
     now,
     newId,
   })
@@ -456,6 +461,14 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(reachMachines ? { machineFetch: reachMachines.fetch, machineOf: reachMachines.idOf } : {}),
   })
   const model = models.modelOf
+  const voice = createVoice({
+    providers: [mistralVoice({ fetch: options.modelFetch ?? platformFetch })],
+    keyOf: models.keyOf,
+    ledger,
+    spentFor,
+    bankSpent,
+    whileAllowed: allowedWhile,
+  })
 
   /** The conversation as it is now, with what it was given: a call may outlive the one it began with. */
   const current = async ({
@@ -612,7 +625,15 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   let channels: { email: EmailSender | null; made: readonly NotificationChannel[] } | null = null
   const channelsOf = (email: EmailSender | null) => {
     if (channels?.email !== email || channels === null)
-      channels = { email, made: options.channels?.(email) ?? [] }
+      channels = {
+        email,
+        made: [
+          ...(options.channels?.(email) ?? []),
+          ...(options.channels && machines
+            ? [computerChannel({ machines: ports.machines, links: machines.links })]
+            : []),
+        ],
+      }
     return channels.made
   }
 
@@ -681,6 +702,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           },
         }
       : {}),
+    forgetRooms: (ids) => ports.buttons.forgetRooms(ids),
     permissions: decides,
     answers: ports.permissions,
     // An agent made before notes keeps its pinned memory as its general note (ADR 0058).
@@ -722,12 +744,12 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
               callerOfAgent(await asIn(journal, agent, callId), callId, trustIn(journal, agent)),
           }),
         ),
-      check: (agent, request, passed) =>
+      check: (agent, request, agreed) =>
         servicePermission(
           servicesOf(),
           callerOfAgent(agent, request.callId, async () => request.trust),
           request,
-          passed,
+          agreed,
         ),
       lasting: (agent, request) =>
         lastingFor(
@@ -840,9 +862,11 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       newId,
       files,
       shelf: runtime.shelf,
+      said: runtime.said,
       log: runtime.log,
       sockets: { server: runtime.server, upgradeWebSocket: options.upgradeWebSocket },
       models,
+      voice,
       paying,
       tell,
       alone: options.alone === true,

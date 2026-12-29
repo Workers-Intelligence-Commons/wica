@@ -1,11 +1,10 @@
-// What the page shows that the journal does not hold: the messages not read yet, and where words
-// were said; and how far a conversation scrolls to show what opened.
+// What the page shows that the journal does not hold: the messages not read yet; and how far a
+// conversation scrolls to show what opened.
 
 import { describe, expect, test } from 'bun:test'
 import type { Item } from '@workers-intelligence-commons/wica-client'
 import { scrollToShow } from '../src/conversation/in-sight.ts'
 import { notReadYet } from '../src/conversation/kept.ts'
-import { saidIn } from '../src/shell/said.ts'
 
 const at = '2026-12-19T10:00:00.000Z'
 const message = (id: string, text: string): Item => ({
@@ -81,29 +80,6 @@ describe('a message sent before the person edited an earlier one', () => {
     const second = { id: 's2', text: 'Tea next', after: 'r1', branch: 'c' }
     const items = [message('m1', 'Hello'), reply('r1', 'Hi'), message('n2', 'Coffee instead')]
     expect(notReadYet([second], items, 'c~1')).toEqual([])
-  })
-})
-
-describe('words said in a room', () => {
-  const items = [
-    message('m1', 'The receipt for the shed is in the drawer.'),
-    reply('r1', 'I wrote it down.'),
-    message('m2', 'My Résumé too, with the RECEIPT.'),
-  ]
-
-  test('are found in the newest message that holds them all, whatever the case and accents', () => {
-    expect(saidIn(items, 'receipt')?.word).toBe('RECEIPT')
-    expect(saidIn(items, 'resume')?.word).toBe('Résumé')
-    expect(saidIn(items, 'shed receipt')).toEqual({
-      before: 'The receipt for the ',
-      word: 'shed',
-      after: ' is in the drawer.',
-    })
-  })
-
-  test('are not found when a word is missing, or when nothing is looked for', () => {
-    expect(saidIn(items, 'receipt greenhouse')).toBeNull()
-    expect(saidIn(items, '  ')).toBeNull()
   })
 })
 

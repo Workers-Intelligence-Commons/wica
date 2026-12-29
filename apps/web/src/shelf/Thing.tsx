@@ -1,6 +1,7 @@
 // One thing of the shelf, open beside the conversation (ADR 0073): a text the person changes in
 // place, a page that still works, in the closed frame of ADR 0059, or a file.
 
+import { sizeWords } from '../ui/size-words.ts'
 import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import type { ClientFailure } from '@workers-intelligence-commons/wica-client'
 import type { ThingContentView, ThingView } from '@workers-intelligence-commons/wica-client/api'
@@ -48,11 +49,6 @@ function useContent(thing: ThingView) {
   }, [read, changed])
   return { content, read }
 }
-
-const sizeOf = (bytes: number) =>
-  bytes < 1_000_000
-    ? `${Math.max(1, Math.round(bytes / 1000))} KB`
-    : `${(bytes / 1e6).toFixed(1)} MB`
 
 export function Thing(props: {
   readonly thing: ThingView
@@ -302,7 +298,7 @@ function KeptFile(props: { readonly thing: ThingView }) {
   return (
     <WebView style={classes('wica-kept-file')}>
       <WebText role="paragraph" style={classes('wica-kept-line')}>
-        <OutLink href={client.fileAddress(file.id)}>Download it</OutLink> ({sizeOf(file.size)})
+        <OutLink href={client.fileAddress(file.id)}>Download it</OutLink> ({sizeWords(file.size)})
       </WebText>
       {file.mediaType.startsWith('image/') ? (
         <KeptImage file={file.id} mediaType={file.mediaType} label={thing.name} />

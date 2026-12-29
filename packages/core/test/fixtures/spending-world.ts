@@ -37,6 +37,8 @@ export type Providers = {
   before?: (call: { readonly url: string }) => Promise<unknown>
   /** Answers a model in place of the usual reply. */
   answer?: (body: Record<string, unknown>) => Response | undefined
+  /** Answers the voice in place of the usual words and sound. */
+  voice?: (url: string) => Response | undefined
 }
 
 /** A reply of the Responses API that calls a tool. */
@@ -77,11 +79,24 @@ function providers(): { net: Providers; fetch: typeof fetch } {
       (url.endsWith('/chat/completions') ? chatText('Hello.') : responsesText('Hello.', usage))
     )
   }
+  const voiced = async (request: Request) => {
+    const { url } = request
+    if (url.includes('/audio/voices')) return json({ data: [{ id: 'anne', languages: ['fr'] }] })
+    const speech = url.endsWith('/speech')
+    const form = speech ? null : await request.formData()
+    net.calls.push({ url, body: form === null ? await request.json() : Object.fromEntries(form) })
+    await net.before?.({ url })
+    return (
+      net.voice?.(url) ??
+      json(speech ? { audio_data: btoa('sound') } : { text: ' Water the beans. ', usage: {} })
+    )
+  }
   const answer = async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init)
     const { url } = request
     if (request.method === 'POST' && /\/(responses|chat\/completions|embeddings)$/u.test(url))
       return paid(url, (await request.json()) as Record<string, unknown>)
+    if (url.includes('/audio/')) return voiced(request)
     if (url.endsWith('/models')) return json({ data: [{ id: 'gpt-6.1-terra' }, { id: 'house' }] })
     if (url.endsWith('/usage')) return json({})
     throw new TypeError(`nothing answers ${request.method} ${url}`)
@@ -96,6 +111,18 @@ export type SpendingWorld = {
   /** Ada's Wicamarade. */
   readonly agent: string
   readonly as: (person: string, method: string, path: string, body?: unknown) => Promise<Answer>
+  /** Sends bytes, and gives back what a sound's answer says. */
+  readonly sends: (
+    person: string,
+    path: string,
+    body: Uint8Array<ArrayBuffer> | string,
+    type?: string,
+  ) => Promise<{
+    readonly status: number
+    readonly type: string
+    readonly parts: string | null
+    readonly text: string
+  }>
   /** Opens a link in the browser of `person`, who is a stranger when nobody signed in there. */
   readonly opens: (person: string, token: string) => Promise<Answer>
   /** Every answer given to anyone so far, as text. */
@@ -159,6 +186,29 @@ async function made(
     )
     return answered(response)
   }
+  const sends: SpendingWorld['sends'] = async (person, path, body, type) => {
+    if (!headers.has(person)) headers.set(person, await arrive(t.ports.auth, person))
+    const response = await t.fetch(
+      new Request(`http://localhost${path}`, {
+        method: 'POST',
+        headers: {
+          ...headers.get(person),
+          origin: 'http://localhost',
+          'content-type': type ?? (typeof body === 'string' ? 'application/json' : 'text/plain'),
+          'content-length': String(typeof body === 'string' ? body.length : body.byteLength),
+        },
+        body,
+      }),
+    )
+    const text = await response.text()
+    answers.push(text)
+    return {
+      status: response.status,
+      type: response.headers.get('content-type') ?? '',
+      parts: response.headers.get('x-wica-parts'),
+      text,
+    }
+  }
   const opens = async (person: string, token: string) => {
     const response = await t.fetch(openLink('http://localhost', token, headers.get(person)))
     const [cookie] = response.headers.getSetCookie()
@@ -173,6 +223,7 @@ async function made(
     db: t.db,
     agent: (body as { id: string }).id,
     as,
+    sends,
     opens,
     answers,
     settle: t.settle,

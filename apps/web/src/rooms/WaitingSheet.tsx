@@ -10,11 +10,13 @@ import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import { HeldSheet } from '../screens/Held.tsx'
+import { AccountRequestSheet } from '../people/AccountRequestSheet.tsx'
 import { ContactSheet } from '../people/ContactSheet.tsx'
 import { useBanks } from '../spending/banks.ts'
 import { CreditSheet } from '../spending/CreditSheet.tsx'
 import { usePeople } from '../people/people.ts'
 import { AskedBy } from './AskedBy.tsx'
+import { StepSheet } from './Errand.tsx'
 import { asksWords, type FromSomeone, type Story } from './waiting.ts'
 import { useProgramRequests } from './watch.tsx'
 
@@ -30,8 +32,12 @@ export function WaitingSheet(props: {
       return <ContactSheet person={waiting.person} others={asks.length - 1} />
     case 'credit':
       return <CreditSheet asked={waiting.asked} onDone={banks.reload} />
+    case 'account':
+      return <AccountRequestSheet request={waiting.request} />
     case 'held':
       return <HeldSheet id={waiting.channel.id} members={waiting.channel.members} />
+    case 'step':
+      return <StepSheet waiting={waiting} />
     case 'failure':
       return <StoppedAgent agent={waiting.agent} failure={waiting.failure} />
     case 'program':

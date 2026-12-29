@@ -14,7 +14,9 @@
     "./told": "./src/api/told.ts",
     "./protocol": "./src/sync/protocol.ts",
     "./merge": "./src/text/merge.ts",
+    "./notifications": "./src/notifications/gathered.ts",
     "./passage": "./src/text/passage.ts",
+    "./said": "./src/text/said.ts",
     "./indexeddb": "./src/sync/indexeddb.ts"
   },
   "scripts": {

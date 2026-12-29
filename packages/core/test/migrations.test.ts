@@ -589,6 +589,8 @@ const beforeMembers = (at: string, no: string) => [
      ('c2', 'ada', 'channel', '${inText([], 'gone')}', 'Empty', '', 'fixed', ${no}, ${at}, '', 0, ${no})`,
 ]
 
+/** The store that reads them below is today's, over every migration since. */
+const TODAY = Number.MAX_SAFE_INTEGER
 const quietly = async () => {}
 async function expectMembers(storage: Pick<AgentsStorage, 'store'>) {
   const channels = await storage.store.agentsOf('ada', 'channel')
@@ -607,7 +609,7 @@ describe('the migration that gives the Wicamarades of a channel their rows', () 
     for (const statement of [
       ...upTo,
       ...beforeMembers(pgTime(0), 'false'),
-      ...statementsUpTo('postgres', 55).slice(upTo.length),
+      ...statementsUpTo('postgres', TODAY).slice(upTo.length),
     ])
       await client.exec(statement)
     await expectMembers(postgresAgentsStorage(drizzlePglite(client))(quietly))
@@ -620,7 +622,7 @@ describe('the migration that gives the Wicamarades of a channel their rows', () 
     for (const statement of [
       ...upTo,
       ...beforeMembers(sqliteTime(0), '0'),
-      ...statementsUpTo('sqlite', 55).slice(upTo.length),
+      ...statementsUpTo('sqlite', TODAY).slice(upTo.length),
     ])
       client.run(statement)
     await expectMembers(sqliteAgentsStorage(drizzleSqlite(client))(quietly))

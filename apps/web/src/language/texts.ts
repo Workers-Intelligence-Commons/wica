@@ -1,5 +1,5 @@
 // The shape of the texts of the interface: English says which there are, and another language says
-// each of them (ADR 0096).
+// each of them (ADR 0098).
 
 import type { en } from './en/index.ts'
 

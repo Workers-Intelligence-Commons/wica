@@ -54,6 +54,7 @@ import { WhoIsIn } from '../people/WhoIsIn.tsx'
 import { ArrangeRows } from '../rooms/Arrange.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { adminOf, onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
+import { Errand } from '../rooms/Errand.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
@@ -128,6 +129,7 @@ export function ChannelRoom(props: {
       alone={props.above !== undefined}
       {...(guest ? { find: false } : { shelf: { changes: mayWrite } })}
       about={<SharedWall shared={shared} members={inIt} onOpen={() => setWho(true)} />}
+      {...(guest ? {} : { planned: <Errand room={info.id} channel changes={mayWrite} /> })}
       views={
         guest
           ? []

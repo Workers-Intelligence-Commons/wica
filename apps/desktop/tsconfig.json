@@ -1,0 +1,10 @@
+{
+  // The application and its engine, which run on Electron's Node.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "WebWorker"],
+    "types": ["electron"]
+  },
+  "include": ["src", "../../packages/core/src/scripts/adapters/process/node/wasm.d.ts"],
+  "exclude": ["src/pages"]
+}

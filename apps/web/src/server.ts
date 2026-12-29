@@ -28,7 +28,7 @@ export function serverAddress(): string {
  */
 export const withCookies = (request: Request): Promise<Response> => {
   const sent = new Request(request, { credentials: 'include' })
-  // Why Wica refuses something, and the emails it sends for it, are in this language (ADR 0096).
+  // Why Wica refuses something, and the emails it sends for it, are in this language (ADR 0098).
   sent.headers.set('accept-language', shownLanguage())
   return fetch(sent)
 }

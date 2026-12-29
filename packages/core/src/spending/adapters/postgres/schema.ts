@@ -39,6 +39,9 @@ export const spendings = pgTable(
     output: integer('output').notNull(),
     cacheRead: integer('cache_read').notNull(),
     cacheWrite: integer('cache_write').notNull(),
+    /** What the voice is counted in (ADR 0103). */
+    seconds: integer('seconds').notNull().default(0),
+    characters: integer('characters').notNull().default(0),
     /** `held` during the call, then `settled`, or `estimate` when nothing said what it cost. */
     state: text('state', { enum: ['held', 'settled', 'estimate'] }).notNull(),
   },

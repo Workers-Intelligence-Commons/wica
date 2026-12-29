@@ -11,6 +11,7 @@ import { postgresMachineStore } from '../machines/adapters/postgres/store.ts'
 import { accessStore } from '../authz/adapters/access.ts'
 import { contactStore } from '../contacts/adapters/store.ts'
 import { linkStore } from '../links/adapters/store.ts'
+import { buttonStore } from '../buttons/adapters/store.ts'
 import type { WicaPorts } from '../wica.ts'
 import { postgresConnectorStore } from '../connectors/adapters/postgres/store.ts'
 import { postgresModelAccessStore } from '../models/adapters/postgres/store.ts'
@@ -29,6 +30,7 @@ import type { PostgresDatabase } from '../storage.ts'
 import { postgresAgentStore as agentStoreOf } from '../agents/adapters/postgres/store.ts'
 import { postgresJournal as journalOf } from '../agents/adapters/postgres/journal.ts'
 import { postgresSyncLog as logOf } from '../sync/adapters/postgres/log.ts'
+import { saidStore } from '../said/adapters/store.ts'
 import { postgresSeenStore } from '../seen/adapters/postgres/store.ts'
 import { postgresShelfStore as shelfOf } from '../shelf/adapters/postgres/store.ts'
 import type { AgentsStorage } from '../runtime.ts'
@@ -61,6 +63,7 @@ export function postgresPorts(
     access,
     contacts: contactStore(db),
     links: linkStore(db),
+    buttons: buttonStore(db),
     ...readyStores(
       { permissions: permissionStore(db), grants: grantStore(db) },
       once(() => bringEarlierPermissions(earlier)),
@@ -99,6 +102,7 @@ export function postgresAgentsStorage(
     journal: journalOf(db, logOf, changed),
     log: logOf(db),
     seen: postgresSeenStore(db, logOf, changed),
+    said: saidStore(db),
     shelf: shelfOf(db, logOf, changed),
   })
 }

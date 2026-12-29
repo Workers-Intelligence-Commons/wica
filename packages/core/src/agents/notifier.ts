@@ -13,11 +13,11 @@ import type {
   NamedNotification,
   Notification,
   NotificationChannel,
-  PushTarget,
+  DeviceTarget,
   StorageUnavailable,
   TestedTarget,
 } from './port.ts'
-import { usable } from './port.ts'
+import { isDevice, usable } from './port.ts'
 import { route } from './routing.ts'
 import { sayIn } from '../texts/texts.ts'
 
@@ -26,7 +26,7 @@ export const GRACE_MS = 5000
 /** How long Wica keeps a notification it sent, which a device may still show. */
 const KEPT_MS = 7 * 24 * 60 * 60_000
 /**
- * How many times a day Wica takes notifications back from one device. A browser counts the
+ * How many times a day Wica takes notifications back from one browser, which counts the
  * messages that show nothing: past its own limit it shows a notification of its own in their
  * place, or ends the subscription.
  */
@@ -83,7 +83,7 @@ export function createNotifier(deps: {
   readonly channels: () => readonly NotificationChannel[]
   /** Whether a notification still waits for the person. */
   readonly waits: (notification: Notification) => Promise<boolean>
-  /** The language a person reads (ADR 0096). */
+  /** The language a person reads (ADR 0098). */
   readonly languageOf: (personId: string) => Promise<Language>
   readonly now: () => Date
   readonly newId: () => string
@@ -121,16 +121,16 @@ export function createNotifier(deps: {
     return turn
   }
 
-  /** Changes one browser of the person, or removes it with `null`; one gone meanwhile stays gone. */
+  /** Changes one device of the person, or removes it with `null`; one gone meanwhile stays gone. */
   async function changeDevice(
     personId: string,
     endpoint: string,
-    change: ((target: PushTarget) => PushTarget) | null,
+    change: ((target: DeviceTarget) => DeviceTarget) | null,
   ) {
     await store.setNotificationSettings(personId, (settings) => ({
       ...settings,
       targets: settings.targets.flatMap((target) =>
-        target.channel !== 'web-push' || target.endpoint !== endpoint
+        !isDevice(target) || target.endpoint !== endpoint
           ? [target]
           : change === null
             ? []
@@ -139,14 +139,14 @@ export function createNotifier(deps: {
     }))
   }
 
-  /** A browser whose subscription ended receives nothing any more: it leaves the list. */
+  /** A device that is gone for good receives nothing any more: it leaves the list. */
   async function settled<A>(
     personId: string,
     target: ChannelTarget,
     result: Result<A, ChannelFailure>,
   ): Promise<A | null> {
     if (result.ok) return result.value
-    if (result.failure._tag === 'TargetGone' && target.channel === 'web-push')
+    if (result.failure._tag === 'TargetGone' && isDevice(target))
       await changeDevice(personId, target.endpoint, null)
     return null
   }
@@ -202,20 +202,28 @@ export function createNotifier(deps: {
     const at = now()
     const asked = await Promise.all(
       settings.value.targets.map(async (target) => {
-        if (target.channel !== 'web-push' || !usable(target)) return null
+        if (!isDevice(target) || !usable(target)) return null
+        const { waiting } = sent.value
+        if (target.channel === 'computer') {
+          const result = await channelOf(target)?.takeBack?.(target, waiting)
+          return result === undefined ? null : { target, takenBack: null, result }
+        }
         const before = target.takenBack
         const today = before !== undefined && at.getTime() - Date.parse(before.since) < DAY_MS
         const times = today ? before.times : 0
         if (times >= TAKEN_BACK_A_DAY) return null
         const takenBack = { since: today ? before.since : at.toISOString(), times: times + 1 }
-        const result = await channelOf(target)?.takeBack?.(target, sent.value.waiting)
+        const result = await channelOf(target)?.takeBack?.(target, waiting)
         return result === undefined ? null : { target, takenBack, result }
       }),
     )
     for (const it of asked) {
       if (it === null || !(await settled(personId, it.target, it.result))) continue
       const { takenBack } = it
-      await changeDevice(personId, it.target.endpoint, (target) => ({ ...target, takenBack }))
+      if (takenBack === null) continue
+      await changeDevice(personId, it.target.endpoint, (target) =>
+        target.channel === 'web-push' ? { ...target, takenBack } : target,
+      )
     }
   }
 

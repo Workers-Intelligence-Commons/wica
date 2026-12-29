@@ -1,4 +1,4 @@
-// The languages Wica speaks to a person (ADR 0096), and how one is picked among those they read.
+// The languages Wica speaks to a person (ADR 0098), and how one is picked among those they read.
 
 export const LANGUAGES = ['en', 'fr'] as const
 export type Language = (typeof LANGUAGES)[number]

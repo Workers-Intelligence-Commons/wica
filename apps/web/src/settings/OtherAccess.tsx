@@ -50,9 +50,9 @@ export function OtherAccess(props: {
     const here = await endpointHere()
     const settings = here === null ? null : await c.notificationSettings()
     const mine = settings?.ok
-      ? settings.value.targets.find((it) => it.channel === 'web-push' && it.endpoint === here)
+      ? settings.value.targets.find((it) => 'endpoint' in it && it.endpoint === here)
       : undefined
-    const name = mine?.channel === 'web-push' ? mine.name : null
+    const name = mine !== undefined && 'endpoint' in mine ? mine.name : null
     const at = name === null ? -1 : found.value.notified.indexOf(name)
     return {
       ok: true as const,

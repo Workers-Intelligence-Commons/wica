@@ -3,6 +3,7 @@
 // components do; spacing takes the tokens' values.
 
 import { StyleSheet } from 'react-native'
+import { letters } from './letters.ts'
 
 export const color = {
   paper: 'var(--paper)',
@@ -29,43 +30,37 @@ export const text = StyleSheet.create({
   heading: {
     fontFamily: font.gothic,
     fontWeight: '800',
-    fontSize: 32,
-    lineHeight: 38,
+    ...letters(32, 38),
     color: color.ink,
   },
   /** The name at the top of a page, kept on one line. */
   pageTitle: {
     fontFamily: font.gothic,
     fontWeight: '800',
-    fontSize: 19,
-    lineHeight: 24,
+    ...letters(19, 24),
     color: color.ink,
   },
   title: {
     fontFamily: font.gothic,
     fontWeight: '800',
-    fontSize: 24,
-    lineHeight: 30,
+    ...letters(24, 30),
     color: color.ink,
   },
   cue: {
     fontFamily: font.gothic,
     fontWeight: '700',
-    fontSize: 17,
-    lineHeight: 22,
+    ...letters(17, 22),
     color: color.ink,
   },
   body: {
     fontFamily: font.serif,
-    fontSize: 18,
-    lineHeight: 30,
+    ...letters(18, 30),
     color: color.ink,
   },
   aside: {
     fontFamily: font.serif,
     fontStyle: 'italic',
-    fontSize: 17,
-    lineHeight: 24,
+    ...letters(17, 24),
     color: color.inkMuted,
   },
   // A sentence that explains something, such as what a page is for or why a list is empty: the
@@ -73,21 +68,18 @@ export const text = StyleSheet.create({
   // most (vendor/wic-design-system/README.md, "Type").
   help: {
     fontFamily: font.serif,
-    fontSize: 17,
-    lineHeight: 26,
+    ...letters(17, 26),
     color: color.ink,
   },
   ledger: {
     fontFamily: font.typewriter,
-    fontSize: 15,
-    lineHeight: 23,
+    ...letters(15, 23),
     color: color.ink,
   },
   failure: {
     fontFamily: font.gothic,
     fontWeight: '700',
-    fontSize: 15,
-    lineHeight: 24,
+    ...letters(15, 24),
     minHeight: 24,
     color: color.redInk,
   },

@@ -2,7 +2,8 @@
 // into the text as it is written, and the keys and steps of the find bar.
 
 import { describe, expect, test } from 'bun:test'
-import { countWords, findAll, findKey, fold, startMatch, stepMatch } from '../src/rooms/find.ts'
+import { findAll, fold } from '@workers-intelligence-commons/wica-client/said'
+import { countWords, findKey, startMatch, stepMatch } from '../src/rooms/find.ts'
 
 const words = (text: string, query: string) =>
   findAll(text, query).map((m) => text.slice(m.start, m.end))

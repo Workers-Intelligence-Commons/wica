@@ -28,6 +28,9 @@ import {
   type Service,
   type ServiceCall,
   text,
+  placeOf,
+  type Reached,
+  roomWith,
 } from '../services/port.ts'
 import { viewOf, writerOf } from './view.ts'
 import {
@@ -199,19 +202,11 @@ const THING = text('The id of the thing, as list_shelf gives it.')
 
 const isAgent = (call: ServiceCall) => call.principal.kind === 'agent'
 
-/** The conversation a Wicamarade calls from: its own, or its seat in a channel. */
-const placeOf = ({ principal }: ServiceCall) =>
-  principal.kind === 'agent' ? (principal.conversationId ?? principal.agentId) : undefined
-
 const writer = ({ principal }: ServiceCall): Writer =>
   principal.kind === 'agent' ? `agent:${principal.agentId}` : `person:${principal.personId}`
 
 /** Everyone whose words the call carries, whoever the shelf belongs to. */
 const wordsIn = ({ principal }: ServiceCall) => union(askersIn(principal), [principal.personId])
-
-/** Whether the shelf of the conversation is the Wicamarade's own: its room's, or its channel's. */
-const isOwn = (agentId: string, { id, place }: Conversation) =>
-  id === agentId || (place?.kind === 'channel' && place.members.includes(agentId))
 
 const saidBy = ({ principal }: ServiceCall, by: ThingView['by']) =>
   by.kind === 'person'
@@ -265,26 +260,7 @@ const saved = (call: ServiceCall, thing: WholeThing, twice: boolean, joined: boo
 export function shelfServices(options: ShelfServicesOptions): readonly Service[] {
   const { shelf, files } = options
 
-  /** The room of a conversation: a seat's is the channel it is in. */
-  async function roomOf(call: ServiceCall, id: unknown, action: Action) {
-    const named = id ?? placeOf(call)
-    let conversation = await options.conversationOf(call, named, action)
-    if (conversation instanceof Refusal) return conversation
-    if (conversation.place?.kind === 'seat')
-      conversation = await options.conversationOf(call, conversation.place.channel, action)
-    if (conversation instanceof Refusal) return conversation
-    if (
-      call.principal.kind === 'agent' &&
-      !isOwn(call.principal.agentId, conversation) &&
-      !options.readableBy(call.principal.agentId, conversation)
-    )
-      return new Refusal('UnknownConversation')
-    if (action === 'conversation.see') return conversation
-    const guest = await options.authorization.isGuest(call.person)
-    if (!guest.ok) return unavailable()
-    if (guest.value) return new Refusal('Forbidden', 'Sign in to keep things on a shelf.')
-    return conversation.deletedAt === null ? conversation : new Refusal('InTrash')
-  }
+  const { named: roomOf, reaching } = roomWith(options)
 
   /**
    * The room of a thing whose folder alone is shared with the caller (ADR 0082): they read what the
@@ -328,7 +304,6 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
     return folder instanceof Refusal ? room : folder.room
   }
 
-  type Reached = (call: ServiceCall, input: Input) => Promise<Conversation | Refusal>
   const inRoom =
     (action: Action): Reached =>
     (call, input) =>
@@ -340,18 +315,6 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
       return found instanceof Refusal ? found : found.room
     }
 
-  /** The right a service needs, and whether an agent's call of it changes only its own shelf. */
-  const reaching = (reached: Reached) => ({
-    right: async (call: ServiceCall, input: Input) => {
-      const room = await reached(call, input)
-      return room instanceof Refusal ? room : null
-    },
-    own: async (call: ServiceCall, input: Input) => {
-      if (call.principal.kind !== 'agent') return false
-      const room = await reached(call, input)
-      return !(room instanceof Refusal) && isOwn(call.principal.agentId, room)
-    },
-  })
   const seeing = (reached: Reached) => ({ right: reaching(reached).right })
 
   /** The words of a file that is a text; `null` for any other one. */
@@ -751,10 +714,10 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
       kind: 'change',
       ...reaching(inRoom(talk)),
       description:
-        'Keep on the shelf the files one of your calls returned, such as an image or a table, so that the person finds them again.',
+        'Keep on the shelf the files one of your calls returned, such as an image or a table, or a file the person added to a message, so that the person finds them again.',
       input: object({
         call: text('The id of the call that returned them.'),
-        file: text('The id of one file, when you have it.'),
+        file: text('The id of one file, such as the one written before a file of a message.'),
         name: text('Its name on the shelf; the name of the file when left out.'),
         conversation: CONVERSATION,
       }),

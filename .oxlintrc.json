@@ -11,7 +11,8 @@
       {
         "allow": ["_tag"]
       }
-    ]
+    ],
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }]
   },
   "ignorePatterns": ["node_modules", "vendor/**"],
   "overrides": [
@@ -70,10 +71,17 @@
       "files": [
         "packages/machine/src/tools/forward.ts",
         "packages/machine/src/pairing/pairing.ts",
-        "packages/machine/src/connection/socket.ts"
+        "packages/machine/src/connection/socket.ts",
+        "packages/machine/src/programs/**"
       ],
       "rules": {
         "no-restricted-globals": "off"
+      }
+    },
+    {
+      "files": ["apps/desktop/src/main/engine.ts"],
+      "rules": {
+        "unicorn/require-post-message-target-origin": "off"
       }
     }
   ]

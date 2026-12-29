@@ -20,6 +20,7 @@ import {
   storyFrom,
   waitingOf,
   withHeld,
+  withPeople,
 } from '../src/rooms/waiting.ts'
 import { roomStateOf, unreadIn } from '../src/rooms/watch.tsx'
 import { isFormOver, leftFor } from '../src/rooms/words-left.ts'
@@ -128,7 +129,9 @@ test('a story that is over says the answer the conversation kept', () => {
   expect(answeredWords([asks('q'), answer('q')], 'q')).toBe('Answered: Monday')
   expect(answeredWords(decided('allow'), 'w')).toBe('You allowed it.')
   expect(answeredWords(decided('deny'), 'w')).toBe('You refused it.')
-  expect(answeredWords(decided('deny', { sentence: true }), 'w')).toBe('Answered in your words.')
+  expect(answeredWords(decided('deny', { sentence: true }), 'w')).toBe(
+    'You wrote instead of answering.',
+  )
 })
 
 describe('what it chooses to say makes one', () => {
@@ -306,7 +309,7 @@ describe('the stories', () => {
     expect(storyFrom(stories, 2, -1, new Set())).toBeNull()
   })
 
-  test('name the one the person answers when several ask in the same channel (ADR 0063)', () => {
+  test('name the one the person answers when several ask in the same channel (ADR 0096)', () => {
     const stories = [ask('a', '1', 'kitchen'), ask('b', '2', 'kitchen'), ask('c', '3')]
     expect(addressed('Yes', stories[0]!, stories)).toBe('@A Yes')
     expect(addressed('Yes', stories[0]!, [stories[0]!, stories[2]!])).toBe('Yes')
@@ -431,4 +434,12 @@ describe('what the person began in a story', () => {
       isFormOver({ states: asking, programs: { ...programs, known: true } }, 'check:a:k c'),
     ).toBe(true)
   })
+})
+
+test('of the guests who ask for an account, one makes a story, which needs an answer', () => {
+  const request = (email: string) => ({ email, askedAt: at })
+  const requests = [request('zoe@example.com'), request('bob@example.com')]
+  const stories = withPeople([], [], [], [], requests)
+  expect(stories.map(keyOf)).toEqual(['account:zoe@example.com'])
+  expect(pileWords(stories)).toEqual({ title: '1 story for you', asks: '1 needs your answer' })
 })

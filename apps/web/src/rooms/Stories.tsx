@@ -48,7 +48,9 @@ import {
   type Talk,
   tellsWords,
 } from './waiting.ts'
+import { answerStep } from './steps.ts'
 import { WaitingSheet } from './WaitingSheet.tsx'
+import { calledFor } from './Errand.tsx'
 
 /** How long an answered story says so before the next one comes. */
 const ANSWERED_MS = 1200
@@ -61,13 +63,15 @@ const nameOf = (story: Story): string =>
     ? story.person.name
     : story.kind === 'credit'
       ? story.asked.person.name
-      : story.kind === 'given'
-        ? story.name
-        : story.kind === 'held'
-          ? story.channel.title || 'Untitled'
-          : story.kind === 'program'
-            ? (story.request.check?.agent ?? story.request.program ?? 'A program')
-            : story.agent.name
+      : story.kind === 'account'
+        ? story.request.email
+        : story.kind === 'given'
+          ? story.name
+          : story.kind === 'held'
+            ? story.channel.title || 'Untitled'
+            : story.kind === 'program'
+              ? (story.request.check?.agent ?? story.request.program ?? 'A program')
+              : story.agent.name
 
 /** What a story says once it no longer waits. */
 function Over({ story }: { readonly story: Story }) {
@@ -75,7 +79,7 @@ function Over({ story }: { readonly story: Story }) {
   if (story.kind === 'contact') return <ContactOver story={story} />
   return (
     <OverText>
-      {story.kind === 'credit'
+      {story.kind === 'credit' || story.kind === 'account'
         ? 'This no longer waits.'
         : story.kind === 'failure'
           ? 'It started again.'
@@ -398,8 +402,8 @@ const roomTalkOf = (story: Talk) => {
 
 /**
  * The field that answers a story in the person's own words: a question takes them as its answer, a
- * request that asks for leave is answered by the sentence (ADR 0063), and anything else is a
- * message.
+ * request that asks for leave is set aside by them, since only a button allows it (ADR 0096), and
+ * anything else is a message.
  */
 function Reply(props: {
   readonly story: Talk
@@ -504,7 +508,12 @@ function Field(props: {
     notice({ text: words, warn: true })
     return new Error(words)
   }
-  const words = `Answer ${name} in your words`
+  const asksLeave =
+    story.kind === 'request' &&
+    !over &&
+    (story.request.type === 'approval' ||
+      (story.request.type === 'wait' && story.request.wait.for === 'agreement'))
+  const words = asksLeave ? `Write to ${name} instead` : `Answer ${name} in your words`
   return (
     <MessageComposer
       label={words}
@@ -513,7 +522,13 @@ function Field(props: {
       choice={choice}
       answersWith={answersWith}
       draft={draftFor(story)}
+      speaks={{ room: talk.id, organizationId: null }}
       onSend={async (text) => {
+        if (story.kind === 'step' && !over) {
+          const answered = await answerStep(client, talk.id, story.step, text, calledFor(story))
+          if (!answered.ok) throw refused(answered.failure)
+          return
+        }
         if (story.kind === 'request' && story.request.type === 'question' && !over) {
           const { callId } = story.request
           const answer = { callId, answer: { kind: 'text', text } } as const

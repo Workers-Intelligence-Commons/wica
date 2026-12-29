@@ -31,6 +31,8 @@ export const people = pgTable('people', {
   language: text('language'),
   /** The language of the device they used last. */
   systemLanguage: text('system_language'),
+  /** The size of the text the person chose; `null` while they never chose. */
+  textSize: text('text_size'),
 })
 
 /**
@@ -220,6 +222,21 @@ export const signUpInvitations = pgTable('sign_up_invitations', {
   invitedBy: text('invited_by').references(() => people.id, { onDelete: 'set null' }),
   invitedAt: at('invited_at').notNull(),
 })
+
+/** What each guest asked for, an account for an address in lowercase, and the answer (ADR 0097). */
+export const accountRequests = pgTable(
+  'account_requests',
+  {
+    personId: text('person_id')
+      .primaryKey()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    askedAt: at('asked_at').notNull(),
+    answer: text('answer', { enum: ['accepted', 'refused'] }),
+    answeredAt: at('answered_at'),
+  },
+  (t) => [index('account_requests_email').on(t.email)],
+)
 
 /** Clients of Wica's OAuth server, most registered by themselves. */
 export const oauthClients = pgTable('oauth_clients', {

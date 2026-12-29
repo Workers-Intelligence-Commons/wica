@@ -31,6 +31,9 @@ export const API_PREFIX = '/api'
  * - `UnknownConversation` (404): no such conversation or agent, or not one of the person's;
  * - `NotAnAgent` (409): the action needs an agent and the conversation has none;
  * - `HasAgent` (409): the conversation to give an agent has one already;
+ * - `NoVoice` (409): nobody who pays for this conversation has an access that dictates, or that
+ *   reads aloud;
+ * - `VoiceFailed` (502): the voice could not be paid for or did not answer, for the reason given;
  * - `UnknownMessage` (404): the conversation holds no message of the person with this identifier;
  * - `AgentStopped` (409): the conversation is stopped and takes no input;
  * - `InvalidTimer` and `InvalidLimit` (422): Wica refused the timer or the limit;
@@ -74,6 +77,8 @@ export const API_PREFIX = '/api'
  * - `NotInTrash` (409): only a conversation in the trash can be erased at once;
  * - `SignInAgain` (403): the action needs a sign-in of the last minutes, such as deleting the
  *   account: the person signs in again first;
+ * - `UnknownButton` (404): the person has no such button, or it is of another room than the agent's;
+ * - `TooManyButtons` (409): the person has as many buttons as they may;
  * - `UnknownBank` (404): no such bank is the person's, or is there for them to spend from;
  * - `UnknownPerson` (404): no account on this Wica signs in with this email address;
  * - `LastWayIn` (409): the passkey or the password is the only way the person has to come in, so
@@ -116,6 +121,8 @@ export type ApiErrorTag =
   | 'UnknownFile'
   | 'FileTooLarge'
   | 'FilesApart'
+  | 'NoVoice'
+  | 'VoiceFailed'
   | 'NoteChanged'
   | 'Changed'
   | 'UnknownThing'
@@ -159,6 +166,8 @@ export type ApiErrorTag =
   | 'NotInTrash'
   | 'SignInAgain'
   | 'UnknownPerson'
+  | 'UnknownButton'
+  | 'TooManyButtons'
   | 'UnknownBank'
   | 'LastWayIn'
   | 'WrongPassword'
@@ -195,6 +204,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   NotAnAgent: 409,
   HasAgent: 409,
   UnknownMessage: 404,
+  NoVoice: 409,
+  VoiceFailed: 502,
   UnknownBranch: 404,
   Working: 409,
   AgentStopped: 409,
@@ -234,6 +245,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   NotInTrash: 409,
   SignInAgain: 403,
   UnknownPerson: 404,
+  UnknownButton: 404,
+  TooManyButtons: 409,
   UnknownBank: 404,
   LastWayIn: 409,
   WrongPassword: 401,
@@ -362,10 +375,37 @@ export type ConversationView = Arranged & {
   readonly earlier: readonly string[]
   /** The branches a rewrite made in the thread (ADR 0061). */
   readonly branches: readonly BranchRecord[]
+  /** The sheet on the wall of its room (ADR 0102); left out when there is none. */
+  readonly sheet?: SheetView
   /** An ISO 8601 date. */
   readonly createdAt: string
   /** When the conversation went in the trash, an ISO 8601 date; `null` outside it (ADR 0027). */
   readonly deletedAt: string | null
+}
+
+export type StepState = 'to_do' | 'waits_for_person' | 'done'
+
+/** A step of the sheet of a long errand (ADR 0102). */
+export type SheetStep = {
+  readonly id: string
+  readonly name: string
+  /** What there is to know or do for it, in Markdown; empty for nothing more. */
+  readonly description: string
+  readonly state: StepState
+  /** The things of the room's shelf it needs or made, by identifier. */
+  readonly things: readonly string[]
+  /** Who added it. */
+  readonly by: { readonly kind: 'agent' | 'person'; readonly id: string }
+  /** When it was ticked, an ISO 8601 date; `null` while it is not. */
+  readonly doneAt: string | null
+}
+export type SheetView = { readonly title: string; readonly steps: readonly SheetStep[] }
+export type SheetResult = { readonly sheet: SheetView | null }
+export type StepWords = {
+  readonly name?: string
+  readonly description?: string
+  readonly state?: StepState
+  readonly things?: readonly string[]
 }
 
 export type TimerView = {
@@ -415,10 +455,10 @@ export type CheckView = {
 
 export type Urgency = 'low' | 'normal' | 'high'
 
-/** A browser that receives notifications, one device of the person. */
+/** A device of the person that receives notifications: a browser, or a computer with the application. */
 export type NotificationDevice = {
-  readonly channel: 'web-push'
-  /** The address of its subscription, which names it. */
+  readonly channel: 'web-push' | 'computer'
+  /** What names it: the address of a browser's subscription, or the identifier of the machine. */
   readonly endpoint: string
   readonly minimum: Urgency
   /** What the person recognizes it by, such as `Firefox on Android`. */
@@ -868,6 +908,18 @@ export type LedConversationView = {
   readonly returned?: { readonly organizationId: string; readonly name: string | null }
 }
 
+/** A button of the person (ADR 0100): one press sends `text` as their message in `conversation`. */
+export type ButtonView = {
+  readonly id: string
+  readonly conversation: string
+  readonly name: string
+  readonly text: string
+}
+export type ButtonsView = { readonly buttons: readonly ButtonView[] }
+
+/** The sizes of the text of the whole interface. */
+export type TextSize = 'usual' | 'large' | 'larger' | 'largest'
+
 /**
  * The person's account as they see it: who they are, whether they administer the instance, and
  * their role in each organization they belong to (ADR 0020).
@@ -909,6 +961,8 @@ export type AccountView = {
   readonly language: LanguageChoice
   /** The language of the device they used last, which only the page knows; `null` until it said so. */
   readonly systemLanguage: Language | null
+  /** The size of the text the person chose for every device; `null` while they never chose. */
+  readonly textSize: TextSize | null
   readonly organizations: readonly {
     readonly id: string
     readonly name: string
@@ -996,6 +1050,25 @@ export type SignUpView = {
     readonly invitedBy: string | null
     /** ISO 8601. */
     readonly invitedAt: string
+  }[]
+}
+
+/**
+ * Where a guest stands with the account they may ask an administrator for (ADR 0097): `closed` where
+ * nobody asks for one, since anyone creates theirs or a directory decides, and `open` before they ask.
+ */
+export type OwnAccountRequestView =
+  | { readonly state: 'closed' | 'open' }
+  | { readonly state: 'waiting' | 'accepted'; readonly email: string }
+  /** `again`: when they may ask again, in ISO 8601. */
+  | { readonly state: 'refused'; readonly email: string; readonly again: string }
+
+/** The guests who wait for an account, one for each address, as the administrators see them. */
+export type AccountRequestsView = {
+  readonly requests: readonly {
+    readonly email: string
+    /** ISO 8601. */
+    readonly askedAt: string
   }[]
 }
 
@@ -1721,14 +1794,16 @@ export type DecisionBody = {
 export type WaitingCallView = { readonly call: { readonly input: unknown } | null }
 
 /**
- * What “Always allow” sets to YOLO for the person, for a call that waits for their permission;
- * `null` when no answer of theirs would spare them the next call like it.
+ * What the lasting answers to a call that waits for the person's permission set for them (ADR
+ * 0096): what “Always allow” sets to YOLO and what “Always refuse” sets to No, on the same thing.
+ * `null` for an answer that would not hold for the next call like it.
  */
 export type LastingView = {
-  readonly on: PermissionPlace | null
+  readonly allow: PermissionPlace | null
+  readonly refuse: PermissionPlace | null
   /**
    * The names of those, besides the owner of the Wicamarade, who asked for the call (ADR 0082); such
-   * a call is allowed one time only, so `on` is then `null`.
+   * a call is allowed one time only, so `allow` is then `null`.
    */
   readonly askedBy: readonly string[]
   /** Whether the person was told what YOLO means, which Wica says once. */
@@ -1754,6 +1829,29 @@ export type PostponeTimerBody = { readonly from: string; readonly at: string }
 
 /** A new conversation without agent. */
 /** A new conversation without agent; with no title, it takes one from its first message. */
+/** A message that holds the words of a search (ADR 0099). */
+export type FoundMessageView = {
+  readonly conversation: string
+  readonly title: string
+  /** The journal that holds it, which may be an earlier conversation of the same room. */
+  readonly journal: string
+  /** The item of the journal that holds it. */
+  readonly message: string
+  readonly at: string
+  /** Who wrote it: a person, whoever answers in the conversation, or another agent. */
+  readonly by: 'person' | 'answer' | 'agent'
+  /** The person who is not the conversation's owner, or the other agent, by their id. */
+  readonly sender: string | null
+  /** What it says around the words, on one line. */
+  readonly text: string
+}
+export type MessagesFoundView = {
+  /** The newest first. */
+  readonly messages: readonly FoundMessageView[]
+  /** Whether some conversations were not read yet: the same search asked again goes on. */
+  readonly more: boolean
+}
+
 /** A new conversation: its title, and the organization it spends for, when not the person. */
 export type NewConversationBody = {
   readonly title?: string
@@ -2323,6 +2421,15 @@ export type IndexCheck = {
 
 export const INDEX_CHECK_PREFIX = 'check:'
 
+/** What the voice can do in a conversation for the person who asks (ADR 0103). */
+export type VoiceView = { readonly dictates: boolean; readonly reads: boolean }
+export type DictatedView = { readonly text: string }
+
+/** The sheet on the wall of a room of the person (ADR 0102), under `sheet:<conversation>`. */
+export type IndexSheet = { readonly conversationId: string; readonly sheet: SheetView }
+
+export const INDEX_SHEET_PREFIX = 'sheet:'
+
 /**
  * The key of the item metadata that marks a message of a channel (ADR 0057), the person's or an
  * agent's, as Wica wrote it there for everyone in the channel.
@@ -2560,10 +2667,37 @@ export const apiPaths = {
   goOn: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}/go-on`,
   /** What the person has seen of their conversations (ADR 0075). */
   seen: () => `${API_PREFIX}/seen`,
+  sheet: (conversationId: string) => `${API_PREFIX}/conversations/${segment(conversationId)}/sheet`,
+  sheetSteps: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/sheet/steps`,
+  sheetStep: (conversationId: string, step: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/sheet/steps/${segment(step)}`,
+  sheetOff: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/sheet/off`,
+  /** The voice of a conversation, or of a question not begun yet that `organization` pays for. */
+  voice: (conversationId: string | null, organizationId: string | null = null) =>
+    conversationId === null
+      ? withQuery(
+          `${API_PREFIX}/voice`,
+          organizationId === null ? {} : { organization: organizationId },
+        )
+      : `${API_PREFIX}/conversations/${segment(conversationId)}/voice`,
+  dictation: (conversationId: string | null, organizationId: string | null = null) =>
+    conversationId === null
+      ? withQuery(
+          `${API_PREFIX}/voice/dictation`,
+          organizationId === null ? {} : { organization: organizationId },
+        )
+      : `${API_PREFIX}/conversations/${segment(conversationId)}/voice/dictation`,
+  reading: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/voice/reading`,
   arrangement: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/arrangement`,
   /** The conversations without agent: start one, or search them by title. */
   conversations: () => `${API_PREFIX}/conversations`,
+  /** The messages that hold some words, in every conversation of the person or in one. */
+  foundMessages: (query: string, conversationId?: string) =>
+    `${API_PREFIX}${conversationId === undefined ? '' : `/conversations/${segment(conversationId)}`}/found?query=${segment(query)}`,
   conversation: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}`,
   messages: (conversationId: string) =>
@@ -2709,6 +2843,11 @@ export const apiPaths = {
   me: () => `${API_PREFIX}/me`,
   theme: () => `${API_PREFIX}/me/theme`,
   language: () => `${API_PREFIX}/me/language`,
+  textSize: () => `${API_PREFIX}/me/text-size`,
+  buttons: () => `${API_PREFIX}/me/buttons`,
+  buttonsIn: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/buttons`,
+  button: (id: string) => `${API_PREFIX}/me/buttons/${encodeURIComponent(id)}`,
   /** The person's answers to the association's texts. */
   myConsents: () => `${API_PREFIX}/me/consents`,
   /** Ends the setup of the person's first visit, finished or skipped. */
@@ -2804,6 +2943,12 @@ export const apiPaths = {
   signUp: () => `${API_PREFIX}/admin/sign-up`,
   invitations: () => `${API_PREFIX}/admin/sign-up/invitations`,
   invitation: (email: string) => `${API_PREFIX}/admin/sign-up/invitations/${segment(email)}`,
+  /** What a guest asks for, an account of their own (ADR 0097). */
+  ownAccountRequest: () => `${API_PREFIX}/me/account-request`,
+  /** The guests who ask for an account, and the answer to those of one address. */
+  accountRequests: () => `${API_PREFIX}/admin/sign-up/requests`,
+  accountRequest: (email: string, answer: 'accept' | 'refuse') =>
+    `${API_PREFIX}/admin/sign-up/requests/${segment(email)}/${answer}`,
   /** Opens what a link leads to, for anyone who has it (ADR 0087). */
   openLink: () => '/auth/links',
   /** Someone, by their username. */

@@ -8,7 +8,8 @@
   "include": [
     "src",
     "test",
-    "*.ts",
+    "scripts",
+    "../desktop/src/engine/ws.d.ts",
     "../../packages/core/src/scripts/adapters/process/node/wasm.d.ts"
   ]
 }

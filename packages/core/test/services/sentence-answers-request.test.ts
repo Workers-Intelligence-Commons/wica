@@ -1,8 +1,7 @@
 // A person who writes to an agent while one of its requests waits for them answers that request
-// with their sentence (ADR 0056): the wait ends at once, the agent reads the sentence, and a call
-// like the one asked for goes once if the agent makes it again. A different call still asks, the
-// same call a second time still asks, and what the person must always answer themselves still
-// waits for the button. Through a whole Wica, its real rules and a scripted model.
+// with their sentence (ADR 0096): the wait ends at once, the call is not made, and the agent reads the
+// sentence. Whatever it says, the same call made again asks again. What the person must always answer
+// themselves still waits for the button. Through a whole Wica, its real rules and a scripted model.
 
 import { afterEach, expect, test } from 'bun:test'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
@@ -90,17 +89,27 @@ test('a sentence answers the request that waits: the wait ends at once and the a
   ])
 })
 
-test('a call like the one asked for goes once after a sentence, without a new request', async () => {
+test('no sentence allows the call: made again, it asks again, and only the button makes it', async () => {
   await open()
   await tell('SEND Hello')
-  await tell('AGAIN, yes go ahead')
-  // The agent made the same call again and it went, with nobody asked.
+  // The agent takes each sentence for an agreement, and makes the very same call.
+  for (const yes of ['AGAIN, yes go ahead', 'AGAIN, I said yes, I allow it']) {
+    const [before] = await waiting()
+    await tell(yes)
+    const now = await waiting()
+    expect(now).toHaveLength(1)
+    expect(now[0]!.callId).not.toBe(before!.callId)
+    expect(await received()).toEqual([])
+  }
+  const [asked] = await waiting()
+  await does('decide_call', {
+    conversation: t.agent,
+    callId: asked!.callId,
+    decision: { answer: 'allow' },
+  })
+  await t.settle()
+  expect(await received()).toEqual(['Hello'])
   expect(await waiting()).toHaveLength(0)
-  expect(await received()).toEqual(['Hello'])
-  // The pass is spent: the same call a second time asks again.
-  await tell('SEND Hello')
-  expect(await waiting()).toHaveLength(1)
-  expect(await received()).toEqual(['Hello'])
 })
 
 test('a different call after a sentence still asks', async () => {

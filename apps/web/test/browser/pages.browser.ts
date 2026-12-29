@@ -169,7 +169,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
     expect(wica.appsCalls('calendar')).toEqual(['show_week'])
     // The room still settles as the question appears, and a pointer press that lands as it moves is
     // lost: the keyboard presses the button wherever it is.
-    const allow = asked.getByRole('button', { name: 'Allow', exact: true })
+    const allow = asked.getByRole('button', { name: 'Allow once', exact: true })
     await allow.focus()
     await page.keyboard.press('Enter')
     await expect(

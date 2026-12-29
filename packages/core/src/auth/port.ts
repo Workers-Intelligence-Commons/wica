@@ -148,6 +148,9 @@ export type Basis =
 /** What a person may choose for how Wica looks. */
 export const THEMES = ['light', 'dark', 'system'] as const
 export type Theme = (typeof THEMES)[number]
+/** The sizes of the text of the whole interface, from the smallest. */
+export const TEXT_SIZES = ['usual', 'large', 'larger', 'largest'] as const
+export type TextSize = (typeof TEXT_SIZES)[number]
 
 /**
  * Who said that a person left: the SSO, which says the contrary by letting them in again, or a
@@ -169,10 +172,12 @@ export type Person = {
   readonly setupEndedAt: Date | null
   /** The theme the person chose, `system` for their system's; `null` while they never chose. */
   readonly theme: Theme | null
-  /** The language the person chose, `system` for the one of the device they are on (ADR 0096). */
+  /** The language the person chose, `system` for the one of the device they are on (ADR 0098). */
   readonly language: LanguageChoice
   /** The language of the device they used last; `null` until a page said it. */
   readonly systemLanguage: Language | null
+  /** The size of the text the person chose; `null` while they never chose. */
+  readonly textSize: TextSize | null
 }
 
 /** The provider of the identity of a person who may enter by Wica itself, whose subject is their id. */
@@ -224,12 +229,13 @@ export interface PeopleStore {
    * date. False when the person does not exist.
    */
   endSetup(personId: string, at: Date): Promise<Result<boolean, StorageFailure>>
-  /** Keeps the theme the person chose; false when the person is unknown. */
-  setTheme(personId: string, theme: Theme): Promise<Result<boolean, StorageFailure>>
-  /** Keeps what `spoken` gives and leaves the rest as it is; false when the person is unknown. */
-  setLanguage(
+  /** Keeps what the person chose of how Wica looks and speaks, and leaves the rest; false when the person is unknown. */
+  show(
     personId: string,
-    spoken: { readonly language?: LanguageChoice; readonly systemLanguage?: Language },
+    display:
+      | { readonly theme: Theme }
+      | { readonly textSize: TextSize }
+      | { readonly language?: LanguageChoice; readonly systemLanguage?: Language },
   ): Promise<Result<boolean, StorageFailure>>
   /**
    * Says that the person left, or with `null` that they are back; false when they do not exist, or
@@ -760,6 +766,17 @@ export type Invitation = {
   readonly invitedAt: Date
 }
 
+/** What a guest asked, or what an administrator answered them (ADR 0097). */
+export type AccountRequest = {
+  readonly personId: string
+  /** In lowercase. */
+  readonly email: string
+  readonly askedAt: Date
+  readonly answer: 'accepted' | 'refused' | null
+  /** `null` while it waits. */
+  readonly answeredAt: Date | null
+}
+
 /** The rule on creating accounts, which the instance's administrators set (ADR 0036). */
 export interface SignUpStore {
   /** The mode the administrators chose; `DEFAULT_SIGN_UP_MODE` when they never chose. */
@@ -773,6 +790,29 @@ export interface SignUpStore {
   invited(email: string): Promise<Result<boolean, StorageFailure>>
   /** Every invitation, ordered by address. */
   invitations(): Promise<Result<readonly Invitation[], StorageFailure>>
+  /**
+   * Keeps the request of a guest for the address, in any case, in the place of the one they had: a
+   * guest has one. False, changing nothing, when they were refused after `refusedSince`.
+   */
+  ask(
+    request: { readonly personId: string; readonly email: string; readonly askedAt: Date },
+    refusedSince: Date,
+  ): Promise<Result<boolean, StorageFailure>>
+  /** The request of the guest, answered or not; `null` when they have none. */
+  requestOf(personId: string): Promise<Result<AccountRequest | null, StorageFailure>>
+  /** The requests that wait, one for each address, whose first guest it names, oldest first. */
+  requests(): Promise<Result<readonly AccountRequest[], StorageFailure>>
+  /**
+   * Answers everyone who waits with the address, in any case, and invites it in the same step when
+   * they are accepted. False, changing nothing, when nobody waits with it.
+   */
+  answer(
+    email: string,
+    answer: 'accepted' | 'refused',
+    by: { readonly personId: string; readonly at: Date },
+  ): Promise<Result<boolean, StorageFailure>>
+  /** Forgets the request of someone who has an account now. */
+  forgetRequest(personId: string): Promise<Result<void, StorageFailure>>
 }
 
 /** The way people come in, as the storage last saw it (ADR 0081). */

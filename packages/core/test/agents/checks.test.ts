@@ -333,7 +333,11 @@ describe('a call of a check that needs the person', () => {
       },
     }
     await open({ channels: [channel] })
-    const device = { endpoint: 'https://push.example.org/a', keys: { p256dh: 'p', auth: 'a' } }
+    const device = {
+      channel: 'web-push' as const,
+      endpoint: 'https://push.example.org/a',
+      keys: { p256dh: 'p', auth: 'a' },
+    }
     await t.wica.agents.addNotificationDevice('ada', { ...device, name: 'Phone' })
     const ends: Record<string, () => Promise<unknown>> = {
       // Refused or allowed, the script then says no, so nothing else happens.

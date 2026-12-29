@@ -1,4 +1,4 @@
-// The English texts of the interface, which every other language translates (ADR 0096).
+// The English texts of the interface, which every other language translates (ADR 0098).
 
 import { common } from './common.ts'
 import { composer } from './composer.ts'

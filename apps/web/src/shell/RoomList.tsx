@@ -10,10 +10,11 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import type { ChannelRow as ChannelIndexRow } from '@workers-intelligence-commons/wica-client'
 import { useConversations, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
-import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
+import { Fragment, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { Pressable } from 'react-native'
-import { plainText } from '../markdown/plain.ts'
-import { navigate, pathOf, type Route } from '../navigation.ts'
+import { plainText } from '@workers-intelligence-commons/wica-client/said'
+import { arriveAt } from '../conversation/arrival.ts'
+import { basePath, goTo, navigate, PathContext, pathOf, type Route } from '../navigation.ts'
 import { Avatar, inkOf } from '../rooms/Avatar.tsx'
 import { PRESENCE_WORDS } from '../rooms/presence.ts'
 import { useChannelsForMe } from '../rooms/reads.ts'
@@ -45,6 +46,10 @@ export const QUICK_QUESTIONS_SHOWN = 8
 export function RoomRow(props: {
   readonly to: Route
   readonly current: boolean
+  /** The message of the room it leads to, and the words looked for in it. */
+  readonly message?: { readonly at: string; readonly words: readonly string[] }
+  /** Called as it is followed, such as to close the window it is in. */
+  readonly onFollow?: () => void
   readonly children: React.ReactNode
   readonly label?: string
   readonly depth?: number
@@ -55,6 +60,8 @@ export function RoomRow(props: {
   /** The ink of the row's Wicamarade, which the hall of a phone shows on the row's edge. */
   readonly ink?: 'red' | 'ochre'
 }) {
+  const shown = useContext(PathContext)
+  const path = `${pathOf(props.to)}${props.message?.at ?? ''}`
   const look = [
     'wica-row',
     'wic-focus',
@@ -66,7 +73,7 @@ export function RoomRow(props: {
   return (
     <WebText
       role="link"
-      href={pathOf(props.to)}
+      href={path}
       {...(props.label ? { 'aria-label': props.label } : {})}
       {...(props.current ? { 'aria-current': 'page' as const } : {})}
       {...((props.explain ?? props.receiver)
@@ -87,7 +94,12 @@ export function RoomRow(props: {
         }
         if (click.metaKey || click.ctrlKey || click.shiftKey) return
         click.preventDefault()
-        navigate(props.to)
+        props.onFollow?.()
+        if (props.message === undefined) navigate(props.to)
+        else {
+          const to = arriveAt(path, props.message.words)
+          goTo(to, { replace: to === `${basePath()}${shown}` })
+        }
       }}
     >
       {props.children}

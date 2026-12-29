@@ -95,7 +95,7 @@ const PASSWORD_REASONS = {
 
 type Body = Readonly<Record<string, unknown>>
 
-/** The language of the page that asks, which its emails are written in too (ADR 0096). */
+/** The language of the page that asks, which its emails are written in too (ADR 0098). */
 const pageLanguage = (c: Context) => languageAsked(c.req.header('accept-language'))
 
 const refuse = (c: Context, error: ApiErrorTag, reason?: string) =>

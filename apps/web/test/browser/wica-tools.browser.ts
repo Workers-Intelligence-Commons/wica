@@ -115,10 +115,9 @@ describe.each([360, 1440])('at %ipx', (width) => {
   test('"connect notion" connects it, gives it, and comes back to the room', async () => {
     await say(page, 'connect notion')
     await page.locator('.wic-btn-primary', { hasText: 'give' }).waitFor()
-    // Only one other way remains, so it is a quiet button on a phone too, never a menu of one row.
     await reachable('Refuse and say why')
     const sheet = page.locator('.wic-question')
-    expect(await sheet.getByRole('button', { name: 'More ways to answer' }).count()).toBe(0)
+    expect(await sheet.getByRole('button', { name: /^Always/u }).count()).toBe(0)
     expect(
       await sheet
         .getByRole('button', { name: 'Refuse and say why', exact: true })
@@ -146,7 +145,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
 
   test('"dark theme" turns Wica dark once the person agrees, and Wica keeps it', async () => {
     await say(page, 'dark theme please')
-    await pressed(page, 'Allow')
+    await pressed(page, 'Allow once')
     await page.waitForFunction(() => document.documentElement.dataset['theme'] === 'dark')
     await picture('4-dark')
     expect((await api(page, 'GET', '/api/me')).body.theme).toBe('dark')
@@ -192,7 +191,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
     await ready(page)
     await page.getByText('My agenda asks you').waitFor()
     await picture('7-program')
-    await pressed(page, 'Allow')
+    await pressed(page, 'Allow once')
     await page.getByText('My agenda asks you').waitFor({ state: 'hidden' })
     expect((await ask(waiting.call)).status).toBe(204)
     expect((await api(page, 'GET', '/api/me')).body.theme).toBe('light')
@@ -211,7 +210,7 @@ return { wake: true, prompt: 'The bakery has bread again.' }`
     await ready(page)
     await page.getByText(asks, { exact: true }).waitFor()
     await picture('8-check')
-    await pressed(page, 'Allow')
+    await pressed(page, 'Allow once')
     await page.getByText(asks, { exact: true }).waitFor({ state: 'hidden' })
     await page.goto(`${wica.interface}/a/${room}`)
     await page
@@ -283,9 +282,9 @@ return { wake: true, prompt: 'The bakery has bread again.' }`
     }
     await say(page, `use remove_model_server ${JSON.stringify(server)}`)
     await page.getByText('Acme, the organization').waitFor()
-    await reachable('Refuse')
+    await reachable('Refuse once')
     await picture('10-whose')
-    await pressed(page, 'Refuse')
+    await pressed(page, 'Refuse once')
   })
 
   test('a message of a program shows under its name, never as the person', async () => {

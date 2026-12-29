@@ -1,4 +1,5 @@
 import type {
+  Part,
   SendBody,
   AgentRow,
   BranchRecord,
@@ -9,6 +10,7 @@ import type {
   Item,
   NewAgentBody,
   CheckRow,
+  SheetRow,
   TimerRow,
   ReasoningLevel,
   SeenRow,
@@ -167,6 +169,15 @@ export function useWatching(agentId: string): readonly CheckRow[] {
   return useOwn<CheckRow>(query.data, agentId, words)
 }
 
+/** The sheet of a long errand on the wall of each of the person's rooms (ADR 0102), kept current. */
+export function useSheets(): readonly SheetRow[] {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.sheets(person)))
+  return query.data ?? NO_SHEETS
+}
+const NO_SHEETS: readonly SheetRow[] = []
+
 /**
  * The checks of every agent that wait for the person, by name in one text, which changes as soon as
  * one starts or stops waiting.
@@ -281,17 +292,35 @@ export function useConversation(conversationId: string): ConversationState {
  * level and the model the person chose in the composer; without a model, the conversation keeps
  * the one it has.
  */
+/** The parts of a message: its files, then its words when there are any. */
+export const messageParts = (text: string, files: readonly Part[]): Part[] => [
+  ...files,
+  ...(text.trim() === '' ? [] : [{ type: 'text' as const, text }]),
+]
+
 export function useSend(
   agentId: string,
 ): ActionState<
   { readonly id: string },
-  [text: string, reasoning?: ReasoningLevel, model?: string, answers?: SendBody['answers']]
+  [
+    text: string,
+    reasoning?: ReasoningLevel,
+    model?: string,
+    answers?: SendBody['answers'],
+    files?: readonly Part[],
+  ]
 > {
   const client = useWicaClient()
   const send = useCallback(
-    (text: string, reasoning?: ReasoningLevel, model?: string, answers?: SendBody['answers']) =>
+    (
+      text: string,
+      reasoning?: ReasoningLevel,
+      model?: string,
+      answers?: SendBody['answers'],
+      files: readonly Part[] = [],
+    ) =>
       client.send(agentId, {
-        parts: [{ type: 'text', text }],
+        parts: messageParts(text, files),
         ...(reasoning === undefined ? {} : { reasoning }),
         ...(model === undefined ? {} : { model }),
         ...(answers === undefined ? {} : { answers }),
@@ -342,14 +371,26 @@ export function useEdit(
   conversationId: string,
 ): ActionState<
   ConversationView,
-  [itemId: string, text: string, model?: string, reasoning?: ReasoningLevel]
+  [
+    itemId: string,
+    text: string,
+    model?: string,
+    reasoning?: ReasoningLevel,
+    files?: readonly Part[],
+  ]
 > {
   const client = useWicaClient()
   const edit = useCallback(
-    (itemId: string, text: string, model?: string, reasoning?: ReasoningLevel) =>
+    (
+      itemId: string,
+      text: string,
+      model?: string,
+      reasoning?: ReasoningLevel,
+      files: readonly Part[] = [],
+    ) =>
       client.edit(conversationId, {
         itemId,
-        parts: [{ type: 'text', text }],
+        parts: messageParts(text, files),
         ...(model === undefined ? {} : { model }),
         ...(reasoning === undefined ? {} : { reasoning }),
       }),

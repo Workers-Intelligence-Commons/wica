@@ -94,6 +94,7 @@ import {
   conversationResource,
   type GivenNotificationSettings,
   type Timer,
+  isDevice,
 } from './port.ts'
 import { unshown, wroteToSheet } from './newcomer.ts'
 import { agentRefusal, readableBy, reachAgentOf, reachOf } from './reach.ts'
@@ -178,17 +179,17 @@ const NOT_THEIRS = 'The person may not use this, so they cannot give it: see lis
 
 /** What the agent reads in place of a button when the person answers its request in words. */
 export const ANSWERED_IN_WORDS =
-  'The person did not press a button: they answered this request with the message that follows. ' +
-  'Read it. If they agree, make the same call again, the same tool with the same input, and it ' +
-  'goes once without asking. If they do not, or say something else, do not make it, and answer ' +
-  'what they wrote.'
+  'The person did not press a button: they wrote the message that follows, and this call was not ' +
+  'made. Read it and answer it. Nothing they write allows a call, even a yes: only a button of ' +
+  'theirs does. If their message shows that they want this call, make it again, and Wica shows ' +
+  'them the buttons again. Otherwise do not make it.'
 
 /** Messages one read returns at most. */
 const READ_LIMIT = 200
 const unavailable = () => new Refusal('StorageUnavailable')
 /** A place that receives notifications, as the person reads it. */
 const targetSaid = (target: GivenNotificationSettings['targets'][number]): string =>
-  target.channel === 'web-push'
+  isDevice(target)
     ? target.endpoint
     : target.channel === 'email'
       ? `the address ${quoted(target.address)}`
@@ -567,8 +568,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   }
 
   /**
-   * The person's sentence is the answer to the request that waits for them: the agent reads it, and
-   * a call like the one asked for goes once if the agent makes it again (ADR 0056). A request the
+   * The person's sentence ends the wait of the request that waits for them: the call is not made, the
+   * agent reads the sentence, and the same call made again asks again (ADR 0096). A request the
    * person must answer themselves keeps waiting. Where this cannot be done, the sentence stays a
    * message and the request keeps waiting, so nothing is lost.
    */
@@ -579,7 +580,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     answers: SendBody['answers'],
   ) => {
     // In a channel, the requests wait in the seats of its Wicamarades: the sentence answers those
-    // of the seat it is for (ADR 0063).
+    // of the seat it is for (ADR 0096).
     if (conversation.place?.kind === 'channel') {
       const seats = await agents.seatsAnswered(
         conversation.owner,
@@ -1741,7 +1742,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'read',
       right: on('conversation.approve'),
       description:
-        'Read what the person would set to yolo so that calls like one waiting for their permission go on without asking, which they may do as they allow it; nothing when no answer of theirs would, such as when this Wica or an organization asks.',
+        'Read what the person would set to yolo or to no so that calls like one waiting for their permission go on, or are refused, without asking, which they may do as they answer it; nothing for an answer of theirs that would not hold, such as yolo when this Wica or an organization asks.',
       input: object({ conversation: CONVERSATION, callId: text('The call that waits.') }, [
         'conversation',
         'callId',
@@ -1752,10 +1753,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (!warned.ok) return unavailable()
         const found = await agents.lastingPermission(it.owner, it.id, input.callId)
         if (!found.ok) return agentRefusal(found.failure)
-        const { on: yolo, askedBy } = found.value
+        const { yolo, no, askedBy } = found.value
+        // Whoever manages it for its owner sets none of their answers.
+        const placed = (on: typeof yolo) =>
+          on === null || it.owner !== call.person ? null : placeOf(on)
         return {
-          // Whoever manages it for its owner sets none of their answers.
-          on: yolo === null || it.owner !== call.person ? null : placeOf(yolo),
+          allow: placed(yolo),
+          refuse: placed(no),
           askedBy: await options.askerNames(askedBy),
           warned: warned.value,
         } satisfies LastingView
@@ -2058,9 +2062,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const kept = await agents.notificationSettings(person)
         if (!kept.ok) return agentRefusal(kept.failure)
         const known = new Set(kept.value.targets.map(targetSaid))
-        return settings.targets.every(
-          (it) => it.channel === 'web-push' || known.has(targetSaid(it)),
-        )
+        return settings.targets.every((it) => isDevice(it) || known.has(targetSaid(it)))
           ? null
           : 'Whoever reads a new place reads the notifications of the person, so an agent does not add one. Propose it to them with propose_change.'
       },
@@ -2071,12 +2073,12 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (!kept.ok) return agentRefusal(kept.failure)
         const named = new Map(
           kept.value.targets.flatMap((it) =>
-            it.channel === 'web-push' ? [[it.endpoint, it.name] as const] : [],
+            isDevice(it) ? [[it.endpoint, it.name] as const] : [],
           ),
         )
         const places = settings.targets.map(
           (it) =>
-            `${it.channel === 'web-push' ? quoted(named.get(it.endpoint) ?? it.endpoint) : targetSaid(it)}, ${LEAST_SAID[it.minimum]}`,
+            `${isDevice(it) ? quoted(named.get(it.endpoint) ?? it.endpoint) : targetSaid(it)}, ${LEAST_SAID[it.minimum]}`,
         )
         return `Send your notifications to ${places.join('; ')}. ${quietSaid(settings.quietHours)}`
       },
@@ -2089,7 +2091,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         {
           targets: list(
             { type: 'object' },
-            'Every place, each with the least urgency (`minimum`: low, normal or high) it takes: {"channel":"email","address"}, {"channel":"ntfy","server","topic"}, or a browser as it was read. A browser left out stays; only the person adds one, from that browser.',
+            'Every place, each with the least urgency (`minimum`: low, normal or high) it takes: {"channel":"email","address"}, {"channel":"ntfy","server","topic"}, or a device as it was read, with its channel and endpoint. A device left out stays; only the person adds one, from that device.',
           ),
           quietHours: {
             type: ['object', 'null'],
@@ -2124,15 +2126,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       name: 'add_notification_device',
       kind: 'answer',
       right: 'settings.manage',
-      description: 'Turn the notifications of this browser on.',
+      description:
+        'Turn the notifications of this device on: a browser with its subscription, or a computer with the application.',
       input: object(
         {
-          endpoint: text('The address of its subscription.'),
+          endpoint: text('The address of the subscription of a browser.'),
           keys: { type: 'object', description: 'The keys of its subscription: p256dh and auth.' },
+          computer: text('The id of the computer, from list_machines, in place of a subscription.'),
           name: text('What the person recognizes it by, such as Firefox on Android.'),
           replaces: text('The address it had before, when it changed.'),
         },
-        ['endpoint', 'keys', 'name'],
+        ['name'],
       ),
       async run({ person, principal }, input) {
         const device = readNotificationDevice(input)
@@ -2154,10 +2158,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'change',
       right: 'settings.manage',
       description:
-        "Turn the notifications of one of the person's browsers off, or on again; its endpoint is in read_notification_settings.",
+        "Turn the notifications of one of the person's devices off, or on again; its endpoint is in read_notification_settings.",
       input: object(
         {
-          endpoint: text('The browser, by its endpoint.'),
+          endpoint: text('The device, by its endpoint.'),
           on: { type: 'boolean', description: 'Whether it receives notifications.' },
         },
         ['endpoint', 'on'],
@@ -2173,8 +2177,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       personal: true,
       right: 'settings.manage',
       description:
-        "Remove one of the person's browsers from their notifications, by its endpoint in read_notification_settings; only that browser can add itself back.",
-      input: object({ endpoint: text('The browser, by its endpoint.') }, ['endpoint']),
+        "Remove one of the person's devices from their notifications, by its endpoint in read_notification_settings; only that device can add itself back.",
+      input: object({ endpoint: text('The device, by its endpoint.') }, ['endpoint']),
       run: ({ person }, input) =>
         given(agents.removeNotificationDevice(person, idOf(input.endpoint))),
     },
@@ -2189,12 +2193,11 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         given(agents.testNotifications(person), (tested) => ({
           tested: tested.map(({ target, taken }) => ({
             channel: target.channel,
-            place:
-              target.channel === 'web-push'
-                ? target.endpoint
-                : target.channel === 'email'
-                  ? target.address
-                  : `${target.server}/${target.topic}`,
+            place: isDevice(target)
+              ? target.endpoint
+              : target.channel === 'email'
+                ? target.address
+                : `${target.server}/${target.topic}`,
             taken,
           })),
         })),

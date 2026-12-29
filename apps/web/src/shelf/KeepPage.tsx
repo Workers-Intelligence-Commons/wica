@@ -1,6 +1,7 @@
-// The button on the edge of a page a Wicamarade showed, which keeps it on the shelf in one press,
-// then leads to where it is kept.
+// The button that keeps something of a conversation on the shelf in one press, such as a page a
+// Wicamarade showed or a file of a message, then leads to where it is kept.
 
+import type { ClientResult } from '@workers-intelligence-commons/wica-client'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { useRef, useState } from 'react'
 import { useStill } from '../ui/still.ts'
@@ -8,6 +9,39 @@ import { classes, WebView } from '../ui/web.ts'
 import { IconButton } from '../ui/IconButton.tsx'
 import { useChange } from './actions.tsx'
 import type { ShelfPlace } from './place.ts'
+
+export function KeepOnShelf(props: {
+  readonly place: ShelfPlace
+  /** What the shelf says a thing was kept from, such as `file:<id>`. */
+  readonly source: string
+  readonly label: 'Keep this page on the shelf' | 'Keep this file on the shelf'
+  readonly keep: () => ClientResult<unknown>
+}) {
+  const { place, source } = props
+  const change = useChange()
+  const [keeping, setKeeping] = useState(false)
+  const kept = place.things.find((thing) => thing.source === source)
+  if (kept === undefined && !place.changes) return null
+  return kept === undefined ? (
+    <IconButton
+      icon="scroll"
+      word="Keep"
+      label={props.label}
+      busy={keeping}
+      onPress={() => {
+        setKeeping(true)
+        void change(props.keep()).then(() => setKeeping(false))
+      }}
+    />
+  ) : (
+    <IconButton
+      icon="check"
+      word="On the shelf"
+      label="Open it on the shelf"
+      onPress={() => place.show(kept.id)}
+    />
+  )
+}
 
 export function KeepPage(props: {
   readonly conversationId: string
@@ -18,36 +52,19 @@ export function KeepPage(props: {
 }) {
   const { conversationId, callId, place } = props
   const client = useWicaClient()
-  const change = useChange()
-  const [keeping, setKeeping] = useState(false)
   const spot = useRef<unknown>(null)
   const still = useStill(spot, props.waits)
-  const kept = place.things.find(({ source }) => source === `call:${callId}`)
-  if (kept === undefined && !place.changes) return null
   return (
     <WebView
       ref={spot as never}
       style={classes(`wica-keep-page${still ? '' : ' wica-keep-page-waits'}`)}
     >
-      {kept === undefined ? (
-        <IconButton
-          icon="scroll"
-          word="Keep"
-          label="Keep this page on the shelf"
-          busy={keeping}
-          onPress={() => {
-            setKeeping(true)
-            void change(client.keepPage(conversationId, callId)).then(() => setKeeping(false))
-          }}
-        />
-      ) : (
-        <IconButton
-          icon="check"
-          word="On the shelf"
-          label="Open it on the shelf"
-          onPress={() => place.show(kept.id)}
-        />
-      )}
+      <KeepOnShelf
+        place={place}
+        source={`call:${callId}`}
+        label="Keep this page on the shelf"
+        keep={() => client.keepPage(conversationId, callId)}
+      />
     </WebView>
   )
 }

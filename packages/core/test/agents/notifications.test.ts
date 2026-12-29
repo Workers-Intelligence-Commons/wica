@@ -9,7 +9,10 @@ import { postgresSecretStore } from '../../src/secrets/adapters/postgres/store.t
 import { createSecrets, rawMasterKey } from '../../src/platform/secrets.ts'
 import { notificationChannels } from '../../src/platform/notifications.ts'
 import { webPushKeys } from '../../src/agents/adapters/web-push/keys.ts'
-import type { NotificationChannel } from '../../src/agents/port.ts'
+import { computerChannel } from '../../src/agents/adapters/computer/channel.ts'
+import { isDevice, type NotificationChannel } from '../../src/agents/port.ts'
+import { inProcessLinks } from '../../src/machines/adapters/in-process/links.ts'
+import type { Machine } from '../../src/machines/port.ts'
 import { postgresAgentsStorage } from '../../src/platform/postgres.ts'
 import { sqliteAgentsStorage } from '../../src/platform/sqlite.ts'
 import { databases, peopled } from '../storage.ts'
@@ -61,6 +64,7 @@ async function withBrowsers(script: Parameters<typeof agentsFixture>[0]['script'
   await fx.store.setNotificationSettings('ada', { targets: [], quietHours: null })
   const device = (name: 'phone' | 'computer', { p256dh, auth }: typeof phone) =>
     fx.agents.addNotificationDevice('ada', {
+      channel: 'web-push',
       endpoint: `https://push.example.org/${name}`,
       keys: { p256dh, auth },
       name: `the ${name}`,
@@ -285,6 +289,7 @@ describe('an address that never answers', () => {
 })
 
 const device = (name: string) => ({
+  channel: 'web-push' as const,
   endpoint: `https://push.example.org/${name}`,
   keys: { p256dh: 'k', auth: 'a' },
   name,
@@ -361,6 +366,49 @@ describe('the browsers of a person', () => {
     await fx.close()
   })
 
+  test('reach the computers of the person alone, and leave them as often as they are seen', async () => {
+    const links = inProcessLinks()
+    const read: Told[] = []
+    const machines = new Map(
+      ['laptop', 'theirs'].map((id) => [id, id === 'laptop' ? 'ada' : 'eve']),
+    )
+    for (const [machineId, owner] of machines)
+      links.attach({
+        machineId,
+        owner,
+        call: async (_tool, input) => {
+          read.push(input as Told)
+          return { content: [] }
+        },
+        forward: async () => ({ ok: false, failure: { _tag: 'ConnectionLost', cause: 'none' } }),
+        pushLocalServers: () => undefined,
+        close: () => undefined,
+      })
+    const channel = computerChannel({
+      links,
+      machines: {
+        machine: async (id) => ok({ id, owner: machines.get(id) } as Machine),
+      },
+    })
+    const fx = await agentsFixture({ script: () => ask, channels: [channel] })
+    await fx.store.setNotificationSettings('ada', { targets: [], quietHours: null })
+    const add = (endpoint: string) =>
+      fx.agents.addNotificationDevice('ada', { channel: 'computer', endpoint, name: endpoint })
+    expect(await add('theirs')).toMatchObject({ ok: false, failure: { _tag: 'NotOffered' } })
+    value(await add('laptop'))
+    for (let n = 0; n < 6; n++) {
+      const agent = value(await fx.agents.create('ada', { name: `Taxes ${n}` }))
+      value(await fx.agents.send('ada', agent.id, say('Go')))
+      await fx.elapse()
+      value(await fx.agents.markSeen('ada', [{ journal: agent.id, upTo: 99, alone: [] }]))
+      await fx.elapse()
+    }
+    // A browser would have shown some of its own past a few of them a day.
+    expect(read.filter(({ notification }) => notification === undefined)).toHaveLength(6)
+    expect(read[0]?.notification).toMatchObject({ title: 'Taxes 0 asks you something' })
+    await fx.close()
+  })
+
   test('are turned off and on, tried, removed, and leave by themselves once they are gone', async () => {
     const fx = await withBrowsers(() => ask)
     const phone = 'https://push.example.org/phone'
@@ -409,7 +457,7 @@ describe('the browsers of a person', () => {
     const fx = await withBrowsers(() => ask)
     const names = async () =>
       value(await fx.agents.notificationSettings('ada')).targets.map((it) =>
-        it.channel === 'web-push' ? it.name : it.channel === 'ntfy' ? it.topic : it.address,
+        isDevice(it) ? it.name : it.channel === 'ntfy' ? it.topic : it.address,
       )
     const [holds, ended] = [async () => ok(true), async () => ok(false)]
     const refused = { ok: false, failure: { _tag: 'Unauthenticated' } }

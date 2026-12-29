@@ -1,4 +1,4 @@
-// The texts of the interface in the language it shows (ADR 0096), each named by its area and its
+// The texts of the interface in the language it shows (ADR 0098), each named by its area and its
 // key, such as `trash:empty`. A component reads them with `useWords`, which draws it again when the
 // language changes; a function that only makes words reads them with `say`, each time it is called,
 // so no constant of a file ever holds one.

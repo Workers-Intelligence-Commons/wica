@@ -24,7 +24,7 @@ import {
 export type Notice = Notification & { readonly key: string }
 
 type Words = Pick<Notification, 'title' | 'text'> & Partial<Pick<Notification, 'urgency'>>
-/** Its title and its text, in the language of the person (ADR 0096). */
+/** Its title and its text, in the language of the person (ADR 0098). */
 type Said = Pick<Notification, 'title' | 'text'>
 
 /** Whether anything of the conversation notifies: an agent's own room, or its seat in a channel. */

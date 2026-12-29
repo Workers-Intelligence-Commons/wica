@@ -17,8 +17,8 @@ const KEPT: readonly RegExp[] = [
   /^packages\/core\/migrations\//,
   /^packages\/core\/test\/migrations\.test\.ts$/,
   // The local server moves its key entry and its database from their old names once.
-  /^apps\/cli\/src\/(local-server|paths)\.ts$/,
-  /^apps\/cli\/test\/local-server\.test\.ts$/,
+  /^apps\/desktop\/src\/(engine\/local-server|paths)\.ts$/,
+  /^apps\/desktop\/test\/local-server\.test\.ts$/,
   // The machine's state file reads its old server field once to move it to the new name, and its
   // test reads that field.
   /^packages\/machine\/src\/config\/state\.ts$/,

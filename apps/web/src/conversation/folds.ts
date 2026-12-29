@@ -2,7 +2,7 @@
 // whatever the work does next. What nobody opened or read folds as the work's own rules say
 // (`opensByItself`). What they open comes into view, and so does the line of what they close.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { awayFromEnd, reveal } from './in-sight.ts'
 
 /** A turn whose work goes on, and the steps of it that are open only because they are written. */
@@ -13,6 +13,8 @@ export type Folds = {
   readonly isOpen: (key: string, byItself: boolean) => boolean
   /** The person opened or closed `key`; opening a step of `turn` keeps `turn` open around it. */
   readonly toggle: (key: string, open: boolean, line: HTMLElement, turn?: string) => void
+  /** Opens `key` for the person, who came for something in it. */
+  readonly show: (key: string) => void
 }
 
 /** The keys of `byHand` that `keys` add as open, or `byHand` itself when it holds them all. */
@@ -59,7 +61,12 @@ export function useFolds(box: { readonly current: unknown }, running: readonly P
     list.addEventListener('scroll', reading, { passive: true })
     return () => list.removeEventListener('scroll', reading)
   }, [box, wanted])
+  const show = useCallback(
+    (key: string) => setByHand((before) => new Map(before).set(key, true)),
+    [],
+  )
   return {
+    show,
     isOpen: (key, byItself) => byHand.get(key) ?? byItself,
     toggle: (key, open, line, turn) => {
       touched.current = { box: line.closest('.wic-step, .wic-work'), open }

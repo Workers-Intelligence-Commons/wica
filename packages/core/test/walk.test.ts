@@ -57,12 +57,14 @@ const reaches = (standing: Standing, needs: Needs) => RANK[standing] >= RANK[nee
 const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
   see: [
     'read_channel_now',
+    'read_sheet',
     'list_shelf',
     'read_from_shelf',
     'list_text_versions',
     'read_page',
     'read_agent',
     'read_conversation_details',
+    'search_messages',
     'read_messages',
     'read_answer',
     'list_agent_timers',
@@ -96,6 +98,12 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     'answer_tool_question',
     'write_to_agent',
     'create_channel',
+    'make_button',
+    'add_steps',
+    'change_step',
+    'remove_step',
+    'take_down_sheet',
+    'put_back_sheet',
   ],
   manage: [
     'make_link',
@@ -187,6 +195,9 @@ const ROUTES: Readonly<Record<string, Needs>> = {
   'GET /api/conversations/:conversation/files': 'see',
   'POST /api/conversations/:conversation/files': 'use',
   'GET /api/files/:file': 'see',
+  'GET /api/conversations/:conversation/voice': 'see',
+  'POST /api/conversations/:conversation/voice/dictation': 'use',
+  'POST /api/conversations/:conversation/voice/reading': 'use',
   // A file is erased for good, which stays with the owner.
   'DELETE /api/files/:file': 'owner',
 }
@@ -334,6 +345,7 @@ function inputs(w: World, service: Service): Record<string, unknown>[] {
     move_note: { path: note, to: `agent/${t.other}/moved.md` },
     list_notes: { folder: `agent/${t.other}/` },
     search_notes: { pattern: 'tea', path: `agent/${t.other}/` },
+    search_messages: { conversation: t.other, query: 'tea' },
     set_permission: { level: 'agent', id: t.other, answer: 'no' },
     read_permissions: { level: 'agent', id: t.other },
     create_channel: { name: 'Ours', agents: [t.other] },
@@ -611,7 +623,9 @@ test('every service and every route is in a list here, or names nothing of anyon
   const without = [...routes].filter(([, service]) => !service).map(([route]) => route)
   // The page a provider sends the browser back to, which its own state proves.
   const back = ['GET /api/models/sign-ins/callback', 'GET /api/models/sign-ins/back']
-  expect(without.filter((route) => !back.includes(route)).toSorted()).toEqual(
+  // The voice of a question its person has not begun yet, which nobody else has.
+  const own = ['GET /api/voice', 'POST /api/voice/dictation']
+  expect(without.filter((route) => ![...back, ...own].includes(route)).toSorted()).toEqual(
     Object.keys(ROUTES).toSorted(),
   )
   await w.t.close()

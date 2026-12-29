@@ -10,7 +10,7 @@ import {
 import { Button } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { OutButton } from '../Link.tsx'
-import { Aside, Heading, Ledger, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
+import { Aside, Heading, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { Confirm, DangerButton, Fold, Loaded, useChanges } from './frame.tsx'
@@ -125,8 +125,8 @@ function DeleteAccount(props: {
           <P>First open Wica again the way you started it, then come back here within 5 minutes.</P>
           <Fold more title="Why, and how">
             <P>
-              It keeps anyone else at this computer from deleting your account. On the computer that
-              runs Wica, the command <Ledger>wica start</Ledger> opens it again.
+              It keeps anyone else at this computer from deleting your account. Close this window,
+              then open Wica from its icon near the clock, or as you open any application.
             </P>
           </Fold>
         </>

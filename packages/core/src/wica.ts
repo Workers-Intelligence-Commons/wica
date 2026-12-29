@@ -1,3 +1,9 @@
+import { voiceRoutes } from './voice/routes.ts'
+import { journalsOf } from './agents/port.ts'
+import { Refusal } from './services/port.ts'
+import { countAnswers, giveBackAnswers } from './authz/daily.ts'
+import type { ConversationEntry } from '@workers-intelligence-commons/wica-client/api'
+import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 import type { Server } from '@modelcontextprotocol/server'
 import { Hono } from 'hono'
 import { agentsRoutes } from './agents/routes.ts'
@@ -176,6 +182,33 @@ export function createWica(options: WicaOptions): Hono {
         onShelf: agents.shelf.filesOf,
         reach: reachOf(agents.agents, rightsOf(authorization, ports.orgs)),
         knownTo: knownOf(options),
+      }),
+    )
+    app.route(
+      '/api',
+      voiceRoutes({
+        authenticator,
+        voice: agents.voice,
+        reach: reachOf(agents.agents, rightsOf(authorization, ports.orgs)),
+        async mayStart(principal, organizationId) {
+          const rights = rightsOf(authorization, ports.orgs)
+          if (await rights.denyOwn(principal, 'conversation.start')) return false
+          if (organizationId === null) return true
+          const viewer = await ports.orgs.viewer(principal.personId)
+          const role = viewer.ok ? viewer.value.organizations.get(organizationId) : undefined
+          return role !== undefined && role !== 'viewer'
+        },
+        async itemOf(conversation, id) {
+          for (const journal of journalsOf(conversation).toReversed()) {
+            const read = await agents.log.snapshot(conversationStream(journal))
+            if (!read.ok) return new Refusal('StorageUnavailable')
+            const found = read.value.entries.find(({ key }) => key === id)
+            if (found) return (found.value as unknown as ConversationEntry).item
+          }
+          return null
+        },
+        countAnswer: countAnswers({ authorization, guests: ports.auth.guests, now }),
+        giveBackAnswer: giveBackAnswers(ports.auth.guests, now),
       }),
     )
     app.route(

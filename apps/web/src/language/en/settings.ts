@@ -2,7 +2,12 @@
 
 export const settings = {
   appearance:
-    'Wica looks and speaks as your system does, unless you choose here. Every device you sign in on follows your choice.',
+    'Every device you sign in on follows what you choose here. Your Wicamarades can change it too, when you ask them.',
+  textSize: 'Size of the text',
+  usual: 'Usual',
+  large: 'Large',
+  larger: 'Larger',
+  largest: 'Largest',
   theme: 'Theme',
   asTheSystem: 'As the system',
   light: 'Light',

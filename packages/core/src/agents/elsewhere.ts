@@ -70,7 +70,7 @@ export type Neighbour = {
   /** What the seat does now. */
   doing(id: string): Promise<Result<SeatDoing, AgentFailure>>
   /**
-   * Has the sentence `writer` just wrote in the channel answer what the seat asks (ADR 0063), when
+   * Has the sentence `writer` just wrote in the channel answer what the seat asks (ADR 0096), when
    * they are one of those who agree to it.
    */
   answer(id: string, writer: string): Promise<Result<void, AgentFailure>>

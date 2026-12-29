@@ -36,9 +36,18 @@ const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFra
 export const tokens = (count: number) =>
   `${count < 10_000 ? count.toLocaleString('en-US') : compact.format(count)} ${count === 1 ? 'token' : 'tokens'}`
 
-/** What some calls used, in the word of what they were for. */
-export const units = ({ calls, tokens: used }: SpentView, searches = false) =>
-  `${searches ? some(calls, 'search', 'searches') : replies(calls)}, ${tokens(used)}`
+/** What some calls used, in the word of what they were for, those of the voice in its own units. */
+export const units = (
+  { calls, tokens: used, seconds = 0, characters = 0 }: SpentView,
+  searches = false,
+) =>
+  [
+    ...(seconds + characters > 0 && used === 0
+      ? []
+      : [searches ? some(calls, 'search', 'searches') : replies(calls), tokens(used)]),
+    ...(seconds === 0 ? [] : [`${some(Math.ceil(seconds / 60), 'minute')} dictated`]),
+    ...(characters === 0 ? [] : [`${some(characters, 'letter')} read aloud`]),
+  ].join(', ')
 
 /** What some calls cost, where a subscription and an unknown price are never an amount. */
 export function costWords(spent: SpentView, subscription: boolean): string {
@@ -188,6 +197,7 @@ const USES: Readonly<Record<SpentUse, string>> = {
   house: 'The house crab',
   newcomer: 'Making new Wicamarades',
   trial: 'Trying a key',
+  voice: 'The voice',
   erased: 'Wicamarades you erased',
   others: 'What others asked with theirs',
 }

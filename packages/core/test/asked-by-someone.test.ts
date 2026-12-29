@@ -467,11 +467,11 @@ for (const [composition, compose] of Object.entries(everywhere))
         }
         const his = await asked('bob')
         expect(his.request).toMatchObject({ askedBy: ['bob'] })
-        expect(his.lasting).toMatchObject({ askedBy: ['bob'], on: null })
+        expect(his.lasting).toMatchObject({ askedBy: ['bob'], allow: null })
         await t.ports.permissions.set({ kind: 'person', personId: 'ada' }, {}, 'ask')
         const hers = await asked('ada')
         expect(hers.request).not.toHaveProperty('askedBy')
-        expect(hers.lasting).toMatchObject({ askedBy: [], on: { action: 'save_note' } })
+        expect(hers.lasting).toMatchObject({ askedBy: [], allow: { action: 'save_note' } })
       })
 
       test("ends or moves a reminder of Ada's only once someone who manages it agrees", async () => {
