@@ -88,14 +88,3 @@ export async function mayReach(at: At, url: string, network: Network): Promise<b
     target === CLOSEST.network && (await howClose(new URL(at.page).hostname)) <= CLOSEST.network
   )
 }
-
-/** The address a `wica:` link carries, such as `wica://open?url=https%3A%2F%2F…`, or `null`. */
-export function linkedAddress(link: string): string | null {
-  if (!URL.canParse(link)) return null
-  const url = new URL(link)
-  if (url.protocol !== 'wica:') return null
-  const to = url.searchParams.get('url')
-  return to !== null && /^https?:$/.test(originOf(to) === null ? '' : new URL(to).protocol)
-    ? new URL(to).href
-    : null
-}

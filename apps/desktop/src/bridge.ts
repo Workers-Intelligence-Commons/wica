@@ -32,8 +32,6 @@ export type AppState = {
   /** Where the copy of an earlier database is, when this start made one. */
   readonly copy: string | null
   readonly question: Question | null
-  /** The address of the Wica a link leads to, while the person has not chosen it. */
-  readonly linked: string | null
   /** The Wica elsewhere, and whether it may use the microphone; `null` until the person said. */
   readonly microphone: { readonly from: string; readonly allowed: boolean | null } | null
   readonly version: string

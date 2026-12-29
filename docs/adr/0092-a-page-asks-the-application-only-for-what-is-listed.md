@@ -38,7 +38,7 @@ A page chooses when a window of the application comes in front. The buttons of s
 
 ### A link leaves by the person's browser
 
-A link that leads out of the chosen Wica opens in the browser. A link to a Wica opens in the application when the person asks for it from their browser, and one to a Wica they have not chosen asks them first.
+A link that leads out of the chosen Wica opens in the browser.
 
 ## Consequences
 

@@ -5,8 +5,6 @@ export const desktop: Translated<typeof english> = {
   chooseTitle: 'Où vit Wica',
   chooseLead:
     'Tes Wicamarades ont besoin d’un endroit où vivre. Tu peux en changer plus tard, et chaque endroit garde ses propres conversations.',
-  linked:
-    'Le lien que tu as ouvert mène à un Wica que tu n’as pas choisi, à l’adresse {{address}}. Choisis-le plus bas seulement si tu sais qui s’en occupe.',
   onlineTitle: 'Wica en ligne',
   onlineText:
     'Tu retrouves les mêmes Wicamarades ici, sur ton téléphone et sur n’importe quel autre ordinateur. Ils travaillent même quand cet ordinateur est éteint. Tu te connectes avec ton adresse e-mail.',
@@ -136,9 +134,6 @@ export const desktop: Translated<typeof english> = {
   statusNotConnected: 'Pas encore connecté à {{host}}',
   tip: 'Wica : {{status}}',
 
-  staysTitle: 'Wica reste ouvert',
-  staysText:
-    'Son icône près de l’horloge le rouvre. Pour l’arrêter, choisis Quitter Wica à cet endroit.',
   missedTitle: 'Quelque chose t’attend dans Wica',
   missedText: 'Appuie pour le voir.',
   gatheredTitle: '{{name}} a {{things}} choses pour toi',

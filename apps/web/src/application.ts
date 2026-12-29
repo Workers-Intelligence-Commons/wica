@@ -1,5 +1,4 @@
-// Wica's application on a computer, when it shows this page (ADR 0091), and the way into it from a
-// browser.
+// Wica's application on a computer, when it shows this page (ADR 0091).
 
 type Application = {
   /** Shows the settings of the application, in a window of its own. */
@@ -18,13 +17,3 @@ export async function computerHere(): Promise<string | null> {
   const id = await application()?.computer()
   return typeof id === 'string' ? id : null
 }
-
-/** The link that opens `address` in the application; `null` where there is none to open it in. */
-export const inApplication = (address: string): string | null =>
-  application() === null &&
-  typeof navigator !== 'undefined' &&
-  /Windows|Macintosh|Linux/u.test(navigator.userAgent) &&
-  !/Android/u.test(navigator.userAgent) &&
-  navigator.maxTouchPoints <= 1
-    ? `wica://open?url=${encodeURIComponent(address)}`
-    : null

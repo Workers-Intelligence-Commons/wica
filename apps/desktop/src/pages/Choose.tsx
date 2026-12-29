@@ -7,15 +7,12 @@ import { say } from './words.tsx'
 /** The first page: where the person's Wica is. */
 export function Choose({ state }: { readonly state: AppState }) {
   const { ask, asking, problem } = useAsking()
-  const [address, setAddress] = useState(state.linked ?? '')
+  const [address, setAddress] = useState('')
   const [last, setLast] = useState<'online' | 'address' | null>(null)
   return (
     <main className="page">
       <PageTitle text={say('desktop', 'chooseTitle')} />
       <p className="lead">{say('desktop', 'chooseLead')}</p>
-      {state.linked !== null && (
-        <p role="status">{say('desktop', 'linked', { address: state.linked })}</p>
-      )}
       <div className="places">
         <Sheet title={say('desktop', 'onlineTitle')} tone="red">
           <p>{say('desktop', 'onlineText')}</p>

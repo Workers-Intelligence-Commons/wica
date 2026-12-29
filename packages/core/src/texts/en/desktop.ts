@@ -6,8 +6,6 @@ export const desktop = {
   chooseTitle: 'Where Wica lives',
   chooseLead:
     'Your Wicamarades need a place to live. You can change it later, and each place keeps its own conversations.',
-  linked:
-    'The link you opened leads to a Wica that you have not chosen, at {{address}}. Choose it below only if you know who keeps it.',
   onlineTitle: 'Wica online',
   onlineText:
     'You find the same Wicamarades here, on your phone and on any other computer. They keep working when this computer is off. You sign in with your email.',
@@ -143,8 +141,6 @@ export const desktop = {
   tip: 'Wica: {{status}}',
 
   // The notifications
-  staysTitle: 'Wica keeps running',
-  staysText: 'Its icon near the clock opens it again. To stop it, choose Quit Wica there.',
   missedTitle: 'Something waits for you in Wica',
   missedText: 'Press to see it.',
   gatheredTitle: '{{name}} has {{things}} things for you',

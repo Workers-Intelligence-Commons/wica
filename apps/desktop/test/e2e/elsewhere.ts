@@ -188,7 +188,7 @@ export const elsewhere: Scenario = async (stage) => {
       await eventually('Wica to see it back', async () => (await online()) === true, 40_000)
       check(app.open().length === 0, 'no window opened')
       const missed = await eventually('the word of what came meanwhile', async () =>
-        (await screen.notifications()).find((it) => it.title !== 'Wica keeps running'),
+        (await screen.notifications()).at(0),
       )
       check(missed.title === 'Something waits for you in Wica', JSON.stringify(missed))
     })

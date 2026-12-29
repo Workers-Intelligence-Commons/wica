@@ -55,10 +55,6 @@ export const here: Scenario = async ({ screen, step, picture }) => {
     check(!partial.includes('to talk to a real one'), 'the reply was not whole at that moment')
     check(app.open().length === 0, 'no window is left')
     check(runs(app.pid), 'the application still runs')
-    const told = await eventually('the word that Wica goes on', async () =>
-      (await screen.notifications()).find((it) => it.title === 'Wica keeps running'),
-    )
-    check(told.body.includes('near the clock'), 'it says where to find it')
     await screen.clickTray()
     const again = await app.wica()
     // The window opens on the hall: the conversation is one click away.

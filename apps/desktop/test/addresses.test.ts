@@ -2,7 +2,7 @@
 // same with real requests in `e2e/hostile.ts`; these are the networks that one computer lacks.
 
 import { expect, test } from 'bun:test'
-import { goesTo, linkedAddress, mayReach } from '../src/main/addresses.ts'
+import { goesTo, mayReach } from '../src/main/addresses.ts'
 
 const names: Readonly<Record<string, readonly string[]>> = {
   'wica.example': ['203.0.113.7'],
@@ -59,18 +59,4 @@ test('a link leaves Wica for the browser, and a page that signs in goes on where
   expect(go('https://wica.example/space', 'https://wica.example.evil.example')).toBe('browser')
   for (const to of ['file:///etc/passwd', 'javascript:1', 'wica-application://pages', 'smb://a/b'])
     expect(go('https://wica.example/space', to)).toBe('nowhere')
-})
-
-const link = (url: string) => linkedAddress(`wica://open?url=${encodeURIComponent(url)}`)
-test('a link of Wica carries an address of the web and nothing else', () => {
-  expect(link('https://wica.example/invite/x?a=b#c')).toBe('https://wica.example/invite/x?a=b#c')
-  for (const it of [
-    'file:///etc/passwd',
-    'javascript:alert(1)',
-    'wica-application://pages',
-    '',
-    'x',
-  ])
-    expect(link(it)).toBeNull()
-  expect(linkedAddress('https://wica.example')).toBeNull()
 })

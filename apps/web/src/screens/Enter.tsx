@@ -23,7 +23,6 @@ import {
   WicaMark,
 } from '../ui/kit.tsx'
 import { cameIn } from './Arrival.tsx'
-import { InApplication } from './InApplication.tsx'
 
 type Read =
   | { readonly state: 'loading' }
@@ -89,7 +88,6 @@ export function Enter() {
       ) : (
         <ComeIn token={read.token} link={read.link} onEnded={ended} />
       )}
-      {read.state === 'ready' ? <InApplication /> : null}
     </Standalone>
   )
 }

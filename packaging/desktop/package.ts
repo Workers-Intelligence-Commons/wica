@@ -55,7 +55,6 @@ const config: Configuration = {
   asar: false,
   npmRebuild: false,
   publish: null,
-  protocols: { name: 'Wica', schemes: ['wica'] },
   // The earlier way of making an AppImage turns off the sandbox of its pages.
   toolsets: { appimage: '1.0.3' },
   linux: {

@@ -9,10 +9,9 @@ import { firstSpoken } from '@workers-intelligence-commons/wica-client/api'
 import {
   ONLINE,
   type PlaceFailure,
-  type WicaPlace,
   wicaAt,
 } from '@workers-intelligence-commons/wica-machine/programs'
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
 import {
   appRequest,
   type AppRequest,
@@ -28,7 +27,6 @@ import { readCommand } from '../command/command.ts'
 import type { EngineConfig, OfferChange } from '../engine/port.ts'
 import { say, speak, spoken } from '../language.ts'
 import { desktopPaths } from '../paths.ts'
-import { linkedAddress } from './addresses.ts'
 import { applicationAt, installedApplications } from './applications.ts'
 import { engineKeeper } from './engine.ts'
 import { notifications } from './notifications.ts'
@@ -62,9 +60,6 @@ const args = process.argv.slice(
 )
 const command = readCommand(args)
 
-const leadsTo = ({ page, server }: WicaPlace, link: string) =>
-  [page, server].some((it) => new URL(it).origin === new URL(link).origin)
-
 mkdirSync(paths.windows, { recursive: true, mode: 0o700 })
 // Before anything else, so that nothing is kept elsewhere, and so that the one application that
 // runs at a time is the one of these files.
@@ -91,22 +86,11 @@ async function run() {
     if (!app.isPackaged) console.error(line)
   }
 
-  const later: string[] = process.argv.filter((it) => it.startsWith('wica:'))
-  let openLink = (link: string): void => {
-    later.push(link)
-  }
-  app.on('open-url', (event, link) => {
-    event.preventDefault()
-    openLink(link)
-  })
-
   const choices = await choicesFile(paths.choices)
   await app.whenReady()
   speak(firstSpoken(app.getPreferredSystemLanguages()))
 
   let shown: WicaWindow | null = null
-  /** A link to a Wica the person has not chosen, followed once they choose it. */
-  let linked: string | null = null
   /** Whether the person confirmed that everything stops. */
   let quitting = false
 
@@ -205,7 +189,6 @@ async function run() {
       startsWithComputer,
       copy,
       question: question === undefined ? null : questionInWords(question),
-      linked: linked === null ? null : new URL(linked).origin,
       microphone: microphoneNow(),
       version: WICA_VERSION,
     }
@@ -237,7 +220,6 @@ async function run() {
       microphone: microphoneOf(at.chosen),
       closed() {
         answerListeners(false)
-        void tellItStays()
       },
     })
     return shown
@@ -266,17 +248,6 @@ async function run() {
     }
     awaited = null
     wica.show(path)
-  }
-
-  async function tellItStays() {
-    if (quitting || choices.now().toldItStays || choices.now().chosen === null) return
-    await choices.set({ toldItStays: true })
-    if (Notification.isSupported())
-      new Notification({
-        title: say('desktop', 'staysTitle'),
-        body: say('desktop', 'staysText'),
-        icon,
-      }).show()
   }
 
   const keeper = engineKeeper({
@@ -358,9 +329,6 @@ async function run() {
     await setStartsWithComputer(choices.now().startsWithComputer, home)
     await keeper.run(() => engineConfig(chosen))
     openWica()
-    const link = linked
-    linked = null
-    if (link !== null && chosen.kind === 'elsewhere' && leadsTo(chosen, link)) shown?.go(link)
     pages.close('choose')
   }
 
@@ -494,24 +462,9 @@ async function run() {
     app.exit(0)
   }
 
-  openLink = (link) => {
-    const to = linkedAddress(link)
-    if (to === null) return openWica()
-    const at = interfaceNow()
-    if (at !== null && leadsTo(at, to)) {
-      openWica()
-      return shown?.go(to)
-    }
-    linked = to
-    pages.tell(CHANNELS.changed, appState())
-    pages.open('choose')
-  }
-
   const startedHidden = process.argv.includes(HIDDEN)
   app.on('second-instance', (_event, argv) => {
-    const link = argv.find((it) => it.startsWith('wica:'))
-    if (link !== undefined) openLink(link)
-    else if (!argv.includes(HIDDEN)) openWica()
+    if (!argv.includes(HIDDEN)) openWica()
   })
   app.on('activate', () => openWica())
   // Wica stays near the clock when its last window closes.
@@ -534,6 +487,5 @@ async function run() {
 
   const { chosen } = choices.now()
   if (chosen !== null) void keeper.run(() => engineConfig(chosen))
-  for (const link of later) openLink(link)
-  if (!startedHidden && later.length === 0) openWica()
+  if (!startedHidden) openWica()
 }

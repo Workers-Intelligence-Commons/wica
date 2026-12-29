@@ -156,9 +156,6 @@ export const signing = {
   decline: 'Decline and sign out',
 
   // The application on this computer.
-  haveApplication: 'Do you have Wica on this computer?',
-  openInWica: 'Open this in Wica',
-
   // Back from the sign-in of a provider.
   closeTab: 'Close this tab',
   tabStays: 'Your browser keeps this tab open. Close it yourself.',

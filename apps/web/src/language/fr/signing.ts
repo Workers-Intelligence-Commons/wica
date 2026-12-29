@@ -153,9 +153,6 @@ export const signing: Translated<typeof english> = {
   accept: 'J’accepte',
   decline: 'Refuser et me déconnecter',
 
-  haveApplication: 'Tu as Wica sur cet ordinateur ?',
-  openInWica: 'Ouvrir cette page dans Wica',
-
   closeTab: 'Fermer cet onglet',
   tabStays: 'Ton navigateur garde cet onglet ouvert. Ferme-le toi-même.',
   readingEnd: 'Wica regarde comment la connexion s’est terminée',

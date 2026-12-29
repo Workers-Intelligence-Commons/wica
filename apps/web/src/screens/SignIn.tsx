@@ -55,7 +55,6 @@ import {
 } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { cameIn } from './Arrival.tsx'
-import { InApplication } from './InApplication.tsx'
 
 /** The key of what Wica's `?error=` after a failed sign-in through the SSO means. */
 const SIGN_IN_ERRORS = {
@@ -188,7 +187,6 @@ export function SignIn(props: {
           joining={joining && { ...joining, isNew: creating }}
         />
       )}
-      {joining === undefined && way?.mode === 'sign-in' ? <InApplication /> : null}
       {joining === undefined ? null : (
         <Row>
           <Button
