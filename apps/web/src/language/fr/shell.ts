@@ -88,6 +88,8 @@ export const shell: Translated<typeof english> = {
     '{{name}} ne peut pas retrouver ton compte par une adresse. Crée-toi un lien dans Comptes, qui le rattache à {{name}}. Fais-le avant le {{day}}, sinon ce Wica s’arrête pour toi jusqu’à ce que tu le fasses. Tu ne perds rien.',
   movedAsk:
     'À partir du {{day}}, on n’entrera plus que par {{name}}, qui ne peut pas retrouver ton compte par une adresse. Demande un lien à un administrateur avant ce jour-là. Tu ne perds rien.',
+  movedAskNow:
+    'On n’entre plus que par {{name}}, qui ne peut pas retrouver ton compte par une adresse. Demande un lien à un administrateur. Tu ne perds rien.',
   signInThere: 'Se connecter par là',
   openAccounts: 'Ouvrir Comptes',
 

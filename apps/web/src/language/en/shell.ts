@@ -87,6 +87,8 @@ export const shell = {
     '{{name}} cannot find your account by an address. Make a link for yourself under Accounts, which ties it to {{name}}. Do it before {{day}}, or this Wica stops for you until you do. You lose nothing.',
   movedAsk:
     'From {{day}}, only {{name}} lets people in, and it cannot find your account by an address. Ask an administrator for a link before that day. You lose nothing.',
+  movedAskNow:
+    'Only {{name}} lets people in now, and it cannot find your account by an address. Ask an administrator for a link. You lose nothing.',
   signInThere: 'Sign in there',
   openAccounts: 'Open Accounts',
 

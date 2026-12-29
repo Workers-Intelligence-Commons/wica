@@ -889,13 +889,13 @@ describe('a room at 360 pixels', () => {
       expect(
         await page.evaluate(() => {
           const figure = document.querySelector('.wic-turn-figure')!
-          const list = document.querySelector('.wic-messages')!
-          const { left, width } = figure.getBoundingClientRect()
+          const room = document.querySelector('.wic-messages')!
+          const box = figure.getBoundingClientRect()
           const at = document.elementFromPoint(
-            left + width / 2,
-            list.getBoundingClientRect().top - 4,
+            box.left + box.width / 2,
+            room.getBoundingClientRect().top - 4,
           )
-          return figure.contains(at) || getComputedStyle(list).overflowY === 'visible'
+          return figure.contains(at) || getComputedStyle(room).overflowY === 'visible'
         }),
       ).toBe(false)
       await context.close()

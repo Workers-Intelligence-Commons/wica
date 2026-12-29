@@ -84,7 +84,7 @@ export const agreements: Translated<typeof english> = {
   makeAdministrator:
     'Donner à {{who}} l’administration de ce Wica, donc la gestion des comptes, des limites et des règles de tout le monde.',
   endAdministrator: 'Retirer à {{who}} l’administration de ce Wica.',
-  firstAdministrator: 'Faire de toi le premier administrateur de ce Wica.',
+  firstAdministrator: 'Te confier l’administration de ce Wica, en premier.',
   leave: 'Quitter {{where}}.',
   signUpOpen: 'Laisser n’importe qui créer un compte sur ce Wica.',
   signUpInvited:

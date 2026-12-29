@@ -186,7 +186,7 @@ export const failures: Translated<typeof english> = {
     'Dans Wica, connecte plutôt une clé d’API OpenAI, ou connecte-toi avec un compte qui a cette formule.',
 
   // conversation/FailureSheet.tsx
-  anAdminOf: 'Un admin de {{organization}}',
+  anAdminOf: 'un admin de {{organization}}',
   theOrganization: 'l’organisation',
   itIsYourBankAddCredit: 'C’est ta banque : ajoute du crédit, et ça repart tout seul.',
   askWhoeverKeptItWithAn:

@@ -33,7 +33,9 @@ export function MovedLine() {
       ? day === null
         ? t('shell:movedLink', { name })
         : t('shell:movedLinkBefore', { name, day })
-      : t('shell:movedAsk', { name, day: day ?? '' })
+      : day === null
+        ? t('shell:movedAskNow', { name })
+        : t('shell:movedAsk', { name, day })
   return (
     <WebView role="status" style={classes('wica-reach')}>
       <WebView style={classes('wica-reach-line wica-moved-line')}>

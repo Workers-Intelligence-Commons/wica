@@ -175,7 +175,7 @@ export const failures = {
     'In Wica, connect an OpenAI API key instead, or sign in with an account on such a plan.',
 
   // conversation/FailureSheet.tsx
-  anAdminOf: 'An admin of {{organization}}',
+  anAdminOf: 'an admin of {{organization}}',
   theOrganization: 'the organization',
   itIsYourBankAddCredit: 'It is your bank: add credit, and this goes on by itself.',
   askWhoeverKeptItWithAn: 'Ask whoever kept it. With an account, a key of your own can pay.',
