@@ -83,12 +83,24 @@ The screen is layered from the outside in, and each thing lives in the outermost
 Test for each control: "Does it act on the room I am in?" Then it is in the room or its dock. "On this organisation's list of rooms?" Then it is in the sidebar. "On everything, or on me?" Then it is in the rail. A control found in a deeper layer than its answer fails, and so does a global control that appears in two layers.
 From: "Settings and everything global go to the outermost layer, not inside the sidebar; strip the sidebar to what belongs to the current room"; the hall and Settings have no dock.
 
-## Costs: a meter everywhere, the details one click away
+## Costs: a meter everywhere, one page one click away
 
-The person sees what Wica costs without looking for it. The rail's meter shows the month's cost on every screen that has a rail, and the hall shows it too, small. One click on either opens the cost day by day as bars. Use through a subscription is counted in dollars at the provider's prices, so that it can be compared with paid keys, and its tooltip says that it costs nothing extra.
+The person sees what Wica costs without looking for it ([ADR 0088](../../../docs/adr/0088-each-spending-is-a-row-and-a-limit-holds-for-one-key.md)). The rail's meter shows the money really spent this month on every screen that has a rail, and the hall shows it too, small. One click on either opens the page of spending.
 
-Tests: (1) On every screen with a rail, the meter is visible. (2) From the meter or from the hall's cost, the day-by-day bars open in one click. (3) A cost that includes subscription use has a tooltip saying that this use costs nothing extra.
-From: costs are small in the hall, plus a meter in the rail on every screen, with day-by-day bars one click away; subscription use is counted at the provider's prices, with a note that it costs nothing extra.
+- **At the top**, the money really spent this month. Under it, the days as bars, in dollars or in tokens, over the period the person chooses, then one card for each key: its provider, what it cost, and the credit left where the provider tells it. A press on a card shows its models, what it was used for and the units, and keeps its days alone in the chart.
+- **A subscription is never money.** It stays apart from the total, and its card says "Included in the subscription". Its days are shown in tokens.
+- **What nobody knows the price of says so**, and is never shown as zero, on the meter either. Whoever the key belongs to gives the price from its card.
+- **The chart is read without a mouse.** One bar is always chosen and said whole above the bars, a finger, the pointer or the arrows choose another, and the same numbers are one press away as a list. Where days would be too thin, a bar is a week, and the chart says so.
+- **Whose keys** is a choice at the top for a person in an organization or who administers this Wica. An administrator reads how much each person spent, never for which conversation.
+
+A bank lends credit on a key, never the key ([ADR 0089](../../../docs/adr/0089-a-bank-lends-credit-on-a-key-never-the-key.md)). The banks are at the end of that page.
+
+- **When a bank is empty**, the work stops where it is and says why and who was asked. Its owner finds the request among what waits for them, and one press adds the credit; the work goes on by itself.
+- **Where a person shares a Wicamarade**, they choose what pays for what others ask: their own access or one of their banks.
+- **Whoever came by the link of a bank** has the whole frame, less what needs an account. One line on every page says who pays, how much is left, and offers the account that keeps what they made.
+
+Tests: (1) On every screen with a rail, the meter is visible, and one click on it, or on the hall's, opens the page. (2) Use a subscription alone for a month. If the meter, the total or a bar in dollars shows an amount, it fails. (3) Use a model without a price. If "$0.00" stands for it anywhere, it fails. (4) With the keyboard alone, read what was spent on a day of last month. (5) With thirty keys and a year of days, at 360 pixels, nothing scrolls sideways and the total stays the first thing seen. (6) Empty a bank while someone works with it, then add credit from the hall. If it takes more than one press once the request is open, or if they have to write again, it fails. (7) Look for the key of a bank, or for a word somebody wrote, in anything the page shows. If either is there, it fails.
+From: costs are small in the hall, plus a meter in the rail on every screen; then the owner chose a whole page that the two meters open, the money really spent, in dollars or in tokens, one card for each key, and a subscription apart from the total; and the bank, "a credit" that people or a link may spend, whose key never leaves Wica.
 
 ## Layout: one layout per width, vertical scrolling only
 
@@ -302,7 +314,7 @@ From: the owner's idea that the button opens "a conversation with a Wicamarade t
 ## Words
 
 - An agent is a **Wicamarade** (plural Wicamarades) in every text the person reads, whoever made it: a Wicamarade another one made is a Wicamarade like the others, in the same list ([ADR 0057](../../../docs/adr/0057-an-agent-has-many-conversations-and-channels-gather-several.md)). A conversation without a Wicamarade is a **quick question**.
-- Words such as agent, sub-agent, harness, journal, session, token, environment, MCP or tool call never appear in the interface. Where the person must deal with the thing, use the word of daily life: a machine, a tool, a model, a key. A Connector keeps its name only in Settings.
+- Words such as agent, sub-agent, harness, journal, session, token, environment, MCP or tool call never appear in the interface. The page of spending is the one place that counts in tokens, because the person asks for them there. Where the person must deal with the thing, use the word of daily life: a machine, a tool, a model, a key. A Connector keeps its name only in Settings.
 - Texts are in English, plain, and say what the person can do and what will happen, never how Wica works ([ADR 0026](../../../docs/adr/0026-interface-structure.md)).
 
 Test: search the interface strings for those words, and every hit outside Settings fails. This belongs in a check over the strings.

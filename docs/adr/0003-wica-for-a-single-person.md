@@ -1,6 +1,6 @@
 # 0003. Wica can run for a single person
 
-Status: accepted, 2026-12-05
+Status: accepted, 2026-12-05. [ADR 0088](0088-each-spending-is-a-row-and-a-limit-holds-for-one-key.md) replaces that this mode counts nothing: what is spent is kept there too, and no limit applies.
 
 ## Context
 
