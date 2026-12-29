@@ -89,6 +89,12 @@ export function wicaWindow(options: {
     )
   })
 
+  /** What this Wica answers the person signed in here at `path`. */
+  async function read(path: string): Promise<unknown> {
+    const answer = await kept.fetch(new URL(path, at.server).href)
+    return answer.ok ? answer.json() : null
+  }
+
   /** Whether the page shown is one of this Wica, rather than one that signs the person in. */
   const onWica = () => window !== null && isWicas(window.webContents.getURL())
 
@@ -182,10 +188,6 @@ export function wicaWindow(options: {
     isInFront: () =>
       window?.isFocused() === true && powerMonitor.getSystemIdleTime() < AWAY_SECONDS,
     async waiting(computer) {
-      const read = async (path: string): Promise<unknown> => {
-        const answer = await kept.fetch(new URL(path, at.server).href)
-        return answer.ok ? answer.json() : null
-      }
       try {
         const settings = (await read(apiPaths.notifications())) as NotificationSettings | null
         const here = settings?.targets.find(

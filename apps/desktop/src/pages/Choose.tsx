@@ -39,7 +39,7 @@ export function Choose({ state }: { readonly state: AppState }) {
             }}
           />
         </Sheet>
-        <Sheet title="On this computer">
+        <Sheet title="This computer">
           <p>
             Wica keeps everything here, and you do not sign in. Your Wicamarades work while this
             computer is on, and you do not reach them from your phone.

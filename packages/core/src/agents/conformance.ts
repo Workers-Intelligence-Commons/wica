@@ -6,8 +6,7 @@ import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { NO_GRANT } from '../authz/port.ts'
 import type { ConformanceDatabases, PostgresDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { fail, ok } from '../result.ts'
-import { inProcessLinks } from '../machines/adapters/in-process/links.ts'
-import type { Machine } from '../machines/port.ts'
+import type { Machine, MachineLinks } from '../machines/port.ts'
 import type { SyncLog, SyncLogOn } from '../sync/port.ts'
 import { emailChannel } from './adapters/email/channel.ts'
 import { ntfyChannel } from './adapters/ntfy/channel.ts'
@@ -1394,16 +1393,12 @@ export function notificationChannelConformance(vapid: {
         addedAt: at(0).toISOString(),
       },
       async make(status) {
-        const links = inProcessLinks()
-        if (status !== 0)
-          links.attach({
-            machineId: 'laptop',
-            owner: 'ada',
-            call: async () => ({ content: [], isError: status >= 400 }),
-            forward: async () => fail({ _tag: 'ConnectionLost', cause: 'not used here' }),
-            pushLocalServers: () => undefined,
-            close: () => undefined,
-          })
+        const links: Pick<MachineLinks, 'call'> = {
+          call: async () =>
+            status === 0
+              ? fail({ _tag: 'ConnectionLost', cause: 'the computer is off' })
+              : ok({ content: [], isError: status >= 400 }),
+        }
         const machine = { id: 'laptop', owner: 'ada' } as Machine
         return computerChannel({
           links,

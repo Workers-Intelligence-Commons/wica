@@ -157,9 +157,8 @@ export const elsewhere: Scenario = async (stage) => {
     await step('the computer comes back by itself after the network was cut', async () => {
       other.cut(true)
       await eventually('Wica to see it gone', async () => (await online()) === false, 40_000)
-      check(
-        (await screen.tray())?.some((it) => it.startsWith('Trying to reach')) === true,
-        'its icon says so',
+      await eventually('its icon to say so', async () =>
+        (await screen.tray())?.some((it) => it.startsWith('Trying to reach')),
       )
       other.cut(false)
       await eventually('Wica to see it back', async () => (await online()) === true, 60_000)

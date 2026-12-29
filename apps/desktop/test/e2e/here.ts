@@ -15,7 +15,7 @@ export const here: Scenario = async ({ screen, step, picture }) => {
   await step('the first page offers three places', async () => {
     await choose.waitForSelector('text=Wica online')
     const words = await said(choose)
-    for (const it of ['Wica online', 'On this computer', 'Another Wica', 'Address'])
+    for (const it of ['Wica online', 'This computer', 'Another Wica', 'Address'])
       check(words.includes(it), `the page says ${it}`)
     await picture(choose, 'choose')
   })
