@@ -111,6 +111,7 @@ const ENDS: Readonly<Record<string, string>> = {
   disconnect_model: 'the person gives the key or signs in again',
   give_up_files_service: 'its files stay in the service, and setting it again finds them',
   leave_files_service: 'its files stay in the service, and setting it again finds them',
+  remove_button: 'a few words to write again',
   remove_connector: 'the service keeps everything, and connecting it again finds it',
   remove_connector_account: 'the service keeps everything, and signing in again finds it',
   remove_connector_client: 'the administrator gives the client again',
@@ -126,6 +127,7 @@ const ENDS: Readonly<Record<string, string>> = {
   remove_passkey: 'the person makes another one',
   remove_password: 'the person sets another one',
   remove_proxy: 'the administrator sets the proxy again',
+  remove_step: 'a line of the sheet to write again',
   sign_out_connector_account: 'the person signs in again',
   update_connector: 'a new address signs the accounts out, and the person signs in again',
 }
