@@ -113,7 +113,7 @@ for (const [composition, compose] of Object.entries(everywhere))
         // It is allowed this one time only, and nothing of theirs answers it.
         const calls = `/api/conversations/${encodeURIComponent(seat)}/calls`
         expect(await does(ada, 'GET', `${calls}/${request?.callId}/lasting`)).toMatchObject({
-          on: null,
+          allow: null,
           askedBy: [name],
         })
         await says(headers, 'Yes, I agree.')

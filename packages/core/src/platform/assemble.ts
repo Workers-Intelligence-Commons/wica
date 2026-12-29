@@ -725,12 +725,12 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
               callerOfAgent(await asIn(journal, agent, callId), callId, trustIn(journal, agent)),
           }),
         ),
-      check: (agent, request, passed) =>
+      check: (agent, request, agreed) =>
         servicePermission(
           servicesOf(),
           callerOfAgent(agent, request.callId, async () => request.trust),
           request,
-          passed,
+          agreed,
         ),
       lasting: (agent, request) =>
         lastingFor(

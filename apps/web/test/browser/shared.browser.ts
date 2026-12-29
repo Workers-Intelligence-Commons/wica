@@ -95,16 +95,15 @@ for (const width of [360, 1280])
       await press(button(page, 'Open it'))
       const story = page.getByRole('dialog')
       await story.getByText('Garden asks you, for Bob').waitFor()
-      await story.getByRole('button', { name: 'Allow', exact: true }).waitFor()
-      // A phone keeps several other ways behind « More », which one alone does not need.
-      const always = /^(?:Always allow|More ways)/u
-      expect(await story.getByRole('button', { name: always }).count()).toBe(0)
+      await story.getByRole('button', { name: 'Allow once', exact: true }).waitFor()
+      expect(await story.getByRole('button', { name: 'Always allow' }).count()).toBe(0)
+      expect(await story.getByRole('button', { name: 'Always refuse' }).count()).toBe(1)
 
       await page.goto(`${wica.url}/a/${id}`)
       await page.getByText('Bob', { exact: true }).first().waitFor()
       expect(await page.getByText(/Another Wicamarade/u).count()).toBe(0)
       await page.getByText('Garden asks you, for Bob').waitFor()
-      await press(page.getByRole('button', { name: 'Allow', exact: true }))
+      await press(page.getByRole('button', { name: 'Allow once', exact: true }))
       await page.getByText('It is done.').waitFor()
 
       // Bob reads which model answers, and only Ada chooses it.
@@ -123,13 +122,13 @@ for (const width of [360, 1280])
       await his.getByRole('textbox', { name: /./u }).last().fill('Thank you.')
       await his.keyboard.press('Enter')
       await page.getByText('Thank you.').waitFor()
-      await press(page.getByRole('button', { name: 'Allow', exact: true }))
+      await press(page.getByRole('button', { name: 'Allow once', exact: true }))
       await page.getByText('It is done.').nth(1).waitFor()
 
       // What Ada asks for herself is hers to allow for good.
       await ada.call('POST', `/api/conversations/${id}/messages`, { parts })
       await page.getByText('Garden asks you', { exact: true }).waitFor()
-      await page.getByRole('button', { name: always }).waitFor()
+      await page.getByRole('button', { name: 'Always allow' }).waitFor()
     } finally {
       await Promise.all(contexts.map((context) => context.close()))
       await wica.stop()

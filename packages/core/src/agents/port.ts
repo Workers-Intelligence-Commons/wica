@@ -2,7 +2,7 @@
 // none, each one long conversation that the SDK harness runs, woken by inputs that wait in a queue,
 // by timers and by events.
 
-import type { Agreement } from '../services/port.ts'
+import type { Agreement, Lasting } from '../services/port.ts'
 import type {
   InputBody,
   Part,
@@ -1388,7 +1388,7 @@ export interface Agents {
   waitingIn(channel: Conversation): Promise<readonly string[]>
   /**
    * Has the sentence of `writer` answer what the seat `conversationId`, which another place keeps,
-   * asks (ADR 0063, 0082).
+   * asks (ADR 0082, 0096).
    */
   answerAway(conversationId: string, writer: string): Promise<Result<void, AgentFailure>>
   /**
@@ -1536,7 +1536,7 @@ export interface Agents {
   /**
    * The seats of the channel `conversationId` whose request waits for `writer` and that the
    * sentence `parts` is for, which they have just sent there: the Wicamarade it names, or the
-   * only one that waits (ADR 0063). The sentence answers the request of each. Empty for a
+   * only one that waits (ADR 0096). The sentence answers the request of each. Empty for a
    * conversation that is not a channel.
    */
   seatsAnswered(
@@ -1555,21 +1555,14 @@ export interface Agents {
     callId: string,
   ): Promise<Result<{ readonly input: unknown; readonly tool: string } | null, AgentFailure>>
   /**
-   * What a YOLO of the person would be on to let the next call like one that waits for their
-   * permission pass without asking anyone. `null` when none of theirs would, such as when the
-   * instance asks, or when the call does not wait for their permission. `askedBy`: those, besides
-   * the owner, who asked for the call.
+   * The lasting answers of the person that would hold for the next call like one that waits for
+   * their permission. `askedBy`: those, besides the owner, who asked for the call.
    */
   lastingPermission(
     personId: string,
     conversationId: string,
     callId: string,
-  ): Promise<
-    Result<
-      { readonly on: PermissionTarget | null; readonly askedBy: readonly string[] },
-      AgentFailure
-    >
-  >
+  ): Promise<Result<Lasting & { readonly askedBy: readonly string[] }, AgentFailure>>
   /**
    * Whether a model has something to answer when the conversation goes on: a turn that is not over,
    * or, when `callId` names a call, one that nothing came of yet. What cannot be read counts as so.

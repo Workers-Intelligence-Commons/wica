@@ -12,7 +12,6 @@ import type {
 import {
   Button,
   Checkbox,
-  Popover,
   Question as Sheet,
   SecretField,
   TextArea,
@@ -22,8 +21,7 @@ import { HIDDEN } from '@workers-intelligence-commons/wica-client/api'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { useBusy } from '../ui/busy.ts'
-import { MenuRow, MenuRows } from '../ui/Menu.tsx'
-import { useLayout } from '../ui/useLayout.ts'
+import { AnswerButtons, type Lasting } from './AnswerButtons.tsx'
 import { useForm } from './form.ts'
 import { reveal } from './in-sight.ts'
 import { OutLink } from '../Link.tsx'
@@ -70,15 +68,15 @@ export function Approval(props: {
   /** Until Wica said which ways there are, nothing is pressed: a button never changes its sense. */
   readonly unsure?: boolean
   /**
-   * Allowing it for good: what the person then lets go ahead, which its button names, and what sets
-   * it and allows the call; absent where no answer of theirs would spare them the next call.
+   * The lasting answers that would hold for the next call like it, and the name of what they are
+   * on; absent where none would.
    */
-  readonly always?:
-    | { readonly named: string; readonly onAlways: () => Promise<unknown> }
-    | undefined
+  readonly lasting?: (Lasting & { readonly named: string }) | undefined
   readonly onDecide: (decision: CallDecision) => Promise<unknown>
 }) {
-  const { joint, always } = props
+  const { joint } = props
+  // A change of permission goes with this one call.
+  const lasting = joint ? undefined : props.lasting
   const busy = useBusy()
   // Until Wica said which ways there are, nothing is pressed: a button never changes its sense.
   const waits = busy.any || props.unsure === true
@@ -116,26 +114,12 @@ export function Approval(props: {
     reveal(field)
     reveal(field?.closest('.wic-question')?.querySelector('.wic-question-actions'))
   }, [refusing])
-  // A second way to allow makes the sheet taller, so its buttons come into view again.
+  // More ways to answer make the sheet taller, so its buttons come into view again.
   const body = useRef<unknown>(null)
-  const ways = joint !== undefined || always !== undefined
+  const ways = joint !== undefined || lasting !== undefined
   useEffect(() => {
     if (ways) reveal((body.current as HTMLElement | null)?.closest('.wic-question'))
   }, [ways])
-  const phone = useLayout() === 'phone'
-  /** The ways to answer after Allow and Refuse. */
-  const others = [
-    ...(always && !joint
-      ? [
-          {
-            label: `Always allow “${always.named}”`,
-            busy: busy.on('always'),
-            run: () => void busy.run('always', always.onAlways),
-          },
-        ]
-      : []),
-    { label: 'Refuse and say why', busy: false, run: () => setRefusing(true) },
-  ]
   return (
     <Sheet
       from={props.from ?? 'May it go on?'}
@@ -165,74 +149,31 @@ export function Approval(props: {
                 label={joint.both}
               />
             ) : null}
-            <Button
-              variant={joint ? 'quiet' : 'primary'}
-              busy={busy.on('allow')}
+            <AnswerButtons
+              busy={busy}
               disabled={waits}
-              onClick={() => void busy.run('allow', () => props.onDecide({ answer: 'allow' }))}
-              label={joint?.alone ?? 'Allow'}
+              alone={joint?.alone}
+              lasting={lasting}
+              onAllow={() => props.onDecide({ answer: 'allow' })}
+              onRefuse={() => props.onDecide({ answer: 'deny', reason: 'Refused.' })}
             />
-            {/* Allow and Refuse come first, side by side even on a phone, so a tall request keeps
-                both in sight; the other ways follow, quiet, so the sheet has one red button and one
-                ink one (with a change of permission, "only" is quiet too). A phone has no room
-                for their words under a tall request: they wait behind one button with a word, unless only
-                one remains, which is then the quiet button it is on a computer. */}
             <Button
-              busy={busy.on('deny')}
+              variant="quiet"
               disabled={waits}
-              onClick={() =>
-                void busy.run('deny', () => props.onDecide({ answer: 'deny', reason: 'Refused.' }))
-              }
-              label="Refuse"
+              onClick={() => setRefusing(true)}
+              label="Refuse and say why"
             />
-            {phone && others.length > 1 ? (
-              <Popover
-                label="More ways to answer"
-                side="below-end"
-                trigger={(open, toggle) => (
-                  <Button
-                    variant="quiet"
-                    label="More"
-                    aria-label="More ways to answer"
-                    aria-expanded={open}
-                    onClick={toggle}
-                  />
-                )}
-              >
-                {(close) => (
-                  <MenuRows>
-                    {others.map((way) => (
-                      <MenuRow
-                        key={way.label}
-                        disabled={waits}
-                        onPress={() => {
-                          close()
-                          way.run()
-                        }}
-                        label={way.label}
-                      />
-                    ))}
-                  </MenuRows>
-                )}
-              </Popover>
-            ) : (
-              others.map((way) => (
-                <Button
-                  key={way.label}
-                  variant="quiet"
-                  busy={way.busy}
-                  disabled={waits}
-                  onClick={way.run}
-                  label={way.label}
-                />
-              ))
-            )}
           </>
         )
       }
     >
       <WebView ref={body as never}>
         <Sent lines={sent.lines} />
+        {lasting === undefined ? null : (
+          <Said>
+            <P>{`“Always” is for “${lasting.named}”, for all your Wicamarades.`}</P>
+          </Said>
+        )}
       </WebView>
       {sent.cut || showing || hides || whole !== null ? (
         <WebView style={classes('wica-sent-more')}>

@@ -425,8 +425,8 @@ describe('a Wicamarade of a channel that asks the person', () => {
       await page.goto(`${quiet.url}/c/${channel.id}`)
       await say(page, `@${cook}, write this down with the tool: stew on Sunday`)
       await page.getByText('May it use the tool “Write note”?').waitFor()
-      // The field says the sentence answers it.
-      await page.getByPlaceholder('Or answer in your own words').waitFor()
+      // The field does not say that a sentence answers it: only a button allows it.
+      await page.getByPlaceholder('Or write something else').waitFor()
       await say(page, 'Yes, go ahead')
       await page.getByText('May it use the tool “Write note”?').waitFor({ state: 'detached' })
       // The one that asked read the sentence, and the other, whom it was not for, did not.

@@ -76,29 +76,32 @@ const approval = (joint?: { both: string; alone: string }) =>
         tool="write_note"
         input={{ text: 'Seeds' }}
         joint={joint}
-        always={{ named: 'Write note', onAlways: nothing }}
+        lasting={{ named: 'Write note', onAllow: nothing, onRefuse: nothing }}
         onDecide={nothing}
       />
     </WicaProvider>,
   )
 
 describe('a call the person may allow for good', () => {
-  test('on a phone, keeps its other ways behind one menu after the one red Allow and the ink Refuse', () => {
-    // A page drawn outside a browser has the width of a phone.
+  test('shows the four answers, one red and one ink, then a way to say why (ADR 0096)', () => {
     const html = approval()
-    // Allow and Refuse come first, so that a tall request keeps both in sight on a phone; the
-    // browser checks name what is allowed in the menu, and on the button of a wider screen.
-    expect(buttons(html)).toEqual(['Allow', 'Refuse', 'More'])
+    expect(buttons(html)).toEqual([
+      'Allow once',
+      'Refuse once',
+      'Always allow',
+      'Always refuse',
+      'Refuse and say why',
+    ])
+    // It names what the lasting answers are on.
+    expect(html).toContain('Write note')
     expect(reds(html)).toBe(1)
     expect(html.match(/wic-btn-ink/gu)?.length ?? 0).toBe(1)
   })
 
   test('offers no lasting answer when a change of permission goes with the call', () => {
     const html = approval({ both: 'Connect and give it to Vie perso', alone: 'Only connect' })
-    expect(buttons(html).some((words) => words.startsWith('Always allow'))).toBe(false)
-    // One other way is left: a quiet button of its own, not a menu of one row.
+    expect(buttons(html).some((words) => words.startsWith('Always'))).toBe(false)
     expect(buttons(html)).toContain('Refuse and say why')
-    expect(buttons(html)).not.toContain('More')
   })
 })
 

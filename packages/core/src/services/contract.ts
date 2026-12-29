@@ -407,6 +407,19 @@ export type CallOutcome =
 /** Who the person saw that a call is for as they agreed to it: an organization, or themselves. */
 export type Agreement = { readonly organizationId: string | null }
 
+/**
+ * What a lasting answer of the person to a call would be on (ADR 0096): their YOLO, which would let
+ * the next call like it pass without asking anyone, and their No, which would refuse it. `null` for
+ * one that is not offered.
+ */
+export type Lasting = {
+  readonly yolo: PermissionTarget | null
+  readonly no: PermissionTarget | null
+}
+
+/** A call that takes no lasting answer. */
+export const NOTHING_LASTS: Lasting = { yolo: null, no: null }
+
 /** The person's answer to a call that waits for their agreement. */
 export type Decision =
   | {
@@ -441,27 +454,20 @@ export interface Services {
     service: string | Service,
     input: unknown,
     /**
-     * The person answered a request like this one with a sentence: this call goes once (ADR 0056),
-     * for whom it was when they agreed, where it matters (ADR 0074).
+     * The person accepted a new agent with a sentence, in the conversation that makes it: who it was
+     * for as they agreed (ADR 0074). No other sentence allows a call (ADR 0096).
      */
-    passed?: boolean | Agreement,
+    agreed?: Agreement | null,
   ): Promise<PermissionAnswer>
   /**
-   * Whether the call kept under `key` may be answered by a sentence of the person instead of a
-   * button: not when the person must answer it themselves, such as a call that always asks, makes
+   * Whether a sentence of the person ends the wait of the call kept under `key`, which is then not
+   * made (ADR 0096): not when the person must answer it themselves, such as a call that always asks, makes
    * a secret, needs a recent sign-in or comes with a change of permission. A call Wica kept
    * nothing of may. `changes`: what the person had changed in it, which the service must take.
    */
   answerableInWords(key: CallKey, changes?: Readonly<Record<string, unknown>>): Promise<boolean>
-  /**
-   * The YOLO of the person that would let the next call like this one pass without asking anyone;
-   * `null` when none of theirs would. Keeps nothing.
-   */
-  lasting(
-    caller: Caller,
-    service: string | Service,
-    input: unknown,
-  ): Promise<PermissionTarget | null>
+  /** The lasting answers of the person that would hold for the next call like this one. */
+  lasting(caller: Caller, service: string | Service, input: unknown): Promise<Lasting>
   /**
    * Calls a service for an agent or a program. The same call sent again acts once and gets the
    * first result, and one that waited goes on.
