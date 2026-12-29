@@ -65,6 +65,9 @@ const ANSWERS: readonly (readonly [RegExp, string])[] = [
 ]
 const answerTo = (asked: string) => ANSWERS.find(([about]) => about.test(asked))?.[1]
 
+const event = (type: string, value: object) =>
+  `event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`
+
 function written(body: { readonly input?: readonly object[]; readonly model?: string }) {
   const text = answerTo(JSON.stringify(body.input?.at(-1) ?? '')) ?? 'C’est noté. Je m’en occupe.'
   const item = { id: 'said', type: 'message', role: 'assistant' }
@@ -73,8 +76,6 @@ function written(body: { readonly input?: readonly object[]; readonly model?: st
     status: 'completed',
     content: [{ type: 'output_text', text, annotations: [] }],
   }
-  const event = (type: string, value: object) =>
-    `event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`
   const place = { item_id: 'said', output_index: 0, content_index: 0 }
   const lines = [
     event('response.created', { response: { id: 'invented', status: 'in_progress', output: [] } }),
