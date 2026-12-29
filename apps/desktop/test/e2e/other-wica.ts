@@ -4,6 +4,7 @@
 import { join } from 'node:path'
 import { createServer, connect, type Socket } from 'node:net'
 import type { AddressInfo } from 'node:net'
+import { tickForever } from '@workers-intelligence-commons/wica-core'
 import { testModel } from '../../../../packages/core/src/models/test-provider.ts'
 import { conversationStream } from '@workers-intelligence-commons/wica-client'
 import { launchUrl } from '../../src/engine/local-record.ts'
@@ -19,6 +20,7 @@ export async function otherWica() {
     model: testModel('tools', { namedCalls: true, delayMs: 0 }),
     web,
   })
+  const stopTicking = tickForever(wica.agents, { now: () => new Date(), maxWaitMs: 500 })
   const through = new Set<Socket>()
   let cut = false
   const door = createServer((from) => {
@@ -45,8 +47,8 @@ export async function otherWica() {
   const agent = made.value
 
   type Row = { readonly kind?: string; readonly id?: string } & Readonly<Record<string, unknown>>
-  const rows = async (): Promise<Row[]> => {
-    const read = await client.read(conversationStream(agent.journal), null)
+  const rows = async (journal = agent.journal): Promise<Row[]> => {
+    const read = await client.read(conversationStream(journal), null)
     if (!read.ok || read.value.kind !== 'reload') throw new Error('unreadable conversation')
     return read.value.entries.map((it) => (it.value as { item?: Row }).item ?? (it.value as Row))
   }
@@ -56,6 +58,20 @@ export async function otherWica() {
     /** The address that signs the person in, as their email would. */
     signIn: launchUrl({ ...wica.record, url }),
     client,
+    /** How many things the conversation of `journal` holds. */
+    lengthOf: async (journal: string) => (await rows(journal)).length,
+    /** The person allows, in their browser, the program that gave `address`: the code it asks for. */
+    async allows(address: string): Promise<string> {
+      const consent = (await fetch(address, { redirect: 'manual' })).headers.get('location')
+      const request = new URL(consent ?? '', url).searchParams.get('request')
+      const decided = await fetch(`${url}/oauth/requests/${request}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: wica.cookie },
+        body: JSON.stringify({ approve: true }),
+      })
+      const { redirect } = (await decided.json()) as { redirect: string }
+      return new URL(redirect).searchParams.get('code') ?? ''
+    },
     machines: async () => {
       const read = await client.machines()
       return read.ok ? read.value.machines : []
@@ -97,6 +113,7 @@ export async function otherWica() {
       )
     },
     async stop() {
+      stopTicking()
       for (const one of through) one.destroy()
       await new Promise<void>((resolve) => door.close(() => resolve()))
       await wica.stop()

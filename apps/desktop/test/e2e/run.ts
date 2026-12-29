@@ -8,11 +8,12 @@ import { join } from 'node:path'
 import type { Scenario } from './check.ts'
 import { here } from './here.ts'
 import { computer } from './computer.ts'
+import { editor } from './editor.ts'
 import { elsewhere } from './elsewhere.ts'
 import { hostile } from './hostile.ts'
 import { openScreen } from './screen.ts'
 
-const SCENARIOS: Readonly<Record<string, Scenario>> = { here, elsewhere, hostile, computer }
+const SCENARIOS: Readonly<Record<string, Scenario>> = { here, elsewhere, hostile, computer, editor }
 
 const folder =
   process.env['WICA_E2E_FOLDER'] ?? join(homedir(), '.cache', 'wica-build', 'e2e-desktop')

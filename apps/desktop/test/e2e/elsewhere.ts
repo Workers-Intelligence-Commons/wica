@@ -50,6 +50,49 @@ export const elsewhere: Scenario = async (stage) => {
     const online = async () => (await other.machines()).find((it) => it.name === machine)?.online
     check((await online()) === true, 'the computer is there as a machine')
 
+    await step('its notifications show here, and leave once they are seen elsewhere', async () => {
+      const { client } = other
+      await eventually('this computer among the devices', async () => {
+        const read = await client.notificationSettings()
+        return read.ok && read.value.targets.some((it) => it.channel === 'computer')
+      })
+      // A window in front shows what waits by itself: the person goes on without it.
+      await (await app.wica()).close()
+      const made = await client.createAgent({ name: 'Garden' })
+      if (!made.ok) throw new Error(JSON.stringify(made))
+      const { id, journal } = made.value
+      const remind = async (note: string) => {
+        const set = await client.setTimer(id, {
+          note,
+          at: new Date(Date.now() + 500).toISOString(),
+        })
+        if (!set.ok) throw new Error(JSON.stringify(set))
+      }
+      const garden = async () =>
+        (await screen.notifications()).filter((it) => it.title.includes('Garden'))
+      await remind('Water the plants')
+      const [first] = await eventually(
+        'the notification',
+        async () => {
+          const it = await garden()
+          return it.length > 0 && it
+        },
+        40_000,
+      )
+      check(first?.title === 'Garden tells you something', JSON.stringify(first))
+      const seen = await client.markSeen([
+        { journal, upTo: await other.lengthOf(journal), alone: [] },
+      ])
+      check(seen.ok, JSON.stringify(seen))
+      await eventually('it to leave', async () => (await garden()).length === 0)
+      await remind('Cut the hedge')
+      await eventually('another', async () => (await garden()).length > 0, 40_000)
+      await screen.clickNotification('Garden tells you something')
+      const wica = await app.wica()
+      await eventually('the room of Garden', () => wica.url().includes(id))
+      check((await garden()).length === 0, 'the one that was pressed left')
+    })
+
     const folder = join(screen.home, 'papers')
     mkdirSync(folder)
     writeFileSync(join(folder, 'a.txt'), 'the words of the file')
@@ -129,9 +172,26 @@ export const elsewhere: Scenario = async (stage) => {
       await pressLast(quit.getByRole('button', { name: 'Quit', exact: true }))
       await app.ended()
       await eventually('Wica to see it gone', async () => (await online()) === false, 40_000)
+      // A reminder rings there meanwhile.
+      const made = await other.client.createAgent({ name: 'Bakery' })
+      if (!made.ok) throw new Error(JSON.stringify(made))
+      const at = new Date(Date.now() + 200).toISOString()
+      await other.client.setTimer(made.value.id, { note: 'The oven', at })
+      await eventually(
+        'the reminder there',
+        async () => {
+          const waits = await other.client.waitingNotifications()
+          return waits.ok && waits.value.waiting.length > 0
+        },
+        40_000,
+      )
       app = await startApplication(screen, ['--hidden'])
       await eventually('Wica to see it back', async () => (await online()) === true, 40_000)
       check(app.open().length === 0, 'no window opened')
+      const missed = await eventually('the word of what came meanwhile', async () =>
+        (await screen.notifications()).find((it) => it.title !== 'Wica keeps running'),
+      )
+      check(missed.title === 'Something waits for you in Wica', JSON.stringify(missed))
     })
     process.kill(app.pid, 'SIGTERM')
     await app.ended()

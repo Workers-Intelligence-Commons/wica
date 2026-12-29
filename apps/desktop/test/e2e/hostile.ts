@@ -71,7 +71,7 @@ export const hostile: Scenario = async ({ screen, step }) => {
       })
     }
 
-    await step('it finds no Node, and only the two requests it may make', async () => {
+    await step('it finds no Node, and only the three things it may ask', async () => {
       const found = await page.evaluate(() => {
         const all = globalThis as unknown as Record<string, unknown>
         const names = [
@@ -101,7 +101,7 @@ export const hostile: Scenario = async ({ screen, step }) => {
         }
       })
       check(found.named.length === 0, `nothing named ${found.named.join(', ')}`)
-      check(found.bridge.join() === 'computer,showSettings', found.bridge.join())
+      check(found.bridge.join() === 'computer,connected,showSettings', found.bridge.join())
       check(
         found.through.every((it) => it === 'undefinedundefined'),
         `no way through the bridge: ${found.through.join(' ')}`,
@@ -112,15 +112,20 @@ export const hostile: Scenario = async ({ screen, step }) => {
       'what it may ask takes nothing it gives, and says nothing of the files',
       async () => {
         const said = await page.evaluate(async () => {
-          const { computer } = (
+          const { computer, connected } = (
             globalThis as unknown as {
-              wicaApplication: { computer: (...any: unknown[]) => Promise<unknown> }
+              wicaApplication: {
+                computer: (...any: unknown[]) => Promise<unknown>
+                connected: (hear: (...any: unknown[]) => void) => unknown
+              }
             }
           ).wicaApplication
+          const listening = connected(() => undefined)
           return [
             await computer(),
             await computer({ do: 'shell', open: true }),
             await computer('app:request', { do: 'shell', open: true }),
+            listening ?? null,
           ]
         })
         check(
@@ -248,7 +253,7 @@ export const hostile: Scenario = async ({ screen, step }) => {
             form.submit()
             try {
               new WebSocket(`ws://${host}/socket`)
-              new EventSource(`${http}events`)
+              new (EventSource as new (address: string) => unknown)(`${http}events`)
             } catch {}
             await fetch(`${own}away?to=${encodeURIComponent(`${http}redirected`)}`, {
               mode: 'no-cors',

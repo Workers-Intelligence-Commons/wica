@@ -43,14 +43,19 @@ export type Running = {
   readonly ended: () => Promise<void>
 }
 
+/** The command that starts the application under test. */
+export const programOf = (): readonly string[] =>
+  packaged === undefined ? [join(root, 'node_modules/electron/dist/electron'), root] : [packaged]
+
 export async function startApplication(
   screen: Screen,
   args: readonly string[] = [],
   env: Readonly<Record<string, string>> = {},
 ): Promise<Running> {
+  const [program = '', ...folder] = programOf()
   const electron = await _electron.launch({
-    executablePath: packaged ?? join(root, 'node_modules/electron/dist/electron'),
-    args: [...(packaged === undefined ? [root] : []), ...args],
+    executablePath: program,
+    args: [...folder, ...args],
     env: { ...screen.env, WICA_KEYCHAIN: 'file', ...env },
     timeout: 30_000,
   })
