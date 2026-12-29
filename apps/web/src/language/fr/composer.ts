@@ -27,7 +27,6 @@ export const composer: Translated<typeof english> = {
   addAPhotoOrAFile: 'Ajouter une photo ou un fichier',
   takeAPhoto: 'Prendre une photo',
   photo: 'Photo',
-  files: 'Fichiers',
   addedToYourMessage: 'Ajouté à ton message',
   takeItOffTheMessage: 'Le retirer du message',
   sendWithoutWords: 'Envoyer sans rien écrire',

@@ -1,6 +1,8 @@
 // The whole of Wica with every module turned on, where nothing outside answers, for the tests that
 // go through every route and every service (ADR 0056): what only a setting turns on is there too.
 
+import type { ConversationEntry } from '@workers-intelligence-commons/wica-client/api'
+import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 import type { Database } from 'bun:sqlite'
 import type { ToolsPort } from '@workers-intelligence-commons/harness'
 import { setSystemTime } from 'bun:test'
@@ -196,6 +198,17 @@ export async function whole(
       const read = await agentsStorage(async () => {}).log.snapshot(stream)
       if (!read.ok) throw new Error('no stream')
       return read.value.entries.map((entry) => entry.key)
+    },
+    /** The items of a conversation, in their order. */
+    itemsOf: async (conversation: string) => {
+      const read = await agentsStorage(async () => {}).log.snapshot(
+        conversationStream(conversation),
+      )
+      if (!read.ok) throw new Error('no stream')
+      return read.value.entries
+        .map(({ value }) => value as unknown as ConversationEntry)
+        .toSorted((a, b) => a.seq - b.seq)
+        .map(({ item }) => item)
     },
     ports,
     /** The connections of its machines, where a test attaches one. */

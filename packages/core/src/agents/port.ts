@@ -1189,6 +1189,8 @@ export type SendOptions = {
    * never taken for the person's own words.
    */
   readonly from?: Sender | undefined
+  /** Who else asks for it, such as whoever wrote the step of the sheet it answers (ADR 0102). */
+  readonly askedBy?: readonly string[] | undefined
 }
 
 /** A channel the person or an agent makes (ADR 0057). */

@@ -41,6 +41,8 @@ export function leftFor(
     sheets,
     agents,
     channels,
+    // Whose step it is changes nothing to where its words are kept.
+    null,
   )
   if (stories.some((story) => draftFor(story) === place)) return null
   return agent?.name ?? (channel?.title || say('common:untitled'))

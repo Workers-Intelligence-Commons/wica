@@ -11,7 +11,7 @@ export function spokenOf(markdown: string): string {
     .replaceAll(/<?https?:\/\/([^\s/>)]+)[^\s>)]*>?/gu, '$1')
     .replaceAll(/^\s*\|?[\s:|-]*-{3,}[\s:|-]*$/gmu, '')
     .replaceAll(
-      /^\s*\|(.*)\|\s*$/gmu,
+      /^[ \t]*\|(.*)\|[ \t]*$/gmu,
       (_, cells: string) =>
         `${cells
           .split('|')

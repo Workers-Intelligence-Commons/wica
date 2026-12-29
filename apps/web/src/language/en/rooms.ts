@@ -89,6 +89,10 @@ export const rooms = {
   /** What the person’s own message says of a step they answered. */
   saidDone: '“{{step}}” is done.',
   saidAbout: 'About “{{step}}”: {{words}}',
+  /** The same for a step someone else wrote, whose words the message leaves on the sheet. */
+  saidDoneOf: 'Step {{place}} of the sheet, written by {{name}}, is done.',
+  saidAboutOf: 'About step {{place}} of the sheet, written by {{name}}: {{words}}',
+  writtenBy: 'Written by {{name}}',
 
   /** The tray of the tools, and what a Wicamarade may use. */
   yourTools: 'Your tools',

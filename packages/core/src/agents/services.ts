@@ -552,7 +552,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       ? unreachable(conversation, message.model)
       : refusedChoice(call, conversation, message))
     if (refused) return refused
-    const { parts, reasoning, id, model, answers } = message
+    const { parts, reasoning, id, model, answers, step } = message
+    const writer = conversation.sheet?.steps.find((it) => it.id === step)?.by
     // The interface reads the conversation's stream, so only the others need the place to read from.
     const before = isInterface(call.principal) ? [] : await entriesOf(conversation)
     if (before === null) return unavailable()
@@ -563,6 +564,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       actionId: id,
       model,
       ...sender,
+      ...(writer?.kind === 'person' && writer.id !== call.person ? { askedBy: [writer.id] } : {}),
     })
     if (!sent.ok) return agentRefusal(sent.failure)
     // A person who writes while a request waits for them answers it with their sentence.
@@ -1297,6 +1299,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             description:
               'The request the message answers, with what its sheet showed, in the page of Wica only.',
           },
+          step: text('The step of the sheet the message answers, in the page of Wica only.'),
         },
         ['conversation'],
       ),

@@ -21,7 +21,7 @@ import {
 import type { AccountRequest } from '../people/account-requests.ts'
 import type { Given } from '../people/given.ts'
 import type { CreditAsk } from '../spending/banks.ts'
-import { isWaiting } from './steps.ts'
+import { isWaiting, type StepWriter, writerOf } from './steps.ts'
 import type { RoomState } from './watch.tsx'
 
 /** Set when a Wicamarade asks or speaks in its seat of a channel, not in its own room. */
@@ -73,6 +73,8 @@ export type StepWaits = {
   readonly kind: 'step'
   /** The Wicamarade that keeps the sheet; in a channel, the one that added the step. */
   readonly agent: AgentRow
+  /** Who wrote the step, when it is neither the person nor a Wicamarade there: it is from them. */
+  readonly writer: StepWriter | null
   readonly step: SheetStep
   /** The errand it is a step of. */
   readonly title: string
@@ -237,6 +239,8 @@ export const withSteps = (
   sheets: readonly SheetRow[],
   agents: readonly AgentRow[],
   channels: readonly ChannelRow[],
+  /** The person, once known. */
+  me: string | null,
 ): Waits[] =>
   beforeNews(
     waiting,
@@ -245,6 +249,7 @@ export const withSteps = (
       const here = agents.filter(({ id }) =>
         channel === undefined ? id === conversationId : channel.members.includes(id),
       )
+      const ids = new Set(channel === undefined ? [conversationId] : here.map(({ id }) => id))
       return sheet.steps.filter(isWaiting).flatMap((step): StepWaits[] => {
         const agent = here.find(({ id }) => id === step.by.id) ?? here[0]
         if (agent === undefined) return []
@@ -252,7 +257,8 @@ export const withSteps = (
           channel === undefined
             ? {}
             : { seat: { conversationId: seatId(channel.id, agent.id), channel } }
-        return [{ kind: 'step', agent, step, title: sheet.title, ...seat }]
+        const writer = writerOf(step, ids, me, (by) => agents.find(({ id }) => id === by.id)?.name)
+        return [{ kind: 'step', agent, writer, step, title: sheet.title, ...seat }]
       })
     }),
   )
@@ -367,7 +373,7 @@ export function crowdOf(
 ): { readonly agent: AgentRow; readonly story: Story }[] {
   const found = new Map<string, { agent: AgentRow; story: Story }>()
   for (const story of stories) {
-    const agent = agentOf(story)
+    const agent = story.kind === 'step' && story.writer !== null ? undefined : agentOf(story)
     if (agent !== undefined && !found.has(agent.id)) found.set(agent.id, { agent, story })
   }
   return [...found.values()]

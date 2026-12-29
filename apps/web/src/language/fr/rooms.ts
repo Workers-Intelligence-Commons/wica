@@ -84,6 +84,9 @@ export const rooms: Translated<typeof english> = {
   stepDone: 'C’est fait',
   saidDone: '« {{step}} », c’est fait.',
   saidAbout: 'À propos de « {{step}} » : {{words}}',
+  saidDoneOf: 'L’étape {{place}} de la feuille, écrite par {{name}}, est faite.',
+  saidAboutOf: 'À propos de l’étape {{place}} de la feuille, écrite par {{name}} : {{words}}',
+  writtenBy: 'Écrit par {{name}}',
 
   yourTools: 'Tes outils',
   loadingTools: 'Tes outils arrivent',
