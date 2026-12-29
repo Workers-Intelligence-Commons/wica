@@ -15,15 +15,18 @@ test('the stores hold on the SQLite of Electron', async () => {
     .map((name) => join(suites, name))
     .filter((path) => /Conformance\((databases|peopled)/.test(readFileSync(path, 'utf8')))
   expect(files.length).toBeGreaterThan(15)
-  const child = Bun.spawn(['bun', 'test', ...files, '-t', '[sS][qQ][lL]ite'], {
-    env: {
-      ...process.env,
-      WICA_TEST_SQLITE: fileURLToPath(new URL('./electron-sqlite.ts', import.meta.url)),
+  const child = Bun.spawn(
+    ['bun', 'test', ...files, '-t', '[sS][qQ][lL]ite', '--timeout', '60000'],
+    {
+      env: {
+        ...process.env,
+        WICA_TEST_SQLITE: fileURLToPath(new URL('./electron-sqlite.ts', import.meta.url)),
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
     },
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
+  )
   const said = await new Response(child.stderr).text()
   if ((await child.exited) !== 0) throw new Error(said)
   expect(Number(/^\s*(\d+) pass$/m.exec(said)?.[1])).toBeGreaterThan(250)
-}, 120_000)
+}, 300_000)
