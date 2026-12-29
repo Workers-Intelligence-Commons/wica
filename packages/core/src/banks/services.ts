@@ -153,6 +153,13 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
     return found instanceof Refusal ? found : null
   }
 
+  /** Whoever a room belongs to pays for it, so nobody else learns or chooses what does. */
+  const paidByCaller = async (call: ServiceCall, input: Input) => {
+    const found = await options.managed(call, idOf(input.room))
+    if (found instanceof Refusal) return found
+    return found.owner === call.person ? null : new Refusal('Forbidden')
+  }
+
   /** Those who had the bank, as they are told of what changes. */
   const having = async (bank: Bank): Promise<readonly string[]> => {
     const [given, people] = await Promise.all([access.of('bank', bank.id), store.people(bank.id)])
@@ -485,10 +492,7 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
     {
       name: 'read_payer',
       kind: 'read',
-      right: async (call, input) => {
-        const found = await options.managed(call, idOf(input.room))
-        return found instanceof Refusal ? found : null
-      },
+      right: paidByCaller,
       description:
         'Read what pays for a Wicamarade or a quick question of the person: their own key, or a bank.',
       input: object({ room: text('The Wicamarade or the question, by its id.') }, ['room']),
@@ -514,10 +518,7 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
     {
       name: 'choose_payer',
       kind: 'permission',
-      right: async (call, input) => {
-        const found = await options.managed(call, idOf(input.room))
-        return found instanceof Refusal ? found : null
-      },
+      right: paidByCaller,
       description:
         'Choose what pays for a Wicamarade or a quick question of the person: a bank they own or were given, from list_banks, or their own key with null.',
       input: object(
@@ -544,7 +545,7 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
       async run(call, input) {
         const room = await options.managed(call, idOf(input.room))
         if (room instanceof Refusal) return room
-        if (room.owner !== call.person || room.agent === 'channel' || room.place !== null)
+        if (room.agent === 'channel' || room.place !== null)
           return new Refusal(
             'InvalidRequest',
             'Only a Wicamarade or a question of yours is paid so.',

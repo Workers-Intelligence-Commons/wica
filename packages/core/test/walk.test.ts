@@ -13,7 +13,9 @@ import {
   indexStream,
   shelfStream,
 } from '@workers-intelligence-commons/wica-client/protocol'
+import { GUEST_PROVIDER } from '../src/auth/port.ts'
 import { asPerson, modelAccessId } from '../src/authz/port.ts'
+import { modelSecretName } from '../src/models/port.ts'
 import { SERVED } from '../src/services/http.ts'
 import { Refusal } from '../src/services/port.ts'
 import type { Service } from '../src/services/port.ts'
@@ -27,7 +29,15 @@ import { yolo } from './yolo.ts'
 setDefaultTimeout(120_000)
 
 /** Who asks: with no access, with each level, and with one that was taken back. */
-const STANDINGS = ['stranger', 'see', 'use', 'manage', 'taken back'] as const
+const STANDINGS = [
+  'stranger',
+  'see',
+  'use',
+  'manage',
+  'taken back',
+  // Someone without an account, whom the link of a bank brought: they have Wicamarades of their own.
+  'guest of a bank',
+] as const
 type Standing = (typeof STANDINGS)[number]
 type Level = 'see' | 'use' | 'manage'
 /** `owner`: at no level. */
@@ -35,6 +45,7 @@ type Needs = Level | 'owner'
 const RANK: Readonly<Record<Standing | 'owner', number>> = {
   stranger: 0,
   'taken back': 0,
+  'guest of a bank': 0,
   see: 1,
   use: 2,
   manage: 3,
@@ -135,6 +146,14 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     'remove_machine',
     'delete_skill',
     'remove_connector',
+    // A bank is money of its owner: whoever spends from it reads what is left for them, elsewhere.
+    'read_bank',
+    'change_bank',
+    'credit_bank',
+    'answer_credit_request',
+    'remove_bank',
+    'read_payer',
+    'choose_payer',
   ],
 }
 
@@ -146,7 +165,15 @@ const LISTS: Readonly<Record<string, Level>> = {
   list_connectors: 'see',
   list_what_to_give: 'use',
   list_my_machines: 'manage',
+  list_banks: 'use',
 }
+/** Whether the list names something of Ada's for them: a bank also comes by its link. */
+const listedFor = (standing: Standing, name: string, least: Level) =>
+  reaches(standing, least) ||
+  (standing === 'guest of a bank' && ['list_banks', 'list_shared_with_me'].includes(name))
+
+/** The key behind the bank and the models, which nothing ever answers, to anyone. */
+const KEY = 'sk-of-ada-never-told'
 
 /** What only a Wicamarade does: a person writes in the conversation instead. */
 const BY_AGENTS = new Set(['write_to_agent'])
@@ -193,7 +220,11 @@ async function world(standing: Standing): Promise<World> {
   const ada = asPerson('ada')
   const byAda = async (name: string, input: object) =>
     did(await t.wica.services.byPerson(ada, name, input)) as { readonly id: string }
-  await t.ports.auth.people.create({ id: 'dora', name: 'dora', at: t.now() })
+  const dora_ = { id: 'dora', name: 'dora', at: t.now() }
+  const guest = standing === 'guest of a bank'
+  if (guest)
+    await t.ports.auth.people.createWithIdentity(dora_, { provider: GUEST_PROVIDER, subject: 'g' })
+  else await t.ports.auth.people.create(dora_)
   const owner = { kind: 'person', personId: 'ada' } as const
   for (const [provider, serverId] of [
     ['anthropic', null],
@@ -217,7 +248,20 @@ async function world(standing: Standing): Promise<World> {
   if (sent.status !== 201) throw new Error(await sent.text())
   const { id: file } = (await sent.json()) as { id: string }
   const dora = { with: { kind: 'person', id: 'dora' } }
-  if (standing !== 'stranger') await acquainted(t.ports, 'ada', 'dora')
+  const written = await t.secrets.write(
+    { owner, name: modelSecretName('anthropic') },
+    { kind: 'key', key: KEY },
+  )
+  if (!written.ok) throw new Error('no key')
+  const lent = { kind: 'bank', id: 'bank-mine' }
+  if (guest)
+    await t.ports.access.give('bank', 'bank-mine', {
+      to: { kind: 'person', personId: 'dora' },
+      level: 'use',
+      givenBy: 'ada',
+      givenAt: t.now(),
+    })
+  else if (standing !== 'stranger') await acquainted(t.ports, 'ada', 'dora')
   for (const [kind, id] of [
     ['agent', t.agent],
     ['agent', t.other],
@@ -228,10 +272,15 @@ async function world(standing: Standing): Promise<World> {
     ['model', modelAccessId(owner, 'anthropic')],
     ['model', modelAccessId(owner, 'server-mine')],
   ]) {
-    if (standing === 'stranger') continue
+    if (standing === 'stranger' || guest) continue
     const level = standing === 'taken back' ? 'manage' : standing
     await byAda('give_access', { thing: { kind, id }, ...dora, level })
     if (standing === 'taken back') await byAda('take_access', { thing: { kind, id }, ...dora })
+  }
+  if (!guest && standing !== 'stranger' && standing !== 'see') {
+    // A bank is given to spend, and never to settle.
+    await byAda('give_access', { thing: lent, ...dora, level: 'use' })
+    if (standing === 'taken back') await byAda('take_access', { thing: lent, ...dora })
   }
   const { id: link } = await byAda('make_link', {
     thing: { kind: 'agent', id: t.other },
@@ -242,7 +291,8 @@ async function world(standing: Standing): Promise<World> {
   )
   await yolo(t.ports, 'dora')
   // Everyone has their username before the walk: the first look gives it.
-  did(await t.wica.services.byPerson(asPerson('dora'), 'read_person', { person: '@bob' }))
+  const known = await t.wica.services.byPerson(asPerson('dora'), 'read_person', { person: '@bob' })
+  if (!guest) did(known)
   await t.settle()
   return {
     t,
@@ -261,7 +311,7 @@ const marks = ({ t, channel, file, link }: World) => [
   t.other,
   channel,
   file,
-  ...['skill', 'connector', 'machine', 'server', 'account'].map((kind) => `${kind}-mine`),
+  ...['skill', 'connector', 'machine', 'server', 'account', 'bank'].map((kind) => `${kind}-mine`),
   'Vie perso',
   'Papers',
   'Meeting',
@@ -291,6 +341,9 @@ function inputs(w: World, service: Service): Record<string, unknown>[] {
     make_link: { thing: { kind: 'agent', id: t.other }, level: 'use' },
     close_link: { thing: { kind: 'agent', id: t.other }, link: w.link },
     find_conversations: { text: 'tea' },
+    answer_credit_request: { bank: 'bank-mine', person: 'bob', credit: 5 },
+    choose_payer: { room: t.other, bank: null },
+    make_bank: { name: 'Mine', provider: 'anthropic', amount: 5 },
     write_to_agent: { agent: t.other, text: 'Hello.' },
     ...Object.fromEntries(
       ['read_access', 'give_access', 'take_access'].map((name) => [
@@ -316,12 +369,14 @@ const TOLD = new Set(['service_calls', 'permission_requests'])
 /** The rows that name Ada or something of hers, each as text, by table. */
 function hers(w: World): readonly string[] {
   const named = ['"ada"', ...marks(w)]
+  const rooms = [w.t.agent, w.t.other, w.channel]
   return Object.entries(w.t.read())
     .filter(([table]) => !TOLD.has(table))
     .flatMap(([table, rows]) =>
       (JSON.parse(rows) as unknown[])
         .map((row) => `${table} ${JSON.stringify(row)}`)
-        .filter((row) => named.some((it) => row.includes(it))),
+        // What pays for a room of someone else's is theirs to choose, among the banks they have.
+        .filter((row) => (table === 'room_payers' ? rooms : named).some((it) => row.includes(it))),
     )
     .toSorted()
 }
@@ -373,6 +428,7 @@ for (const standing of STANDINGS)
               address: 'http://localhost',
             }),
           )
+          if (JSON.stringify(answer)?.includes(KEY)) wrong.push(`${name} tells the key`)
           const least = BY_AGENTS.has(name) ? 'owner' : needs.get(name)
           const refused = answer instanceof Refusal ? answer.error : null
           if (least !== undefined && reaches(standing, least)) {
@@ -386,7 +442,9 @@ for (const standing of STANDINGS)
           const found = refused === null ? told(answer) : []
           const listed = LISTS[name]
           if (
-            listed === undefined ? found.length > 0 : found.length > 0 !== reaches(standing, listed)
+            listed === undefined
+              ? found.length > 0
+              : found.length > 0 !== listedFor(standing, name, listed)
           )
             wrong.push(`${name} tells ${found.join(', ') || 'nothing'}`)
         }
@@ -400,11 +458,17 @@ for (const standing of STANDINGS)
         for (const input of inputs(w, service)) {
           const { name, kind } = service
           const least = needs.get(name) ?? LISTS[name] ?? 'owner'
-          if (reaches(standing, least) && kind !== 'permission' && kind !== 'answer') continue
+          if (
+            listedFor(standing, name, least as Level) &&
+            kind !== 'permission' &&
+            kind !== 'answer'
+          )
+            continue
           const { answer, changed } = await andBack(w, before, async () =>
             w.t.wica.services.call(await w.t.caller(w.hers, `walk-${++call}`), name, input),
           )
           if (changed) wrong.push(`${name} changes something`)
+          if (JSON.stringify(answer)?.includes(KEY)) wrong.push(`${name} tells the key`)
           if (answer.type === 'done' && told(answer).length > 0)
             wrong.push(`${name} tells ${told(answer).join(', ')}`)
         }
@@ -464,40 +528,44 @@ for (const standing of STANDINGS)
         ])
     })
 
-    test('opens each tool of the Wica MCP from its level on', async () => {
-      const made = did(
-        await w.t.wica.services.byPerson(asPerson('dora'), 'create_api_key', {
-          name: 'Backup',
-          rights: ['wica'],
-          unasked: 'allow',
-        }),
-      ) as { readonly token: string; readonly id: string }
-      const level = { kind: 'program', personId: 'dora', program: { kind: 'key', id: made.id } }
-      expect((await w.t.ports.permissions.set(level as never, {}, 'yolo')).ok).toBe(true)
-      const client = new Client({ name: 'walk', version: '0' })
-      await client.connect(
-        new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
-          requestInit: { headers: { authorization: `Bearer ${made.token}` } },
-          fetch: async (url, init) => w.t.wica.app.request(String(url), init as RequestInit),
-        }),
-      )
-      expect(WICA_MCP_TOOLS.map(({ name }) => name as string).toSorted()).toEqual(
-        Object.keys(MCP_TOOLS).toSorted(),
-      )
-      for (const [name, least] of Object.entries(MCP_TOOLS)) {
-        const { answer, changed } = await andBack(w, before, () =>
-          client.callTool({
-            name,
-            arguments: { agent: w.t.other, text: 'Hello', note: 'Later', inMinutes: 5 },
+    // A guest connects no program.
+    test.skipIf(standing === 'guest of a bank')(
+      'opens each tool of the Wica MCP from its level on',
+      async () => {
+        const made = did(
+          await w.t.wica.services.byPerson(asPerson('dora'), 'create_api_key', {
+            name: 'Backup',
+            rights: ['wica'],
+            unasked: 'allow',
+          }),
+        ) as { readonly token: string; readonly id: string }
+        const level = { kind: 'program', personId: 'dora', program: { kind: 'key', id: made.id } }
+        expect((await w.t.ports.permissions.set(level as never, {}, 'yolo')).ok).toBe(true)
+        const client = new Client({ name: 'walk', version: '0' })
+        await client.connect(
+          new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
+            requestInit: { headers: { authorization: `Bearer ${made.token}` } },
+            fetch: async (url, init) => w.t.wica.app.request(String(url), init as RequestInit),
           }),
         )
-        if (least === null) expect([name, told(answer)]).toEqual([name, []])
-        else expect([name, answer.isError !== true]).toEqual([name, reaches(standing, least)])
-        if (least === null || !reaches(standing, least))
-          expect([name, changed]).toEqual([name, false])
-      }
-      await client.close()
-    })
+        expect(WICA_MCP_TOOLS.map(({ name }) => name as string).toSorted()).toEqual(
+          Object.keys(MCP_TOOLS).toSorted(),
+        )
+        for (const [name, least] of Object.entries(MCP_TOOLS)) {
+          const { answer, changed } = await andBack(w, before, () =>
+            client.callTool({
+              name,
+              arguments: { agent: w.t.other, text: 'Hello', note: 'Later', inMinutes: 5 },
+            }),
+          )
+          if (least === null) expect([name, told(answer)]).toEqual([name, []])
+          else expect([name, answer.isError !== true]).toEqual([name, reaches(standing, least)])
+          if (least === null || !reaches(standing, least))
+            expect([name, changed]).toEqual([name, false])
+        }
+        await client.close()
+      },
+    )
   })
 
 test('every service and every route is in a list here, or names nothing of anyone', async () => {
@@ -508,7 +576,17 @@ test('every service and every route is in a list here, or names nothing of anyon
   // A service that names a thing someone may share is given its level by hand. These two only go
   // through a machine to an address, and keep something of the caller's own.
   const THROUGH = ['add_model_server', 'connect_service']
-  const THINGS = ['agent', 'conversation', 'thing', 'things', 'skill', 'connector', 'machine']
+  const THINGS = [
+    'agent',
+    'conversation',
+    'thing',
+    'things',
+    'skill',
+    'connector',
+    'machine',
+    'bank',
+    'room',
+  ]
   const unlisted = [...w.t.wica.services.all.values()]
     .filter(({ name, input }) => {
       const fields = Object.keys((input.properties ?? {}) as object)
