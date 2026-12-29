@@ -3,7 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { BrowserContext, Page } from 'playwright-core'
-import { api, everyday, SIZES, sizeWords } from './everyday.ts'
+import { api, asksFromHome, everyday, SIZES, sizeWords } from './everyday.ts'
 
 setDefaultTimeout(120_000)
 
@@ -118,7 +118,7 @@ for (const size of SIZES)
     })
 
     test('starts a question from Home', async () => {
-      await page.goto(`${t.wica.url}/`)
+      await asksFromHome(page, t.wica.url, size)
       const choosing = page.waitForEvent('filechooser')
       await page.getByRole('button', { name: 'Add a photo or a file' }).first().click()
       await (

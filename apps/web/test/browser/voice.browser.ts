@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { BrowserContext, Page } from 'playwright-core'
-import { api, everyday, SIZES, sizeWords, tells } from './everyday.ts'
+import { api, asksFromHome, everyday, SIZES, sizeWords, tells } from './everyday.ts'
 
 setDefaultTimeout(120_000)
 
@@ -147,7 +147,7 @@ for (const size of SIZES)
     })
 
     test('dictates a question from Home', async () => {
-      await page.goto(`${t.wica.url}/`)
+      await asksFromHome(page, t.wica.url, size)
       await dictate().first().waitFor()
       await dictate().first().click()
       await stop().waitFor()

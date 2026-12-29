@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { BrowserContext, Page } from 'playwright-core'
 import { api, everyday, SIZES, sizeWords } from './everyday.ts'
+import { press, ready } from './ready.ts'
 
 setDefaultTimeout(120_000)
 
@@ -115,10 +116,10 @@ for (const size of SIZES)
         })
       await waits()
       await page.goto(t.wica.url)
-      await page.getByRole('button', { name: 'Open it' }).click()
+      await press(page.getByRole('button', { name: 'Open it' }))
       const story = page.getByRole('dialog', { name: 'What waits for you' })
       await story.getByText('Their number is on the fridge.').waitFor()
-      await page.waitForTimeout(700)
+      await ready(page)
       expect(await t.problems(page, size, 'story')).toEqual([])
       await story.getByRole('button', { name: 'It is done' }).click()
       await becomes((steps) => steps.at(-1)?.state === 'done')
@@ -138,9 +139,9 @@ for (const size of SIZES)
       // The same step again, answered in words.
       await waits()
       await page.goto(t.wica.url)
-      await page.getByRole('button', { name: 'Open it' }).click()
+      await press(page.getByRole('button', { name: 'Open it' }))
       await story.getByRole('textbox').fill('They come on Friday')
-      await page.waitForTimeout(700)
+      await ready(page)
       await page.keyboard.press('Enter')
       await said('About “Call two movers”: They come on Friday')
       await becomes((steps) => steps.at(-1)?.state === 'to_do')

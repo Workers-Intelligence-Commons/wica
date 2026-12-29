@@ -107,6 +107,13 @@ export const api = <A = { readonly id: string }>(
     [method, path, body] as const,
   ) as Promise<A>
 
+/** Goes to the field of a quick question: on Home, or behind its button in the list of a phone. */
+export async function asksFromHome(page: Page, home: string, { width }: Size) {
+  await page.goto(`${home}/`)
+  if (width < 768) await page.getByText('Quick question', { exact: true }).click()
+  await page.locator('.wic-composer-field').first().waitFor()
+}
+
 /** Writes in a room through the API, and waits for its answer. */
 export async function tells(page: Page, room: string, text: string) {
   const place = `/api/conversations/${room}`

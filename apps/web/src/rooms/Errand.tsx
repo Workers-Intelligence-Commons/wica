@@ -10,7 +10,7 @@ import { useWords } from '../language/i18n.ts'
 import { explains } from '../explain/explanations.ts'
 import { describe } from '../failures.ts'
 import { Markdown } from '../markdown/Markdown.tsx'
-import { useNotice } from '../notices.tsx'
+import { ToastSlot, useNotice } from '../notices.tsx'
 import { usePeople, useRooms, useSheet } from '../people/people.ts'
 import { useShelfPlace } from '../shelf/place.ts'
 import { IconButton } from '../ui/IconButton.tsx'
@@ -170,8 +170,15 @@ function Steps(props: {
                 aria-checked={step.state === 'done'}
                 aria-label={step.name}
                 aria-busy={busy === step.id}
-                disabled={!changes || busy !== null}
-                onPress={() => void tick(step)}
+                disabled={!changes}
+                // While it is written the box stays there, or the focus would leave it.
+                onPress={() => (busy === null ? void tick(step) : undefined)}
+                // The press of React Native takes Space on a button alone.
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.key !== ' ') return
+                  event.preventDefault()
+                  if (!event.nativeEvent.repeat && changes && busy === null) void tick(step)
+                }}
                 style={classes('wica-step-tick wic-focus')}
               >
                 <WebView style={classes('wica-step-box')}>
@@ -253,6 +260,10 @@ function Steps(props: {
           </WebView>
         </>
       ) : null}
+      {/* At the end, so that nothing a person aims at moves when a toast comes. */}
+      <WebView style={classes('wica-stories-slot')}>
+        <ToastSlot over />
+      </WebView>
     </WebView>
   )
 }
