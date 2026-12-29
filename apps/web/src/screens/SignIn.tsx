@@ -22,7 +22,7 @@ import { View } from 'react-native'
 import { say, useWords } from '../language/i18n.ts'
 import { Words } from '../language/Words.tsx'
 import { useBusy } from '../ui/busy.ts'
-import { describe, SIGN_UP_CLOSED } from '../failures.ts'
+import { describe, signUpClosed } from '../failures.ts'
 import { LinkButton, OutButton } from '../Link.tsx'
 import {
   emailWrong,
@@ -73,7 +73,7 @@ const SIGN_IN_ERRORS = {
 } as const
 
 function signInError(error: string): string {
-  if (error === 'SignUpClosed') return `${SIGN_UP_CLOSED} ${say('signing:accountStillThere')}`
+  if (error === 'SignUpClosed') return `${signUpClosed()} ${say('signing:accountStillThere')}`
   return say(SIGN_IN_ERRORS[error as keyof typeof SIGN_IN_ERRORS] ?? 'signing:errorUnfinished')
 }
 

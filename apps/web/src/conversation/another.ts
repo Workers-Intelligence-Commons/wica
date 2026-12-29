@@ -3,6 +3,8 @@
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
 import type { FromAnother } from '@workers-intelligence-commons/wica-client/said'
+import { listed } from '../language/format.ts'
+import { say } from '../language/i18n.ts'
 
 /** The tools that leave a Wicamarade waiting for another one's answer. */
 export const GIVE_TASK = 'create_child'
@@ -13,26 +15,26 @@ export const ASK_ANOTHER = 'ask'
  * `Program “Garden script”` for `program “Garden script”`; `null` for what a Wicamarade wrote.
  */
 export const programOf = (from: string): string | null =>
-  /^program[ “]/u.test(from) ? `P${from.slice(1)}` : null
+  /^program[ “]/u.test(from)
+    ? say('conversation:program', { rest: from.slice('program'.length) })
+    : null
 
 /** Who sent it and what it is, as the label over the text says it. */
 export function senderLabel(kind: FromAnother['kind'], sender: string | null): string {
-  const who = sender ?? 'Another Wicamarade'
+  const who = sender ?? say('conversation:anotherWicamarade')
   switch (kind) {
     case 'task':
-      return `${who} gave this task`
+      return say('conversation:gaveTask', { who })
     case 'question':
-      return `${who} asks`
+      return say('conversation:asks', { who })
     case 'message':
-      return `${who} says`
+      return say('conversation:says', { who })
   }
 }
 
 /** Who asks the person, with those the Wicamarade asks for when they are not its owner. */
 export function asksFor(from: string, askedBy: readonly string[] = []): string {
-  const [last, ...others] = askedBy.toReversed()
-  if (last === undefined) return from
-  return `${from}, for ${others.length === 0 ? last : `${others.toReversed().join(', ')} and ${last}`}`
+  return askedBy.length === 0 ? from : say('conversation:asksFor', { from, who: listed(askedBy) })
 }
 
 /** A Wicamarade whose answer another one waits for. */
@@ -87,6 +89,8 @@ export const awaitedRow = <R extends { readonly id: string }>(
 export function awaitingWords(awaited: readonly Awaited[]): string | null {
   const [first, ...rest] = awaited
   if (first === undefined) return null
-  if (rest.length > 0) return `Waits for ${awaited.length} others`
-  return `Waits for ${first.name ?? 'another Wicamarade'}`
+  if (rest.length > 0) return say('conversation:waitsForOthers', { count: awaited.length })
+  return first.name === null
+    ? say('conversation:waitsForAnother')
+    : say('conversation:waitsFor', { name: first.name })
 }

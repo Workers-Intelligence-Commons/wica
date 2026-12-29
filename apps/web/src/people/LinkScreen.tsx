@@ -5,7 +5,6 @@ import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
 import { useCallback, useEffect, useState } from 'react'
 import { describe } from '../failures.ts'
-import { people as english } from '../language/en/people.ts'
 import { useWords } from '../language/i18n.ts'
 import { LinkButton } from '../Link.tsx'
 import { pathOf } from '../navigation.ts'
@@ -75,12 +74,6 @@ export function LinkScreen() {
     </Standalone>
   )
 }
-
-/**
- * The title of a page whose room ended for whoever had it open, in English alone: a page says
- * `people:noLongerShared` instead, and this leaves once the page of a conversation does too.
- */
-export const NO_LONGER_SHARED = english.noLongerShared
 
 /** What a guest reads when the room they had open ends for them: its link closed, or they were removed. */
 export function HasEnded() {

@@ -1,6 +1,7 @@
 // The four answers to a request for permission, the same wherever one shows (ADR 0096): allow or
 // refuse this call, once or from now on. An answer that would not hold is not offered.
 
+import { useWords } from '../language/i18n.ts'
 import { Button } from '@workers-intelligence-commons/components'
 import type { useBusy } from '../ui/busy.ts'
 
@@ -19,18 +20,20 @@ export function AnswerButtons(props: {
   /** What allows the call alone, when another button before them allows it with more. */
   readonly alone?: string | undefined
 }) {
+  const t = useWords()
+
   const { busy, disabled, lasting } = props
   // One red button and one ink one: this call alone comes first, and what lasts follows, quiet.
   const answers = [
     {
       key: 'allow',
-      label: props.alone ?? 'Allow once',
+      label: props.alone ?? t('conversation:allowOnce'),
       look: props.alone === undefined ? 'primary' : 'quiet',
       run: props.onAllow,
     },
-    { key: 'deny', label: 'Refuse once', look: undefined, run: props.onRefuse },
-    { key: 'always', label: 'Always allow', look: 'quiet', run: lasting?.onAllow },
-    { key: 'never', label: 'Always refuse', look: 'quiet', run: lasting?.onRefuse },
+    { key: 'deny', label: t('conversation:refuseOnce'), look: undefined, run: props.onRefuse },
+    { key: 'always', label: t('conversation:alwaysAllow'), look: 'quiet', run: lasting?.onAllow },
+    { key: 'never', label: t('conversation:alwaysRefuse'), look: 'quiet', run: lasting?.onRefuse },
   ] as const
   return answers.map(({ key, label, look, run }) =>
     run === undefined ? null : (

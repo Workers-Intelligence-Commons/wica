@@ -1,5 +1,6 @@
 // Under a reply: what it cost and how it was made, behind one icon (ADR 0033), and its actions.
 
+import { useWords } from '../language/i18n.ts'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -13,6 +14,8 @@ export function ReplyFooter(props: {
   /** The words of the icon that unfolds the details. */
   readonly detailsLabel?: string
 }) {
+  const t = useWords()
+
   const [open, setOpen] = useState(false)
   // Escape folds what the footer opened, as it closes every other sheet.
   useEffect(() => {
@@ -35,7 +38,7 @@ export function ReplyFooter(props: {
         {props.details === undefined ? null : (
           <IconButton
             icon="info"
-            label={props.detailsLabel ?? 'Details of this reply'}
+            label={props.detailsLabel ?? t('conversation:detailsOfThisReply')}
             expanded={open}
             onPress={() => setOpen(!open)}
           />
@@ -45,7 +48,11 @@ export function ReplyFooter(props: {
       {open && typeof props.details === 'string' ? (
         <WebText style={classes('wica-details')}>{props.details}</WebText>
       ) : open && Array.isArray(props.details) ? (
-        <WebView role="list" aria-label="Details of this reply" style={classes('wica-facts')}>
+        <WebView
+          role="list"
+          aria-label={t('conversation:detailsOfThisReply')}
+          style={classes('wica-facts')}
+        >
           {(props.details as readonly Detail[]).map((detail) => (
             <WebView key={detail.label} role="listitem" style={classes('wica-fact')}>
               <WebText style={classes('wica-fact-label')}>{detail.label}</WebText>

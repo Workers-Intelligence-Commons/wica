@@ -1,5 +1,7 @@
 // The parts of a message other than its words: text a tool returned, images and files.
 
+import { useWords } from '../language/i18n.ts'
+import { Words } from '../language/Words.tsx'
 import type { Part } from '@workers-intelligence-commons/wica-client'
 import { fileOfUri } from '@workers-intelligence-commons/wica-client/api'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
@@ -38,6 +40,8 @@ export function KeptImage(props: {
   readonly mediaType: string
   readonly label: string
 }) {
+  const t = useWords()
+
   const client = useWicaClient()
   const { file, mediaType } = props
   const [uri, setUri] = useState<string | 'unread' | null>(null)
@@ -56,22 +60,29 @@ export function KeptImage(props: {
   if (uri !== 'unread') return <Shown uri={uri} label={props.label} />
   return (
     <Help>
-      This image could not be shown. <OutLink href={client.fileAddress(file)}>Download it</OutLink>
+      <Words
+        of="conversation:thisImageCouldNotBeShown"
+        parts={{ a: <OutLink href={client.fileAddress(file)} /> }}
+      />
     </Help>
   )
 }
 
 function FileLink({ part }: { readonly part: FilePart }) {
+  const t = useWords()
+
   const client = useWicaClient()
   const kept = fileOfUri(part.uri)
   return (
     <OutLink href={kept === null ? part.uri : client.fileAddress(kept)}>
-      File {part.mediaType}
+      {t('conversation:file', { mediaType: part.mediaType })}
     </OutLink>
   )
 }
 
 export function Parts({ parts }: { readonly parts: readonly Part[] }) {
+  const t = useWords()
+
   if (parts.length === 0) return null
   const images = parts.filter((p) => p.type === 'file' && p.mediaType.startsWith('image/'))
   return (
@@ -81,8 +92,10 @@ export function Parts({ parts }: { readonly parts: readonly Part[] }) {
         const kept = fileOfUri(p.uri)
         if (!p.mediaType.startsWith('image/') || (kept === null && !p.uri.startsWith('data:')))
           return <FileLink key={i} part={p} />
-        const label =
-          images.length === 1 ? 'An image' : `Image ${images.indexOf(p) + 1} of ${images.length}`
+        const label = t('conversation:imageOf', {
+          count: images.length,
+          index: images.indexOf(p) + 1,
+        })
         return kept === null ? (
           <Shown key={i} uri={p.uri} label={label} />
         ) : (

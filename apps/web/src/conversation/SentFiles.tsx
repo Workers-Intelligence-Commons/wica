@@ -1,6 +1,7 @@
 // The photos and files the person sent with a message: each stays in it, opens or downloads, and
 // goes on the shelf in one press.
 
+import { useWords } from '../language/i18n.ts'
 import type { FileView, Part } from '@workers-intelligence-commons/wica-client'
 import { fileOfUri } from '@workers-intelligence-commons/wica-client/api'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
@@ -37,11 +38,13 @@ function useFile(room: string, id: string): FileView | null {
 }
 
 function SentFile(props: { readonly room: string; readonly part: FilePart; readonly id: string }) {
+  const t = useWords()
+
   const { room, part, id } = props
   const client = useWicaClient()
   const place = useShelfPlace()
   const file = useFile(room, id)
-  const name = file?.name ?? 'File'
+  const name = file?.name ?? t('conversation:file2')
   return (
     <WebView role="listitem" style={classes('wica-sent-file')}>
       {part.mediaType.startsWith('image/') ? (
@@ -60,7 +63,7 @@ function SentFile(props: { readonly room: string; readonly part: FilePart; reado
           <KeepOnShelf
             place={place}
             source={`file:${id}`}
-            label="Keep this file on the shelf"
+            label={t('conversation:keepThisFileOnTheShelf')}
             keep={() => client.keepFile(room, id)}
           />
         )}
@@ -70,9 +73,15 @@ function SentFile(props: { readonly room: string; readonly part: FilePart; reado
 }
 
 export function SentFiles(props: { readonly room: string; readonly parts: readonly Part[] }) {
+  const t = useWords()
+
   if (props.parts.length === 0) return null
   return (
-    <WebView role="list" aria-label="Files of this message" style={classes('wica-sent-files')}>
+    <WebView
+      role="list"
+      aria-label={t('conversation:filesOfThisMessage')}
+      style={classes('wica-sent-files')}
+    >
       {props.parts.map((part, at) => {
         const id = part.type === 'file' ? fileOfUri(part.uri) : null
         return part.type !== 'file' || id === null ? (

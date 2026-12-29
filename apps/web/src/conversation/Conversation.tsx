@@ -4,6 +4,7 @@
 // (the wica-interface skill). Editing an earlier message or answering again rewrites the conversation in place
 // (ADR 0033), which the page shows once Wica did it. An action that fails says so in a toast.
 
+import { say, useWords } from '../language/i18n.ts'
 import {
   type ConversationView,
   journalId,
@@ -105,10 +106,10 @@ import { keepSent, notReadYet, type Sent, sentOf } from './kept.ts'
  * What the house crab holds up in an empty conversation: in a Wicamarade's room, the way to learn
  * what it does, which it explains itself.
  */
-export const emptyCard = (wicamarade: string | null) =>
+export const emptyCard = (wicamarade: string | null): string =>
   wicamarade === null
-    ? 'Nothing yet. Write the first message below.'
-    : `Say hello below, and ask ${wicamarade} what it can do.`
+    ? say('conversation:nothingYetWriteTheFirstMessage')
+    : say('conversation:sayHelloBelowAndAskWhat', { wicamarade })
 
 /** Whether a turn holds anything of the Wicamarade's yet. */
 const says = (turn: Turn) =>
@@ -124,9 +125,15 @@ function saidBefore(entries: readonly Entry[], request: Entry): string | null {
 
 /** What the person reads while the conversation is not current. */
 const STREAM_STATUS = {
-  connecting: 'catching up',
-  closed: 'catching up',
-  forbidden: 'you may no longer read this',
+  get connecting() {
+    return say('conversation:catchingUp')
+  },
+  get closed() {
+    return say('conversation:catchingUp')
+  },
+  get forbidden() {
+    return say('conversation:youMayNoLongerReadThis')
+  },
 } as const
 
 export function Conversation(props: {
@@ -172,6 +179,8 @@ export function Conversation(props: {
   /** Reads `conversation` again, as its owner may have changed what answers in it. */
   readonly reread?: () => Promise<unknown>
 }) {
+  const t = useWords()
+
   const id = props.conversation.id
   const client = useWicaClient()
   const notice = useNotice()
@@ -224,7 +233,8 @@ export function Conversation(props: {
   const feeds = props.seats?.feeds
   const own = useMemo(
     () => conversationView(conversation.items, conversation.live),
-    [conversation.items, conversation.live],
+    // Its words are in the language shown, so another language makes them again.
+    [conversation.items, conversation.live, t],
   )
   // A channel draws the work of each seat among its own messages.
   const seated = useMemo(
@@ -392,7 +402,8 @@ export function Conversation(props: {
   // and keeps its field, which stays the same one once the messages come.
   const away = useRef(false)
   away.current = loading && (away.current || connection === 'lost')
-  if (loading && !away.current) return <Skeleton lines={8} label="Loading the conversation" />
+  if (loading && !away.current)
+    return <Skeleton lines={8} label={t('conversation:loadingTheConversation')} />
 
   const providerName = providerOf(models, props.conversation.model)
   /** The failure the conversation stopped on, whose sheet holds the cause and what fixes it. */
@@ -451,7 +462,7 @@ export function Conversation(props: {
     requestAnimationFrame(() =>
       (box.current as HTMLElement | null)
         ?.querySelector<HTMLElement>(
-          `[data-entry="${key}"] .wic-message-actions [aria-label="${EDIT}"]`,
+          `[data-entry="${key}"] .wic-message-actions [aria-label="${EDIT()}"]`,
         )
         ?.focus({ preventScroll: true }),
     )
@@ -478,7 +489,7 @@ export function Conversation(props: {
       <>
         {replyTo(entry.text)}
         {entry.text.trim() !== '' && mine(entry) ? (
-          <IconButton icon="pencil-simple" label={EDIT} onPress={() => setEditing(entry.key)} />
+          <IconButton icon="pencil-simple" label={EDIT()} onPress={() => setEditing(entry.key)} />
         ) : null}
         {props.led === undefined && entry.text.trim() !== '' && writerOf(entry) === null ? (
           <MakeButton room={id} text={entry.text} />
@@ -489,7 +500,7 @@ export function Conversation(props: {
       mine(start) ? (
       <IconButton
         icon="arrow-clockwise"
-        label="Answer again"
+        label={t('conversation:answerAgain')}
         busy={again === entry.key}
         disabled={regenerate.pending > 0}
         onPress={() => {
@@ -536,7 +547,7 @@ export function Conversation(props: {
     if (from !== undefined && people.blocked.has(from))
       return (
         <Empty key={entry.key}>
-          A message from {handleOf(people.personOf(from))}, whom you blocked.
+          {t('conversation:aMessageFromWhomYouBlocked', { name: handleOf(people.personOf(from)) })}
         </Empty>
       )
     if (of === undefined && entry.type === 'person' && editing === entry.key)
@@ -627,7 +638,7 @@ export function Conversation(props: {
                 <ReplyFooter
                   actions={actionsOf(entry, start)}
                   details={failureWords(entry.text).detail ?? undefined}
-                  detailsLabel="What the provider said"
+                  detailsLabel={t('conversation:whatTheProviderSaid')}
                 />
               ) : (
                 actionsOf(entry)
@@ -650,11 +661,9 @@ export function Conversation(props: {
           </Status>
         </View>
       )}
-      <MessageList label="Conversation" follow={false}>
+      <MessageList label={t('conversation:conversation')} follow={false}>
         {away.current ? (
-          <Help>
-            The messages of this room are not on this device yet. They show as soon as Wica answers.
-          </Help>
+          <Help>{t('conversation:theMessagesOfThisRoomAre')}</Help>
         ) : props.led === undefined &&
           view.entries.length === 0 &&
           unread.length === 0 &&
@@ -662,7 +671,7 @@ export function Conversation(props: {
           <HouseCrab>
             {props.onlyReads === undefined
               ? emptyCard(props.crab === null ? null : props.replier)
-              : 'Nothing was said here yet.'}
+              : t('conversation:nothingWasSaidHereYet')}
           </HouseCrab>
         ) : null}
         {thread.earlier.length > 0 ? (
@@ -713,8 +722,11 @@ export function Conversation(props: {
                   {held.has(turn.start.key) ? (
                     <WebText role="status" style={classes('wica-not-read')}>
                       {readsFor === undefined
-                        ? `Sent. ${props.replier} reads it once you answer above.`
-                        : `Sent. ${props.replier} reads it once ${readsFor} answers above.`}
+                        ? t('conversation:sentReadsItOnceYouAnswer', { replier: props.replier })
+                        : t('conversation:sentReadsItOnceAnswersAbove', {
+                            replier: props.replier,
+                            readsFor,
+                          })}
                     </WebText>
                   ) : null}
                 </WebView>
@@ -794,10 +806,10 @@ export function Conversation(props: {
             {paused || view.working || view.waiting ? (
               <WebText role="status" style={classes('wica-not-read')}>
                 {paused
-                  ? `Sent. ${props.replier} reads it once you resume it.`
+                  ? t('conversation:sentReadsItOnceYouResume', { replier: props.replier })
                   : view.waiting
-                    ? `Sent. ${props.replier} reads it once you answer above.`
-                    : `Sent. ${props.replier} reads it right after this.`}
+                    ? t('conversation:sentReadsItOnceYouAnswer', { replier: props.replier })
+                    : t('conversation:sentReadsItRightAfterThis', { replier: props.replier })}
               </WebText>
             ) : null}
           </WebView>
@@ -870,10 +882,10 @@ export function Conversation(props: {
               : {})}
             {...(byKey ? {} : { focus: 'keyboard' as const })}
             {...(question || (asksLeave && props.led?.sheet !== undefined)
-              ? { placeholder: 'Or answer in your own words' }
+              ? { placeholder: t('conversation:orAnswerInYourOwnWords') }
               : asksLeave
                 ? // Only a button allows what waits (ADR 0096).
-                  { placeholder: 'Or write something else' }
+                  { placeholder: t('conversation:orWriteSomethingElse') }
                 : answers !== null
                   ? { placeholder: answers.placeholder }
                   : props.placeholder === undefined
@@ -923,18 +935,18 @@ function useAsleep(items: ReturnType<typeof useConversation>['items'], can: bool
 }
 
 /** What the pencil of a message is called. */
-const EDIT = 'Edit this message'
+const EDIT = () => say('conversation:editThisMessage')
 
 /** The word that quotes a message in the field, to answer it. */
 const ReplyButton = (props: { readonly onPress: () => void }) => (
   <WebPressable
     role="button"
-    aria-label="Reply to this message"
+    aria-label={say('conversation:replyToThisMessage')}
     onPress={props.onPress}
     style={classes('wica-reply wic-focus')}
   >
     <Icon name="arrow-bend-down-right" size={20} />
-    <WebText style={classes('wica-reply-word')}>Reply</WebText>
+    <WebText style={classes('wica-reply-word')}>{say('conversation:reply')}</WebText>
   </WebPressable>
 )
 
@@ -947,6 +959,8 @@ function EditMessage(props: {
   readonly onCancel: () => void
   readonly onSend: (text: string, choice: Choice) => Promise<void>
 }) {
+  const t = useWords()
+
   const models = props.models.state === 'ready' ? props.models.value : null
   const choice = useChoice(models, {
     model: props.initial.model,
@@ -956,17 +970,14 @@ function EditMessage(props: {
   useEffect(() => reveal(box.current), [])
   return (
     <WebView ref={box as never} style={classes('wica-edit')}>
-      <Help>
-        The conversation goes on from your edited message, and what came after it goes away. What
-        tools already did stays done.
-      </Help>
+      <Help>{t('conversation:theConversationGoesOnFromYour')}</Help>
       <MessageComposer
-        label="Edited message"
+        label={t('conversation:editedMessage')}
         models={props.models}
         choice={choice}
         answersWith={props.answersWith}
         defaultValue={props.text}
-        sendLabel="Send the edit"
+        sendLabel={t('conversation:sendTheEdit')}
         focus="always"
         onCancel={props.onCancel}
         onSend={(text) => props.onSend(text, choice)}
@@ -998,8 +1009,10 @@ export function EntryView(props: {
   /** Who wrote the message, when it is not the person. */
   readonly writer?: PersonView | null
 }) {
+  const t = useWords()
+
   const { entry, entering, actions } = props
-  const asks = `${props.replier} asks you`
+  const asks = t('conversation:asksYou2', { replier: props.replier })
   switch (entry.type) {
     case 'person':
       return props.writer ? (
@@ -1042,7 +1055,9 @@ export function EntryView(props: {
       return (
         <Message
           from="assistant"
-          label={props.says === true ? `${props.replier} says` : props.replier}
+          label={
+            props.says === true ? t('conversation:says', { who: props.replier }) : props.replier
+          }
           labelHidden={props.says !== true}
           streaming={entry.streaming}
           entering={entering}

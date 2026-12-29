@@ -2,6 +2,7 @@
 // with the exact text one step deeper, for who wants it (the wica-interface skill, "The whole
 // conversation, in the order it happened").
 
+import { useWords } from '../language/i18n.ts'
 import { Button } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -56,6 +57,8 @@ export function SaidLine(props: { readonly line: Line }) {
 
 /** A text as lines, and under them the end that is missing and the text as it was written. */
 export function Said(props: { readonly plain: Plain; readonly nothing: string }) {
+  const t = useWords()
+
   const { plain } = props
   const [all, setAll] = useState(false)
   const [written, setWritten] = useState(false)
@@ -72,21 +75,23 @@ export function Said(props: { readonly plain: Plain; readonly nothing: string })
         </WebView>
       )}
       {plain.cut ? (
-        <WebText style={classes('wica-said-note')}>The end of it is missing: it was cut.</WebText>
+        <WebText style={classes('wica-said-note')}>{t('conversation:theEndOfItIsMissing')}</WebText>
       ) : null}
       <WebView style={classes('wica-said-more')}>
         {shown.cut || all ? (
           <Button
             variant="quiet"
             onClick={() => setAll(!all)}
-            label={all ? 'Show less' : 'Show all of it'}
+            label={all ? t('conversation:showLess') : t('conversation:showAllOfIt')}
           />
         ) : null}
         {plain.raw === null ? null : (
           <Button
             variant="quiet"
             onClick={() => setWritten(!written)}
-            label={written ? 'Hide the exact text' : 'Show the exact text'}
+            label={
+              written ? t('conversation:hideTheExactText') : t('conversation:showTheExactText')
+            }
           />
         )}
       </WebView>

@@ -9,6 +9,7 @@ import type {
   ModelView,
   ReasoningLevel,
 } from '@workers-intelligence-commons/wica-client'
+import { say } from '../language/i18n.ts'
 
 /** A model as the Picker lists it: `group` is its provider's name. */
 export type ModelOption = {
@@ -19,6 +20,7 @@ export type ModelOption = {
 }
 
 /** The group of a model the person's access no longer reaches. */
+// no translation: it names the group, which the menu shows no heading for.
 export const UNAVAILABLE = 'Unavailable'
 
 /** The models of one provider, as the menu lists them under its name. */
@@ -70,28 +72,56 @@ export const modelOf = (models: ModelsView, model: string | null): ModelView | u
 /** The name the person reads for a model, its identifier when the list does not hold it. */
 export const modelName = (models: ModelsView | null, model: string | null): string => {
   const found = models ? modelOf(models, model) : undefined
-  return found?.name ?? model ?? 'the default model'
+  return found?.name ?? model ?? say('composer:theDefaultModel')
 }
 
 export const LEVEL_NAMES: Record<ReasoningLevel, string> = {
-  off: 'No reasoning',
-  minimal: 'Minimal reasoning',
-  low: 'Low reasoning',
-  medium: 'Medium reasoning',
-  high: 'High reasoning',
-  xhigh: 'Extra high reasoning',
-  max: 'Maximum reasoning',
+  get off() {
+    return say('composer:levelOff')
+  },
+  get minimal() {
+    return say('composer:levelMinimal')
+  },
+  get low() {
+    return say('composer:levelLow')
+  },
+  get medium() {
+    return say('composer:levelMedium')
+  },
+  get high() {
+    return say('composer:levelHigh')
+  },
+  get xhigh() {
+    return say('composer:levelXhigh')
+  },
+  get max() {
+    return say('composer:levelMax')
+  },
 }
 
 /** A level as a chip under the heading "Reasoning" names it, without repeating the heading. */
 export const LEVEL_CHIPS: Record<ReasoningLevel, string> = {
-  off: 'Off',
-  minimal: 'Minimal',
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  xhigh: 'Extra high',
-  max: 'Maximum',
+  get off() {
+    return say('composer:chipOff')
+  },
+  get minimal() {
+    return say('composer:chipMinimal')
+  },
+  get low() {
+    return say('composer:chipLow')
+  },
+  get medium() {
+    return say('composer:chipMedium')
+  },
+  get high() {
+    return say('composer:chipHigh')
+  },
+  get xhigh() {
+    return say('composer:chipXhigh')
+  },
+  get max() {
+    return say('composer:chipMax')
+  },
 }
 
 /**
@@ -141,7 +171,11 @@ export type ButtonWords = {
  */
 export function buttonWords(models: ModelsView | null, choice: Choice): ButtonWords {
   if (models === null)
-    return { provider: null, text: 'Loading the models', label: 'Loading the models' }
+    return {
+      provider: null,
+      text: say('composer:loadingModels'),
+      label: say('composer:loadingModels'),
+    }
   const id = choice.model ?? models.default
   const found = modelOf(models, id)
   const providerId = id.split('/')[0] ?? id
@@ -150,8 +184,10 @@ export function buttonWords(models: ModelsView | null, choice: Choice): ButtonWo
   const levels = found?.reasoningLevels ?? []
   const level = choice.reasoning ?? (choice.model === null ? models.defaultReasoning : null)
   const text =
-    levels.length === 0 ? name : `${name} · ${level === null ? 'Default' : LEVEL_CHIPS[level]}`
-  return { provider, text, label: `${text}, through ${provider.name}. Change the model.` }
+    levels.length === 0
+      ? name
+      : `${name} · ${level === null ? say('composer:default') : LEVEL_CHIPS[level]}`
+  return { provider, text, label: say('composer:changeModel', { text, provider: provider.name }) }
 }
 
 /** The same words for a model the person does not choose, and who does. */
@@ -168,7 +204,7 @@ export function saidWords(model: AnsweringModelView): {
   const { text } = buttonWords(models, { model: null, reasoning: null })
   return {
     text,
-    label: `${text}, through ${model.provider.name}. Only those who manage it change its model.`,
+    label: say('composer:modelNotYours', { text, provider: model.provider.name }),
   }
 }
 
