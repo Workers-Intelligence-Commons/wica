@@ -34,6 +34,8 @@ export type Screen = {
   readonly chooseInTray: (label: string) => Promise<void>
   readonly notifications: () => Promise<readonly Shown[]>
   readonly clickNotification: (title: string) => Promise<void>
+  /** Lets programs read and use the windows of others, as assistive technology does. */
+  readonly accessible: () => Promise<void>
   readonly close: () => Promise<void>
 }
 
@@ -54,7 +56,11 @@ const there = async (path: string) => {
   throw new Error(`${path} never came`)
 }
 
-export async function openScreen(folder: string): Promise<Screen> {
+/** `x11`: also shows programs that speak X11 alone. */
+export async function openScreen(
+  folder: string,
+  options: { readonly x11?: boolean } = {},
+): Promise<Screen> {
   rmSync(folder, { recursive: true, force: true })
   const at = (name: string) => {
     mkdirSync(join(folder, name), { recursive: true, mode: 0o700 })
@@ -92,6 +98,7 @@ export async function openScreen(folder: string): Promise<Screen> {
       '--no-global-shortcuts',
       '--socket',
       'wica-test',
+      ...(options.x11 ? ['--xwayland'] : []),
     ],
     { env, stdout: 'ignore', stderr: log },
   )
@@ -128,16 +135,41 @@ export async function openScreen(folder: string): Promise<Screen> {
     turn = asked.catch(() => undefined)
     return asked
   }
+  const more: Bun.Subprocess[] = []
+  const quiet = { stdout: 'ignore', stderr: 'ignore' } as const
   return {
     home,
     env,
+    async accessible() {
+      more.push(
+        Bun.spawn(['/usr/lib/at-spi-bus-launcher', '--launch-immediately'], { env, ...quiet }),
+      )
+      const asked = 'gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus'
+      let address: string | undefined
+      for (let tries = 0; address === undefined && tries < 100; tries++) {
+        await Bun.sleep(50)
+        const { stdout } = Bun.spawnSync(
+          [...asked.split(' '), '--method', 'org.a11y.Bus.GetAddress'],
+          { env },
+        )
+        address = /'([^']+)'/.exec(stdout.toString())?.[1]
+      }
+      if (address === undefined) throw new Error('No program can read the windows of this screen')
+      more.push(
+        Bun.spawn(['/usr/lib/at-spi2-registryd'], {
+          env: { ...env, DBUS_SESSION_BUS_ADDRESS: address, AT_SPI_BUS_ADDRESS: address },
+          ...quiet,
+        }),
+      )
+      await Bun.sleep(300)
+    },
     tray: () => ask('tray'),
     clickTray: () => ask('tray-click'),
     chooseInTray: (label) => ask(`tray-choose ${label}`),
     notifications: () => ask('notifications'),
     clickNotification: (title) => ask(`notification-click ${title}`),
     async close() {
-      for (const it of [services, compositor, bus]) it.kill()
+      for (const it of [...more, services, compositor, bus]) it.kill()
       await Promise.all([services.exited, compositor.exited, bus.exited])
     },
   }

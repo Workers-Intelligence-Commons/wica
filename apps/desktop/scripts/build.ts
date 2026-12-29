@@ -3,6 +3,7 @@
 
 import { cp, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { computerDriver } from './computer-driver.ts'
 
 const root = join(import.meta.dir, '..')
 const repository = join(root, '../..')
@@ -73,3 +74,7 @@ if (!(await Bun.file(join(web, 'index.html')).exists())) {
   process.exit(1)
 }
 await cp(web, join(dist, 'web'), { recursive: true })
+await computerDriver(
+  process.env['WICA_BUILD_FOR'] ?? `${process.platform}-${process.arch}`,
+  join(dist, 'computer'),
+)

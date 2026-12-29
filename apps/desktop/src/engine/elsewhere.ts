@@ -58,6 +58,7 @@ export async function runElsewhere(
       home: config.home,
       suites: SUITES,
       keychain,
+      ...(config.computerDriver ? { computerDriver: config.computerDriver } : {}),
       ...out.questions,
       onSettingsFailure: (failure) => out.log(settingsWriteFailure(failure)),
       attachPath: attachSocketPath(paths.machine.state),

@@ -39,6 +39,16 @@ export type Destination = {
   readonly port: number | null
 }
 
+/** Which applications of this computer agents may use, by hand and eye (ADR 0095). */
+export type ComputerUse = {
+  readonly use: 'none' | 'apps' | 'all'
+  /**
+   * The applications of `apps`, as the system names a program: an absolute path, or on macOS a
+   * bundle identifier. The settings keep them while `use` is another.
+   */
+  readonly apps: readonly string[]
+}
+
 export type Policy = {
   /** The folders the machine exposes, as absolute real paths. */
   readonly folders: readonly Folder[]
@@ -60,6 +70,7 @@ export type Policy = {
     readonly allow: readonly Destination[]
     readonly deny: readonly Destination[]
   }
+  readonly computer: ComputerUse
 }
 
 /** The policy of a machine without settings: it exposes nothing and runs nothing. */
@@ -73,6 +84,7 @@ export const closedPolicy: Policy = {
   programs: [],
   deniedPrograms: [],
   destinations: { allow: [], deny: [] },
+  computer: { use: 'none', apps: [] },
 }
 
 export type PolicyRefusal =
@@ -87,6 +99,7 @@ export type PolicyRefusal =
   | { readonly _tag: 'CommandNotAllowed'; readonly command: string; readonly reason: string }
   | { readonly _tag: 'LocalServerNotAllowed'; readonly name: string; readonly reason: string }
   | { readonly _tag: 'ProgramNotAllowed'; readonly name: string; readonly reason: string }
+  | { readonly _tag: 'ComputerNotAllowed'; readonly reason: string }
   | { readonly _tag: 'DestinationNotAllowed'; readonly url: string; readonly reason: string }
 
 /** One value added at the end of a list of settings.json, named by its path of keys. */
@@ -226,6 +239,18 @@ export function checkProgram(policy: Policy, name: string): Decision {
     allow: [{ list: ['programs'], value: name }],
     deny: [{ list: ['deniedPrograms'], value: name }],
   }
+}
+
+/** Whether the policy lets agents use the applications of this computer (ADR 0095). */
+export function checkComputer({ computer }: Policy): Decision {
+  if (computer.use === 'none')
+    return denied({ _tag: 'ComputerNotAllowed', reason: 'its person has not turned it on' })
+  if (computer.use === 'apps' && computer.apps.length === 0)
+    return denied({
+      _tag: 'ComputerNotAllowed',
+      reason: 'its person has chosen no application yet',
+    })
+  return allowed
 }
 
 export const needsConfirmation = (policy: Policy, action: ConfirmableAction): boolean =>

@@ -114,6 +114,7 @@ export async function runHere(
     suites: SUITES,
     env: config.env,
     home: config.home,
+    ...(config.computerDriver ? { computerDriver: config.computerDriver } : {}),
     ...out.questions,
     onSettingsFailure: (failure: Parameters<typeof settingsWriteFailure>[0]) =>
       out.log(settingsWriteFailure(failure)),

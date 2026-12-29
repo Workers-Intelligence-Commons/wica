@@ -29,6 +29,7 @@
     "licenses": "bun scripts/check-licenses.mjs",
     "browser": "bun run --cwd apps/web browser",
     "compose": "bun packaging/docker/scripts/compose.ts",
+    "e2e:desktop": "bun run --cwd apps/web build && bun run --cwd apps/desktop build && bun apps/desktop/test/e2e/run.ts",
     "e2e:docker": "bun packaging/docker/e2e/run.ts",
     "ready": "bun run typecheck && bun run lint && bun run fmt:check && bun run test && bun run boundaries && bun run licenses && bun run browser"
   },

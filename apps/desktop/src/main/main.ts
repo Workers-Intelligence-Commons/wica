@@ -2,7 +2,7 @@
 // or joins this computer to it, and shows its interface in a window. It stays near the clock until
 // the person quits.
 
-import { appendFileSync, mkdirSync, statSync, renameSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, statSync, renameSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -18,6 +18,7 @@ import {
   type AppState,
   CHANNELS,
   type Chosen,
+  type Application,
   type Done,
   wicaRequest,
 } from '../bridge.ts'
@@ -26,6 +27,7 @@ import { readCommand } from '../command/command.ts'
 import type { EngineConfig } from '../engine/port.ts'
 import { desktopPaths } from '../paths.ts'
 import { linkedAddress } from './addresses.ts'
+import { applicationAt, installedApplications } from './applications.ts'
 import { engineKeeper } from './engine.ts'
 import { applicationPages, registerPages } from './pages.ts'
 import { relayed } from './relay.ts'
@@ -42,6 +44,8 @@ const paths = desktopPaths(env, home)
 const built = app.getAppPath()
 const from = (...path: string[]) => join(built, 'dist', ...path)
 const icon = from('assets', 'icon.png')
+/** What uses the applications of this computer, where the build of this system carries it. */
+const driver = from('computer', process.platform === 'win32' ? 'cua-driver.exe' : 'cua-driver')
 
 /** What was asked on the command line, after the program and, from the sources, its folder. */
 const args = process.argv.slice(
@@ -97,6 +101,9 @@ async function run() {
   let quitting = false
 
   const pages = applicationPages({
+    opened(page) {
+      if (page === 'settings') void nameApplications()
+    },
     folder: from('pages'),
     preload: from('preload', 'app.cjs'),
     icon,
@@ -121,6 +128,12 @@ async function run() {
     return `Not connected to ${host} yet`
   }
 
+  let applications: readonly Application[] | null = null
+  const nameApplications = async () => {
+    applications = await installedApplications(env, home)
+    pages.tell(CHANNELS.changed, appState())
+  }
+
   const appState = (): AppState => {
     const { status, link, offer, copy, questions } = keeper.now()
     const { chosen, startsWithComputer } = choices.now()
@@ -130,6 +143,8 @@ async function run() {
       link,
       computer: hostname(),
       offer,
+      usesApplications: existsSync(driver),
+      applications,
       startsWithComputer,
       copy,
       question: questions[0] ?? null,
@@ -224,6 +239,14 @@ async function run() {
       home,
       env: Object.fromEntries(kept.map((name) => [name, env[name]])),
       keychain: env.WICA_KEYCHAIN !== 'file',
+      computerDriver: existsSync(driver)
+        ? {
+            program: driver,
+            // The windows of Wica are where the person answers their agents.
+            notThese: [process.pid],
+            session: { ...env, HOME: home },
+          }
+        : null,
       files: {
         migrations: from('migrations'),
         web: from('web'),
@@ -246,7 +269,7 @@ async function run() {
     }
     await choices.set({ chosen })
     await setStartsWithComputer(choices.now().startsWithComputer, home)
-    await keeper.run(engineConfig(chosen))
+    await keeper.run(() => engineConfig(chosen))
     openWica()
     const link = linked
     linked = null
@@ -266,6 +289,21 @@ async function run() {
     if (!found.ok) return { problem: PLACE_PROBLEMS[found.failure] }
     await choose({ kind: 'elsewhere', ...found.value })
     return NOTHING
+  }
+
+  async function useComputer(
+    request: Extract<
+      AppRequest,
+      { do: 'use-computer' | 'allow-application' | 'refuse-application' }
+    >,
+  ): Promise<Done> {
+    const now = keeper.now().offer?.computer ?? { use: 'none', apps: [] }
+    const apps = now.apps.filter((id) => !('id' in request) || id !== request.id)
+    const computer =
+      request.do === 'use-computer'
+        ? { ...now, use: request.use }
+        : { ...now, apps: request.do === 'allow-application' ? [...apps, request.id] : apps }
+    return { problem: await keeper.change({ kind: 'computer', computer }) }
   }
 
   async function act(request: AppRequest, window: BrowserWindow | null): Promise<Done> {
@@ -310,6 +348,23 @@ async function run() {
         return { problem: await keeper.change({ kind: 'close-folder', path: request.path }) }
       case 'shell':
         return { problem: await keeper.change({ kind: 'shell', open: request.open }) }
+      case 'allow-application':
+        // Only one Wica found itself: a page names none.
+        if (!applications?.some(({ id }) => id === request.id))
+          return { problem: 'This application is no longer on this computer.' }
+        return useComputer(request)
+      case 'use-computer':
+      case 'refuse-application':
+        return useComputer(request)
+      case 'pick-application': {
+        const picked = await dialog.showOpenDialog({ properties: ['openFile'] })
+        const path = picked.filePaths[0]
+        if (picked.canceled || path === undefined) return NOTHING
+        const id = await applicationAt(path)
+        return id === null
+          ? { problem: 'This file is not an application.' }
+          : useComputer({ do: 'allow-application', id })
+      }
       case 'answer':
         keeper.answer(request.id, request.answer)
         return NOTHING
@@ -384,7 +439,7 @@ async function run() {
   tray.say(statusLine())
 
   const { chosen } = choices.now()
-  if (chosen !== null) void keeper.run(engineConfig(chosen))
+  if (chosen !== null) void keeper.run(() => engineConfig(chosen))
   for (const link of later) openLink(link)
   if (!startedHidden && later.length === 0) openWica()
 }

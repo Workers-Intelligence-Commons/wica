@@ -65,7 +65,9 @@ export function runEngine(port: Port, exit: () => void): void {
       ? offer.openFolder(it.path, it.write)
       : it.kind === 'close-folder'
         ? offer.closeFolder(it.path)
-        : offer.setShell(it.open))
+        : it.kind === 'shell'
+          ? offer.setShell(it.open)
+          : offer.setComputer(it.computer))
     out.offer(offer.view())
     return done.ok ? null : problemOf(done.failure)
   }

@@ -220,7 +220,7 @@ module.exports = {
     {
       name: 'machine-processes-in-their-action',
       comment:
-        'ADR 0052: only the commands action spawns processes, besides the keychain adapter, which runs the system keychain to keep the machine key, and what opens the browser of the person.',
+        'ADR 0052: only the commands action spawns processes, besides the keychain adapter, which runs the system keychain to keep the machine key, what opens the browser of the person, and what uses the computer, which turns on and off how it sees windows.',
       severity: 'error',
       from: {
         path: '^packages/machine/src/',
@@ -228,17 +228,19 @@ module.exports = {
           '^packages/machine/src/tools/processes[.]ts$',
           `${machineKeys}adapters/keychain[.]ts$`,
           `${machinePrograms}browser[.]ts$`,
+          '^packages/machine/src/tools/computer[.]ts$',
         ],
       },
       to: { dependencyTypes: ['core'], path: '^(child_process|cluster|worker_threads)$' },
     },
     {
       name: 'machine-local-servers-in-their-action',
-      comment: 'ADR 0052: only the Local servers action starts an MCP server as a process.',
+      comment:
+        'ADR 0052: only the Local servers action and the use of the computer start an MCP server as a process.',
       severity: 'error',
       from: {
         path: '^packages/machine/src/',
-        pathNot: '^packages/machine/src/tools/local-servers[.]ts$',
+        pathNot: '^packages/machine/src/tools/(local-servers|computer)[.]ts$',
       },
       to: { path: '@modelcontextprotocol/client/.*stdio' },
     },
@@ -255,6 +257,7 @@ module.exports = {
           `${machineKeys}adapters/file[.]ts$`,
           '^packages/machine/src/attach/socket[.]ts$',
           '^packages/machine/src/tools/description[.]ts$',
+          '^packages/machine/src/tools/computer[.]ts$',
           machinePrograms,
         ],
       },

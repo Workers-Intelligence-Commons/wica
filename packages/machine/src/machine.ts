@@ -30,6 +30,7 @@ import { fail, ok, type Result } from './result.ts'
 import type { Suite } from '@workers-intelligence-commons/wica-core/protocol/suites'
 import { describeMachine } from './tools/description.ts'
 import { type ForwarderOptions, httpForwarder } from './tools/forward.ts'
+import { Computer, type ComputerDriver } from './tools/computer.ts'
 import { LocalServers, stdioLocalServer } from './tools/local-servers.ts'
 import { type Ask, type Confirm, settingsGuard } from './tools/outcome.ts'
 import { Processes, runningAccount } from './tools/processes.ts'
@@ -82,6 +83,11 @@ export type StartOptions = {
   readonly onSettingsFailure?: (failure: SettingsWriteFailure) => void
   /** How forwarded requests resolve names and reach destinations; the system's by default. */
   readonly forwarding?: ForwarderOptions
+  /**
+   * What uses the applications of this computer, for a program that carries it; absent, the
+   * machine offers none of it, whatever its settings say.
+   */
+  readonly computerDriver?: Omit<ComputerDriver, 'folder'>
   readonly keychain?: KeyStore | null
   readonly openSocket?: OpenSocket
   readonly onEvent?: (event: ConnectionEvent) => void
@@ -155,6 +161,11 @@ export async function startMachine(
   const processes = new Processes(guard)
   const localServers = new LocalServers(guard, stdioLocalServer(policy.value.folders[0]?.path))
   const attached = new AttachedTools(guard)
+  const computer = options.computerDriver
+    ? new Computer(guard, { ...options.computerDriver, folder: dirname(paths.state) })
+    : undefined
+  // A person who turns it off stops what runs, not only what comes next.
+  settings.onChange(() => void computer?.settle())
   let listening: { close: () => Promise<void> } | null = null
   if (options.attachPath !== undefined) {
     const listened = await listenForTools(
@@ -174,7 +185,7 @@ export async function startMachine(
     ).byKind,
     suites: options.suites,
     description: await describeMachine(),
-    services: { guard, processes, localServers, attached },
+    services: { guard, processes, localServers, attached, computer },
     forward: httpForwarder(guard, options.forwarding),
     ...(options.openSocket ? { openSocket: options.openSocket } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
@@ -191,6 +202,7 @@ export async function startMachine(
       await attached.detachAll()
       processes.stopAll()
       await localServers.closeAll()
+      await computer?.close()
     },
   })
 }

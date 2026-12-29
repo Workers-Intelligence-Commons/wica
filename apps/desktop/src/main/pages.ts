@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { join, normalize, sep } from 'node:path'
 import { BrowserWindow, protocol, session } from 'electron'
 import { getMimeType } from 'hono/utils/mime'
+import { CHANNELS } from '../bridge.ts'
 
 const SCHEME = 'wica-application'
 const ORIGIN = `${SCHEME}://pages`
@@ -47,6 +48,8 @@ export function applicationPages(options: {
   readonly folder: string
   readonly preload: string
   readonly icon: string
+  /** Hears that a window opens. */
+  readonly opened: (page: PageName) => void
   /** Hears that a window went, whoever closed it. */
   readonly closed: (page: PageName) => void
 }): Pages {
@@ -77,6 +80,7 @@ export function applicationPages(options: {
         if (!quiet) {
           open.show()
           open.focus()
+          open.webContents.send(CHANNELS.shown)
         }
         return
       }
@@ -97,6 +101,7 @@ export function applicationPages(options: {
         },
       })
       windows.set(page, window)
+      options.opened(page)
       window.webContents.on('will-navigate', (event) => event.preventDefault())
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       // A question comes while the person works elsewhere: it never takes what they type.
@@ -106,6 +111,7 @@ export function applicationPages(options: {
           window.showInactive()
           window.flashFrame(true)
         } else window.show()
+        window.webContents.send(CHANNELS.shown)
       })
       window.on('closed', () => {
         windows.delete(page)

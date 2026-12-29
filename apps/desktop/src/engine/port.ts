@@ -2,7 +2,13 @@
 // Wica on this computer, or the connection of this computer to a Wica elsewhere, so that no window
 // that stops answering stops an agent (ADR 0091).
 
-import type { Answer, SettingsAddition } from '@workers-intelligence-commons/wica-machine'
+import type {
+  Answer,
+  ComputerDriver,
+  ComputerUse,
+  OfferView,
+  SettingsAddition,
+} from '@workers-intelligence-commons/wica-machine'
 import type { DatabaseFailure } from './database.ts'
 
 export type EngineConfig = {
@@ -15,6 +21,8 @@ export type EngineConfig = {
   readonly env: Readonly<Record<string, string | undefined>>
   /** Whether secrets may go to the system keychain; otherwise they stay in files. */
   readonly keychain: boolean
+  /** What uses the applications of this computer, when the application carries it. */
+  readonly computerDriver: Omit<ComputerDriver, 'folder'> | null
   readonly files: {
     readonly migrations: string
     readonly web: string
@@ -28,12 +36,9 @@ export type OfferChange =
   | { readonly kind: 'open-folder'; readonly path: string; readonly write: boolean }
   | { readonly kind: 'close-folder'; readonly path: string }
   | { readonly kind: 'shell'; readonly open: boolean }
+  | { readonly kind: 'computer'; readonly computer: ComputerUse }
 
-export type Offer = {
-  readonly account: string | null
-  readonly shell: boolean
-  readonly folders: readonly { readonly path: string; readonly write: boolean }[]
-}
+export type Offer = OfferView
 
 export type ToEngine =
   | { readonly t: 'start'; readonly config: EngineConfig }

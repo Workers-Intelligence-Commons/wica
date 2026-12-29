@@ -6,6 +6,7 @@ import { Server } from '@modelcontextprotocol/server'
 import type { AttachedTools } from '../attach/attached.ts'
 import { fail, ok } from '../result.ts'
 import { editTextFile, listFolder, readTextFile, writeTextFile } from './files.ts'
+import type { Computer } from './computer.ts'
 import type { LocalServers } from './local-servers.ts'
 import {
   args,
@@ -24,6 +25,8 @@ export type MachineServices = {
   readonly localServers: LocalServers
   /** The tools other programs add while they run, such as an editor's during `wica acp`. */
   readonly attached?: AttachedTools
+  /** What uses the applications of this computer, on a machine whose program carries it. */
+  readonly computer?: Computer | undefined
 }
 
 type Content = { type: 'text'; text: string }
@@ -49,7 +52,7 @@ export async function callMachineTool(
   input: unknown,
   signal?: AbortSignal,
 ): Promise<CallResult> {
-  const { guard, processes, localServers, attached } = services
+  const { guard, processes, localServers, attached, computer } = services
   try {
     const a = args(input)
     switch (name) {
@@ -106,11 +109,13 @@ export async function callMachineTool(
       case 'list_local_tools': {
         const local = await localServers.listTools()
         const added = (await attached?.listTools()) ?? { tools: [], refused: [], unavailable: [] }
+        const used = (await computer?.listTools()) ?? { tools: [], unavailable: [] }
+        const others = [...added.tools, ...local.tools].filter((t) => !computer?.holds(t.name))
         return asResult(
           json({
-            tools: [...added.tools, ...local.tools],
+            tools: [...used.tools, ...others],
             refused: [...localServers.refused, ...local.refused, ...added.refused],
-            unavailable: [...added.unavailable, ...local.unavailable],
+            unavailable: [...used.unavailable, ...added.unavailable, ...local.unavailable],
           }),
         )
       }
@@ -118,10 +123,10 @@ export async function callMachineTool(
         const tool = a.string('tool')
         // Each of them checks its own tools against the settings (ADR 0052, ADR 0053).
         const toolInput = a.optionalObject('arguments') ?? {}
-        // An attached program's tools come before a Local server of the same name.
-        const called = attached?.holds(tool)
-          ? await attached.call(tool, toolInput, signal)
-          : await localServers.call(tool, toolInput, signal)
+        // An attached program's tools come before a Local server of the same name, and those that
+        // use this computer before both: no other program can pass for them.
+        const holder = [computer, attached].find((h) => h?.holds(tool)) ?? localServers
+        const called = await holder.call(tool, toolInput, signal)
         if (!called.ok) return asResult(called)
         return { content: called.value.content, ...(called.value.isError ? { isError: true } : {}) }
       }

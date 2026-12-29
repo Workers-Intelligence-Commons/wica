@@ -65,3 +65,35 @@ body {
   align-items: center;
   gap: var(--space-4);
 }
+.uses {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.uses legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+.uses label {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  align-items: start;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  cursor: pointer;
+}
+.uses input {
+  width: 24px;
+  height: 24px;
+  margin: 3px 0 0;
+  accent-color: var(--ink);
+}
+.uses label span {
+  display: grid;
+  max-width: 62ch;
+}
+.fresh :is(button, input) {
+  opacity: 0.6;
+}

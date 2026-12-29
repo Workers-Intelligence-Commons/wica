@@ -8,6 +8,8 @@ const application = {
   state: () => ipcRenderer.invoke(CHANNELS.state) as Promise<AppState>,
   changed: (hear: (state: AppState) => void) =>
     void ipcRenderer.on(CHANNELS.changed, (_event, state: AppState) => hear(state)),
+  /** Hears that the window was just put in front of the person. */
+  shown: (hear: () => void) => void ipcRenderer.on(CHANNELS.shown, () => hear()),
 }
 export type Application = typeof application
 

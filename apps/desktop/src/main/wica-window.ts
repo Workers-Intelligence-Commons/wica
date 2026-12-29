@@ -2,9 +2,10 @@
 // this computer beyond what `bridge.ts` lists (ADR 0092). Each Wica has a session of its own, so
 // none reads what another left.
 
+import { networkInterfaces } from 'node:os'
 import { BrowserWindow, session, type Session, shell } from 'electron'
 import type { Chosen } from '../bridge.ts'
-import { goesTo, mayReach, originsOf } from './addresses.ts'
+import { goesTo, mayReach, type Network, originsOf } from './addresses.ts'
 
 /** Where the interface is, and the session that keeps its cookies. */
 export type Interface = {
@@ -65,9 +66,18 @@ export function wicaWindow(options: {
     (_contents, permission, origin) => PERMISSIONS.has(permission) && isWicas(origin),
   )
   // Nothing a page elsewhere loads reaches a program of this computer, such as its own Wica.
-  kept.webRequest.onBeforeRequest((details, answer) =>
-    answer({ cancel: !mayReach(at, details.url) }),
-  )
+  const network: Network = {
+    addressesOf: async (host) =>
+      (await kept.resolveHost(host).catch(() => null))?.endpoints.map((it) => it.address) ?? [],
+    own: () =>
+      Object.values(networkInterfaces()).flatMap((it) => it?.map(({ address }) => address) ?? []),
+  }
+  kept.webRequest.onBeforeRequest((details, answer) => {
+    mayReach(at, details.url, network).then(
+      (may) => answer({ cancel: !may }),
+      () => answer({ cancel: true }),
+    )
+  })
 
   /** Whether the page shown is one of this Wica, rather than one that signs the person in. */
   const onWica = () => window !== null && isWicas(window.webContents.getURL())
@@ -107,15 +117,19 @@ export function wicaWindow(options: {
     made.once('ready-to-show', () => {
       if (!made.isDestroyed()) made.show()
     })
+    let again: ReturnType<typeof setTimeout> | undefined
     // The Wica may be out of reach: the page is asked for again until it comes.
     webContents.on('did-fail-load', (_event, code, _words, failed, mainFrame) => {
       const ABORTED = -3
       if (!mainFrame || code === ABORTED) return
       if (!made.isVisible()) made.show()
-      setTimeout(() => {
+      // A page may lead to an address that never opens: the application opens only those of Wica.
+      if (!isWicas(failed)) return
+      again = setTimeout(() => {
         if (!made.isDestroyed()) void webContents.loadURL(failed).catch(() => undefined)
       }, 2000)
     })
+    webContents.on('did-navigate', () => clearTimeout(again))
     made.on('closed', () => {
       if (window === made) window = null
       options.closed()

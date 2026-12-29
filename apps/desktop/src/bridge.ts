@@ -2,7 +2,7 @@
 // of the application itself, and those of a Wica, which ask far less. The application checks who
 // asks and what each request holds; what a page sends is never trusted for its type.
 
-import type { Answer } from '@workers-intelligence-commons/wica-machine'
+import type { Answer, ComputerUse } from '@workers-intelligence-commons/wica-machine'
 import type { EngineFailure, Link, Offer, Question } from './engine/port.ts'
 
 /** The Wica the person chose. */
@@ -21,6 +21,10 @@ export type AppState = {
   /** The name of this computer. */
   readonly computer: string
   readonly offer: Offer | null
+  /** Whether this application can let agents use the applications of this computer. */
+  readonly usesApplications: boolean
+  /** The applications of this computer the person can choose; `null` when they pick one's file. */
+  readonly applications: readonly Application[] | null
   readonly startsWithComputer: boolean
   /** Where the copy of an earlier database is, when this start made one. */
   readonly copy: string | null
@@ -29,6 +33,9 @@ export type AppState = {
   readonly linked: string | null
   readonly version: string
 }
+
+/** `id`: as the settings write it. */
+export type Application = { readonly id: string; readonly name: string }
 
 /** What the pages of the application may ask. */
 export type AppRequest =
@@ -44,6 +51,11 @@ export type AppRequest =
   | { readonly do: 'open-folder'; readonly write: boolean }
   | { readonly do: 'close-folder'; readonly path: string }
   | { readonly do: 'shell'; readonly open: boolean }
+  | { readonly do: 'use-computer'; readonly use: ComputerUse['use'] }
+  | { readonly do: 'allow-application'; readonly id: string }
+  /** The person picks the application in a window of the system. */
+  | { readonly do: 'pick-application' }
+  | { readonly do: 'refuse-application'; readonly id: string }
   | { readonly do: 'answer'; readonly id: string; readonly answer: Answer }
   | { readonly do: 'quit'; readonly yes: boolean }
 
@@ -61,10 +73,13 @@ export const CHANNELS = {
   app: 'app:request',
   state: 'app:state',
   changed: 'app:changed',
+  shown: 'app:shown',
   wica: 'wica:request',
 } as const
 
 const ANSWERS: readonly string[] = ['once', 'always', 'not-now', 'never'] satisfies Answer[]
+
+const USES: readonly string[] = ['none', 'apps', 'all'] satisfies ComputerUse['use'][]
 
 type Fields = Readonly<Record<string, 'string' | 'boolean'>>
 const APP_REQUESTS: Readonly<Record<AppRequest['do'], Fields>> = {
@@ -78,6 +93,10 @@ const APP_REQUESTS: Readonly<Record<AppRequest['do'], Fields>> = {
   'open-folder': { write: 'boolean' },
   'close-folder': { path: 'string' },
   shell: { open: 'boolean' },
+  'use-computer': { use: 'string' },
+  'allow-application': { id: 'string' },
+  'pick-application': {},
+  'refuse-application': { id: 'string' },
   answer: { id: 'string', answer: 'string' },
   quit: { yes: 'boolean' },
 }
@@ -106,7 +125,9 @@ function read(requests: Readonly<Record<string, Fields>>, value: unknown): unkno
 
 export function appRequest(value: unknown): AppRequest | null {
   const request = read(APP_REQUESTS, value) as AppRequest | null
-  return request?.do === 'answer' && !ANSWERS.includes(request.answer) ? null : request
+  if (request?.do === 'answer' && !ANSWERS.includes(request.answer)) return null
+  if (request?.do === 'use-computer' && !USES.includes(request.use)) return null
+  return request
 }
 
 export const wicaRequest = (value: unknown): WicaRequest | null =>

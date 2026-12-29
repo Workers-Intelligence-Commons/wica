@@ -53,6 +53,7 @@ tell({
       WICA_INTERFACE_URL: process.env['WICA_INTERFACE_URL'] ?? 'http://localhost:8081',
     },
     keychain: false,
+    computerDriver: null,
     files: {
       migrations: join(root, 'packages/core/migrations/sqlite'),
       web,

@@ -2,6 +2,7 @@ import {
   Button,
   Notice,
   PageTitle,
+  Picker,
   SectionHeading,
   Switch,
 } from '@workers-intelligence-commons/components'
@@ -105,13 +106,13 @@ function Offered({ state }: { readonly state: AppState }) {
       )}
       <div className="actions">
         <Button
-          label="Let them read"
+          label="Folder to read"
           title="Choose a folder they read, without changing it"
           disabled={asking !== null}
           onClick={() => void ask({ do: 'open-folder', write: false })}
         />
         <Button
-          label="Let them change"
+          label="Folder to change"
           title="Choose a folder where they read, change and delete files"
           disabled={asking !== null}
           onClick={() => void ask({ do: 'open-folder', write: true })}
@@ -125,6 +126,96 @@ function Offered({ state }: { readonly state: AppState }) {
         disabled={asking !== null || offer.account === null}
         onChange={(event) => void ask({ do: 'shell', open: event.target.checked })}
       />
+    </section>
+  )
+}
+
+const USES = [
+  { use: 'none', label: 'No', hint: 'They see none of your windows.' },
+  {
+    use: 'apps',
+    label: 'Only these applications',
+    hint: 'They see the windows of these applications, click and write in them, and can open them. With a file manager or a terminal, that is all of your files.',
+  },
+  {
+    use: 'all',
+    label: 'All of them, without asking me',
+    hint: 'They act as you in every application, on any account you are signed in to. A page or a message they read there may try to mislead them. Only the windows of Wica stay out of their reach.',
+  },
+] as const
+
+/** Whether the Wicamarades click and write in the applications of this computer. */
+function UseComputer({ state }: { readonly state: AppState }) {
+  const { ask, asking, problem } = useAsking()
+  const { offer, applications } = state
+  if (offer === null || !state.usesApplications) return null
+  const { use, apps } = offer.computer
+  const nameOf = (id: string) => applications?.find((it) => it.id === id)?.name ?? id
+  const others = (applications ?? []).filter(({ id }) => !apps.includes(id))
+  return (
+    <section>
+      <SectionHeading>Use this computer</SectionHeading>
+      <fieldset className="uses" disabled={asking !== null}>
+        <legend>May your Wicamarades use its applications, as you do with a mouse?</legend>
+        {USES.map((it) => (
+          <label key={it.use}>
+            <input
+              type="radio"
+              name="use"
+              aria-label={it.label}
+              aria-describedby={`use-${it.use}`}
+              checked={use === it.use}
+              onChange={() => void ask({ do: 'use-computer', use: it.use })}
+            />
+            <span>
+              <strong>{it.label}</strong>
+              <span id={`use-${it.use}`}>{it.hint}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {use === 'apps' && (
+        <>
+          {apps.length === 0 ? (
+            <p role="status">Choose at least one: until then they use none.</p>
+          ) : (
+            <ul className="folders">
+              {apps.map((id) => (
+                <li key={id}>
+                  <span title={id}>{nameOf(id)}</span>
+                  <Button
+                    label="Remove"
+                    variant="quiet"
+                    aria-label={`Remove ${nameOf(id)}`}
+                    disabled={asking !== null}
+                    onClick={() => void ask({ do: 'refuse-application', id })}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+          {applications === null ? (
+            <Button
+              label="Add an application"
+              disabled={asking !== null}
+              onClick={() => void ask({ do: 'pick-application' })}
+            />
+          ) : (
+            <Picker
+              label="Add an application"
+              placeholder="Add an application"
+              options={others.map(({ id, name }) => ({ value: id, label: name }))}
+              value={null}
+              disabled={asking !== null || others.length === 0}
+              onChange={(id) => void ask({ do: 'allow-application', id })}
+            />
+          )}
+          {applications !== null && (
+            <p>An application that is not in the list cannot be allowed alone.</p>
+          )}
+        </>
+      )}
+      {problem !== null && <p role="alert">{problem}</p>}
     </section>
   )
 }
@@ -146,6 +237,7 @@ export function Settings({ state }: { readonly state: AppState }) {
         </div>
       </section>
       <Offered state={state} />
+      <UseComputer state={state} />
       <section>
         <SectionHeading>When Wica runs</SectionHeading>
         <Switch

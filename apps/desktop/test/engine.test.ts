@@ -49,7 +49,14 @@ function engine({ home, env }: Awaited<ReturnType<typeof computer>>, port = 0) {
   const files = { migrations, web: join(home, 'no-build'), scripts: [] }
   tell({
     t: 'start',
-    config: { wica: { kind: 'here', port }, home, env, keychain: false, files },
+    config: {
+      wica: { kind: 'here', port },
+      home,
+      env,
+      keychain: false,
+      computerDriver: null,
+      files,
+    },
   })
   const last = <K extends FromEngine['t']>(t: K) =>
     said.findLast((it): it is Extract<FromEngine, { t: K }> => it.t === t)

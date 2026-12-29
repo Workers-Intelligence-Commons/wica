@@ -68,11 +68,13 @@ export { runningAccount } from './tools/processes.ts'
 export {
   checkCommand,
   checkDestination,
+  checkComputer,
   checkLocalServer,
   checkPath,
   checkProgram,
   closedPolicy,
   CONFIRMABLE,
+  type ComputerUse,
   type ConfirmableAction,
   type Decision,
   type Destination,
@@ -84,6 +86,8 @@ export {
 } from './policy/policy.ts'
 export type { Result } from './result.ts'
 export { describeMachine } from './tools/description.ts'
+export { inRange, parseAddress, parseRange } from './policy/addresses.ts'
+export { Computer, computerCommand, type ComputerDriver, computerLimits } from './tools/computer.ts'
 export { LocalServers, type LocalServersStatus, stdioLocalServer } from './tools/local-servers.ts'
 export {
   type ForwarderOptions,

@@ -46,8 +46,8 @@ const NOTHING: EngineState = {
 
 export type EngineKeeper = {
   readonly now: () => EngineState
-  /** Runs the engine for `config`, in place of the one that runs. */
-  readonly run: (config: EngineConfig) => Promise<void>
+  /** Runs the engine for `config`, read at each start, in place of the one that runs. */
+  readonly run: (config: () => EngineConfig) => Promise<void>
   readonly stop: () => Promise<void>
   readonly answer: (id: string, answer: Answer | null) => void
   readonly change: (change: OfferChange) => Promise<string | null>
@@ -62,7 +62,7 @@ export function engineKeeper(options: {
 }): EngineKeeper {
   let state = NOTHING
   let child: UtilityProcess | null = null
-  let wanted: EngineConfig | null = null
+  let wanted: (() => EngineConfig) | null = null
   let wait = FIRST_WAIT_MS
   let again: ReturnType<typeof setTimeout> | undefined
   const changes = new Map<string, (problem: string | null) => void>()
@@ -103,7 +103,7 @@ export function engineKeeper(options: {
     }
   }
 
-  function start(config: EngineConfig) {
+  function start(config: () => EngineConfig) {
     set({ ...NOTHING, copy: state.copy, status: { state: 'starting' } })
     const started = Date.now()
     const engine = utilityProcess.fork(options.program, [], {
@@ -130,7 +130,7 @@ export function engineKeeper(options: {
       }, wait)
       wait = Math.min(wait * 2, LONGEST_WAIT_MS)
     })
-    engine.postMessage({ t: 'start', config } satisfies ToEngine)
+    engine.postMessage({ t: 'start', config: config() } satisfies ToEngine)
   }
 
   async function stop() {
