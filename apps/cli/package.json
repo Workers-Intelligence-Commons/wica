@@ -12,11 +12,11 @@
   },
   "dependencies": {
     "@opentui/core": "0.9.19",
+    "@workers-intelligence-commons/wica-client": "workspace:*",
     "@workers-intelligence-commons/wica-machine": "workspace:*"
   },
   "devDependencies": {
     "@workers-intelligence-commons/testing": "workspace:*",
-    "@workers-intelligence-commons/wica-client": "workspace:*",
     "@workers-intelligence-commons/wica-core": "workspace:*"
   }
 }

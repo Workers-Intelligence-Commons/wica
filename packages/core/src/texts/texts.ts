@@ -19,8 +19,6 @@ import { reasons } from './fr/reasons.ts'
 const en = { desktop, emails, notices } as const
 type Texts = typeof en
 
-export type { Translated } from '@workers-intelligence-commons/wica-client/texts'
-
 const texts = createInstance()
 // With its texts given here and nothing to load, it is ready as soon as this returns.
 void texts.init({

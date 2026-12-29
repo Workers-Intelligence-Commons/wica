@@ -2,6 +2,7 @@
 
 import { readFileSync } from 'node:fs'
 import { writtenAddress } from '@workers-intelligence-commons/wica-machine/programs'
+import { say } from './language/language.ts'
 
 /** Set by scripts/build.ts in a compiled `wica`, from the same field the sources read. */
 declare const WICA_VERSION: string | undefined
@@ -49,103 +50,6 @@ export type Command =
   | { readonly name: 'help'; readonly of: CommandName | null }
   | { readonly name: 'version' }
 
-const SETTINGS_FILE = `Wica reaches here only what ~/.config/wica/settings.json allows (or
-$XDG_CONFIG_HOME/wica/settings.json), which wica folders changes for you. About a
-request the file neither allows nor denies, wica machine asks on its terminal, and
-your "always" answers are added to the file. With no terminal to ask on, as when it
-started with the computer, it refuses.
-Beside "folders", the file holds the "deniedFolders" never opened, the
-"localServers" it runs and the "deniedLocalServers" it never does, the "programs"
-whose tools it passes on to Wica, such as the editor of wica acp by the name it
-gives, and the "deniedPrograms" whose tools it never does, the "destinations" it
-sends HTTP requests to for Wica, and the actions it asks you to "confirm". No
-agent reads or writes Wica's own files, whatever folders you open.
-Commands and Local servers run only when "shell" names the account wica runs
-under, and are refused otherwise, without asking. They then have all the rights of
-that account, Wica's own files included.
-For example:
-  {"folders": ["~/projects"], "shell": "ada",
-   "destinations": {"allow": ["api.example.com"]}, "confirm": ["write"]}`
-
-/** The help of each command, which `wica help <command>` and `wica <command> --help` print. */
-export const COMMAND_HELP: Record<CommandName, string> = {
-  pair: `Usage: wica pair <address> [--name <name>] [--folder <path>]...
-                 [--write-folder <path>]... [--startup] [--no-browser]
-
-Makes this computer one of the machines of the Wica at <address>, so that its
-Wicamarades work here. You approve the code it prints in that Wica, within
-10 minutes. Then run wica machine to connect it, unless you gave --startup.
-
-  --name <name>           its name in Wica; by default this computer's name
-  --folder <path>         a folder Wicamarades may read; repeat it for others
-  --write-folder <path>   a folder they may also change
-  --startup               connects it now, and each time the computer starts
-  --no-browser            prints the code and the address instead of opening the
-                          browser
-
-${SETTINGS_FILE}`,
-  machine: `Usage: wica machine
-
-Connects this computer to the Wica it is paired with, and keeps it connected until
-you press Ctrl-C. Only one connection runs at a time. wica startup on keeps it
-connected without a terminal.
-
-${SETTINGS_FILE}`,
-  status: `Usage: wica status [--json]
-
-Says which Wica this computer is connected to, how the connection stands, whether
-it starts with the computer and which folders are open. It exits with 0 when the
-computer is connected, and with 1 otherwise.
-
-  --json   prints it as JSON`,
-  folders: `Usage: wica folders [add <path> [--write] | remove <path>]
-
-Lists the folders Wicamarades may open on this computer, or changes them. A
-running connection takes the change at once.
-
-  --write   lets them change the folder too, not only read it`,
-  startup: `Usage: wica startup [on | off]
-
-Connects this computer now and each time it starts, or stops doing so. Without
-on or off, it says which of the two holds.`,
-  login: `Usage: wica login <address> [--no-browser]
-
-Signs the command line in to the Wica at <address>, so that wica acp reaches it.
-It opens Wica in the browser, where you allow the command line.
-
-  --no-browser   for a computer without a browser, or over SSH: open the address
-                 it prints in any browser, allow the command line, and paste
-                 the code the page shows back here
-
-Without an answer within 10 minutes, the sign-in stops.`,
-  acp: `Usage: wica acp [--server <address>]
-
-Serves the Agent Client Protocol to the editor that starts it, on standard input
-and output. It uses the Wica at <address>, or without --server the one this
-computer is paired with. Sign in to it first, with wica login.
-
-  --server <address>   the address of a Wica, such as https://wica.example`,
-}
-
-export const USAGE = `Usage: wica [command] [options]
-
-Connects this computer to a Wica, so that your Wicamarades work here.
-
-  wica                    opens the screens that do all of this, step by step
-  wica pair <address>     makes this computer one of the machines of a Wica
-  wica machine            connects it, until you press Ctrl-C
-  wica startup on|off     connects it each time the computer starts, or not
-  wica folders            lists or changes the folders Wicamarades may open
-  wica status             says how the connection stands
-  wica login <address>    signs the command line in to a Wica, for editors
-  wica acp                serves an editor through the Agent Client Protocol
-  wica help [<command>]   prints this help, or the help of a command
-  wica --version          prints the version
-
-Each command takes -h or --help, which prints its help and runs nothing.
-
-${SETTINGS_FILE}`
-
 /** A mistake in the arguments: one line, and the help that shows the right ones. */
 export class UsageError extends Error {
   /** The command whose help to point to, or `null` for the list of commands. */
@@ -159,11 +63,11 @@ export class UsageError extends Error {
 
 /** The line a usage error prints. */
 export const usageLine = (error: UsageError) =>
-  `wica: ${error.message} See: wica help${error.command ? ` ${error.command}` : ''}`
+  error.command
+    ? say('commands', 'mistakeOf', { what: error.message, command: error.command })
+    : say('commands', 'mistake', { what: error.message })
 
-const COMMANDS = Object.keys(COMMAND_HELP) as readonly CommandName[]
-const isCommand = (name: string): name is CommandName =>
-  (COMMANDS as readonly string[]).includes(name)
+const isCommand = (name: string): name is CommandName => Object.hasOwn(OPTIONS, name)
 
 /** What each command accepts: flags with a value, flags without one, and how many positionals. */
 const OPTIONS: Record<
@@ -186,16 +90,9 @@ const OPTIONS: Record<
 /** The address of a Wica as written, or a usage error that says how to write it. */
 const wicaAddress = (value: string | undefined, command: CommandName) => {
   if (value === undefined)
-    throw new UsageError(
-      `wica ${command} needs the address of a Wica, such as https://wica.example.`,
-      command,
-    )
+    throw new UsageError(say('commands', 'needsAddress', { command }), command)
   const url = writtenAddress(value)
-  if (url === null)
-    throw new UsageError(
-      `${value} is not the address of a Wica: write one such as https://wica.example.`,
-      command,
-    )
+  if (url === null) throw new UsageError(say('commands', 'notAnAddress', { value }), command)
   return url.href.replace(/\/$/, '')
 }
 
@@ -220,18 +117,18 @@ function parseOptions(command: CommandName, args: readonly string[]): Parsed {
       if (spec.values.includes(name)) {
         const value = equals === -1 ? args[++i] : arg.slice(equals + 1)
         if (value === undefined || (equals === -1 && value.startsWith('--')))
-          throw new UsageError(`${name} needs a value.`, command)
+          throw new UsageError(say('commands', 'needsValue', { option: name }), command)
         values.push([name, value])
       } else if (spec.flags.includes(name) && equals === -1) {
         flags.add(name)
       } else {
-        throw new UsageError(`wica ${command} has no option ${name}.`, command)
+        throw new UsageError(say('commands', 'noOptionOf', { command, option: name }), command)
       }
     } else positionals.push(arg)
   }
   if (positionals.length > spec.positionals)
     throw new UsageError(
-      `wica ${command} takes no argument ${positionals[spec.positionals]}.`,
+      say('commands', 'noArgument', { command, argument: positionals[spec.positionals] ?? '' }),
       command,
     )
   return { values, flags, positionals }
@@ -241,9 +138,8 @@ function foldersCommand({ positionals, flags }: Parsed): Command {
   const [verb, path] = positionals
   if (verb === undefined) return { name: 'folders', change: null }
   if (verb !== 'add' && verb !== 'remove')
-    throw new UsageError(`wica folders takes add or remove, not ${verb}.`, 'folders')
-  if (path === undefined)
-    throw new UsageError(`wica folders ${verb} needs the path of a folder.`, 'folders')
+    throw new UsageError(say('commands', 'addOrRemove', { word: verb }), 'folders')
+  if (path === undefined) throw new UsageError(say('commands', 'needsPath', { verb }), 'folders')
   return {
     name: 'folders',
     change:
@@ -256,19 +152,22 @@ export function readCommand(args: readonly string[]): Command {
   const [first, ...options] = args
   if (first === undefined) return { name: 'screens' }
   if (first === '--version' || first === '-V') {
-    if (options.length > 0) throw new UsageError(`--version takes no argument ${options[0]}.`)
+    if (options.length > 0)
+      throw new UsageError(say('commands', 'versionAlone', { argument: options[0] ?? '' }))
     return { name: 'version' }
   }
   if (first === 'help' || first === '-h' || first === '--help') {
     const [of, ...more] = options
     if (of === undefined) return { name: 'help', of: null }
-    if (!isCommand(of)) throw new UsageError(`there is no command ${of}.`)
-    if (more.length > 0) throw new UsageError(`wica help takes one command, not ${more[0]}.`)
+    if (!isCommand(of)) throw new UsageError(say('commands', 'noCommand', { command: of }))
+    if (more.length > 0) throw new UsageError(say('commands', 'helpOne', { word: more[0] ?? '' }))
     return { name: 'help', of }
   }
   if (!isCommand(first))
     throw new UsageError(
-      first.startsWith('-') ? `there is no option ${first}.` : `there is no command ${first}.`,
+      first.startsWith('-')
+        ? say('commands', 'noOption', { option: first })
+        : say('commands', 'noCommand', { command: first }),
     )
   const name = first
   // Help wins over everything else, so that asking for it never runs the command.
@@ -298,7 +197,7 @@ export function readCommand(args: readonly string[]): Command {
     case 'startup': {
       const [on] = positionals
       if (on !== undefined && on !== 'on' && on !== 'off')
-        throw new UsageError(`wica startup takes on or off, not ${on}.`, name)
+        throw new UsageError(say('commands', 'onOrOff', { word: on }), name)
       return { name, on: on === undefined ? null : on === 'on' }
     }
     case 'login':

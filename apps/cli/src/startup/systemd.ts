@@ -4,6 +4,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { say } from '../language/language.ts'
 import type { Run, Startup } from './port.ts'
 
 export const UNIT = 'wica-machine.service'
@@ -59,13 +60,16 @@ export function systemdStartup(options: {
       if (!(await answers()))
         return {
           ok: false,
-          why: 'No systemd of this account answers here, so nothing can start with the computer. Have "wica machine" started by what starts programs on it.',
+          why: say('commands', 'noSystemd'),
         }
       try {
         await mkdir(dirname(unit), { recursive: true })
         await writeFile(unit, serviceFile(options.command, options.env))
       } catch (cause) {
-        return { ok: false, why: `Could not write ${unit} (${(cause as Error).message}).` }
+        return {
+          ok: false,
+          why: say('commands', 'notWritten', { path: unit, cause: (cause as Error).message }),
+        }
       }
       for (const step of [['daemon-reload'], ['enable', UNIT], ['restart', UNIT]]) {
         const done = await systemctl(...step)
@@ -75,7 +79,7 @@ export function systemdStartup(options: {
         ? { ok: true, note: null }
         : {
             ok: true,
-            note: 'It starts when you sign in to this computer. For it to start with the computer, run: sudo loginctl enable-linger $USER',
+            note: say('commands', 'startsWithLinger'),
           }
     },
     async off() {

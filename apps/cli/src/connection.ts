@@ -25,6 +25,7 @@ import {
   SUITES,
   writeJson,
 } from '@workers-intelligence-commons/wica-machine/programs'
+import { line, say } from './language/language.ts'
 import type { CliPaths } from './paths.ts'
 
 export type Standing =
@@ -78,11 +79,11 @@ export async function holdConnection(
   const state = await readState(paths.machine.state)
   const wica = state.ok && state.value !== null ? state.value.wica : ''
   let writing: Promise<unknown> = Promise.resolve()
-  const say = (now: Standing) => {
+  const tell = (now: Standing) => {
     options.changed?.(now)
     writing = writing.then(() => writeJson(paths.connection, now)).catch(() => undefined)
   }
-  say({ state: 'connecting', wica })
+  tell({ state: 'connecting', wica })
   const started = await startMachine({
     env: options.env,
     home: options.home,
@@ -97,11 +98,11 @@ export async function holdConnection(
     onAttachFolderTightened: (folder, previousMode) =>
       log(attachFolderTightened(folder, previousMode)),
     onEvent: (event) => {
-      const line = connectionLine(event, wica)
-      if (line !== null) log(line)
-      if (event.type === 'connected') say({ state: 'connected', wica })
+      const said = connectionLine(event, wica)
+      if (said !== null) log(said)
+      if (event.type === 'connected') tell({ state: 'connected', wica })
       if (event.type === 'disconnected' || event.type === 'refused')
-        say({ state: event.type, wica, why: line ?? '' })
+        tell({ state: event.type, wica, why: said ?? '' })
     },
   })
   if (!started.ok) {
@@ -155,14 +156,14 @@ export async function standing(paths: CliPaths): Promise<Standing> {
 export function standingLine(now: Standing): string {
   switch (now.state) {
     case 'unpaired':
-      return 'This computer is not connected to a Wica yet.'
+      return say('commands', 'unpaired')
     case 'stopped':
-      return `This computer is one of the machines of ${now.wica}, and nothing connects it now.`
+      return say('commands', 'stopped', { wica: now.wica })
     case 'connecting':
-      return `Connecting to ${now.wica}.`
+      return say('commands', 'connecting', { wica: now.wica })
     case 'connected':
-      return `Connected to ${now.wica}.`
+      return say('commands', 'connected', { wica: now.wica })
     default:
-      return now.why
+      return line(now.why)
   }
 }

@@ -1,5 +1,5 @@
+import type { Translated } from '@workers-intelligence-commons/wica-client/texts'
 import type { desktop as english } from '../en/desktop.ts'
-import type { Translated } from '../texts.ts'
 
 export const desktop: Translated<typeof english> = {
   chooseTitle: 'Où vit Wica',

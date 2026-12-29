@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { say } from '../language/language.ts'
 import type { Run, Startup } from './port.ts'
 
 const LABEL = 'org.workers-intelligence-commons.wica'
@@ -47,13 +48,16 @@ export function launchdStartup(options: {
         await mkdir(dirname(file), { recursive: true })
         await writeFile(file, agentFile(options.command, options.env))
       } catch (cause) {
-        return { ok: false, why: `Could not write ${file} (${(cause as Error).message}).` }
+        return {
+          ok: false,
+          why: say('commands', 'notWritten', { path: file, cause: (cause as Error).message }),
+        }
       }
       // One already loaded keeps the file it was loaded from until it leaves.
       await run('launchctl', 'bootout', `${domain}/${LABEL}`)
       const done = await run('launchctl', 'bootstrap', domain, file)
       return done.ok
-        ? { ok: true, note: 'It starts when you sign in to this computer.' }
+        ? { ok: true, note: say('commands', 'startsAtSignIn') }
         : { ok: false, why: `launchctl bootstrap: ${done.said}` }
     },
     async off() {

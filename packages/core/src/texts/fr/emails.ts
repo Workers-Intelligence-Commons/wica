@@ -1,5 +1,5 @@
+import type { Translated } from '@workers-intelligence-commons/wica-client/texts'
 import type { emails as english } from '../en/emails.ts'
-import type { Translated } from '../texts.ts'
 
 export const emails: Translated<typeof english> = {
   unasked: 'Si tu n’as rien demandé, ignore cet e-mail : il ne se passera rien.',
