@@ -1,6 +1,6 @@
 # 0097. A guest asks for an account, and an administrator answers
 
-Status: followed, 2026-12-29. The conformance suite of the storage of the accounts and the tests of the requests hold it once they have run, which they had not when this record was written. It adds to the section "An administrator setting says who creates an account" of [ADR 0036](0036-administrators-decide-who-creates-an-account.md).
+Status: enforced, 2026-12-29, by the conformance suite of the storage of the accounts, by the tests of the requests, and by a browser test in which a guest asks, an administrator accepts, and the guest makes the account and keeps their conversation. It adds to the section "An administrator setting says who creates an account" of [ADR 0036](0036-administrators-decide-who-creates-an-account.md).
 
 ## Context
 
