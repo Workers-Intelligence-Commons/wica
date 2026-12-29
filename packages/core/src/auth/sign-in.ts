@@ -48,6 +48,11 @@ export function signInContext(
       // The key of someone who became this account opens nothing more.
       const forgotten = await stores.guests.delete(personId)
       if (!forgotten.ok) return forgotten
+      // Nobody waits any more for the account they have now.
+      for (const id of new Set([personId, guest.value ?? personId])) {
+        const waited = await stores.signUp.forgetRequest(id)
+        if (!waited.ok) return waited
+      }
       return opened
     },
     async join(request, account, identity) {

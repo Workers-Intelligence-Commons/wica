@@ -214,6 +214,21 @@ export const signUpInvitations = sqliteTable('sign_up_invitations', {
   invitedAt: at('invited_at').notNull(),
 })
 
+/** What each guest asked for, an account for an address in lowercase, and the answer (ADR 0096). */
+export const accountRequests = sqliteTable(
+  'account_requests',
+  {
+    personId: text('person_id')
+      .primaryKey()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    askedAt: at('asked_at').notNull(),
+    answer: text('answer', { enum: ['accepted', 'refused'] }),
+    answeredAt: at('answered_at'),
+  },
+  (t) => [index('account_requests_email').on(t.email)],
+)
+
 /** Clients of Wica's OAuth server, most registered by themselves. */
 export const oauthClients = sqliteTable('oauth_clients', {
   id: text('id').primaryKey(),

@@ -4,6 +4,7 @@
 
 import { type Item, replay } from '@workers-intelligence-commons/harness'
 import { createErasure, type Erasure } from './account/erasure.ts'
+import { accountRequestServices } from './admin/account-requests.ts'
 import { adminServices } from './admin/services.ts'
 import { settingServices } from './settings/services.ts'
 import { accountServices } from './account/services.ts'
@@ -15,6 +16,7 @@ import { agentServices } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
 import { shownBytes } from './files/shown.ts'
 import { stillHolds } from './auth/access.ts'
+import { placeOf } from './auth/place.ts'
 import { clientName } from './auth/port.ts'
 import { authServices } from './auth/services.ts'
 import { accessServices, type AccessServicesOptions, sharing } from './authz/access-services.ts'
@@ -595,6 +597,17 @@ export function wicaServices(options: WicaOptions): Services {
       signUp: ports.auth.signUp,
       signIn,
       ...(erasure ? { erasure } : {}),
+    }),
+    ...accountRequestServices({
+      authorization,
+      orgs,
+      signUp: ports.auth.signUp,
+      tries: ports.auth.tries,
+      access: ports.access,
+      signIn,
+      ...(options.scim ? { scim: options.scim } : {}),
+      placeOf: (request) => placeOf(options.clientAddress?.(request)),
+      now,
     }),
     ...(options.administration
       ? settingServices({

@@ -1013,6 +1013,95 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect((await signUp.invitations()).ok).toBe(true)
         }),
       )
+
+      const long = at(-60)
+      const asks = (personId: string, email: string, minute: number) => ({
+        personId,
+        email,
+        askedAt: at(minute),
+      })
+      test(
+        'keeps one request for a guest, and shows one for an address, the oldest first',
+        withStores(async (stores) => {
+          const { signUp } = stores
+          for (const id of ['g1', 'g2', 'g3']) await guest(stores, id, at(0))
+          expect(await signUp.requestOf('person-g1')).toEqual(ok(null))
+          await signUp.ask(asks('person-g1', 'Zoe@Example.com', 1), long)
+          await signUp.ask(asks('person-g2', 'zoe@example.com', 2), long)
+          await signUp.ask(asks('person-g3', 'bob@example.com', 3), long)
+          const waiting = { answer: null, answeredAt: null }
+          expect(await signUp.requests()).toEqual(
+            ok([
+              { ...asks('person-g1', 'zoe@example.com', 1), ...waiting },
+              { ...asks('person-g3', 'bob@example.com', 3), ...waiting },
+            ]),
+          )
+          // Asking again corrects the address, in the place of the first request.
+          expect(await signUp.ask(asks('person-g3', 'ada@example.com', 4), long)).toEqual(ok(true))
+          expect(fieldOf(await signUp.requests(), 'email')).toEqual([
+            'zoe@example.com',
+            'ada@example.com',
+          ])
+        }),
+      )
+      test(
+        'an accepted request invites its address, for everyone who waits with it, once',
+        withStores(async (stores) => {
+          const { people, signUp } = stores
+          await people.create({ id: 'root', name: 'Root', at: at(0) })
+          for (const id of ['g1', 'g2']) {
+            await guest(stores, id, at(0))
+            await signUp.ask(asks(`person-${id}`, 'zoe@example.com', 1), long)
+          }
+          const by = { personId: 'root', at: at(5) }
+          expect(await signUp.answer('nobody@example.com', 'accepted', by)).toEqual(ok(false))
+          expect(await signUp.invitations()).toEqual(ok([]))
+          expect(await signUp.answer('ZOE@example.com', 'accepted', by)).toEqual(ok(true))
+          expect(await signUp.invitations()).toEqual(
+            ok([{ email: 'zoe@example.com', invitedBy: 'root', invitedAt: at(5) }]),
+          )
+          expect(await signUp.requests()).toEqual(ok([]))
+          for (const id of ['g1', 'g2'])
+            expect(await signUp.requestOf(`person-${id}`)).toMatchObject(
+              ok({ answer: 'accepted', answeredAt: at(5) }),
+            )
+          // Another administrator who answers after the first one changes nothing.
+          expect(await signUp.answer('zoe@example.com', 'refused', by)).toEqual(ok(false))
+        }),
+      )
+      test(
+        'a refused guest asks again only once their refusal is old enough',
+        withStores(async (stores) => {
+          const { people, signUp } = stores
+          await people.create({ id: 'root', name: 'Root', at: at(0) })
+          await guest(stores, 'g1', at(0))
+          await signUp.ask(asks('person-g1', 'zoe@example.com', 1), long)
+          await signUp.answer('zoe@example.com', 'refused', { personId: 'root', at: at(5) })
+          expect(await signUp.invited('zoe@example.com')).toEqual(ok(false))
+          const again = asks('person-g1', 'other@example.com', 10)
+          expect(await signUp.ask(again, at(4))).toEqual(ok(false))
+          expect(await signUp.requestOf('person-g1')).toMatchObject(
+            ok({ email: 'zoe@example.com', answer: 'refused' }),
+          )
+          expect(await signUp.ask(again, at(5))).toEqual(ok(true))
+          expect(await signUp.requestOf('person-g1')).toEqual(
+            ok({ ...again, answer: null, answeredAt: null }),
+          )
+        }),
+      )
+      test(
+        'a request goes with an account, and with the person',
+        withStores(async (stores) => {
+          const { people, signUp } = stores
+          for (const id of ['g1', 'g2']) {
+            await guest(stores, id, at(0))
+            await signUp.ask(asks(`person-${id}`, `${id}@example.com`, 1), long)
+          }
+          await signUp.forgetRequest('person-g1')
+          await people.erase('person-g2')
+          expect(await signUp.requests()).toEqual(ok([]))
+        }),
+      )
     })
 
     describe(`the stores of what lets people in on ${name}`, () => {

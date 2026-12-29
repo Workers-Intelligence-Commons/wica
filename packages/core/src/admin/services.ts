@@ -50,12 +50,11 @@ import {
   untilOf,
   WithSecret,
 } from '../services/port.ts'
+import { emailOf } from './emails.ts'
 import type { AdminOptions } from './port.ts'
 
 const isRole = (value: unknown): value is Role => ROLES.includes(value as Role)
 const EMAIL_MAX = 320
-/** An address with one `@` between two parts without spaces, as forms check it. */
-const EMAIL = /^[^\s@]+@[^\s@]+$/
 
 /** What each way to sign up lets in, as the administrator reads it before they accept it. */
 const SIGN_UP_SAID: Readonly<Record<SignUpMode, string>> = {
@@ -683,9 +682,8 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       says: async (_call, { email }) =>
         `Let ${quoted(idOf(email))} create an account on this Wica.`,
       async run({ person }, input) {
-        const email = typeof input.email === 'string' ? input.email.trim() : ''
-        if (!EMAIL.test(email) || email.length > EMAIL_MAX)
-          return new Refusal('InvalidRequest', 'Give an email address, such as ada@example.com.')
+        const email = emailOf(input.email)
+        if (email instanceof Refusal) return email
         const invited = await signUp.invite({
           email,
           invitedBy: person,

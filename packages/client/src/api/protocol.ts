@@ -994,6 +994,25 @@ export type SignUpView = {
   }[]
 }
 
+/**
+ * Where a guest stands with the account they may ask an administrator for (ADR 0096): `closed` where
+ * nobody asks for one, since anyone creates theirs or a directory decides, and `open` before they ask.
+ */
+export type OwnAccountRequestView =
+  | { readonly state: 'closed' | 'open' }
+  | { readonly state: 'waiting' | 'accepted'; readonly email: string }
+  /** `again`: when they may ask again, in ISO 8601. */
+  | { readonly state: 'refused'; readonly email: string; readonly again: string }
+
+/** The guests who wait for an account, one for each address, as the administrators see them. */
+export type AccountRequestsView = {
+  readonly requests: readonly {
+    readonly email: string
+    /** ISO 8601. */
+    readonly askedAt: string
+  }[]
+}
+
 /** What a million tokens of each kind cost, in US dollars. */
 export type PricesView = {
   readonly input: number
@@ -2798,6 +2817,12 @@ export const apiPaths = {
   signUp: () => `${API_PREFIX}/admin/sign-up`,
   invitations: () => `${API_PREFIX}/admin/sign-up/invitations`,
   invitation: (email: string) => `${API_PREFIX}/admin/sign-up/invitations/${segment(email)}`,
+  /** What a guest asks for, an account of their own (ADR 0096). */
+  ownAccountRequest: () => `${API_PREFIX}/me/account-request`,
+  /** The guests who ask for an account, and the answer to those of one address. */
+  accountRequests: () => `${API_PREFIX}/admin/sign-up/requests`,
+  accountRequest: (email: string, answer: 'accept' | 'refuse') =>
+    `${API_PREFIX}/admin/sign-up/requests/${segment(email)}/${answer}`,
   /** Opens what a link leads to, for anyone who has it (ADR 0087). */
   openLink: () => '/auth/links',
   /** Someone, by their username. */
