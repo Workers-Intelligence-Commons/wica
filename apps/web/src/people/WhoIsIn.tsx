@@ -12,7 +12,15 @@ import { useBusy } from '../ui/busy.ts'
 import { Help, Row, Unread } from '../ui/kit.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { Face, MateCrab, NameOf } from './Face.tsx'
-import { firstNameOf, handleOf, mayShare, useAlone, usePeople, useRooms } from './people.ts'
+import {
+  firstNameOf,
+  handleOf,
+  mayShare,
+  useAlone,
+  useIsGuest,
+  usePeople,
+  useRooms,
+} from './people.ts'
 import { AlreadyIn, Faces, Part, type Shareable, ShareWindow } from './ShareWindow.tsx'
 
 type Props = {
@@ -104,7 +112,9 @@ function Changes(props: Props & { readonly onShare: () => void }) {
   const client = useWicaClient()
   const notice = useNotice()
   const busy = useBusy()
-  const alone = useAlone()
+  // Without an account, there is nobody to share with either.
+  const guest = useIsGuest()
+  const alone = useAlone() || guest
   const people = usePeople()
   const { agents } = useRooms()
   const changed = useAround().reload

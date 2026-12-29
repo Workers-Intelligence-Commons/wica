@@ -11,6 +11,8 @@ import { LinkButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import { HeldSheet } from '../screens/Held.tsx'
 import { ContactSheet } from '../people/ContactSheet.tsx'
+import { useBanks } from '../spending/banks.ts'
+import { CreditSheet } from '../spending/CreditSheet.tsx'
 import { usePeople } from '../people/people.ts'
 import { AskedBy } from './AskedBy.tsx'
 import { asksWords, type FromSomeone, type Story } from './waiting.ts'
@@ -22,9 +24,12 @@ export function WaitingSheet(props: {
   const { waiting } = props
   const programs = useProgramRequests()
   const { asks } = usePeople()
+  const banks = useBanks()
   switch (waiting.kind) {
     case 'contact':
       return <ContactSheet person={waiting.person} others={asks.length - 1} />
+    case 'credit':
+      return <CreditSheet asked={waiting.asked} onDone={banks.reload} />
     case 'held':
       return <HeldSheet id={waiting.channel.id} members={waiting.channel.members} />
     case 'failure':
@@ -59,7 +64,7 @@ function StoppedAgent(props: { readonly agent: AgentRow; readonly failure: strin
   const client = useWicaClient()
   const resume = useAction(client.resume)
   const notice = useNotice()
-  const models = useModels(props.agent.organizationId ?? undefined)
+  const models = useModels(props.agent.organizationId ?? undefined, props.agent.id)
   useEffect(() => {
     if (resume.failure) notice({ text: describe(resume.failure), warn: true })
   }, [resume.failure, notice])

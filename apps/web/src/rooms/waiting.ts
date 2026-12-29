@@ -8,6 +8,7 @@ import type { Route } from '../navigation.ts'
 import type { News } from './news.ts'
 import { mentionOf, type PersonView } from '@workers-intelligence-commons/wica-client/api'
 import type { Given } from '../people/given.ts'
+import type { CreditAsk } from '../spending/banks.ts'
 import type { RoomState } from './watch.tsx'
 
 /** Set when a Wicamarade asks or speaks in its seat of a channel, not in its own room. */
@@ -72,6 +73,8 @@ export type Story =
 /** What another person did: they ask to be a contact, or they shared something. */
 export type FromSomeone =
   | { readonly kind: 'contact'; readonly person: PersonView }
+  /** Someone a bank of the person pays for has no credit left, and waits (ADR 0089). */
+  | { readonly kind: 'credit'; readonly asked: CreditAsk }
   | {
       readonly kind: 'given'
       readonly given: Given
@@ -83,7 +86,10 @@ export type FromSomeone =
 /** The stories whose words go somewhere: to a Wicamarade or into a channel. */
 export type Talk = Waits
 export const isTalk = (story: Story): story is Talk =>
-  story.kind !== 'program' && story.kind !== 'contact' && story.kind !== 'given'
+  story.kind !== 'program' &&
+  story.kind !== 'contact' &&
+  story.kind !== 'credit' &&
+  story.kind !== 'given'
 
 /** Whether a story only tells: nobody waits for an answer. */
 export const isNews = (story: Story) => story.kind === 'result' || story.kind === 'given'
@@ -109,7 +115,9 @@ export const seatOf = (story: Story): Seat | undefined =>
 
 /** The Wicamarade a thing that waits is about; `undefined` for a channel as a whole or a program. */
 export const agentOf = (waiting: Story): AgentRow | undefined =>
-  waiting.kind === 'held' || waiting.kind === 'contact' ? undefined : waiting.agent
+  waiting.kind === 'held' || waiting.kind === 'contact' || waiting.kind === 'credit'
+    ? undefined
+    : waiting.agent
 
 /** Where the person goes to answer what waits: the room of its Wicamarade, or its channel. */
 export const roomOf = (waiting: Waits): Route => {
@@ -216,16 +224,18 @@ export const storiesOf = (
   )
 
 /**
- * The stories with those of other people: a contact request first, since someone waits, and what
- * was shared among the news.
+ * The stories with those of other people: a contact request first, then who waits for credit, since
+ * someone waits, and what was shared among the news.
  */
 export const withPeople = (
   stories: readonly Story[],
   asks: readonly PersonView[],
   given: readonly Extract<FromSomeone, { kind: 'given' }>[],
+  credit: readonly CreditAsk[] = [],
 ): Story[] => [
   // One at a time, however many strangers ask: the page of the contacts holds them all.
   ...asks.slice(0, 1).map((person) => ({ kind: 'contact' as const, person })),
+  ...credit.map((asked) => ({ kind: 'credit' as const, asked })),
   ...beforeNews(stories, given),
 ]
 
@@ -240,6 +250,8 @@ export const keyOf = (story: Story): string => {
       return `held:${story.channel.id}`
     case 'contact':
       return `contact:${story.person.id}`
+    case 'credit':
+      return `credit:${story.asked.bank.id}:${story.asked.ask.person}`
     case 'given':
       return `given:${story.given.room.id}`
     case 'program':

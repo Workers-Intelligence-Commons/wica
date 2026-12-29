@@ -89,11 +89,16 @@ export type SettingsGroup = {
   readonly sections: readonly { readonly place: SettingsPlace; readonly title: string }[]
 }
 
+/** The sections that need no account: what a guest has is Wicamarades, and this browser. */
+const GUEST_SECTIONS: ReadonlySet<YourSection> = new Set(['appearance', 'wicamarades'])
+
 /** What decides the tree besides the account. */
 export type SettingsContext = {
   readonly account: AccountView
   /** Wica runs for one person without sign-in (ADR 0003). */
   readonly singlePerson: boolean
+  /** Someone a bank pays for, who has no account yet (ADR 0089). */
+  readonly guest?: boolean
   /** Several people share this Wica, as its settings say to its administrators (ADR 0080). */
   readonly several: boolean
   /**
@@ -116,7 +121,9 @@ export function roleIn(context: SettingsContext, organizationId: string): RoleNa
 export function settingsTree(context: SettingsContext): SettingsGroup[] {
   const { account } = context
   const yours = (Object.keys(YOUR_TITLES) as YourSection[]).filter(
-    (section) => section !== 'sign-in' || !context.singlePerson,
+    (section) =>
+      (section !== 'sign-in' || !context.singlePerson) &&
+      (context.guest !== true || GUEST_SECTIONS.has(section)),
   )
   const organizations = [
     ...account.organizations.map((o) => ({ ...o, label: ROLE_TITLES[o.role] as string | null })),

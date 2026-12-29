@@ -66,6 +66,23 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Looking at the programs connected to Wica',
     icon: 'key',
   },
+  read_key_credit: {
+    done: 'Looked at the credit left on a key',
+    doing: 'Looking at the credit left on a key',
+    icon: 'coins',
+  },
+  list_banks: {
+    done: 'Looked at the banks',
+    doing: 'Looking at the banks',
+    icon: 'coins',
+  },
+  read_bank: { done: 'Looked at a bank', doing: 'Looking at a bank', icon: 'coins' },
+  remove_bank: { done: 'Removed a bank', doing: 'Removing a bank', icon: 'coins' },
+  read_payer: {
+    done: 'Looked at what pays',
+    doing: 'Looking at what pays',
+    icon: 'coins',
+  },
   read_spending: {
     done: 'Looked at what you spend',
     doing: 'Looking at what you spend',

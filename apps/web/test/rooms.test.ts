@@ -1,6 +1,5 @@
 // What the rooms show, from the pure parts of the interface: the presence of a Wicamarade, its
-// unread replies, the live line, what the dock lists, the cost
-// of the month, the layout of a width and the time a toast stays.
+// unread replies, the live line, what the dock lists, the layout of a width and the time a toast stays.
 
 import { describe, expect, test } from 'bun:test'
 import type { Item } from '@workers-intelligence-commons/wica-client'
@@ -8,7 +7,6 @@ import { plainSent } from '../src/conversation/plain.ts'
 import { toolAsk, toolDoing, toolLabel } from '../src/conversation/tool-label.ts'
 import { conversationView } from '../src/conversation/view.ts'
 import { markdownFileName } from '../src/rooms/backroom.ts'
-import { costNote, costSentence, share } from '../src/rooms/cost.ts'
 import { presenceOf } from '../src/rooms/presence.ts'
 import { forReader, roomStateOf, waitingCount } from '../src/rooms/watch.tsx'
 import { inOrganization, initialsOf } from '../src/shell/organization.tsx'
@@ -154,21 +152,6 @@ describe('the dock', () => {
   test('names the file of a conversation from its title', () => {
     expect(markdownFileName('Tax notice 2025!')).toBe('tax-notice-2025.md')
     expect(markdownFileName('…')).toBe('conversation.md')
-  })
-})
-
-describe('the cost of the month', () => {
-  test('says the month, the amount and the limit', () => {
-    const cost = { since: '2026-12-01T00:00:00.000Z', spent: 18.4, limit: 40 }
-    expect(costSentence(cost)).toBe('December: $18.40 of your $40.00 limit')
-    expect(share(cost)).toBeCloseTo(0.46)
-    expect(share({ ...cost, limit: null })).toBeNull()
-  })
-
-  test('says so when nothing was spent yet, rather than showing an empty bar', () => {
-    const empty = { since: '2026-12-01T00:00:00.000Z', spent: 0, limit: null }
-    expect(costNote(empty)).toBe('Nothing spent on models yet this month. No limit is set.')
-    expect(costNote({ ...empty, spent: 2 })).toBe('Spent on models this month. No limit is set.')
   })
 })
 

@@ -43,8 +43,8 @@ export function UsageLimits(props: { readonly scope: Scope }) {
     <Stack>
       <Description>
         {scope.kind === 'organization'
-          ? `The most ${scope.name} and each of its members may spend on models each month. A Wicamarade stops when its limit is reached, until the next month.`
-          : 'The most this Wica and each account may spend on models each month.'}
+          ? `The most ${scope.name} and each of its members may spend each month on the keys of ${scope.name}. What someone pays with their own key does not count here. A Wicamarade stops when a limit is reached, and it starts again on the first of the next month.`
+          : 'The most everyone together, and each account, may spend each month on the keys of this Wica. What someone pays with their own key does not count here. Limits start again on the first of each month.'}
       </Description>
       <Loaded
         resource={limits}

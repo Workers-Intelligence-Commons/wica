@@ -836,6 +836,8 @@ export function wicaServices(options: WicaOptions): Services {
         authorization,
         access: agents.models,
         orgs,
+        managed: (call, id) =>
+          reachOf(agents.agents, rights)(call.principal, id, 'conversation.manage'),
         // What waited for this provider goes on by itself, in the conversation it waits in.
         async connected(person, owner, provider) {
           const waiting = await ports.calls.waiting(person)

@@ -13,7 +13,7 @@ export const ownModels = (models: ModelsView): boolean =>
 /**
  * Whether setup shows: never once it ended; always once the conversation with the house crab
  * began, so that it goes on where it was; otherwise only to a person with no model of their own
- * and no Wicamarade.
+ * and no Wicamarade, whom no bank pays for either (ADR 0089).
  */
 export function setupDue(given: {
   readonly setupEndedAt: string | null
@@ -24,7 +24,7 @@ export function setupDue(given: {
 }): boolean {
   if (given.setupEndedAt !== null) return false
   if (given.started) return true
-  return given.wicamarades === 0 && !ownModels(given.models)
+  return given.wicamarades === 0 && !ownModels(given.models) && given.models.bank === undefined
 }
 
 /** The providers setup offers first, in this order, each when this Wica offers its sign-in. */

@@ -42,6 +42,8 @@ export function pageName(route: Route, names: RoomNames = () => undefined): stri
       return `@${route.username}`
     case 'contacts':
       return 'Contacts'
+    case 'spending':
+      return route.bank === null ? 'Spending' : 'A bank'
     case 'pair':
       return 'Pair a machine'
     case 'consent':

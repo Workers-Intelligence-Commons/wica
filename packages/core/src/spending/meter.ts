@@ -2,6 +2,7 @@
 // the most it can cost, makes the call, then says in the row what the call cost. Where a limit or a
 // bank applies, a call that could cost more than what is left is shortened, or is not made.
 
+import { SPENDING_STOPS } from '@workers-intelligence-commons/wica-client/api'
 import {
   ModelFailed,
   type ModelRequest,
@@ -156,18 +157,18 @@ export function createLedger(deps: MeterDeps) {
         if (!taken.ok) return no(unread())
         const left = guards.value.map(({ limit }, i) => limit - (taken.value[i] ?? 0))
         let short = Math.min(Number.POSITIVE_INFINITY, ...left)
-        let why = refusal('quota_exceeded', 'The spending limit of this month is reached.')
+        let why = refusal('quota_exceeded', SPENDING_STOPS.quota)
         if (bankId !== null) {
           const bank = await deps.bankRoom(bankId, spent.personId)
           if (!bank.ok) return no(unread())
           if (bank.value === null)
-            return no(refusal('bank_closed', 'The bank that paid for this is closed.'))
+            return no(refusal('bank_closed', SPENDING_STOPS.bankClosed))
           if (bank.value.own < short) {
             short = bank.value.own
             why =
               bank.value.own < bank.value.left
-                ? refusal('bank_limit', 'You spent what the bank lets each person spend.')
-                : refusal('bank_empty', 'The bank that pays for this is empty.')
+                ? refusal('bank_limit', SPENDING_STOPS.bankLimit)
+                : refusal('bank_empty', SPENDING_STOPS.bankEmpty)
           }
         }
         const affordable =

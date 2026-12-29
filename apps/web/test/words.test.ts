@@ -22,13 +22,17 @@ const allowed = (text: string) =>
 /** Settings name the technical things the person deals with there, under their own names. */
 const SETTINGS = [/^settings\//u, /^screens\/Settings\.tsx$/u]
 
+/** The page of spending counts what was used in tokens, as the person asks (ADR 0088). */
+const COUNTS_TOKENS = /^spending\//u
+
 /** The sentences of a source that use a forbidden word, with their line. */
 export function forbiddenWords(path: string, source: string): string[] {
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const found: string[] = []
   const check = (node: ts.Node, text: string) => {
     if (!/\s/u.test(text) && !ts.isJsxText(node)) return
-    if (!FORBIDDEN.test(allowed(text))) return
+    const counted = COUNTS_TOKENS.test(path) ? text.replace(/\btokens?\b/giu, '') : text
+    if (!FORBIDDEN.test(allowed(counted))) return
     const { line } = file.getLineAndCharacterOfPosition(node.getStart(file))
     found.push(`${path}:${line + 1} ${text.trim()}`)
   }
@@ -53,6 +57,10 @@ test('the check finds a forbidden word in a sentence, and lets code names throug
     'sample.tsx:1 Your tokens',
     'sample.tsx:1 Ask  its token',
     'sample.tsx:1 Connectors it uses',
+  ])
+  expect(forbiddenWords('spending/sample.tsx', source)).toEqual([
+    'spending/sample.tsx:1 Make an agent',
+    'spending/sample.tsx:1 Connectors it uses',
   ])
 })
 

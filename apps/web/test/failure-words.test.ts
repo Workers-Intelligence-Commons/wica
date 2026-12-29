@@ -2,6 +2,7 @@
 // kept for whoever asks for them.
 
 import { describe, expect, test } from 'bun:test'
+import { SPENDING_STOPS } from '@workers-intelligence-commons/wica-client/api'
 import { failureWords } from '../src/conversation/failure-words.ts'
 
 const said = (error: string) => failureWords(error).text
@@ -143,5 +144,20 @@ describe('the page a provider sends the browser back to', () => {
     const finishing = signInBackWords({ provider: openai, end: null })
     expect(finishing.title).toBe('Wica is still finishing')
     expect(finishing.next).toContain('Wica window')
+  })
+
+  test('says what stopped on a limit or a bank, and what makes it go on', () => {
+    const { quota, bankEmpty, bankLimit, bankClosed } = SPENDING_STOPS
+    expect(failureWords(quota).todo).toContain('starts again on')
+    for (const error of [bankEmpty, bankLimit])
+      expect(failureWords(error)).toMatchObject({ text: error, fix: 'resume', detail: null })
+    expect(failureWords(bankEmpty).todo).toContain('goes on by itself')
+    // Nobody can resume what a closed bank paid for.
+    expect(failureWords(bankClosed).fix).toBe('none')
+    expect(
+      failureWords(
+        'Nobody told Wica what test/new costs, so it cannot be held to a limit. Whoever it belongs to can give its price on the page of spending.',
+      ),
+    ).toMatchObject({ fix: 'price' })
   })
 })

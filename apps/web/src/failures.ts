@@ -121,6 +121,8 @@ export function describe(failure: ClientFailure): string {
       return 'Wica could not reach the provider to check this key, so it did not keep it. Try again in a moment.'
     case 'UnknownSignIn':
       return 'This sign-in ended. Start it again.'
+    case 'UnknownBank':
+      return 'This bank does not exist any more, or is not open to you.'
     case 'UnknownServer':
       return 'This model server is not on this Wica any more.'
     case 'InTrash':

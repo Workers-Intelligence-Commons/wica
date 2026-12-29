@@ -26,6 +26,7 @@ import { isSeen } from '@workers-intelligence-commons/wica-client/api'
 import { awaitingWords } from '../conversation/another.ts'
 import { conversationView, isRequest, type Request } from '../conversation/view.ts'
 import { crabStateOf, type State } from './crab-state.ts'
+import { creditAsks, useBanks } from '../spending/banks.ts'
 import { usePeople, useRooms } from '../people/people.ts'
 import { type Presence, presenceOf } from './presence.ts'
 import { useChannelsForMe, useReadOnlyOrganizations } from './reads.ts'
@@ -600,7 +601,9 @@ export const useProgramRequests = (): ProgramRequests => useContext(RoomsContext
 export function useWaitingCount(roomId: string | null = null): number {
   const { states, held, programs } = useContext(RoomsContext)
   const { asks } = usePeople()
-  return waitingElsewhere(states, roomId, held) + programs.waiting.length + asks.length
+  const banks = useBanks()
+  const credit = banks.state === 'ready' ? creditAsks(banks.value).length : 0
+  return waitingElsewhere(states, roomId, held) + programs.waiting.length + asks.length + credit
 }
 
 /** How many replies the person has not read in a channel, whoever wrote them there. */

@@ -1,5 +1,5 @@
-// What the link of a Wicamarade or a channel opens (ADR 0087): the room itself, at once and without a
-// form, for someone signed in as for someone who has no account.
+// What a link opens (ADR 0087): the room of a Wicamarade or a channel, at once and without a form, for
+// someone signed in as for someone who has no account; or Home, once a bank pays for them (ADR 0089).
 
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
@@ -33,9 +33,11 @@ export function LinkScreen() {
     // The page loads anew, as the guest Wica has just made.
     location.replace(
       pathOf(
-        kind === 'agent'
-          ? { page: 'agent', agentId: id }
-          : { page: 'conversation', conversationId: id },
+        kind === 'bank'
+          ? { page: 'home' }
+          : kind === 'agent'
+            ? { page: 'agent', agentId: id }
+            : { page: 'conversation', conversationId: id },
       ),
     )
   }, [client])

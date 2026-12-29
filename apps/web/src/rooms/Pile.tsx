@@ -31,9 +31,11 @@ const facesOf = (stories: readonly Story[]): InCrowd[] =>
     const face =
       story.kind === 'contact'
         ? story.person
-        : story.kind === 'given' && story.agent === undefined
-          ? story.given.by
-          : null
+        : story.kind === 'credit'
+          ? story.asked.person
+          : story.kind === 'given' && story.agent === undefined
+            ? story.given.by
+            : null
     return face === null ? [] : [{ agent: { id: keyOf(story), name: face.name }, face, story }]
   })
 

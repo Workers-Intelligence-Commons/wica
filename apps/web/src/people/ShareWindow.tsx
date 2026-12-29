@@ -37,6 +37,9 @@ import { useBusy } from '../ui/busy.ts'
 import { Choice, Failure, Help, P, Row, submitOnEnter, Unread } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { Face, NameOf } from './Face.tsx'
+import { useBanks } from '../spending/banks.ts'
+import { PaysForOthers } from '../spending/Payer.tsx'
+import { useStanding } from './standing.ts'
 import { firstNameOf, useAlone, usePeople } from './people.ts'
 
 export type Shareable = {
@@ -176,20 +179,40 @@ export const Part = (props: { readonly title: string; readonly children: ReactNo
   </WebView>
 )
 
-/** What pays when the others talk to it, said and not chosen, or nothing when nothing does. */
-function Pays(props: { readonly shared: Shareable }) {
-  const words = usePays(props.shared)
-  return words === null ? null : (
+/**
+ * What pays when the others talk to it: a bank or the person's own access, chosen for a room of
+ * theirs (ADR 0089), and only said for one that somebody else pays for.
+ */
+function Pays(props: {
+  readonly shared: Shareable
+  readonly bank: string | null
+  readonly onBank: (bank: string | null) => void
+}) {
+  const { shared } = props
+  const pays = usePays(shared)
+  const { owner } = useStanding(shared.id)
+  if (pays === null) return null
+  return (
     <Part title="What pays when they talk to it">
-      <P>{words}</P>
+      {owner !== null || shared.organizationId !== null ? (
+        <P>{pays.words}</P>
+      ) : (
+        <PaysForOthers
+          words={pays.words}
+          provider={pays.provider}
+          value={props.bank}
+          onChange={props.onBank}
+        />
+      )}
     </Part>
   )
 }
 
-function usePays(shared: Shareable): string | null {
+function usePays(shared: Shareable): { readonly words: string; readonly provider?: string } | null {
   const models = useModels(shared.organizationId ?? undefined)
   const access = useModelAccess()
-  if (shared.kind === 'channel') return 'Each Wicamarade is paid for by whoever brought it here.'
+  if (shared.kind === 'channel')
+    return { words: 'Each Wicamarade is paid for by whoever brought it here.' }
   if (models.state !== 'ready') return null
   const model = modelOf(models.value, shared.model ?? null)
   if (model === undefined || model.access === null) return null
@@ -211,7 +234,9 @@ function usePays(shared: Shareable): string | null {
             : subscription
               ? 'My subscription'
               : 'My key'
-  return words === null ? null : `${words}, ${model.provider.name}.`
+  return words === null
+    ? null
+    : { words: `${words}, ${model.provider.name}.`, provider: model.provider.id }
 }
 
 export function ShareWindow(props: {
@@ -319,6 +344,7 @@ function WithPerson(props: Shown) {
   const [chosen, setChosen] = useState<PersonView | null>(props.person ?? null)
   const [typed, setTyped] = useState(props.person?.username ? `@${props.person.username}` : '')
   const [level, setLevel] = useState<ShareLevel>('use')
+  const [bank, setBank] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const username = usernameIn(typed)
   const contact = people.contacts.find((it) => it.username === username)
@@ -340,7 +366,11 @@ function WithPerson(props: Shown) {
       if (nobody || already) return
       setFailure(null)
       const to = { kind: 'person', id: who?.id ?? `@${username}` } as const
-      const given = await client.giveAccess(shared.kind, shared.id, { with: to, level })
+      const given = await client.giveAccess(shared.kind, shared.id, {
+        with: to,
+        level,
+        ...(bank === null || level === 'see' ? {} : { bank }),
+      })
       if (!given.ok) return setFailure(nobodyWords(given.failure, username))
       const asked = given.value !== undefined
       notice({
@@ -403,7 +433,7 @@ function WithPerson(props: Shown) {
       <Part title="What you allow">
         <Levels kind={shared.kind} levels={ORDER} value={level} onChange={setLevel} />
       </Part>
-      {level === 'see' ? null : <Pays shared={shared} />}
+      {level === 'see' ? null : <Pays shared={shared} bank={bank} onBank={setBank} />}
       <WebView style={classes('wica-share-act')}>
         <Says>{sharingWords(called, shared.name, level, access.reach)}</Says>
         <WebView style={classes('wica-share-button')}>
@@ -436,7 +466,7 @@ function useMembers(organizationId: string | null): readonly PersonView[] {
 }
 
 /** The address of a link, which whoever has it opens. */
-const addressOf = (link: RoomLinkView) =>
+export const addressOf = (link: RoomLinkView) =>
   `${typeof location === 'undefined' ? '' : location.origin}${pathOf({ page: 'link' })}#${link.token}`
 
 function ByLink(props: Shown) {
@@ -444,6 +474,7 @@ function ByLink(props: Shown) {
   const client = useWicaClient()
   const busy = useBusy()
   const [level, setLevel] = useState<'see' | 'use'>('use')
+  const [bank, setBank] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [making, setMaking] = useState(false)
   const run = (key: string, act: () => ReturnType<typeof client.closeLink>) =>
@@ -487,7 +518,7 @@ function ByLink(props: Shown) {
           </Part>
           {level === 'see' ? null : (
             <>
-              <Pays shared={shared} />
+              <Pays shared={shared} bank={bank} onBank={setBank} />
               <Help>This Wica limits how many messages each of them sends in a day.</Help>
             </>
           )}
@@ -500,7 +531,12 @@ function ByLink(props: Shown) {
                 busy={busy.on('make')}
                 onClick={() =>
                   void run('make', async () => {
-                    const made = await client.makeLink(shared.kind, shared.id, level)
+                    const made = await client.makeLink(
+                      shared.kind,
+                      shared.id,
+                      level,
+                      bank === null || level === 'see' ? undefined : bank,
+                    )
                     return made.ok ? { ok: true, value: undefined } : made
                   })
                 }
@@ -524,6 +560,7 @@ function OpenLink(props: {
   const { link, shared } = props
   const [copied, setCopied] = useState(false)
   const address = addressOf(link)
+  const paid = useBankWords(link.bank)
   const came =
     link.people === 0
       ? 'Nobody came by it yet.'
@@ -534,7 +571,7 @@ function OpenLink(props: {
         {address}
       </WebText>
       <Help>
-        {`${sharingWords('Anyone with the link', shared.name, link.level, props.access.reach)} ${came} Closing it ends their access at once, except for those you shared it with otherwise.`}
+        {`${sharingWords('Anyone with the link', shared.name, link.level, props.access.reach)}${paid} ${came} Closing it ends their access at once, except for those you shared it with otherwise.`}
       </Help>
       <Row>
         <Button
@@ -553,6 +590,22 @@ function OpenLink(props: {
   )
 }
 
+/** Which bank pays for what someone asks, as a sentence after the others; nothing for a key. */
+function useBankWords(bank: string | null | undefined): string {
+  const name = useBankNames()(bank)
+  return bank === undefined
+    ? ''
+    : name === null
+      ? ' The bank that paid for them is gone, so they get no answer.'
+      : ` The bank ${name} pays for what they ask.`
+}
+/** The name of a bank of the person, `null` for one that is gone. */
+function useBankNames() {
+  const banks = useBanks()
+  return (id: string | null | undefined): string | null =>
+    (banks.state === 'ready' && banks.value.banks.find((it) => it.id === id)?.name) || null
+}
+
 /** Who has it, by name and by a link: how much they may do, and the way to take it back. */
 export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
   const { shared, access } = props
@@ -560,6 +613,7 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
   const notice = useNotice()
   const busy = useBusy()
   const people = usePeople()
+  const bankName = useBankNames()
   const named = namedIn(access)
   const came = cameByLink(access)
   const set = (it: AccessView, level: ShareLevel | null) =>
@@ -573,7 +627,11 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
                 const taken = await client.takeAccess(shared.kind, shared.id, { with: it.with })
                 if (!taken.ok) return taken
               }
-              return client.giveAccess(shared.kind, shared.id, { with: it.with, level })
+              return client.giveAccess(shared.kind, shared.id, {
+                with: it.with,
+                level,
+                ...(it.bank == null ? {} : { bank: it.bank }),
+              })
             })()
       if (!done.ok) notice({ text: describe(done.failure), warn: true })
       else if (level === null)
@@ -620,7 +678,12 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
                     <WebText style={classes('wica-strong')}>{nameOf(it)}</WebText>
                   </WebView>
                 ) : (
-                  <NameOf person={person} />
+                  <NameOf
+                    person={person}
+                    {...(it.bank === undefined
+                      ? {}
+                      : { says: `paid by ${bankName(it.bank) ?? 'a bank that is gone'}` })}
+                  />
                 )}
                 <Select
                   label={`What ${nameOf(it)} can do`}

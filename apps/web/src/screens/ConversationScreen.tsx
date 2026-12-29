@@ -167,9 +167,12 @@ function WithAgent(props: {
   const { agents } = useRooms()
   const standing = useStanding(info.id)
   const { owner, talks, manages } = standing
-  const guest = useIsGuest()
+  // A guest has the conversations they came for, and those of their own Wicamarades whole.
+  const guest = useIsGuest() && owner !== null
+  const account = !useIsGuest()
   const update = useAction(client.updateAgent)
-  const models = useModels(info.organizationId ?? undefined)
+  // What a bank pays for answers with the models of the bank.
+  const models = useModels(info.organizationId ?? undefined, owner === null ? info.id : undefined)
   const agent = agents.find((a) => a.id === info.id)
   const stopped = agent?.stopped ?? info.stopped
   const setStopped = (value: boolean) => update.run(info.id, { stopped: value })
@@ -193,7 +196,7 @@ function WithAgent(props: {
   const [sharing, setSharing] = useState(false)
   // A phone's top line has no room for a word: sharing is the first row of the menu there.
   const share = (close: () => void) =>
-    phone ? (
+    phone && account ? (
       <MenuRow
         icon="users"
         label="Share"
@@ -239,7 +242,7 @@ function WithAgent(props: {
       {...(owner === null ? { receiver: { id: info.id, name } } : {})}
       under={tools ? <RoomTray receiver={{ id: info.id, name }} /> : null}
       planned={<Planned agentId={info.id} name={name} reads={reads} paused={stopped} />}
-      alone={guest}
+      alone={props.above !== undefined}
       views={
         guest
           ? []
@@ -254,7 +257,7 @@ function WithAgent(props: {
       }
       actions={
         <>
-          {!manages || guest || reads !== null ? null : (
+          {!manages || !account || reads !== null ? null : (
             <>
               {phone ? null : (
                 <WebView style={classes('wica-share-it')}>
@@ -339,7 +342,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
   const client = useWicaClient()
   const { conversations } = useConversations()
   const [renamed, setRenamed] = useState<string | null>(null)
-  const models = useModels(info.organizationId ?? undefined)
+  const models = useModels(info.organizationId ?? undefined, info.id)
   const [giving, setGiving] = useState(false)
   // The title comes from the first message once it is sent, through the person's list.
   const title =

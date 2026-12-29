@@ -45,6 +45,8 @@ test('every page reads back from its address', () => {
     { page: 'sign-in', error: null },
     { page: 'conversation', conversationId: null, ownerId: OWNER },
     { page: 'trash' },
+    { page: 'spending', of: null, bank: null },
+    { page: 'spending', of: 'wica', bank: null },
     { page: 'new-wicamarade', conversationId: null },
     ...YOUR_SECTIONS.map((section) => ({
       page: 'settings' as const,
@@ -61,6 +63,7 @@ test('every page reads back from its address', () => {
       { page: 'agent', agentId: id, ownerId: OWNER },
       { page: 'conversation', conversationId: id, ownerId: OWNER },
       { page: 'pair', code: id },
+      { page: 'spending', of: null, bank: id },
       { page: 'settings', place: { group: 'you', section: 'wicamarades' }, agentId: id },
       { page: 'consent', requestId: id },
       { page: 'sign-in-code', code: id, error: null },

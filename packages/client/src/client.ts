@@ -154,6 +154,7 @@ import type {
   ChannelNowView,
   ContactsView,
   LinkLevel,
+  LinkedKind,
   LinkOpenedView,
   RoomLinkView,
   PersonPageView,
@@ -618,7 +619,12 @@ export function createWicaClient(options: WicaClientOptions) {
     giveAccess: (
       kind: SharedKindView,
       id: string,
-      body: { readonly with: SharedWithView; readonly level: AccessView['level'] },
+      body: {
+        readonly with: SharedWithView
+        readonly level: AccessView['level']
+        /** What pays for what they ask there: a bank, or `null` for the key of the person. */
+        readonly bank?: string | null
+      },
     ) =>
       call('PUT', apiPaths.access(kind, id), body, async (response) =>
         response.status === 204 ? undefined : ((await response.json()) as { readonly asked: true }),
@@ -629,10 +635,13 @@ export function createWicaClient(options: WicaClientOptions) {
       id: string,
       body: { readonly with: SharedWithView; readonly by?: string },
     ) => call('DELETE', apiPaths.access(kind, id), body, none),
-    makeLink: (kind: 'agent' | 'channel', id: string, level: LinkLevel) =>
-      call<RoomLinkView>('POST', apiPaths.accessLinks(kind, id), { level }),
+    makeLink: (kind: LinkedKind, id: string, level: LinkLevel, bank?: string | null) =>
+      call<RoomLinkView>('POST', apiPaths.accessLinks(kind, id), {
+        level,
+        ...(bank === undefined ? {} : { bank }),
+      }),
     /** Closes it, which ends the access of everyone who came by it. */
-    closeLink: (kind: 'agent' | 'channel', id: string, link: string) =>
+    closeLink: (kind: LinkedKind, id: string, link: string) =>
       call('DELETE', apiPaths.accessLinks(kind, id, link), undefined, none),
     /** Comes in by a link, as a guest when the browser has nobody signed in. */
     openLink: (token: string) => call<LinkOpenedView>('POST', apiPaths.openLink(), { token }),
@@ -921,7 +930,9 @@ export function createWicaClient(options: WicaClientOptions) {
      * what the model picker shows of each; with `organizationId`, the access of an organization
      * the person spends for.
      */
-    models: (organizationId?: string) => call<ModelsView>('GET', apiPaths.models(organizationId)),
+    /** `room`: a Wicamarade or a question, whose bank says which models answer when one pays. */
+    models: (organizationId?: string, room?: string) =>
+      call<ModelsView>('GET', apiPaths.models(organizationId, room)),
     /** The models the instance offers everyone, for its administrators. */
     everyonesModels: () => call<ModelsView>('GET', apiPaths.everyonesModels()),
     /**

@@ -182,3 +182,11 @@ export type NewBankBody = {
   readonly amount: number
   readonly perPerson?: number | null
 }
+
+/** Why a call was refused before it left, as a conversation keeps it; a page adds what to do. */
+export const SPENDING_STOPS = {
+  quota: 'The spending limit of this month is reached.',
+  bankEmpty: 'The bank that pays for this is empty.',
+  bankLimit: 'You spent what the bank lets each person spend.',
+  bankClosed: 'The bank that paid for this is closed.',
+} as const

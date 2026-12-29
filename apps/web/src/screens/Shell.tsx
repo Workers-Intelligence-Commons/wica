@@ -26,6 +26,7 @@ export const isRoom = (route: Route) =>
   isPeople(route) ||
   route.page === 'home' ||
   route.page === 'settings' ||
+  route.page === 'spending' ||
   route.page === 'trash'
 
 /**

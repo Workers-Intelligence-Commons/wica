@@ -10,6 +10,7 @@ import { Confirm, Description, useConfirm } from '../frame.tsx'
 import {
   clean,
   type InstanceSection,
+  numberOf,
   Problem,
   Saved,
   secretHint,
@@ -26,6 +27,7 @@ export function HistorySearch({ settings, reload }: InstanceSection) {
   const removal = useConfirm(() => client.removeHistorySearch(), reload)
   const [baseUrl, setBaseUrl] = useState(search?.baseUrl ?? '')
   const [model, setModel] = useState(search?.model ?? '')
+  const [price, setPrice] = useState(search?.price == null ? '' : String(search.price))
   const [key, setKey] = useState('')
   return (
     <Stack>
@@ -49,12 +51,15 @@ export function HistorySearch({ settings, reload }: InstanceSection) {
               ? 'Give the address of the service.'
               : clean(model) === ''
                 ? 'Give the name of the model.'
-                : null
+                : clean(price) !== '' && (numberOf(price) ?? -1) < 0
+                  ? 'The price is a number of dollars, 0 or more.'
+                  : null
           }
           save={() =>
             client.setHistorySearch({
               baseUrl: clean(baseUrl),
               model: clean(model),
+              ...(clean(price) === '' ? {} : { price: numberOf(price) ?? 0 }),
               ...(clean(key) === '' ? {} : { key: clean(key) }),
             })
           }
@@ -76,6 +81,15 @@ export function HistorySearch({ settings, reload }: InstanceSection) {
             label="Embeddings model"
             value={model}
             onChange={(e) => setModel(e.target.value)}
+          />
+          <TextInput
+            label="What a million tokens cost, in dollars"
+            hint="Leave it empty if you do not know: it then shows as an unknown price, and never as nothing."
+            type="number"
+            min={0}
+            step="any"
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
           />
           <SecretField
             label="API key, if it needs one"

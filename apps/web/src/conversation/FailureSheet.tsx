@@ -7,6 +7,7 @@ import { Button } from '@workers-intelligence-commons/components'
 import { type ReactNode, useState } from 'react'
 import { explains } from '../explain/explanations.ts'
 import { navigate, type SettingsPlace } from '../navigation.ts'
+import { LinkButton } from '../Link.tsx'
 import { manages, roleIn } from '../settings/tree.ts'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -67,7 +68,7 @@ export function FailureSheet(props: {
   return (
     <WebView role="status" {...explains('stopped')} style={classes('wica-result')}>
       <WebText style={classes('wica-tape')}>{`${props.who} stopped`}</WebText>
-      <WebText style={classes('wica-result-text')}>{`${words.text} ${todo}`}</WebText>
+      <WebText style={classes('wica-result-text')}>{`${words.text} ${todo}`.trimEnd()}</WebText>
       <WebView style={classes('wica-result-actions')}>
         {settings && fixable ? (
           <Button
@@ -76,9 +77,16 @@ export function FailureSheet(props: {
             label="Open Settings"
           />
         ) : null}
+        {words.fix === 'price' ? (
+          <LinkButton
+            look="primary"
+            to={{ page: 'spending', of: props.organizationId, bank: null }}
+            label="Go to Spending"
+          />
+        ) : null}
         {words.fix === 'none' ? null : (
           <Button
-            variant={settings && fixable ? 'ink' : 'primary'}
+            variant={(settings && fixable) || words.fix === 'price' ? 'ink' : 'primary'}
             busy={props.busy}
             onClick={props.onResume}
             label="Resume"

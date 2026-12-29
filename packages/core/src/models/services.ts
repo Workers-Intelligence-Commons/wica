@@ -7,6 +7,7 @@ import {
   type ModelServerBody,
   type ModelSignInEvent,
 } from '@workers-intelligence-commons/wica-client/api'
+import type { Conversation } from '../agents/port.ts'
 import { isInterface } from '../auth/port.ts'
 import { type Authorization, ownerResource, rightsOf } from '../authz/port.ts'
 import { type OrgStore, type Owner, ownerOf } from '../orgs/port.ts'
@@ -42,6 +43,8 @@ export type ModelServicesOptions = {
   readonly authorization: Authorization
   readonly access: ModelAccess
   readonly orgs: Pick<OrgStore, 'viewer'>
+  /** The Wicamarade or the question a call names, once its caller manages it. */
+  readonly managed: (call: ServiceCall, id: string) => Promise<Conversation | Refusal>
   /** Told once the person connected `owner` to `provider`, so that the calls that wait go on. */
   readonly connected: (person: string, owner: Owner, provider: string) => Promise<void>
 }
@@ -173,19 +176,23 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
           ? deny(principal, 'agent.create', { kind: 'organization', id: organization })
           : null,
       description:
-        'List the models the person can use, for their own work or for an organization they belong to.',
+        'List the models the person can use, for their own work or for an organization they belong to. For a Wicamarade that a bank pays for, name it as `room`: it answers with the models of the bank.',
       input: object({
         organization: text('The organization; their own work when left out.'),
+        room: text('A Wicamarade or a quick question of the person, by its id.'),
       }),
-      async run(call, { organization }) {
-        const listed = await access.models(
-          audienceOf(
+      async run(call, { organization, room }) {
+        const agent = typeof room === 'string' ? await options.managed(call, room) : undefined
+        if (agent instanceof Refusal) return agent
+        const listed = await access.models({
+          ...audienceOf(
             call,
             typeof organization === 'string'
               ? { kind: 'organization', organizationId: organization }
               : { kind: 'person', personId: call.person },
           ),
-        )
+          ...(agent === undefined ? {} : { agent: { ...agent, askedBy: [], begunBy: [] } }),
+        })
         if (!listed.ok) return refusal(listed.failure)
         return listed.value.models.length === 0 ? new Refusal('Forbidden') : listed.value
       },

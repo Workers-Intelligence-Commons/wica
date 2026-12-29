@@ -5,8 +5,8 @@
 // `/<owner>/c/<conversation>` for a quick question. A person's page is `/@<username>`. Wica serves its own routes under the first
 // segments `fixedFirstSegments` names, and sends the interface the pages it names: `/`,
 // `/new-wicamarade`,
-// `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent`, `/open`, `/contacts` and
-// `/enter`.
+// `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent`, `/open`, `/contacts`,
+// `/spending` and `/enter`.
 
 import { fixedFirstSegments } from '@workers-intelligence-commons/wica-client/api'
 import { createContext, useContext } from 'react'
@@ -123,6 +123,11 @@ export type Route =
   /** The person's contacts, and who asks to be one. */
   | { readonly page: 'contacts' }
   /**
+   * What was spent: on the person's own keys, or with `of` on those of an organization or of this
+   * Wica (`wica`); with `bank`, one bank of theirs.
+   */
+  | { readonly page: 'spending'; readonly of: string | null; readonly bank: string | null }
+  /**
    * The room of a Wicamarade. `ownerId`: the owner its address named, absent when the
    * address named none, as the earlier `/a/<agent>` did.
    */
@@ -211,6 +216,8 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
       return { page: 'link' }
     case 'contacts':
       return { page: 'contacts' }
+    case 'spending':
+      return { page: 'spending', of: one('of') || null, bank: one('bank') || null }
     case '[owner]':
       return owner !== null && /^@./u.test(owner)
         ? { page: 'person', username: owner.slice(1).toLowerCase() }
@@ -326,6 +333,12 @@ function pathAtRoot(route: Route): string {
       return '/open'
     case 'contacts':
       return '/contacts'
+    case 'spending':
+      return route.bank !== null
+        ? `/spending?bank=${segment(route.bank)}`
+        : route.of !== null
+          ? `/spending?of=${segment(route.of)}`
+          : '/spending'
     case 'person':
       return `/@${segment(route.username)}`
     case 'agent': {

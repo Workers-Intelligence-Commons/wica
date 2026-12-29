@@ -2411,6 +2411,7 @@ export const fixedFirstSegments = [
   'enter',
   'open',
   'contacts',
+  'spending',
   'new',
   'new-wicamarade',
   'a',
@@ -2633,8 +2634,13 @@ export const apiPaths = {
   },
   /** The secrets of the person, by default, or of an organization or the instance. */
   /** The models the person's access reaches, or the access of an organization they spend for. */
-  models: (organizationId?: string) =>
-    `${API_PREFIX}/models${organizationId === undefined ? '' : `?organization=${segment(organizationId)}`}`,
+  models: (organizationId?: string, room?: string) => {
+    const asked = [
+      ...(organizationId === undefined ? [] : [`organization=${segment(organizationId)}`]),
+      ...(room === undefined ? [] : [`room=${segment(room)}`]),
+    ]
+    return `${API_PREFIX}/models${asked.length === 0 ? '' : `?${asked.join('&')}`}`
+  },
   /** The models the instance offers everyone, for its administrators. */
   everyonesModels: () => `${API_PREFIX}/models/everyone`,
   /** The providers of models at one level of access: the person's, by default. */

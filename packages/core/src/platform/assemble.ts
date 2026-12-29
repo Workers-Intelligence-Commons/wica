@@ -3,6 +3,7 @@
 // quotas around each agent's model, the Machines MCP among each agent's tools, the notification
 // channels, and Wica that serves them.
 
+import { SPENDING_STOPS } from '@workers-intelligence-commons/wica-client/api'
 import { usernames } from '../contacts/people.ts'
 import { callerText } from '../services/port.ts'
 import {
@@ -273,7 +274,7 @@ const payingBank = ({ id, name, personId, provider }: Bank, asker?: string): Pay
 const noBank = ({ _tag }: NoBank): ModelFailed =>
   _tag === 'BankGone'
     ? new ModelFailed({
-        message: 'The bank that paid for this is closed.',
+        message: SPENDING_STOPS.bankClosed,
         retryable: false,
         code: 'bank_closed',
       })

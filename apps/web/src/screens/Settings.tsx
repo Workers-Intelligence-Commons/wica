@@ -2,6 +2,7 @@
 // they act for (ADR 0026): the person's own sections, one group per organization they belong to,
 // and this Wica for its administrators. Each section has its own address.
 
+import { useIsGuest } from '../people/people.ts'
 import type {
   AccountView,
   ClientResult,
@@ -89,6 +90,7 @@ export function Settings(props: {
   const account = useAccount()
   // Whether Wica runs for one person without sign-in.
   const way = useWayIn()
+  const guest = useIsGuest()
   const opened = props.place.group === 'organization' ? props.place.organizationId : null
   // An administrator may open an organization they do not belong to: its name comes from it.
   const organization = useResource(
@@ -143,6 +145,7 @@ export function Settings(props: {
   const context: SettingsContext = {
     account: account.value,
     singlePerson: way.state === 'ready' && way.value.mode === 'single-person',
+    guest,
     several: !(instance.state === 'ready' && instance.value?.offers.several === false),
     opened:
       organization.state === 'ready' && organization.value !== null
@@ -150,6 +153,7 @@ export function Settings(props: {
         : undefined,
   }
   const groups = settingsTree(context)
+  const first = groups[0]!.sections[0]!.place
   const shown = sees(context, props.place)
   // A section alone on a narrow screen names itself on the wall, whose way back leads to the list.
   const alone = narrow && !props.menu && shown
@@ -161,7 +165,7 @@ export function Settings(props: {
             title: titleOf(context, props.place),
             about: ownerOf(groups, props.place),
             back: {
-              to: { page: 'settings', place: PROFILE, menu: true },
+              to: { page: 'settings', place: first, menu: true },
               label: 'Back to all settings',
               word: 'Settings',
             },
@@ -222,7 +226,10 @@ export function Settings(props: {
               <Heading level={2}>No such section</Heading>
               <P>
                 This section is not one of yours.{' '}
-                <Link to={{ page: 'settings', place: PROFILE }}>Go to your profile</Link>.
+                <Link
+                  to={{ page: 'settings', place: first }}
+                >{`Go to ${titleOf(context, first)}`}</Link>
+                .
               </P>
             </>
           )}

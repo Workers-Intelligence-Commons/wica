@@ -76,9 +76,9 @@ export function ChannelRoom(props: {
   const client = useWicaClient()
   const { channels } = useRooms()
   const people = usePeople()
-  const guest = useIsGuest()
   const standing = useStanding(info.id)
   const { owner, talks, manages, room } = standing
+  const guest = useIsGuest() && owner !== null
   const row = channels.find((c) => c.id === info.id)
   const models = useModels(info.organizationId ?? undefined)
   const reads = useOnlyReadsFor(info.organizationId)
@@ -125,7 +125,7 @@ export function ChannelRoom(props: {
       crab={null}
       icon="users"
       roomId={info.id}
-      alone={guest}
+      alone={props.above !== undefined}
       {...(guest ? { find: false } : { shelf: { changes: mayWrite } })}
       about={<SharedWall shared={shared} members={inIt} onOpen={() => setWho(true)} />}
       views={

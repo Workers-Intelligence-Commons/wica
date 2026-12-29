@@ -31,6 +31,8 @@ import { useAddressBook } from './shell/addresses.ts'
 import { PageTitle, RoomTitle } from './shell/title.tsx'
 import { NoticesProvider, useNotice } from './notices.tsx'
 import { Consents } from './screens/Consents.tsx'
+import { BanksProvider } from './spending/banks.ts'
+import { GuestEntry, PaidLine, useSigning } from './people/GuestOfBank.tsx'
 import { GuestPages } from './people/GuestPages.tsx'
 import { forgetRoom, keptRoom } from './people/kept.ts'
 import { usePeople, useRooms } from './people/people.ts'
@@ -72,6 +74,8 @@ import './house.css'
 import './rooms/planned.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './people/people.css'
+// oxlint-disable-next-line import/no-unassigned-import
+import './spending/spending.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './pages/page.css'
 
@@ -198,19 +202,40 @@ function Session(props: { readonly page: ReactNode }) {
     if (session.state === 'ready')
       return (
         <AroundProvider>
-          <OrganizationProvider>
-            <RoomsProvider currentRoom={roomOf(route)}>
-              <YoloProvider>
-                <ExplainProvider>
-                  <OnceProvider>
-                    <GuestAddresses route={route} personId={session.session.personId} />
-                    <ReadyMarkdown />
-                    <GuestPages route={route} />
-                  </OnceProvider>
-                </ExplainProvider>
-              </YoloProvider>
-            </RoomsProvider>
-          </OrganizationProvider>
+          <BanksProvider>
+            <OrganizationProvider>
+              <RoomsProvider currentRoom={roomOf(route)}>
+                <YoloProvider>
+                  <ExplainProvider>
+                    <OnceProvider>
+                      <GuestEntry
+                        whole={
+                          <>
+                            <WordsLeft />
+                            <SignedIn
+                              route={route}
+                              name="Guest"
+                              personId={session.session.personId}
+                              onSignOut={null}
+                              page={props.page}
+                              guest
+                            />
+                          </>
+                        }
+                        only={
+                          <>
+                            <GuestAddresses route={route} personId={session.session.personId} />
+                            <ReadyMarkdown />
+                            <GuestPages route={route} />
+                          </>
+                        }
+                      />
+                    </OnceProvider>
+                  </ExplainProvider>
+                </YoloProvider>
+              </RoomsProvider>
+            </OrganizationProvider>
+          </BanksProvider>
         </AroundProvider>
       )
     // What the address names opens once they are in.
@@ -237,29 +262,31 @@ function Session(props: { readonly page: ReactNode }) {
     <Consents onSignOut={signOut}>
       <Arrival>
         <AroundProvider>
-          <BackToKept />
-          <SetupFirst route={route}>
-            <OrganizationProvider>
-              <RoomsProvider currentRoom={roomOf(route)}>
-                <YoloProvider>
-                  <WordsLeft />
-                  <FollowTheme client={client} />
-                  <FollowNotifications person={session.session.personId} />
-                  <ExplainProvider>
-                    <OnceProvider>
-                      <SignedIn
-                        route={route}
-                        name={name}
-                        personId={session.session.personId}
-                        onSignOut={singlePerson ? null : signOut}
-                        page={props.page}
-                      />
-                    </OnceProvider>
-                  </ExplainProvider>
-                </YoloProvider>
-              </RoomsProvider>
-            </OrganizationProvider>
-          </SetupFirst>
+          <BanksProvider>
+            <BackToKept />
+            <SetupFirst route={route}>
+              <OrganizationProvider>
+                <RoomsProvider currentRoom={roomOf(route)}>
+                  <YoloProvider>
+                    <WordsLeft />
+                    <FollowTheme client={client} />
+                    <FollowNotifications person={session.session.personId} />
+                    <ExplainProvider>
+                      <OnceProvider>
+                        <SignedIn
+                          route={route}
+                          name={name}
+                          personId={session.session.personId}
+                          onSignOut={singlePerson ? null : signOut}
+                          page={props.page}
+                        />
+                      </OnceProvider>
+                    </ExplainProvider>
+                  </YoloProvider>
+                </RoomsProvider>
+              </OrganizationProvider>
+            </SetupFirst>
+          </BanksProvider>
         </AroundProvider>
       </Arrival>
     </Consents>
@@ -359,8 +386,11 @@ function SignedIn(props: {
   readonly personId: string
   readonly onSignOut: (() => void) | null
   readonly page: ReactNode
+  /** Whoever a bank pays for without an account of their own (ADR 0089). */
+  readonly guest?: boolean
 }) {
   const { route } = props
+  const signing = useSigning()
   const layout = useLayout()
   const account = useAccount()
   const place = useOrganizationPlace()
@@ -378,6 +408,7 @@ function SignedIn(props: {
       ? account.value.organizations.find((o) => o.id === organizationId)?.role
       : undefined
   const mayStart = role === undefined || startsWorkFor(role)
+  if (signing.page !== null) return signing.page
   return (
     <Shell
       route={route}
@@ -405,6 +436,7 @@ function SignedIn(props: {
         <>
           <MovedLine />
           <TurnedAwayLine />
+          {props.guest === true ? <PaidLine onSign={signing.sign} /> : null}
         </>
       }
     >

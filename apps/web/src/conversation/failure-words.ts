@@ -4,11 +4,13 @@
 // sentence what happened and what the person can do; the provider's own words stay one click
 // away, for whoever wants them.
 
+import { SPENDING_STOPS } from '@workers-intelligence-commons/wica-client/api'
+
 /**
- * The one action that fixes a failure: fixing the key in Settings, resuming once the provider is
+ * The one action that fixes a failure: fixing the key in Settings, giving a model its price, resuming once the provider is
  * back, or nothing Wica can offer, such as a conversation too long for its model.
  */
-export type FailureFix = 'settings' | 'resume' | 'none'
+export type FailureFix = 'settings' | 'price' | 'resume' | 'none'
 
 export type FailureWords = {
   /** One sentence in daily words: what happened. */
@@ -86,12 +88,55 @@ const KINDS: readonly Kind[] = [
 
 const THE_PROVIDER = 'The provider'
 
+/** The day the limits of a month start again, which they do for everyone at once. */
+const nextMonth = (now = new Date()) =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+  })
+
+/** A call Wica refused before it left, because of what it may spend (ADR 0088, 0089). */
+function spendingWords(raw: string): Omit<FailureWords, 'detail'> | null {
+  const goesOn =
+    'Whoever keeps it was asked for more, and this goes on by itself once they add some.'
+  switch (raw) {
+    case SPENDING_STOPS.quota:
+      return {
+        text: raw,
+        todo: `It starts again on ${nextMonth()}. Whoever set it can raise it before, then resume.`,
+        fix: 'resume',
+      }
+    case SPENDING_STOPS.bankEmpty:
+    case SPENDING_STOPS.bankLimit:
+      return { text: raw, todo: goesOn, fix: 'resume' }
+    case SPENDING_STOPS.bankClosed:
+      return {
+        text: raw,
+        todo: 'Ask whoever kept it, or have something else pay for it in its settings.',
+        fix: 'none',
+      }
+  }
+  // These already say what happened and who can act on it.
+  if (/^Nobody told Wica what /u.test(raw)) return { text: raw, todo: '', fix: 'price' }
+  if (/^The bank .* pays only for models of /u.test(raw))
+    return { text: raw, todo: '', fix: 'resume' }
+  if (/ key behind the bank .* is gone\.$/u.test(raw))
+    return {
+      text: raw,
+      todo: 'It pays again once whoever keeps it connects the key, then resume.',
+      fix: 'resume',
+    }
+  return null
+}
+
 /**
  * What the conversation says about the model failure `error`, as the journal keeps it.
  * `provider` is the name of the model's provider, such as "Anthropic", when the page knows it.
  */
 export function failureWords(error: string, provider?: string): FailureWords {
   const raw = error.trim()
+  const stopped = spendingWords(raw)
+  if (stopped !== null) return { ...stopped, detail: null }
   const kind = KINDS.find((k) => k.match.test(raw))
   const detail = raw === '' ? null : raw
   if (kind === undefined)

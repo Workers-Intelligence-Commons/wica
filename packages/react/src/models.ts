@@ -23,9 +23,14 @@ const ownerKey = (owner: ModelAccessOwner | undefined) =>
 /**
  * The models the composer offers: those the person's access reaches, or with `organizationId` the
  * access of the organization the agent spends for, then the instance's, then the Test provider's.
+ * `room`: a Wicamarade or a question of the person, for which a bank may pay with models of its own.
  */
-export const useModels = (organizationId?: string): Resource<ModelsView> =>
-  useResource((client) => client.models(organizationId), organizationId ?? '', 'models')
+export const useModels = (organizationId?: string, room?: string): Resource<ModelsView> =>
+  useResource(
+    (client) => client.models(organizationId, room),
+    `${organizationId ?? ''} ${room ?? ''}`,
+    'models',
+  )
 
 /** The providers at one level of access, the person's by default, with the notice to show. */
 export const useModelAccess = (owner?: ModelAccessOwner): Resource<ModelAccessView> =>

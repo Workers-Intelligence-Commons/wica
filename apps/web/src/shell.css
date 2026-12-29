@@ -524,6 +524,14 @@
   cursor: pointer;
   color: var(--ink);
   background: transparent;
+  text-decoration: none;
+}
+/* The page of what was spent is open: the meter is marked as the other places of the rail are. */
+#root .wica-cost-rail.wica-cost-current {
+  background: var(--ochre);
+}
+#root .wica-cost-current :is(.wica-cost-short, .wic-icon) {
+  color: var(--on-ochre);
 }
 #root .wica-cost-rail {
   flex-direction: column;
@@ -590,11 +598,6 @@
   background: var(--paper-raised);
   transform: rotate(var(--tilt-2));
 }
-#root .wica-cost-details {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
 #root .wica-cost-month {
   font-family: var(--font-serif);
   font-size: 15px;
@@ -607,20 +610,6 @@
   font-size: 22px;
   line-height: 28px;
   color: var(--ink);
-}
-#root .wica-cost-of {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 400;
-  font-size: 15px;
-  color: var(--ink-muted);
-}
-#root .wica-cost-note {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-size: 15px;
-  line-height: 22px;
-  color: var(--ink-muted);
 }
 
 /* ---------- The sidebar: the rooms of the organization. */

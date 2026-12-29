@@ -8,6 +8,7 @@ import { View } from 'react-native'
 import { LinkButton } from '../Link.tsx'
 import { AgentResources } from '../rooms/Grants.tsx'
 import { LiveCrab } from '../rooms/Avatar.tsx'
+import { Payer } from '../spending/Payer.tsx'
 import { Empty, P, Row, Stack } from '../ui/kit.tsx'
 import { Description, Fold } from './frame.tsx'
 
@@ -44,6 +45,7 @@ export function Wicamarades(props: { readonly opened: string | null }) {
             <View aria-hidden>
               <LiveCrab id={agent.id} size={48} />
             </View>
+            {agent.organizationId === null ? <Payer room={agent.id} name={agent.name} /> : null}
             <AgentResources receiver={{ id: agent.id, name: agent.name }} />
           </Fold>
         ))

@@ -10,7 +10,7 @@ import { MenuRow, MenuRows } from '../ui/Menu.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import type { Layout } from '../ui/layout.ts'
 import { navigate, type Route } from '../navigation.ts'
-import { useAlone } from '../people/people.ts'
+import { useAlone, useIsGuest } from '../people/people.ts'
 import { CostMeter, useMonthCost } from '../rooms/Cost.tsx'
 import { useWaitingCount } from '../rooms/watch.tsx'
 import { Pressable } from 'react-native'
@@ -68,6 +68,8 @@ export function Rail(props: {
   const [searching, setSearching] = useState(false)
   const phone = props.layout === 'phone'
   const alone = useAlone()
+  // Contacts, a profile and the trash come with an account.
+  const guest = useIsGuest()
   const current = props.organizations.find((o) => o.id === props.organizationId) ?? JUST_ME
   const choose = (id: string | null) => {
     props.onOrganization(id)
@@ -184,7 +186,7 @@ export function Rail(props: {
         </>
       )}
       <WebView style={classes('wica-rail-grow')} />
-      {phone || alone ? null : (
+      {phone || alone || guest ? null : (
         <IconLink
           icon="users"
           size={24}
@@ -203,7 +205,7 @@ export function Rail(props: {
         onPress={() => setSearching(true)}
       />
       {cost === null ? null : (
-        <CostMeter cost={cost} look="rail" side={phone ? 'below-end' : 'right'} />
+        <CostMeter cost={cost} look="rail" current={props.route.page === 'spending'} />
       )}
       <IconLink
         icon="gear"
@@ -211,16 +213,22 @@ export function Rail(props: {
         tip={phone ? 'down' : 'right'}
         label="Settings"
         explain="settings"
-        to={{ page: 'settings', place: { group: 'you', section: 'profile' }, menu: true }}
+        to={{
+          page: 'settings',
+          place: { group: 'you', section: guest ? 'wicamarades' : 'profile' },
+          menu: true,
+        }}
         current={props.route.page === 'settings'}
       />
       <AskButton phone={phone} />
-      <PersonMenu
-        name={props.name}
-        phone={phone}
-        contacts={phone && !alone}
-        onSignOut={props.onSignOut}
-      />
+      {guest ? null : (
+        <PersonMenu
+          name={props.name}
+          phone={phone}
+          contacts={phone && !alone}
+          onSignOut={props.onSignOut}
+        />
+      )}
       <SearchDialog open={searching} onClose={() => setSearching(false)} />
     </WebView>
   )

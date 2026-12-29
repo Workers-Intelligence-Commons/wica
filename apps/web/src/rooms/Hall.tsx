@@ -37,6 +37,8 @@ import { Mates, useMates } from '../people/Face.tsx'
 import { useGiven } from '../people/given.ts'
 import { matesWords } from '../people/mates.ts'
 import { usePeople, useRooms } from '../people/people.ts'
+import { creditAsks, useBanks } from '../spending/banks.ts'
+import { CreditSheet } from '../spending/CreditSheet.tsx'
 import { useVisit, VisitorAtDoor, visitWords } from '../people/Visitor.tsx'
 import { RoomList } from '../shell/RoomList.tsx'
 import { useLayout } from '../ui/useLayout.ts'
@@ -102,6 +104,10 @@ const excerpt = (markdown: string) => {
 /** Whether the hall offers to give a tool: only once the person has one that works. */
 export const offersTools = (connectors: readonly ConnectorView[]) => connectors.some(usable)
 
+/** How many people wait for credit on the banks of the person. */
+const asksOf = (banks: ReturnType<typeof useBanks>) =>
+  banks.state === 'ready' ? creditAsks(banks.value).length : 0
+
 /** The button that opens the tray of tools in the hall, and closes it. */
 function ToolsButton(props: { readonly open: boolean; readonly onPress: () => void }) {
   return (
@@ -159,13 +165,15 @@ export function Hall(props: {
       ? []
       : [{ kind: 'given' as const, given: it, name, ...(agent ? { agent } : {}) }]
   })
+  const banks = useBanks()
+  const credit = asking || banks.state !== 'ready' ? [] : creditAsks(banks.value)
   const [focal, ...rest] = waiting
   // A reply not read yet leads the hall when nothing else does, but it does not wait for the
   // person: its door counts it.
   const others = alsoWaiting(rest)
   // A program the person connected has no door: its request leads when no Wicamarade's does.
   const leads = focal === undefined || focal.kind === 'result' ? programsWaiting[0] : undefined
-  const stories = withPeople(storiesOf(waiting, programsWaiting, agents), contacts, given)
+  const stories = withPeople(storiesOf(waiting, programsWaiting, agents), contacts, given, credit)
   const piled = stories.length > 0 && !later
   // What the hall leads with: a press meant for one is not for the next one, nor for the doors.
   const frame = useRef<unknown>(null)
@@ -227,6 +235,19 @@ export function Hall(props: {
         ))}
       </WebView>
     )
+  const creditWaiting =
+    credit.length === 0 ? null : (
+      <WebView style={classes('wica-hall-contacts')}>
+        {credit.map((asked) => (
+          <CreditSheet
+            key={`${asked.bank.id}:${asked.ask.person}`}
+            asked={asked}
+            second
+            onDone={banks.reload}
+          />
+        ))}
+      </WebView>
+    )
   // The stories hold the slot of the toasts while they cover the hall: what fails there is told there.
   const slot = opened === null ? <ToastSlot /> : null
   const whole = phone ? (
@@ -234,6 +255,7 @@ export function Hall(props: {
       {first}
       {othersWaiting}
       {contactsWaiting}
+      {creditWaiting}
       {mayStart ? null : <OnlyReads organizationName={props.organizationName} />}
       {here.length === 0 && !isLoading && mayStart ? (
         <WebView style={classes('wica-hall-first')}>
@@ -263,7 +285,8 @@ export function Hall(props: {
           <QuickQuestion
             organizationId={props.organizationId}
             calm={
-              asking && waits.length + programs.waiting.length + people.asks.length > 0
+              asking &&
+              waits.length + programs.waiting.length + people.asks.length + asksOf(banks) > 0
                 ? 'Something waits for you. It shows once you leave this field.'
                 : contacts.length > 0
                   ? 'Someone would like to be in your contacts.'
@@ -274,6 +297,7 @@ export function Hall(props: {
         ) : null)}
       {othersWaiting}
       {contactsWaiting}
+      {creditWaiting}
       <WebView style={classes('wica-hall-doors-head')}>
         <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
           Your Wicamarades
@@ -351,7 +375,7 @@ export function Hall(props: {
             Home
           </WebText>
           <WebView style={classes('wica-hall-slot')}>{slot}</WebView>
-          {cost === null ? null : <CostMeter cost={cost} look="hall" side="below-end" />}
+          {cost === null ? null : <CostMeter cost={cost} look="hall" />}
         </WebView>
       )}
       {piled ? (

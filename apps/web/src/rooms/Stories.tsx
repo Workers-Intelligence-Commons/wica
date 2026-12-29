@@ -59,13 +59,15 @@ const SENTENCE_MS = 2500
 const nameOf = (story: Story): string =>
   story.kind === 'contact'
     ? story.person.name
-    : story.kind === 'given'
-      ? story.name
-      : story.kind === 'held'
-        ? story.channel.title || 'Untitled'
-        : story.kind === 'program'
-          ? (story.request.check?.agent ?? story.request.program ?? 'A program')
-          : story.agent.name
+    : story.kind === 'credit'
+      ? story.asked.person.name
+      : story.kind === 'given'
+        ? story.name
+        : story.kind === 'held'
+          ? story.channel.title || 'Untitled'
+          : story.kind === 'program'
+            ? (story.request.check?.agent ?? story.request.program ?? 'A program')
+            : story.agent.name
 
 /** What a story says once it no longer waits. */
 function Over({ story }: { readonly story: Story }) {
@@ -73,11 +75,13 @@ function Over({ story }: { readonly story: Story }) {
   if (story.kind === 'contact') return <ContactOver story={story} />
   return (
     <OverText>
-      {story.kind === 'failure'
-        ? 'It started again.'
-        : story.kind === 'held'
-          ? 'They go on.'
-          : 'Answered.'}
+      {story.kind === 'credit'
+        ? 'This no longer waits.'
+        : story.kind === 'failure'
+          ? 'It started again.'
+          : story.kind === 'held'
+            ? 'They go on.'
+            : 'Answered.'}
     </OverText>
   )
 }
@@ -304,6 +308,8 @@ function StorySheet(props: {
       >
         {story.kind === 'contact' ? (
           <Face person={story.person} size={120} />
+        ) : story.kind === 'credit' ? (
+          <Face person={story.asked.person} size={120} />
         ) : agent === undefined ? (
           <Icon name={story.kind === 'program' ? 'plug' : 'users'} size={24} />
         ) : (

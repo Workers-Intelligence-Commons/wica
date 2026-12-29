@@ -60,6 +60,11 @@ describe('when setup shows', () => {
     expect(setup.setupDue({ ...fresh, wicamarades: 1 })).toBe(false)
   })
 
+  test('not to a person a bank pays for', () => {
+    const bank = { id: 'b', name: 'Shared credit', left: 1 }
+    expect(setup.setupDue({ ...fresh, models: { ...models(), bank } })).toBe(false)
+  })
+
   test("still to a person reached only by an organization's or this Wica's models, which setup does not use", () => {
     for (const access of ['organization', 'instance'] as const)
       expect(setup.setupDue({ ...fresh, models: models(null, access) })).toBe(true)

@@ -94,9 +94,11 @@ function OwnModelForm(props: {
   const [name, setName] = useState(model?.model ?? '')
   const [key, setKey] = useState('')
   const [prices, setPrices] = useState(() =>
-    Object.fromEntries(PRICES.map(([kind]) => [kind, String(model?.prices[kind] ?? 1)])),
+    Object.fromEntries(PRICES.map(([kind]) => [kind, String(model?.prices?.[kind] ?? '')])),
   )
   const priceOf = (kind: string) => numberOf(prices[kind] ?? '')
+  // Prices nobody gave stay unknown: they are never counted as an invented amount (ADR 0088).
+  const unsaid = PRICES.every(([kind]) => clean(prices[kind] ?? '') === '')
   return (
     <SettingForm
       label="The model of this Wica"
@@ -106,20 +108,24 @@ function OwnModelForm(props: {
           ? 'Give the address of the model.'
           : clean(name) === ''
             ? 'Give the name of the model.'
-            : PRICES.some(([kind]) => (priceOf(kind) ?? -1) < 0)
-              ? 'Each price is a number of dollars, 0 or more.'
+            : !unsaid && PRICES.some(([kind]) => (priceOf(kind) ?? -1) < 0)
+              ? 'Give all four prices, each a number of dollars, 0 or more, or none of them.'
               : null
       }
       save={() =>
         client.setInstanceModel({
           baseUrl: clean(baseUrl),
           model: clean(name),
-          prices: {
-            input: priceOf('input') ?? 0,
-            output: priceOf('output') ?? 0,
-            cacheRead: priceOf('cacheRead') ?? 0,
-            cacheWrite: priceOf('cacheWrite') ?? 0,
-          },
+          ...(unsaid
+            ? {}
+            : {
+                prices: {
+                  input: priceOf('input') ?? 0,
+                  output: priceOf('output') ?? 0,
+                  cacheRead: priceOf('cacheRead') ?? 0,
+                  cacheWrite: priceOf('cacheWrite') ?? 0,
+                },
+              }),
           ...(clean(key) === '' ? {} : { key: clean(key) }),
         })
       }
@@ -148,7 +154,8 @@ function OwnModelForm(props: {
       <Fold title="What it costs">
         <Help>
           In US dollars for a million tokens, which is about 750,000 words. The spending limits
-          count with these.
+          count with these. Leave all four empty if you do not know: what is spent then shows as an
+          unknown price, and nobody held to a limit can use this model. 0 is for what costs nothing.
         </Help>
         {PRICES.map(([kind, label]) => (
           <TextInput

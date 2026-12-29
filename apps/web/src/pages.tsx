@@ -17,6 +17,7 @@ import { NewWicamarade } from './newcomer/NewWicamarade.tsx'
 import { ContactsScreen } from './people/ContactsScreen.tsx'
 import { LinkScreen } from './people/LinkScreen.tsx'
 import { PersonScreen } from './people/PersonScreen.tsx'
+import { SpendingScreen } from './spending/SpendingScreen.tsx'
 import { Hall } from './rooms/Hall.tsx'
 import { Blocking } from './rooms/HouseCrab.tsx'
 import { Page, PageBody } from './ui/kit.tsx'
@@ -143,6 +144,16 @@ export function PersonPage() {
 
 export function ContactsPage() {
   return <ContactsScreen />
+}
+
+/** What was spent, and the banks. */
+export function SpendingPage() {
+  const route = useRoute()
+  return route.page === 'spending' ? (
+    <SpendingScreen of={route.of} bank={route.bank} />
+  ) : (
+    <NotFoundPage />
+  )
 }
 
 /** The code to paste, which shows whether a session is open or not: it is the application's. */

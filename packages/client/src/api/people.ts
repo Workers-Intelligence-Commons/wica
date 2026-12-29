@@ -50,6 +50,9 @@ export type RoomLinkView = {
   readonly bank?: string | null
 }
 
+/** What a link can open. */
+export type LinkedKind = LinkOpenedView['kind']
+
 /** What opening a link leads to. */
 export type LinkOpenedView = { readonly kind: 'agent' | 'channel' | 'bank'; readonly id: string }
 
