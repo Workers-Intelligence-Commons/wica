@@ -9,7 +9,9 @@ import type {
 import { useSession, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Switch } from '@workers-intelligence-commons/components'
 import { useCallback, useEffect, useState } from 'react'
+import { say, useWords } from '../language/i18n.ts'
 import { application } from '../application.ts'
+import { dates } from '../language/format.ts'
 import {
   type Ability,
   abilityHere,
@@ -24,24 +26,32 @@ import { failureText, useChanges } from './frame.tsx'
 
 /** Why this browser gives no notification, and what to do about it. */
 const CANNOT: Record<Exclude<Ability, 'possible'>, string> = {
-  insecure:
-    'Browsers show notifications only from a secure address, and this one starts with http. Open Wica at an address that starts with https, or use email or ntfy below.',
-  'apple-phone':
-    'On an iPhone or an iPad, this page cannot send notifications. Turn them on from a computer or an Android phone, or use email or ntfy below.',
-  unsupported:
-    'This browser cannot show notifications, or a private window keeps it from doing so. Open Wica in Firefox, Chrome, Edge or Safari on a computer, or use email or ntfy below.',
-  unconnected:
-    'This computer is not connected to this Wica yet. Connect it in the settings of the application, then come back here.',
-  refused:
-    'This browser blocks the notifications of Wica. Press the icon beside the address at the top of the browser, allow notifications for this site, then come back here.',
+  get insecure() {
+    return say('settings:insecure')
+  },
+  get 'apple-phone'() {
+    return say('settings:applePhone')
+  },
+  get unsupported() {
+    return say('settings:unsupported')
+  },
+  get unconnected() {
+    return say('settings:unconnected')
+  },
+  get refused() {
+    return say('settings:blocked')
+  },
 }
+
+/** The day a device was added, such as "3 December". */
+const dayOfYear = dates({ day: 'numeric', month: 'long' })
 
 const problemOf = (outcome: TurnedOn): string | null => {
   switch (outcome.state) {
     case 'unanswered':
-      return 'Your browser was not told yes or no. Press the button again, then choose Allow. If it asks nothing, press the icon beside the address at the top of the browser and allow notifications.'
+      return say('settings:unanswered')
     case 'unreached':
-      return 'This browser could not reach the service that carries its notifications. Check your connection and try again. In Brave, first turn on “Use Google services for push messaging” in its privacy settings.'
+      return say('settings:unreached')
     case 'failed':
       return failureText(outcome.failure)
     default:
@@ -83,6 +93,7 @@ export function Devices(props: {
   readonly current: NotificationSettings
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const session = useSession()
   const { here, read } = useHere()
@@ -120,7 +131,7 @@ export function Devices(props: {
     )
   return (
     <>
-      <Heading level={3}>Your devices</Heading>
+      <Heading level={3}>{t('settings:yourDevices')}</Heading>
       {here === null ? null : here.able !== 'possible' ? (
         <WebView role="status">
           <P>{CANNOT[here.able]}</P>
@@ -128,16 +139,15 @@ export function Devices(props: {
       ) : mine === undefined ? (
         <>
           <P>
-            Wica can tell you here when a Wicamarade needs you or has something to tell you, even
-            when its page is closed. It shows who, never what was said.
-            {application() === null ? ' Your browser asks you to allow it.' : ''}
+            {t('settings:notifyWhy')}
+            {application() === null ? ` ${t('settings:browserAsks')}` : ''}
           </P>
           <Row>
             <Button
               variant="primary"
               busy={asking}
               onClick={() => void start()}
-              label="Notify me here"
+              label={t('settings:notifyHere')}
             />
           </Row>
         </>
@@ -163,8 +173,8 @@ export function Devices(props: {
                 />
                 <Aside>
                   {device === mine
-                    ? 'This device'
-                    : `Added on ${new Date(device.addedAt).toLocaleDateString('en', { day: 'numeric', month: 'long' })}`}
+                    ? t('settings:thisDevice')
+                    : t('settings:addedOn', { date: dayOfYear(new Date(device.addedAt)) })}
                 </Aside>
               </RowWords>
               <Spacer />
@@ -172,8 +182,8 @@ export function Devices(props: {
                 <Button
                   variant="quiet"
                   onClick={() => void remove(device)}
-                  label="Remove"
-                  aria-label={`Remove: ${device.name}`}
+                  label={t('settings:remove')}
+                  aria-label={t('settings:removePlace', { name: device.name })}
                 />
               ) : null}
             </RowItem>

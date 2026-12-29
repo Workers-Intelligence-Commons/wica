@@ -6,6 +6,8 @@ import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-r
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { say, useWords } from '../language/i18n.ts'
+import { dollars } from '../language/format.ts'
 import { Aside, Choice, Failure, Heading, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { color, space } from '../ui/theme.ts'
 import { Description, Loaded, type Scope, useChanges } from './frame.tsx'
@@ -16,12 +18,12 @@ type Limits = {
   readonly people: readonly (SpendingView & { readonly personId: string; readonly name: string })[]
 }
 
-const WRONG = 'Use an amount of 0 or more, or a share between 0 and 100 %.'
+const wrong = () => say('settings:limitWrong')
 
-const dollars = (amount: number) =>
-  amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+const money = dollars()
 
 export function UsageLimits(props: { readonly scope: Scope }) {
+  const t = useWords()
   const { scope } = props
   const client = useWicaClient()
   const organizationId = scope.kind === 'organization' ? scope.id : null
@@ -37,26 +39,33 @@ export function UsageLimits(props: { readonly scope: Scope }) {
       ? { ...read, value: { top: read.value.organization, people: read.value.members } }
       : read
   }, organizationId ?? 'instance')
-  const name = scope.kind === 'organization' ? scope.name : 'this Wica'
   const organization = scope.kind === 'organization' ? scope.name : undefined
   return (
     <Stack>
       <Description>
         {scope.kind === 'organization'
-          ? `The most ${scope.name} and each of its members may spend each month on the keys of ${scope.name}. What someone pays with their own key does not count here. A Wicamarade stops when a limit is reached, and it starts again on the first of the next month.`
-          : 'The most everyone together, and each account, may spend each month on the keys of this Wica. What someone pays with their own key does not count here. Limits start again on the first of each month.'}
+          ? t('settings:limitsOfOrganization', { name: scope.name })
+          : t('settings:limitsOfWica')}
       </Description>
       <Loaded
         resource={limits}
-        label={`Loading the usage limits of ${name}`}
+        label={
+          scope.kind === 'organization'
+            ? t('settings:limitsLoading', { name: scope.name })
+            : t('settings:limitsLoadingHere')
+        }
         {...(organization ? { organization } : {})}
       >
         {({ top, people }) => (
           <>
             <Limit
-              title={`Limit for ${name}`}
+              title={
+                scope.kind === 'organization'
+                  ? t('settings:limitFor', { name: scope.name })
+                  : t('settings:limitForHere')
+              }
               spending={top}
-              shareOf={null}
+              shareLabel={null}
               organization={organization}
               save={(cap) =>
                 organizationId === null
@@ -65,14 +74,20 @@ export function UsageLimits(props: { readonly scope: Scope }) {
               }
               reload={limits.reload}
             />
-            <Heading level={3}>{scope.kind === 'organization' ? 'Members' : 'Accounts'}</Heading>
+            <Heading level={3}>
+              {scope.kind === 'organization'
+                ? t('settings:limitsMembers')
+                : t('settings:limitsAccounts')}
+            </Heading>
             {people.map((person) => (
               <Limit
                 key={person.personId}
-                title={`Limit for ${person.name}`}
+                title={t('settings:limitFor', { name: person.name })}
                 spending={person}
-                shareOf={
-                  scope.kind === 'organization' ? `${scope.name}'s limit` : "this Wica's limit"
+                shareLabel={
+                  scope.kind === 'organization'
+                    ? t('settings:percentOf', { name: scope.name })
+                    : t('settings:percentOfWica')
                 }
                 organization={organization}
                 save={(cap) =>
@@ -95,12 +110,13 @@ type Kind = 'amount' | 'share' | 'none'
 function Limit(props: {
   readonly title: string
   readonly spending: SpendingView
-  /** What a share is a share of, `null` where the limit takes no share. */
-  readonly shareOf: string | null
+  /** The name of the field of a share, `null` where the limit takes no share. */
+  readonly shareLabel: string | null
   readonly organization: string | undefined
   readonly save: (cap: Cap | null) => ReturnType<ReturnType<typeof useWicaClient>['setInstanceCap']>
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const { cap } = props.spending
   const [kind, setKind] = useState<Kind>(cap === null ? 'none' : cap.kind)
   const [value, setValue] = useState(
@@ -109,16 +125,16 @@ function Limit(props: {
   const [saved, setSaved] = useState(false)
   const changes = useChanges(props.reload, props.organization)
   const options = [
-    { value: 'amount' as const, label: 'An amount' },
-    ...(props.shareOf ? [{ value: 'share' as const, label: 'A share' }] : []),
-    { value: 'none' as const, label: 'No limit' },
+    { value: 'amount' as const, label: t('settings:limitAmount') },
+    ...(props.shareLabel ? [{ value: 'share' as const, label: t('settings:limitShare') }] : []),
+    { value: 'none' as const, label: t('settings:limitNone') },
   ]
   const save = async () => {
     setSaved(false)
     const number = Number(value.replace(',', '.'))
     if (kind !== 'none' && (value.trim() === '' || !Number.isFinite(number) || number < 0))
-      return changes.setFailure(WRONG)
-    if (kind === 'share' && number > 100) return changes.setFailure(WRONG)
+      return changes.setFailure(wrong())
+    if (kind === 'share' && number > 100) return changes.setFailure(wrong())
     const next: Cap | null =
       kind === 'none'
         ? null
@@ -127,7 +143,7 @@ function Limit(props: {
           : { kind: 'share', share: number / 100 }
     const done = await changes.run(
       () => props.save(next),
-      (failure) => (failure._tag === 'InvalidLimit' ? WRONG : null),
+      (failure) => (failure._tag === 'InvalidLimit' ? wrong() : null),
     )
     setSaved(done !== null)
   }
@@ -138,8 +154,8 @@ function Limit(props: {
         <TextInput
           label={
             kind === 'amount'
-              ? 'US dollars per month'
-              : `Percent of ${props.shareOf ?? 'the limit'}`
+              ? t('settings:dollarsPerMonth')
+              : (props.shareLabel ?? t('settings:percentOfLimit'))
           }
           type="number"
           min={0}
@@ -150,13 +166,17 @@ function Limit(props: {
         />
       )}
       <Aside>
-        {dollars(props.spending.spent)} spent this month
-        {props.spending.limit === null ? '' : `, of ${dollars(props.spending.limit)}`}
+        {props.spending.limit === null
+          ? t('settings:spent', { spent: money(props.spending.spent) })
+          : t('settings:spentOf', {
+              spent: money(props.spending.spent),
+              limit: money(props.spending.limit),
+            })}
       </Aside>
       <Failure>{changes.failure}</Failure>
       <Row gap={space[2]}>
-        <Button busy={changes.busy} onClick={() => void save()} label="Save" />
-        {saved ? <Aside>Saved.</Aside> : null}
+        <Button busy={changes.busy} onClick={() => void save()} label={t('settings:save')} />
+        {saved ? <Aside>{t('settings:saved')}</Aside> : null}
       </Row>
     </View>
   )

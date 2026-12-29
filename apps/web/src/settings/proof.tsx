@@ -11,6 +11,7 @@ import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, CurrentPasswordField, Dialog } from '@workers-intelligence-commons/components'
 import { useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { say } from '../language/i18n.ts'
 import { describe } from '../failures.ts'
 import { basePath } from '../navigation.ts'
 import { enterWithPasskey, takesPasskeys } from '../signing/passkeys.ts'
@@ -65,7 +66,7 @@ export function useProof(personId: string, ways: MyWaysInView | null) {
       setBusy(false)
       return setFailure(
         done.failure._tag === 'WrongPassword'
-          ? 'This is not your password.'
+          ? say('settings:notYourPassword')
           : describe(done.failure),
       )
     }
@@ -85,7 +86,7 @@ export function useProof(personId: string, ways: MyWaysInView | null) {
     if (end.state !== 'done') {
       setBusy(false)
       return setFailure(
-        end.state === 'left' ? 'No passkey was used. Try again.' : describe(end.failure),
+        end.state === 'left' ? say('settings:noPasskeyUsed') : describe(end.failure),
       )
     }
     // A passkey of another account opened that account here.
@@ -105,27 +106,25 @@ export function useProof(personId: string, ways: MyWaysInView | null) {
     <Dialog
       open={asked !== null}
       onClose={() => close({ ok: false, failure: GIVEN_UP })}
-      title="Is it you?"
-      closeLabel="Close"
+      title={say('settings:isItYou')}
+      closeLabel={say('common:close')}
     >
       <View style={styles.window} ref={box as never}>
-        <P>
-          You came in a while ago. Before this changes what lets you in, Wica checks that it is you.
-        </P>
+        <P>{say('settings:isItYouWhy')}</P>
         {passkey ? (
           <Row>
             <Button
               variant="primary"
               busy={busy}
               onClick={() => void byPasskey()}
-              label="Use your passkey"
+              label={say('settings:usePasskey')}
             />
           </Row>
         ) : null}
         {hasPassword ? (
           <>
             <CurrentPasswordField
-              label="Your password"
+              label={say('settings:yourPassword')}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               {...submitOnEnter(() => void byPassword())}
@@ -136,16 +135,16 @@ export function useProof(personId: string, ways: MyWaysInView | null) {
                 busy={busy}
                 disabled={password === ''}
                 onClick={() => void byPassword()}
-                label="Go on"
+                label={say('settings:goOn')}
               />
             </Row>
           </>
         ) : null}
         {passkey || hasPassword ? null : (
           <>
-            <P>Sign in again, then make this change within 15 minutes.</P>
+            <P>{say('settings:signInWithin')}</P>
             <Row>
-              <Button variant="primary" onClick={signInAgain} label="Sign in again" />
+              <Button variant="primary" onClick={signInAgain} label={say('settings:signInAgain')} />
             </Row>
           </>
         )}

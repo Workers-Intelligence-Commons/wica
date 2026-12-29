@@ -11,6 +11,7 @@ import type {
 import { useEffect, useState } from 'react'
 import { useModels, useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
+import { say, useWords } from '../language/i18n.ts'
 import { type Choice, keptLevel, levelsOf } from '../composer/choice.ts'
 import { type ChoiceState, ModelChoice } from '../composer/MessageComposer.tsx'
 import { Failure, Heading, Help, P, Row, Stack } from '../ui/kit.tsx'
@@ -23,11 +24,11 @@ const ownerOfScope = (scope: Scope): ModelAccessOwner =>
 function whose(scope: Scope): string {
   switch (scope.kind) {
     case 'person':
-      return 'Your Wicamarades that have no model of their own answer with this one. Picking a model in a Wicamarade’s room gives that Wicamarade its own.'
+      return say('models:defaultYours')
     case 'organization':
-      return `The Wicamarades of ${scope.name} that have no model of their own answer with this one.`
+      return say('models:defaultOf', { name: scope.name })
     case 'instance':
-      return 'Wicamarades with no model of their own, whose person or organization chose none, answer with this one.'
+      return say('models:defaultHere')
   }
 }
 
@@ -35,19 +36,19 @@ function whose(scope: Scope): string {
 function fromWhere(view: DefaultModelView, scope: Scope): string {
   switch (view.used.level) {
     case 'instance':
-      return 'Until you pick one, this Wica chooses it.'
+      return say('models:untilWica')
     case 'reachable':
-      if (scope.kind === 'instance')
-        return 'Until you pick one, the first model that this Wica gives everyone answers.'
+      if (scope.kind === 'instance') return say('models:untilFirst')
       return scope.kind === 'organization'
-        ? `Nobody chose one, so the first model that ${scope.name} or this Wica reaches answers.`
-        : 'Nobody chose one, so the first model you or this Wica reach answers.'
+        ? say('models:nobodyChose', { name: scope.name })
+        : say('models:nobodyChoseYours')
     default:
-      return 'No access reaches a model yet, so the Test provider answers with replies written in advance.'
+      return say('models:noModel')
   }
 }
 
 export function DefaultModel(props: { readonly scope: Scope }) {
+  const t = useWords()
   const { scope } = props
   const owner = ownerOfScope(scope)
   const key = owner.kind === 'organization' ? `organization:${owner.id}` : owner.kind
@@ -65,11 +66,11 @@ export function DefaultModel(props: { readonly scope: Scope }) {
   const organization = scope.kind === 'organization' ? scope.name : undefined
   return (
     <Stack>
-      <Heading level={3}>Model used by default</Heading>
+      <Heading level={3}>{t('models:defaultTitle')}</Heading>
       <P>{whose(scope)}</P>
       <Loaded
         resource={view}
-        label="Loading the model used by default"
+        label={t('models:defaultLoading')}
         {...(organization ? { organization } : {})}
       >
         {(value) =>
@@ -99,6 +100,7 @@ function Level(props: {
   readonly models: ModelsView
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { own } = props.view
   const organization = props.scope.kind === 'organization' ? props.scope.name : undefined
@@ -129,7 +131,7 @@ function Level(props: {
             variant="quiet"
             busy={changes.busy}
             onClick={() => void changes.run(() => client.setDefaultModel({}, props.owner))}
-            label="Let Wica choose"
+            label={t('models:letWica')}
           />
         )}
       </Row>

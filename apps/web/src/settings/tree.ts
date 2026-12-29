@@ -2,30 +2,68 @@
 // organization, filtered by their role in it, then this Wica for its administrators.
 
 import type { AccountView, RoleName } from '@workers-intelligence-commons/wica-client'
+import { say } from '../language/i18n.ts'
+import { dates, wholeDay } from '../language/format.ts'
 import type { OrganizationSection, SettingsPlace, WicaSection, YourSection } from '../navigation.ts'
 
 export const YOUR_TITLES: Record<YourSection, string> = {
-  profile: 'Profile',
-  appearance: 'Appearance',
-  'sign-in': 'Sign-in',
-  wicamarades: 'Wicamarades',
-  models: 'Models',
-  connectors: 'Connectors',
-  skills: 'Skills',
-  machines: 'Machines',
-  notifications: 'Notifications',
-  permissions: 'Permissions',
-  programs: 'Connected programs',
-  data: 'Your data',
+  get profile() {
+    return say('settings:profileTitle')
+  },
+  get appearance() {
+    return say('settings:appearanceTitle')
+  },
+  get 'sign-in'() {
+    return say('settings:signInTitle')
+  },
+  get wicamarades() {
+    return say('settings:wicamaradesTitle')
+  },
+  get models() {
+    return say('settings:modelsTitle')
+  },
+  get connectors() {
+    return say('settings:connectorsTitle')
+  },
+  get skills() {
+    return say('settings:skillsTitle')
+  },
+  get machines() {
+    return say('settings:machinesTitle')
+  },
+  get notifications() {
+    return say('settings:notificationsTitle')
+  },
+  get permissions() {
+    return say('settings:permissionsTitle')
+  },
+  get programs() {
+    return say('settings:programsTitle')
+  },
+  get data() {
+    return say('settings:dataTitle')
+  },
 }
 
 export const ORGANIZATION_TITLES: Record<OrganizationSection, string> = {
-  members: 'Members',
-  connectors: 'Connectors',
-  skills: 'Skills',
-  models: 'Models',
-  'usage-limits': 'Usage limits',
-  permissions: 'Permissions',
+  get members() {
+    return say('settings:membersTitle')
+  },
+  get connectors() {
+    return say('settings:connectorsTitle')
+  },
+  get skills() {
+    return say('settings:skillsTitle')
+  },
+  get models() {
+    return say('settings:modelsTitle')
+  },
+  get 'usage-limits'() {
+    return say('settings:usageLimitsTitle')
+  },
+  get permissions() {
+    return say('settings:permissionsTitle')
+  },
 }
 
 /**
@@ -33,17 +71,39 @@ export const ORGANIZATION_TITLES: Record<OrganizationSection, string> = {
  * whose they are, so that the column never shows the same title twice under "You" and here.
  */
 export const WICA_TITLES: Record<WicaSection, string> = {
-  accounts: 'Accounts',
-  'sign-in': 'How people sign in',
-  organizations: 'Organizations',
-  models: 'Everyone’s models',
-  connectors: 'Everyone’s Connectors',
-  skills: 'Everyone’s skills',
-  'usage-limits': 'Usage limits',
-  permissions: 'Everyone’s permissions',
-  email: 'Email',
-  search: 'Search by meaning',
-  files: 'Files',
+  get accounts() {
+    return say('settings:accountsTitle')
+  },
+  get 'sign-in'() {
+    return say('settings:howPeopleSignIn')
+  },
+  get organizations() {
+    return say('settings:organizationsTitle')
+  },
+  get models() {
+    return say('settings:everyonesModels')
+  },
+  get connectors() {
+    return say('settings:everyonesConnectors')
+  },
+  get skills() {
+    return say('settings:everyonesSkills')
+  },
+  get 'usage-limits'() {
+    return say('settings:usageLimitsTitle')
+  },
+  get permissions() {
+    return say('settings:everyonesPermissions')
+  },
+  get email() {
+    return say('settings:emailTitle')
+  },
+  get search() {
+    return say('settings:searchTitle')
+  },
+  get files() {
+    return say('settings:filesTitle')
+  },
 }
 
 /**
@@ -51,20 +111,38 @@ export const WICA_TITLES: Record<WicaSection, string> = {
  * and what it shares with their own sections says how it differs.
  */
 const ALONE_TITLES: Partial<Record<WicaSection, string>> = {
-  models: 'Subscriptions',
-  connectors: 'Registered services',
-  email: 'Email',
-  search: 'Search by meaning',
-  'usage-limits': 'Limits',
+  get models() {
+    return say('settings:subscriptionsTitle')
+  },
+  get connectors() {
+    return say('settings:registeredServices')
+  },
+  get email() {
+    return say('settings:emailTitle')
+  },
+  get search() {
+    return say('settings:searchTitle')
+  },
+  get 'usage-limits'() {
+    return say('settings:limitsTitle')
+  },
 }
 
 const wicaTitles = (context: SettingsContext) => (context.several ? WICA_TITLES : ALONE_TITLES)
 
 export const ROLE_TITLES: Record<RoleName, string> = {
-  owner: 'Owner',
-  admin: 'Admin',
-  member: 'Member',
-  viewer: 'Viewer',
+  get owner() {
+    return say('settings:roleOwner')
+  },
+  get admin() {
+    return say('settings:roleAdmin')
+  },
+  get member() {
+    return say('settings:roleMember')
+  },
+  get viewer() {
+    return say('settings:roleViewer')
+  },
 }
 
 /** The sections of an organization each role sees. */
@@ -135,7 +213,7 @@ export function settingsTree(context: SettingsContext): SettingsGroup[] {
   ]
   const groups: SettingsGroup[] = [
     {
-      heading: organizations.length === 0 && !account.administrator ? null : 'You',
+      heading: organizations.length === 0 && !account.administrator ? null : say('settings:you'),
       role: null,
       sections: yours.map((section) => ({
         place: { group: 'you', section },
@@ -155,7 +233,7 @@ export function settingsTree(context: SettingsContext): SettingsGroup[] {
   ]
   if (account.administrator)
     groups.push({
-      heading: 'This Wica Instance',
+      heading: say('settings:thisInstance'),
       role: null,
       sections: Object.entries(wicaTitles(context)).map(([section, title]) => ({
         place: { group: 'wica', section: section as WicaSection },
@@ -184,16 +262,16 @@ export function titleOf(context: SettingsContext, place: SettingsPlace): string 
   }
 }
 
+const wholeMoment = dates({
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
 /** The moment something ends by itself, such as "3 December 2026, 18:30", in the person's time. */
-export const momentText = (iso: string) =>
-  new Date(iso).toLocaleString('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+export const momentText = (iso: string) => wholeMoment(new Date(iso))
 
 /** A date as the settings show it, such as "3 December 2026". */
-export const dateText = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+export const dateText = (iso: string) => wholeDay(new Date(iso))

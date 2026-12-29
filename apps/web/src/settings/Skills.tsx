@@ -6,6 +6,7 @@ import type { AccountView, SkillView } from '@workers-intelligence-commons/wica-
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextArea, TextInput } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
+import { say, useWords } from '../language/i18n.ts'
 import {
   Aside,
   Choice,
@@ -39,9 +40,10 @@ import { manages } from './tree.ts'
 
 /** A skill's name, as the Agent Skills format takes it. */
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/u
-const WRONG_NAME = 'Write a name with letters or digits.'
+const wrongName = () => say('settings:wrongName')
 
 export function Skills(props: { readonly scope: Scope; readonly account: AccountView }) {
+  const t = useWords()
   const { scope, account } = props
   const client = useWicaClient()
   const skills = useResource((c) => c.skills())
@@ -57,10 +59,10 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
   )
   const description =
     scope.kind === 'person'
-      ? 'A skill teaches your Wicamarades how to do one kind of task. They read it when a task matches its description.'
+      ? t('settings:skillsYours')
       : scope.kind === 'organization'
-        ? "Skills every member's Wicamarades can use."
-        : 'Skills every Wicamarade on this Wica can use.'
+        ? t('settings:skillsOrganization')
+        : t('settings:skillsWica')
   return (
     <Stack>
       <Description>{description}</Description>
@@ -68,10 +70,10 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
         resource={skills}
         label={
           scope.kind === 'person'
-            ? 'Loading your skills'
+            ? t('settings:skillsLoading')
             : scope.kind === 'organization'
-              ? `Loading the skills of ${scope.name}`
-              : 'Loading the skills of this Wica'
+              ? t('settings:skillsLoadingOf', { name: scope.name })
+              : t('settings:skillsLoadingHere')
         }
         {...(organization ? { organization } : {})}
       >
@@ -82,8 +84,8 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
             return (
               <Empty>
                 {canManage
-                  ? 'No skill yet. Write one, or ask a Wicamarade to write one for you: it asks you before saving it.'
-                  : `${organization} shares no skill yet.`}
+                  ? t('settings:noSkill')
+                  : t('settings:noSkillShared', { organization: organization ?? '' })}
               </Empty>
             )
           return (
@@ -94,16 +96,24 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
                     <Row gap={space[2]}>
                       <WebText style={text.cue}>{skill.name}</WebText>
                       {scope.kind === 'person' ? (
-                        <Aside>{fromText(skill.owner, account) ?? 'Yours'}</Aside>
+                        <Aside>{fromText(skill.owner, account) ?? t('settings:yoursAlone')}</Aside>
                       ) : null}
                     </Row>
                     <WebText style={text.body}>{skill.description}</WebText>
                   </RowWords>
                   {skill.manage && canManage ? (
                     <Row gap={space[1]}>
-                      <Button variant="quiet" onClick={() => setEditing(skill)} label="Edit" />
+                      <Button
+                        variant="quiet"
+                        onClick={() => setEditing(skill)}
+                        label={t('settings:edit')}
+                      />
                       {skill.erase === true ? (
-                        <Button variant="quiet" onClick={() => remove.ask(skill)} label="Remove" />
+                        <Button
+                          variant="quiet"
+                          onClick={() => remove.ask(skill)}
+                          label={t('settings:remove')}
+                        />
                       ) : null}
                     </Row>
                   ) : null}
@@ -120,7 +130,7 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
               ref={opener}
               variant="primary"
               onClick={() => setEditing('new')}
-              label="New skill"
+              label={t('settings:newSkill')}
             />
           </Row>
         ) : (
@@ -140,8 +150,8 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
       ) : null}
       <Confirm
         {...remove.props}
-        title="Remove a skill"
-        question={`Remove the skill “${remove.asked?.name ?? ''}”? Your Wicamarades can no longer use it.`}
+        title={t('settings:removeSkill')}
+        question={t('settings:removeSkillAsk', { name: remove.asked?.name ?? '' })}
       />
     </Stack>
   )
@@ -155,6 +165,7 @@ function SkillForm(props: {
   readonly onDone: () => Promise<void>
   readonly onCancel: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { skill, scope } = props
   const [name, setName] = useState(skill?.name ?? '')
@@ -184,10 +195,8 @@ function SkillForm(props: {
     const trimmed = slugOf(name, 64)
     setName(trimmed)
     const problems = {
-      ...(NAME.test(trimmed) ? {} : { name: WRONG_NAME }),
-      ...(when.trim() === '' || when.length > 1024
-        ? { when: 'Say when to use it, in 1024 characters at most.' }
-        : {}),
+      ...(NAME.test(trimmed) ? {} : { name: wrongName() }),
+      ...(when.trim() === '' || when.length > 1024 ? { when: t('settings:whenWrong') } : {}),
     }
     setWrong(problems)
     if (Object.keys(problems).length > 0) return setRefused((times) => times + 1)
@@ -205,7 +214,7 @@ function SkillForm(props: {
             })
           : client.updateSkill(saved.id, fields),
       (failure) =>
-        failure._tag === 'NameTaken' ? `You already have a skill named “${trimmed}”.` : null,
+        failure._tag === 'NameTaken' ? t('settings:skillTaken', { name: trimmed }) : null,
     )
     if (kept === null) return
     setSaved(kept)
@@ -226,11 +235,18 @@ function SkillForm(props: {
   }
 
   return (
-    <Panel label={skill === null ? 'New skill' : `Edit ${skill.name}`} box={box}>
-      <Heading level={3}>{skill === null ? 'New skill' : `Edit ${skill.name}`}</Heading>
+    <Panel
+      label={
+        skill === null ? t('settings:newSkill') : t('settings:editSkill', { name: skill.name })
+      }
+      box={box}
+    >
+      <Heading level={3}>
+        {skill === null ? t('settings:newSkill') : t('settings:editSkill', { name: skill.name })}
+      </Heading>
       <TextInput
-        label="Name"
-        hint="Lowercase letters, digits and dashes, such as weekly-report. A space becomes a dash."
+        label={t('settings:name')}
+        hint={t('settings:skillNameHint')}
         error={wrong.name}
         value={name}
         maxLength={64}
@@ -241,8 +257,8 @@ function SkillForm(props: {
         onBlur={() => setName(slugOf(name, 64))}
       />
       <TextArea
-        label="When to use it"
-        hint="Your Wicamarades read this to decide when to use the skill. 1024 characters at most."
+        label={t('settings:when')}
+        hint={t('settings:whenHint')}
         error={wrong.when}
         value={when}
         maxLength={1024}
@@ -253,18 +269,21 @@ function SkillForm(props: {
         }}
       />
       <TextArea
-        label="Instructions"
-        hint="In Markdown."
+        label={t('settings:instructions')}
+        hint={t('settings:inMarkdown')}
         value={body}
         rows={10}
         onChange={(e) => setBody(e.target.value)}
       />
       {choosesWho ? (
         <Choice
-          label="Who can use it"
+          label={t('settings:whoCanUse')}
           options={[
-            { value: '', label: 'Only you' },
-            ...sharing.map((o) => ({ value: o.id, label: `Members of ${o.name}` })),
+            { value: '', label: t('settings:onlyYou') },
+            ...sharing.map((o) => ({
+              value: o.id,
+              label: t('settings:membersOf', { name: o.name }),
+            })),
           ]}
           value={visibility}
           onChange={setVisibility}
@@ -276,9 +295,9 @@ function SkillForm(props: {
           variant="primary"
           busy={changes.busy}
           onClick={() => void save()}
-          label="Save the skill"
+          label={t('settings:saveSkill')}
         />
-        <Button variant="quiet" onClick={props.onCancel} label="Cancel" />
+        <Button variant="quiet" onClick={props.onCancel} label={t('common:cancel')} />
       </Row>
     </Panel>
   )

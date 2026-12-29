@@ -5,6 +5,7 @@ import { fixedFirstSegments } from '@workers-intelligence-commons/wica-client/ap
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { Link } from '../Link.tsx'
 import {
   Aside,
@@ -29,6 +30,7 @@ import { slugOf } from '../ui/slug.ts'
 const ORG_ID = /^[a-z0-9][a-z0-9-]{0,62}$/u
 
 export function Organizations() {
+  const t = useWords()
   const client = useWicaClient()
   const organizations = useResource((c) => c.organizations())
   const changes = useChanges(organizations.reload)
@@ -40,16 +42,16 @@ export function Organizations() {
     // The name gives the identifier until the person writes their own.
     const wanted = slugOf(id.trim() === '' ? name : id, 63)
     setId(wanted)
-    if (!ORG_ID.test(wanted)) return setWrong('Write an identifier with letters or digits.')
+    if (!ORG_ID.test(wanted)) return setWrong(t('settings:idWrong'))
     if ((fixedFirstSegments as readonly string[]).includes(wanted))
-      return setWrong('Wica’s addresses already use this word. Choose another identifier.')
+      return setWrong(t('settings:idReserved'))
     const done = await changes.run(
       () => client.createOrganization({ id: wanted, name: name.trim() }),
       (failure) =>
         failure._tag === 'OrganizationExists'
-          ? 'An organization already uses this identifier.'
+          ? t('settings:idTaken')
           : failure._tag === 'InvalidRequest'
-            ? 'Use lowercase letters, digits and dashes.'
+            ? t('settings:idLetters')
             : null,
     )
     if (done === null) return
@@ -58,10 +60,10 @@ export function Organizations() {
   }
   return (
     <Stack>
-      <Loaded resource={organizations} label="Loading the organizations of this Wica">
+      <Loaded resource={organizations} label={t('settings:organizationsLoading')}>
         {({ organizations: list }) =>
           list.length === 0 ? (
-            <Empty>No organization yet.</Empty>
+            <Empty>{t('settings:noOrganization')}</Empty>
           ) : (
             <Rows>
               {list
@@ -82,7 +84,11 @@ export function Organizations() {
                       >
                         {organization.name}
                       </Link>
-                      <Aside>Created on {dateText(organization.createdAt)}</Aside>
+                      <Aside>
+                        {t('settings:organizationCreated', {
+                          date: dateText(organization.createdAt),
+                        })}
+                      </Aside>
                     </RowWords>
                   </RowItem>
                 ))}
@@ -90,17 +96,17 @@ export function Organizations() {
           )
         }
       </Loaded>
-      <Panel label="New organization">
-        <Heading level={3}>New organization</Heading>
+      <Panel label={t('settings:newOrganization')}>
+        <Heading level={3}>{t('settings:newOrganization')}</Heading>
         <TextInput
-          label="Name"
+          label={t('settings:name')}
           value={name}
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
         />
         <TextInput
-          label="Identifier"
-          hint="Lowercase letters, digits and dashes, used in addresses. It cannot change later. Left empty, it comes from the name."
+          label={t('settings:identifier')}
+          hint={t('settings:identifierHint')}
           error={wrong}
           value={id}
           maxLength={63}
@@ -118,10 +124,10 @@ export function Organizations() {
             busy={changes.busy}
             disabled={!name.trim()}
             onClick={() => void create()}
-            label="Create"
+            label={t('settings:create')}
           />
         </Row>
-        <Help>You become its owner.</Help>
+        <Help>{t('settings:becomeOwner')}</Help>
       </Panel>
     </Stack>
   )

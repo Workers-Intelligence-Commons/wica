@@ -7,6 +7,7 @@ import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-r
 import { Button } from '@workers-intelligence-commons/components'
 import { type ReactNode, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { say, useWords } from '../language/i18n.ts'
 import { Aside, Empty, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
@@ -16,6 +17,7 @@ import { ProgramPermissions } from './Permissions.tsx'
 import { dateText, momentText } from './tree.ts'
 
 export function Programs() {
+  const t = useWords()
   const client = useWicaClient()
   const programs = useResource((c) => c.programs())
   const keys = useResource((c) => c.apiKeys())
@@ -27,18 +29,15 @@ export function Programs() {
   const [renaming, setRenaming] = useState<ApiKeyView | null>(null)
   return (
     <Stack>
-      <Description>
-        These programs act for you in Wica, such as an editor you signed in or a script with one of
-        your keys. Disconnect one you no longer use.
-      </Description>
-      <Loaded resource={programs} label="Loading your connected programs">
+      <Description>{t('settings:programsExplained')}</Description>
+      <Loaded resource={programs} label={t('settings:programsLoading')}>
         {({ programs: all }) => (
-          <Loaded resource={keys} label="Loading your API keys">
+          <Loaded resource={keys} label={t('settings:keysLoading')}>
             {({ keys: held }) => {
               // A key is listed from the keys, which also hold those whose time is over.
               const signedIn = all.filter((program) => program.way === 'signed-in')
               if (signedIn.length + held.length === 0)
-                return <Empty>No program is connected.</Empty>
+                return <Empty>{t('settings:noProgram')}</Empty>
               return (
                 <Rows>
                   {signedIn.map((program) => (
@@ -46,12 +45,12 @@ export function Programs() {
                       key={program.program}
                       program={program.program}
                       name={program.name}
-                      facts={['Signed in as you', reachOf(program.rights)]}
+                      facts={[t('settings:signedInAsYou'), reachOf(program.rights)]}
                     >
                       <Button
                         variant="quiet"
                         onClick={() => disconnect.ask(program)}
-                        label="Disconnect"
+                        label={t('settings:disconnect')}
                       />
                     </Connected>
                   ))}
@@ -61,13 +60,21 @@ export function Programs() {
                       program={`key:${key.id}`}
                       name={key.name}
                       facts={[
-                        `Uses an API key created on ${dateText(key.createdAt)}`,
+                        t('settings:usesKey', { date: dateText(key.createdAt) }),
                         reachOf(key.rights),
                         ...(key.expiresAt === null ? [] : [endOf(key.expiresAt)]),
                       ]}
                     >
-                      <Button variant="quiet" onClick={() => setRenaming(key)} label="Rename" />
-                      <Button variant="quiet" onClick={() => revoke.ask(key)} label="Revoke" />
+                      <Button
+                        variant="quiet"
+                        onClick={() => setRenaming(key)}
+                        label={t('settings:rename')}
+                      />
+                      <Button
+                        variant="quiet"
+                        onClick={() => revoke.ask(key)}
+                        label={t('settings:revoke')}
+                      />
                     </Connected>
                   ))}
                 </Rows>
@@ -79,15 +86,15 @@ export function Programs() {
       <NewKey onCreated={keys.reload} />
       <Confirm
         {...disconnect.props}
-        title="Disconnect a program"
-        action="Disconnect"
-        question={`Disconnect “${disconnect.asked?.name ?? ''}”? It stops acting for you at once, until you sign it in again.`}
+        title={t('settings:disconnectProgram')}
+        action={t('settings:disconnect')}
+        question={t('settings:disconnectProgramAsk', { name: disconnect.asked?.name ?? '' })}
       />
       <Confirm
         {...revoke.props}
-        title="Revoke a key"
-        action="Revoke"
-        question={`Revoke the key “${revoke.asked?.name ?? ''}”? Programs that use it stop at once, for good.`}
+        title={t('settings:revokeKey')}
+        action={t('settings:revoke')}
+        question={t('settings:revokeKeyAsk', { name: revoke.asked?.name ?? '' })}
       />
       {renaming ? (
         <RenameKey
@@ -105,7 +112,9 @@ export function Programs() {
 
 /** Until when a key works, or since when it no longer does. */
 const endOf = (expiresAt: string) =>
-  `${new Date(expiresAt) > new Date() ? 'Works until' : 'No longer works since'} ${momentText(expiresAt)}`
+  new Date(expiresAt) > new Date()
+    ? say('settings:worksUntil', { date: momentText(expiresAt) })
+    : say('settings:worksNoLonger', { date: momentText(expiresAt) })
 
 /** One program: its name, what is known of it, and what the person can do with it. */
 function Connected(props: {
@@ -115,6 +124,7 @@ function Connected(props: {
   readonly facts: readonly string[]
   readonly children: ReactNode
 }) {
+  const t = useWords()
   const { name } = props
   return (
     <RowItem>
@@ -129,7 +139,7 @@ function Connected(props: {
           <Spacer />
           {props.children}
         </Row>
-        <Fold title={`What ${name} may do without you`} more>
+        <Fold title={t('settings:withoutYou', { name })} more>
           <ProgramPermissions program={props.program} name={name} />
         </Fold>
       </View>
