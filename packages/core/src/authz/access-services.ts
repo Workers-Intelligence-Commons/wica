@@ -41,6 +41,9 @@ import {
 import type { Rights } from './rights.ts'
 import { endWhatNoLongerHolds, managesBy, roleNow } from './shared-further.ts'
 
+/** The person who reads the sentence. */
+const you: Phrase = (say) => say('agreements', 'you')
+
 export type AccessServicesOptions = {
   readonly rights: Rights
   readonly access: AccessStore
@@ -662,7 +665,6 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         const change = await taking(call, input)
         if (change instanceof Refusal) return change
         const { kind, thing, to, by } = change
-        const you: Phrase = (say) => say('agreements', 'you')
         const mine = leaves(call, to)
         const called = mine ? you : await nameOf(to)
         if (called instanceof Refusal) return called

@@ -17,6 +17,13 @@
   "ignorePatterns": ["node_modules", "vendor/**"],
   "overrides": [
     {
+      "files": ["**/*.tsx"],
+      "plugins": ["typescript", "unicorn", "oxc", "import", "react"],
+      "rules": {
+        "react/rules-of-hooks": "error"
+      }
+    },
+    {
       "files": ["packages/*/src/**", "apps/*/src/**"],
       "rules": {
         "no-restricted-imports": [

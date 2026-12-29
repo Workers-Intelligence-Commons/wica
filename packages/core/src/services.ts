@@ -417,6 +417,11 @@ const besideServices = [...AGENT_TOOLS, ...MACHINE_TOOLS].flatMap(({ name, annot
   return kind === null ? [] : [{ name, kind }]
 })
 
+const keySaid =
+  (name: string): Phrase =>
+  (say) =>
+    say('agreements', 'key', { name })
+
 export function wicaServices(options: WicaOptions): Services {
   const { ports, auth, agents, machines, now, secrets, connectors } = options
   const { authorization, orgs } = ports
@@ -436,10 +441,6 @@ export function wicaServices(options: WicaOptions): Services {
     if (named?.kind === 'agent') await agents?.agents.answerTool(person, named.agentId, callId, {})
   }
 
-  const keySaid =
-    (name: string): Phrase =>
-    (say) =>
-      say('agreements', 'key', { name })
   /** A program of the person, its name alone and in words; `null` when Wica no longer knows it. */
   const programOf = async (person: string, program: ProgramName) => {
     if (program.kind === 'unknown') return null

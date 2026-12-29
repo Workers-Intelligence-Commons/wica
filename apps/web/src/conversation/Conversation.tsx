@@ -401,6 +401,9 @@ export function Conversation(props: {
   // A room whose messages were never read here still opens while Wica is out of reach: it says so,
   // and keeps its field, which stays the same one once the messages come.
   const away = useRef(false)
+  // Read once for the room, not under each answer.
+  const { reads } = useVoice({ room: id, organizationId: null })
+  useEffect(() => hush, [id])
   away.current = loading && (away.current || connection === 'lost')
   if (loading && !away.current)
     return <Skeleton lines={8} label={t('conversation:loadingTheConversation')} />
@@ -422,9 +425,6 @@ export function Conversation(props: {
   const answers =
     unread.length > 0 || last === undefined ? null : (props.led?.answersTo(last) ?? null)
   const wrote = unread.length > 0 || view.entries.some((e) => e.type === 'person')
-  // Read once for the room, not under each answer.
-  const { reads } = useVoice({ room: id, organizationId: null })
-  useEffect(() => hush, [id])
   const sendWords = async (text: string, attached: readonly Attached[] = []) => {
     const { model, reasoning } = sentChoice(choice)
     const given = await give(client, id, attached)
