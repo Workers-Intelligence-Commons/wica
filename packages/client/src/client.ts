@@ -52,6 +52,7 @@ import {
   type ConversationView,
   type DecisionBody,
   type LedConversationView,
+  type MessagesFoundView,
   type NewAgentConversationBody,
   type WaitingCallView,
   type EditBody,
@@ -735,6 +736,9 @@ export function createWicaClient(options: WicaClientOptions) {
         'GET',
         `${apiPaths.conversations()}?q=${encodeURIComponent(query)}`,
       ),
+    /** The messages that hold every word of `query`: the person's own, or those of one room. */
+    findMessages: (query: string, conversationId?: string) =>
+      call<MessagesFoundView>('GET', apiPaths.foundMessages(query, conversationId)),
     conversationInfo: (conversationId: string) =>
       call<ConversationView>('GET', apiPaths.conversation(conversationId)),
     updateConversation: (conversationId: string, body: ConversationPatchBody) =>

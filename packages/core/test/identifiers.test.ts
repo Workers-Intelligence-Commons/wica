@@ -41,6 +41,8 @@ const WITHOUT_KEY: Readonly<Record<string, string>> = {
   'people.deactivated_by': 'a word: what closed the account',
   'scim_users.external_id': 'given by the directory',
   'secrets.master_key_id': 'the master keys are in the environment',
+  'said_journals.journal': 'the name of a journal; room_id references its room',
+  'said_messages.journal': 'the name of a journal; room_id references its room',
   'seen_marks.journal': 'the name of a journal; room_id references its room',
   'service_calls.asked_by': WHO_ASKED,
   'service_calls.call_id': 'given by the model that called',

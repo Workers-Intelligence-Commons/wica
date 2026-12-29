@@ -1258,6 +1258,8 @@ export interface Agents {
   list(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
   /** The person's agents and channels, without those in the trash: what they may share whole. */
   rooms(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
+  /** The person's conversations without agent, without those in the trash, oldest first. */
+  withoutAgent(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
   /**
    * A channel of the person with agents of theirs, or of others who let them talk to these
    * (ADR 0057, 0082), each of which then keeps its own

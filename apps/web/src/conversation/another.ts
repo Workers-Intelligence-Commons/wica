@@ -1,33 +1,12 @@
-// What one Wicamarade says to another, as a person reads it. The SDK's lineage tools wrap a task or
-// a question in lines meant for the model: which conversation sent it, and how to answer. The room
-// shows the task or the question alone, under the name of who sent it, and the whole text stays in
-// the room's full text. Pure.
+// What a room says of the Wicamarades that talk to each other: who sent a task or a question, and
+// whose answer one waits for. Pure.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
+import type { FromAnother } from '@workers-intelligence-commons/wica-client/said'
 
 /** The tools that leave a Wicamarade waiting for another one's answer. */
 export const GIVE_TASK = 'create_child'
 export const ASK_ANOTHER = 'ask'
-
-/** What a Wicamarade received from another one. */
-export type FromAnother = {
-  readonly kind: 'task' | 'question' | 'message'
-  readonly text: string
-}
-
-const TASK =
-  /^Task from conversation "[^"]*", which created you:\n\n([\s\S]*)\n\nWhen you are done, report your result\. Reply with the answer tool, giving conversation "[^"]*" and question "[^"]*"\.$/u
-const QUESTION =
-  /^Question from conversation "[^"]*":\n\n([\s\S]*)\n\nReply with the answer tool, giving conversation "[^"]*" and question "[^"]*"\.$/u
-
-/** The task or the question inside the text a Wicamarade received; any other text is as it came. */
-export function fromAnother(text: string): FromAnother {
-  const task = TASK.exec(text)?.[1]
-  if (task !== undefined) return { kind: 'task', text: task }
-  const question = QUESTION.exec(text)?.[1]
-  if (question !== undefined) return { kind: 'question', text: question }
-  return { kind: 'message', text }
-}
 
 /**
  * The program that wrote a message, as Wica names it in the conversation (ADR 0056), such as

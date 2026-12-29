@@ -3196,26 +3196,34 @@
   }
 }
 
-/* Where the words looked for were said, around the word itself. */
-#root .wica-said {
+/* A message the search found: when it was written, and what it says around the words. */
+#root .wica-found-when {
+  font-family: var(--font-gothic);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-muted);
+}
+#root .wica-found-text {
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
   font-family: var(--font-serif);
   font-weight: 400;
-  font-size: 15px;
-  line-height: 21px;
+  font-size: 16px;
+  line-height: 23px;
   color: var(--ink);
 }
-#root .wica-said-word {
+#root .wica-found-word {
   font: inherit;
   font-weight: 700;
   color: inherit;
   text-decoration: underline;
 }
-#root .wica-row:has(.wica-said) {
+#root .wica-row:has(.wica-found-text) {
+  align-items: flex-start;
   padding-block: var(--space-2);
 }
 /* The way past the lists, shown when the keyboard reaches it. */
@@ -3388,6 +3396,34 @@
   transform: rotate(180deg);
 }
 ::highlight(wica-find) {
+  background-color: var(--ochre);
+  color: var(--on-ochre);
+}
+/* The message a person came for: a strip of ochre beside it, and its words marked. */
+#root [data-came] {
+  scroll-margin: var(--space-8);
+  outline: none;
+  box-shadow:
+    calc(-1 * var(--space-2)) 0 0 var(--paper),
+    calc(-1 * var(--space-2) - 6px) 0 0 var(--ochre);
+}
+/* Beside the paper of the person's own message, which stands on the right. */
+#root [data-came]:has(> .wic-message-user) {
+  box-shadow:
+    var(--space-2) 0 0 var(--paper),
+    calc(var(--space-2) + 6px) 0 0 var(--ochre);
+}
+/* Between a step of the work and the line of the work, which are close to each other. */
+#root .wica-midway[data-came] {
+  box-shadow: inset 4px 0 0 var(--ochre);
+  margin-left: calc(-1 * var(--space-2));
+  padding-left: var(--space-2);
+}
+#root .wica-past [data-came] .wic-message-body,
+#root .wica-past [data-came] .wic-message-body * {
+  color: var(--ink);
+}
+::highlight(wica-came) {
   background-color: var(--ochre);
   color: var(--on-ochre);
 }

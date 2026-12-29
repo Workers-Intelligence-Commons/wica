@@ -1,18 +1,22 @@
-// The search across every room, from the rail: the Wicamarades by their names, and
+// The search across every room, from the rail: the Wicamarades and the channels by their names, and
 // the quick questions by the words of their titles (ADR 0023), whatever organization they are in;
-// then the rooms where the words were said, with the newest message that holds them.
+// then the messages that hold the words (ADR 0090), each of which opens its room where it was said.
 
-import { useConversation, useConversations } from '@workers-intelligence-commons/wica-react'
+import { useConversations } from '@workers-intelligence-commons/wica-react'
 import { Icon } from '@workers-intelligence-commons/icons'
-import { Dialog, TextInput } from '@workers-intelligence-commons/components'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { type Said, saidIn } from './said.ts'
-import { type Route, useRoute } from '../navigation.ts'
+import type { FoundMessageView } from '@workers-intelligence-commons/wica-client/api'
+import { findAll, wordsOf } from '@workers-intelligence-commons/wica-client/said'
+import { Button, Dialog, TextInput } from '@workers-intelligence-commons/components'
+import { useEffect, useRef, useState } from 'react'
+import { messageAt } from '../conversation/arrival.ts'
+import { useRoute } from '../navigation.ts'
 import { Avatar } from '../rooms/Avatar.tsx'
-import { useRooms } from '../people/people.ts'
+import { firstNameOf, usePeople, useRooms } from '../people/people.ts'
+import { whenOf } from '../shelf/place.ts'
 import { useFocusWhenOpen } from '../ui/focus.ts'
 import { Empty } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
+import { useFoundMessages } from './found.ts'
 import { matchesTitle } from './matches.ts'
 import { RoomRow } from './RoomList.tsx'
 
@@ -43,43 +47,81 @@ export function searchKey(event: {
   else if (at !== -1) (at === 0 ? field : rooms[at - 1])?.focus()
 }
 
-/** How many rooms the search shows at most. */
+/** How many rooms, and how many messages before the person asks for more, the search shows. */
 const FOUND_AT_MOST = 20
 
-/** How many quick questions, the newest first, are searched for words said in them. */
-const READ_AT_MOST = 30
-/** From how many characters the messages are searched: one letter is in all of them. */
-const SAID_FROM = 2
+/** What is said around the words looked for, with these marked. */
+function Around(props: { readonly text: string; readonly words: readonly string[] }) {
+  const { text } = props
+  const found = props.words
+    .flatMap((word) => findAll(text, word))
+    .toSorted((a, b) => a.start - b.start || b.end - a.end)
+  const parts: React.ReactNode[] = []
+  let at = 0
+  for (const { start, end } of found) {
+    if (start < at) continue
+    parts.push(
+      text.slice(at, start),
+      <WebText key={start} style={classes('wica-found-word')}>
+        {text.slice(start, end)}
+      </WebText>,
+    )
+    at = end
+  }
+  return (
+    <WebText style={classes('wica-found-text')}>
+      {parts}
+      {text.slice(at)}
+    </WebText>
+  )
+}
 
-/** The row of a room where the words were said; nothing when they were not. */
-function SaidRow(props: {
-  readonly id: string
-  readonly to: Route
-  readonly title: string
-  readonly icon: React.ReactNode
-  readonly search: string
-  readonly onSaid: (id: string, said: boolean) => void
+/** A message that holds the words, under its room, who wrote it and when. */
+function MessageRow(props: {
+  readonly message: FoundMessageView
+  readonly words: readonly string[]
+  readonly onFollow: () => void
 }) {
-  const { id, search, onSaid } = props
-  const { items } = useConversation(id)
-  const said: Said | null = useMemo(() => saidIn(items, search), [items, search])
-  const found = said !== null
-  useEffect(() => {
-    onSaid(id, found)
-    return () => onSaid(id, false)
-  }, [id, found, onSaid])
-  if (said === null) return null
+  const { message, words } = props
+  const { agents, nameOf } = useRooms()
+  const { personOf, me } = usePeople()
+  const { conversations } = useConversations()
+  const { conversation: id, by, sender } = message
+  const agent = agents.find((it) => it.id === id)
+  const isQuestion = conversations.some((it) => it.id === id)
+  const room = agent?.name ?? (message.title || 'Untitled')
+  const who =
+    by === 'agent'
+      ? (nameOf(sender ?? '') ?? 'Another Wicamarade')
+      : by === 'answer'
+        ? agent === undefined
+          ? 'Wica'
+          : room
+        : sender === null || sender === me?.id
+          ? 'You'
+          : firstNameOf(personOf(sender))
+  const main = by === 'answer' && agent !== undefined ? room : `${room}, ${who}`
   return (
     <WebView role="listitem">
-      <RoomRow to={props.to} current={false}>
-        {props.icon}
+      <RoomRow
+        to={
+          agent === undefined
+            ? { page: 'conversation', conversationId: id }
+            : { page: 'agent', agentId: id }
+        }
+        message={{ at: messageAt('', { item: message.message, journal: message.journal }), words }}
+        onFollow={props.onFollow}
+        current={false}
+      >
+        {agent === undefined ? (
+          <Icon name={isQuestion ? 'chat-circle-dots' : 'users'} size={20} />
+        ) : (
+          <Avatar id={id} />
+        )}
         <WebView style={classes('wica-row-text')}>
-          <WebText style={classes('wica-row-title')}>{props.title}</WebText>
-          <WebText style={classes('wica-said')}>
-            {said.before}
-            <WebText style={classes('wica-said-word')}>{said.word}</WebText>
-            {said.after}
-          </WebText>
+          <WebText style={classes('wica-row-title')}>{main}</WebText>
+          <WebText style={classes('wica-found-when')}>{whenOf(message.at)}</WebText>
+          <Around text={message.text} words={words} />
         </WebView>
       </RoomRow>
     </WebView>
@@ -87,7 +129,7 @@ function SaidRow(props: {
 }
 
 export function SearchDialog(props: { readonly open: boolean; readonly onClose: () => void }) {
-  const { agents } = useRooms()
+  const { agents, channels } = useRooms()
   const { conversations } = useConversations()
   const [search, setSearch] = useState('')
   const route = useRoute()
@@ -101,24 +143,17 @@ export function SearchDialog(props: { readonly open: boolean; readonly onClose: 
     opened.current = at
   }, [at])
   const field = useFocusWhenOpen(props.open)
-  const all = agents
-  const wicamarades = all.filter((a) => matchesTitle(a.name, search))
+  const wicamarades = agents.filter((a) => matchesTitle(a.name, search))
+  const gathered = channels.filter((c) => matchesTitle(c.title, search))
   const questions = conversations.filter((c) => matchesTitle(c.title, search))
-  const named = wicamarades.length + questions.length
-  const [saidWhere, setSaidWhere] = useState<ReadonlySet<string>>(new Set())
-  const onSaid = useCallback((id: string, said: boolean) => {
-    setSaidWhere((before) => {
-      if (before.has(id) === said) return before
-      const next = new Set(before)
-      if (said) next.add(id)
-      else next.delete(id)
-      return next
-    })
-  }, [])
-  const reads = props.open && search.trim().length >= SAID_FROM
-  const found = named + saidWhere.size
+  const named = wicamarades.length + gathered.length + questions.length
+  const said = useFoundMessages(search, props.open)
+  const words = wordsOf(search)
+  /** The words whose messages the person asked to see all of. */
+  const [whole, setWhole] = useState('')
+  const shown = whole === search ? said.messages : said.messages.slice(0, FOUND_AT_MOST)
   return (
-    <Dialog title="Find a room" open={props.open} onClose={props.onClose}>
+    <Dialog title="Find a message or a room" open={props.open} onClose={props.onClose}>
       <WebView
         style={classes('wica-search')}
         onKeyDown={(event) => searchKey(event as unknown as Parameters<typeof searchKey>[0])}
@@ -126,15 +161,12 @@ export function SearchDialog(props: { readonly open: boolean; readonly onClose: 
         {/* A plain field: a search field of the browser takes the first Escape to empty itself,
             and the person would press it twice to close. */}
         <TextInput
-          label="Name, title or words"
-          hint="The name of a Wicamarade, the title of a quick question, or words from a conversation. Enter opens the first room."
+          label="Words, a name or a title"
+          hint="Words from a message, whatever their accents, or the name of a room. Enter opens the first one found."
           value={search}
           ref={field}
           onChange={(e) => setSearch(e.target.value)}
         />
-        {search.trim() === '' || found > 0 ? null : (
-          <Empty>No room has these words, in its name or in what was said.</Empty>
-        )}
         {named === 0 ? null : (
           <WebView role="list" aria-label="Rooms found">
             {wicamarades.slice(0, FOUND_AT_MOST).map((agent) => (
@@ -145,46 +177,56 @@ export function SearchDialog(props: { readonly open: boolean; readonly onClose: 
                 </RoomRow>
               </WebView>
             ))}
-            {questions.slice(0, FOUND_AT_MOST).map((c) => (
-              <WebView key={c.id} role="listitem">
-                <RoomRow to={{ page: 'conversation', conversationId: c.id }} current={false}>
-                  <Icon name="chat-circle-dots" size={20} />
-                  <WebText style={classes('wica-row-title')}>{c.title || 'Untitled'}</WebText>
-                </RoomRow>
-              </WebView>
-            ))}
+            {[
+              ...gathered.map((row) => ({ row, icon: 'users' as const })),
+              ...questions.map((row) => ({ row, icon: 'chat-circle-dots' as const })),
+            ]
+              .slice(0, FOUND_AT_MOST)
+              .map(({ row, icon }) => (
+                <WebView key={row.id} role="listitem">
+                  <RoomRow to={{ page: 'conversation', conversationId: row.id }} current={false}>
+                    <Icon name={icon} size={20} />
+                    <WebText style={classes('wica-row-title')}>{row.title || 'Untitled'}</WebText>
+                  </RoomRow>
+                </WebView>
+              ))}
           </WebView>
         )}
-        {reads ? (
-          <WebView style={classes(saidWhere.size === 0 ? 'wica-hidden' : '')}>
+        {shown.length === 0 ? null : (
+          <>
             <WebText role="heading" aria-level={3} style={classes('wica-side-label')}>
-              Said in
+              Messages
             </WebText>
-            <WebView role="list" aria-label="Rooms where it was said">
-              {all.map((agent) => (
-                <SaidRow
-                  key={agent.id}
-                  id={agent.id}
-                  to={{ page: 'agent', agentId: agent.id }}
-                  title={agent.name}
-                  icon={<Avatar id={agent.id} />}
-                  search={search}
-                  onSaid={onSaid}
-                />
-              ))}
-              {conversations.slice(0, READ_AT_MOST).map((c) => (
-                <SaidRow
-                  key={c.id}
-                  id={c.id}
-                  to={{ page: 'conversation', conversationId: c.id }}
-                  title={c.title || 'Untitled'}
-                  icon={<Icon name="chat-circle-dots" size={20} />}
-                  search={search}
-                  onSaid={onSaid}
+            <WebView role="list" aria-label="Messages found">
+              {shown.map((message) => (
+                <MessageRow
+                  key={`${message.journal}/${message.message}`}
+                  message={message}
+                  words={words}
+                  onFollow={props.onClose}
                 />
               ))}
             </WebView>
-          </WebView>
+          </>
+        )}
+        {shown.length < said.messages.length ? (
+          <Button onClick={() => setWhole(search)} label="Show more messages" />
+        ) : null}
+        <WebView role="status">
+          {said.state === 'reading' ? (
+            <Empty>Looking in your conversations…</Empty>
+          ) : said.state === 'ready' && named + said.messages.length === 0 ? (
+            <Empty>No message and no room has these words.</Empty>
+          ) : said.state === 'partly' || said.state === 'failed' ? (
+            <Empty>
+              {said.state === 'failed'
+                ? 'Wica could not look in your messages.'
+                : 'Wica could not look in all your messages.'}
+            </Empty>
+          ) : null}
+        </WebView>
+        {said.state === 'partly' || said.state === 'failed' ? (
+          <Button onClick={said.again} label="Try again" />
         ) : null}
       </WebView>
     </Dialog>

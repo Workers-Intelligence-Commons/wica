@@ -347,6 +347,11 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Searching your conversations',
     icon: 'magnifying-glass',
   },
+  search_messages: {
+    done: 'Searched your messages',
+    doing: 'Searching your messages',
+    icon: 'magnifying-glass',
+  },
   read_conversation_details: {
     done: 'Looked at a conversation',
     doing: 'Looking at a conversation',

@@ -67,6 +67,7 @@ import { fail, ok, type Result } from './result.ts'
 import { skillServices } from './skills/services.ts'
 import { noteServices } from './notes/services.ts'
 import { folderResource } from './shelf/port.ts'
+import { saidServices } from './said/services.ts'
 import { shelfServices } from './shelf/services.ts'
 import {
   type CallKey,
@@ -758,6 +759,28 @@ export function wicaServices(options: WicaOptions): Services {
         now,
       }),
       ...pagesOf(options, agents),
+      ...saidServices({
+        search: agents.said,
+        rights,
+        async conversationOf({ principal }, id) {
+          const found = await reachOf(agents.agents, rights)(principal, id, 'conversation.see')
+          if (found instanceof Refusal || principal.kind !== 'agent') return found
+          return readableBy(principal.agentId, found)
+            ? found
+            : new Refusal('Forbidden', 'An agent reads only the conversations it belongs to.')
+        },
+        async conversationsOf({ person, principal }) {
+          const [rooms, questions] = await Promise.all([
+            agents.agents.rooms(person),
+            agents.agents.withoutAgent(person),
+          ])
+          if (!rooms.ok || !questions.ok) return new Refusal('StorageUnavailable')
+          const both = [...rooms.value, ...questions.value]
+          return principal.kind === 'agent'
+            ? both.filter((it) => readableBy(principal.agentId, it))
+            : both
+        },
+      }),
       ...shelfServices({
         authorization,
         shelf: agents.shelf,

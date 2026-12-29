@@ -11,7 +11,7 @@ export const EXPLANATIONS = {
   rail: 'Everything that is not one room: Home, your organizations, search, costs and Settings.',
   home: 'Home, the hall: what waits for you, and a door to each of your Wicamarades.',
   organizations: 'Your organizations. Pick one to see its Wicamarades. Me is you alone.',
-  search: 'Find a room: by its name, by its title, or by words said in it.',
+  search: 'Find a message by the words in it, or a room by its name. It opens where it was said.',
   cost: 'The money really spent this month. Click it to see each key and each day.',
   spending: 'What was spent: by day, then by key. Press a key to see what it was for.',
   'spending-chart': 'Each bar is a day, or a week. Press one, or use the arrows, to read it.',

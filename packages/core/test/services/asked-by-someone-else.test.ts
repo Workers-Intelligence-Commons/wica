@@ -92,6 +92,7 @@ function inputAbout(
     old: 'Two',
     new: 'Three',
     pattern: '.',
+    query: service.name === 'search_messages' ? PELICAN : undefined,
     version: service.name === 'save_note' ? undefined : 1,
     call: 'none',
     callId: 'none',
@@ -122,6 +123,8 @@ const beyond = (service: Service, { question, kept }: Awaited<ReturnType<typeof 
       ...inputAbout(service, t.other, kept, {}),
     })),
     ...('conversation' in fields ? [{ ...mine, conversation: question }] : []),
+    // In every conversation at once.
+    ...(service.name === 'search_messages' ? [{ query: PELICAN }] : []),
     ...('path' in fields ? [{ ...mine, path: 'organization/acme/plans.md' }] : []),
     ...('owner' in fields
       ? [
@@ -339,6 +342,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'edit_note',
     'read_note',
     'save_note',
+    'search_messages',
     'search_notes',
   ],
   // Answers of a person, and changes of permission.

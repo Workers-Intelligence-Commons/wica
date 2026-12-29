@@ -15,6 +15,7 @@
     "./protocol": "./src/sync/protocol.ts",
     "./merge": "./src/text/merge.ts",
     "./passage": "./src/text/passage.ts",
+    "./said": "./src/text/said.ts",
     "./indexeddb": "./src/sync/indexeddb.ts"
   },
   "scripts": {

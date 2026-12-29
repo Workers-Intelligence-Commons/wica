@@ -2,7 +2,7 @@
 // that holds them opens while they are looked for, so that the search finds what is folded.
 
 import { createContext, useContext } from 'react'
-import { findAll } from '../rooms/find.ts'
+import { findAll } from '@workers-intelligence-commons/wica-client/said'
 
 /** The fewest letters that open a fold, so that the first one typed does not open them all. */
 const ENOUGH = 2

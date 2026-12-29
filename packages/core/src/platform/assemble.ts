@@ -834,6 +834,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       newId,
       files,
       shelf: runtime.shelf,
+      said: runtime.said,
       log: runtime.log,
       sockets: { server: runtime.server, upgradeWebSocket: options.upgradeWebSocket },
       models,

@@ -1755,6 +1755,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!gathered.ok) return gathered
       return ok([...own.value, ...gathered.value].filter((it) => it.deletedAt === null))
     },
+    async withoutAgent(personId) {
+      const found = await store.agentsOf(personId, null)
+      return found.ok
+        ? ok(found.value.filter((it) => it.deletedAt === null && !isAside(it)))
+        : found
+    },
     get: owned,
     find: (agentId) => store.conversation(agentId),
     async workingIn(channel) {

@@ -15,6 +15,8 @@ import type { Principal } from './auth/port.ts'
 import { type Authorization, rightsStream } from './authz/port.ts'
 import { agentStreamRights } from './api/rights.ts'
 import type { StreamServer } from './api/port.ts'
+import type { SaidStore } from './said/port.ts'
+import { createSaidSearch } from './said/search.ts'
 import type { SeenStore } from './seen/port.ts'
 import { createSyncServer, type SyncServerOptions } from './sync/server.ts'
 import type { SyncLog, Timers, Wake } from './sync/port.ts'
@@ -27,6 +29,8 @@ export type AgentsStorage = {
   readonly log: SyncLog
   /** What each person has seen of their conversations (ADR 0075). */
   readonly seen: SeenStore
+  /** The messages of conversations as a search reads them (ADR 0090). */
+  readonly said: SaidStore
   /** What is kept on the shelf of each conversation (ADR 0073). */
   readonly shelf: ShelfStore
 }
@@ -165,6 +169,7 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
     accessChanged,
     log,
     shelf,
+    said: createSaidSearch({ store: stored.said, log }),
     server,
     /** Settles the files that have waited for a day, from what the conversations hold. */
     settleFiles: () => files.settle(namingOf(store, journal, shelf)),

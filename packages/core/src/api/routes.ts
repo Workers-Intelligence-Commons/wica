@@ -27,6 +27,11 @@ const pageOf = ({ after, limit, ...rest }: Input): Input => ({
   ...(after === undefined ? {} : { after: Number(after) }),
   ...(limit === undefined ? {} : { limit: Number(limit) }),
 })
+/** A search in the messages, whose limit an address gives as text. */
+const searchOf = ({ limit, ...rest }: Input): Input => ({
+  ...rest,
+  ...(limit === undefined ? {} : { limit: Number(limit) }),
+})
 /** The lines a reader of a note asks for, which an address gives as text. */
 const lines = ({ from, to, ...rest }: Input): Input => ({
   ...rest,
@@ -113,6 +118,8 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
     '/conversations',
     serve('find_conversations', 200, ({ q }) => ({ query: q })),
   )
+  app.get('/found', serve('search_messages', 200, searchOf))
+  app.get('/conversations/:conversation/found', serve('search_messages', 200, searchOf))
   app.get('/conversations/:conversation', serve('read_conversation_details'))
   app.patch('/conversations/:conversation', serve('change_conversation'))
   app.delete('/conversations/:conversation', serve('trash_conversation'))

@@ -1749,6 +1749,29 @@ export type PostponeTimerBody = { readonly from: string; readonly at: string }
 
 /** A new conversation without agent. */
 /** A new conversation without agent; with no title, it takes one from its first message. */
+/** A message that holds the words of a search (ADR 0090). */
+export type FoundMessageView = {
+  readonly conversation: string
+  readonly title: string
+  /** The journal that holds it, which may be an earlier conversation of the same room. */
+  readonly journal: string
+  /** The item of the journal that holds it. */
+  readonly message: string
+  readonly at: string
+  /** Who wrote it: a person, whoever answers in the conversation, or another agent. */
+  readonly by: 'person' | 'answer' | 'agent'
+  /** The person who is not the conversation's owner, or the other agent, by their id. */
+  readonly sender: string | null
+  /** What it says around the words, on one line. */
+  readonly text: string
+}
+export type MessagesFoundView = {
+  /** The newest first. */
+  readonly messages: readonly FoundMessageView[]
+  /** Whether some conversations were not read yet: the same search asked again goes on. */
+  readonly more: boolean
+}
+
 /** A new conversation: its title, and the organization it spends for, when not the person. */
 export type NewConversationBody = {
   readonly title?: string
@@ -2559,6 +2582,9 @@ export const apiPaths = {
     `${API_PREFIX}/conversations/${segment(conversationId)}/arrangement`,
   /** The conversations without agent: start one, or search them by title. */
   conversations: () => `${API_PREFIX}/conversations`,
+  /** The messages that hold some words, in every conversation of the person or in one. */
+  foundMessages: (query: string, conversationId?: string) =>
+    `${API_PREFIX}${conversationId === undefined ? '' : `/conversations/${segment(conversationId)}`}/found?query=${segment(query)}`,
   conversation: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}`,
   messages: (conversationId: string) =>

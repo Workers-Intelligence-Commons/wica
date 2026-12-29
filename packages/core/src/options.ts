@@ -2,6 +2,7 @@
 
 import type { NoteStore } from './notes/port.ts'
 import type { Files, FileStore } from './files/port.ts'
+import type { SaidSearch } from './said/search.ts'
 import type { Shelf } from './shelf/port.ts'
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Agents } from './agents/port.ts'
@@ -121,6 +122,8 @@ export type WicaOptions = {
     readonly files: Files
     /** What is kept on the shelf of each conversation (ADR 0073). */
     readonly shelf: Shelf
+    /** The search in what was said (ADR 0090). */
+    readonly said: SaidSearch
     /** The streams' log, which the API and the Wica MCP read. */
     readonly log: SyncLog
     /** Absent, the API serves streams over HTTP only. */

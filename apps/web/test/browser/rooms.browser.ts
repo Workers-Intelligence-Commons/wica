@@ -1171,20 +1171,23 @@ describe('what must stay on the screen', () => {
 })
 
 describe('finding a room', () => {
-  test('finds it by words said in it', async () => {
+  test('opens it from words said in it', async () => {
     const { context, page } = await open(1280)
-    await page.getByRole('button', { name: 'Find a room' }).click()
-    await page.getByRole('textbox', { name: 'Name, title or words' }).fill('receipt shed')
-    const said = page.getByRole('list', { name: 'Rooms where it was said' })
-    await said.getByRole('link', { name: /Papers/ }).click()
+    await page.getByRole('button', { name: 'Find a message or a room' }).click()
+    await page.getByRole('textbox', { name: 'Words, a name or a title' }).fill('receipt shed')
+    const said = page.getByRole('list', { name: 'Messages found' })
+    await said
+      .getByRole('link', { name: /Papers/ })
+      .first()
+      .click()
     await page.getByRole('heading', { level: 1, name: 'Papers' }).waitFor()
     await context.close()
   })
 
   test('by the keyboard alone: the arrows walk the rooms, and Enter opens the first', async () => {
     const { context, page } = await open(1280)
-    await page.getByRole('button', { name: 'Find a room' }).click()
-    const field = page.getByRole('textbox', { name: 'Name, title or words' })
+    await page.getByRole('button', { name: 'Find a message or a room' }).click()
+    const field = page.getByRole('textbox', { name: 'Words, a name or a title' })
     await field.fill('Garden')
     await page.getByRole('list', { name: 'Rooms found' }).getByRole('link').first().waitFor()
     await page.keyboard.press('ArrowDown')
@@ -1200,15 +1203,17 @@ describe('finding a room', () => {
 describe('a dialog that asks for words', () => {
   test('takes what the person types as it opens: the search, and the name of a new Wicamarade', async () => {
     const { context, page } = await open(1280)
-    await page.getByRole('button', { name: 'Find a room' }).click()
+    await page.getByRole('button', { name: 'Find a message or a room' }).click()
     await page.waitForTimeout(200)
     await page.keyboard.type('Pap')
-    expect(await page.getByRole('textbox', { name: 'Name, title or words' }).inputValue()).toBe(
+    expect(await page.getByRole('textbox', { name: 'Words, a name or a title' }).inputValue()).toBe(
       'Pap',
     )
     // One Escape closes the dialog, words and all.
     await page.keyboard.press('Escape')
-    await page.getByRole('dialog', { name: 'Find a room' }).waitFor({ state: 'detached' })
+    await page
+      .getByRole('dialog', { name: 'Find a message or a room' })
+      .waitFor({ state: 'detached' })
     await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
     await page.getByRole('button', { name: 'Use a form instead' }).click()
     await page.waitForTimeout(200)

@@ -52,7 +52,7 @@ import { describe } from '../failures.ts'
 import { readTheme } from '../shell/theme.ts'
 // Without its extension, so that Metro takes `Markdown.native.tsx` on iOS and Android.
 import { Markdown } from '../markdown/Markdown'
-import { plainText } from '../markdown/plain.ts'
+import { plainText } from '@workers-intelligence-commons/wica-client/said'
 import { useNotice } from '../notices.tsx'
 import { useHasMessageField } from '../shell/message-field.ts'
 import { crabStateOf } from '../rooms/crab-state.ts'
@@ -65,7 +65,7 @@ import { space } from '../ui/theme.ts'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { programOf, senderLabel } from './another.ts'
-import { arrived, useArrival } from '../notifications/arrival.ts'
+import { useCame } from './arrival.ts'
 import { Awaiting, StopButton } from './Awaiting.tsx'
 import type { Led } from './led.ts'
 import { FailureSheet, providerOf } from './FailureSheet.tsx'
@@ -76,7 +76,7 @@ import { RequestPointer } from './Pointer.tsx'
 import { ReadOnlyRequest, RequestSheet } from './RequestSheet.tsx'
 import { callDetails, replyCalls } from './stats.ts'
 import { TurnView } from './TurnView.tsx'
-import { type Block, type SeatFeed, seatedTurns } from './channel-turns.ts'
+import { type Block, type SeatFeed, seatedKey, seatedTurns } from './channel-turns.ts'
 import { timesOf, type Turn, turnsOf } from './turns.ts'
 import { stoppedWords } from './step-words.ts'
 import { conversationView, type Entry, heldBehindRequest, isRequest } from './view.ts'
@@ -327,14 +327,6 @@ export function Conversation(props: {
     next.focus({ preventScroll: true })
     // What is said above the composer takes room from what was in view.
   }, [asked, offers, loading, noted])
-  // A notification leads to what it is about, once; what is not drawn by itself is at the end.
-  const arrival = useArrival()
-  useEffect(() => {
-    if (loading || arrival === null) return
-    const drawn = box.current as HTMLElement | null
-    reveal(drawn?.querySelector(`[data-entry="${CSS.escape(arrival)}"]`))
-    arrived()
-  }, [arrival, loading])
   const running = useMemo(
     () =>
       turns.flatMap((turn): Pinnable[] =>
@@ -352,6 +344,14 @@ export function Conversation(props: {
     [turns],
   )
   const folds = useFolds(box, running)
+  useCame(box, {
+    here: (journal) => journal === null || !thread.earlier.includes(journal),
+    settled: !loading && conversation.status === 'live',
+    turns,
+    folds,
+    // What a Wicamarade says in a channel is drawn in the turn of its seat.
+    keysOf: (item) => [item, seatedKey(item)],
+  })
   if (initial.current === null && !loading)
     initial.current = new Set(seated?.keys ?? view.entries.map((e) => e.key))
   // The person's own message was pasted when they sent it, before the conversation held it.
