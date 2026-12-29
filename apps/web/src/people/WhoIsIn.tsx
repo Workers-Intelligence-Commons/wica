@@ -152,7 +152,7 @@ function Changes(props: Props & { readonly onShare: () => void }) {
         level: 'use',
       })
       if (!given.ok) return given
-      if (given.value !== null) return { ok: true, value: 'asked' } as const
+      if (given.value !== undefined) return { ok: true, value: 'asked' } as const
     }
     const added = await client.changeChannel(shared.id, { add: [id] })
     return added.ok ? ({ ok: true, value: 'in' } as const) : added

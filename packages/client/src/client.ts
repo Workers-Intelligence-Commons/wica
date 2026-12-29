@@ -563,7 +563,7 @@ export function createWicaClient(options: WicaClientOptions) {
       body: { readonly with: SharedWithView; readonly level: AccessView['level'] },
     ) =>
       call('PUT', apiPaths.access(kind, id), body, async (response) =>
-        response.status === 204 ? null : ((await response.json()) as { readonly asked: true }),
+        response.status === 204 ? undefined : ((await response.json()) as { readonly asked: true }),
       ),
     /** Takes it back from them, whoever gave it, or only what `by` gave. */
     takeAccess: (

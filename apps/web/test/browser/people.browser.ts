@@ -246,7 +246,10 @@ test('closing a link ends it for the guests who are reading', async () => {
     await message(guest, 'Inès apporte la sono').waitFor()
   }
   const ada = await as('ada', room(garden))
-  await press(button(ada, 'Share'))
+  // On a phone, sharing is a row of the room's menu.
+  await ada.setViewportSize({ width: 360, height: 740 })
+  await press(button(ada, /^Actions for/u))
+  await press(ada.getByText('Share', { exact: true }))
   const share = ada.getByRole('dialog', { name: 'Share Voisinage' })
   await share.getByText('A link', { exact: true }).click()
   await share.getByText('2 people came by it.').waitFor()

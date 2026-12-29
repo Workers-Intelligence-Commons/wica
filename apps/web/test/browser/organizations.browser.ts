@@ -341,7 +341,7 @@ describe('a room of the organization, once its person may only read it', () => {
           const made = await api(page, 'POST', '/api/channels', { name: 'Shop', agents: ids })
           expect(made.status).toBeLessThan(300)
           await page.goto(`${wica.url}/c/${made.body.id}`)
-          await say(page, `${names[1]}, write this down with the tool: rye on Friday`)
+          await say(page, `@Till-${width} write this down with the tool: rye on Friday`)
           await page
             .getByRole('button', { name: /^Allow/ })
             .first()

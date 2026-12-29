@@ -802,7 +802,7 @@ describe('what the person begins in a story', () => {
         await fetch(`/api/conversations/${id}/messages`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ parts: [{ type: 'text', text: 'Gardener, Cook, ask' }] }),
+          body: JSON.stringify({ parts: [{ type: 'text', text: '@Gardener @Cook ask' }] }),
         })
       }, channel.id)
       await page.getByText('2 stories for you').waitFor()
@@ -1287,7 +1287,7 @@ describe('what the person has seen, on two devices of one account', () => {
       const agents = [ids['Gardener'], ids['Cook']]
       const { id } = await post('/api/channels', { name: 'House', agents })
       await post(`/api/conversations/${id}/messages`, {
-        parts: [{ type: 'text', text: 'Gardener, Cook, ponder' }],
+        parts: [{ type: 'text', text: '@Gardener @Cook ponder' }],
       })
       const both = page.getByRole('link', { name: /^House.*2 unread/u })
       await both.waitFor()

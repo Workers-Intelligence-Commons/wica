@@ -162,6 +162,7 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  min-height: 44px;
   padding: var(--space-1) 0;
 }
 #root .wica-model-button-words {
@@ -2502,15 +2503,17 @@
    touch screen, which has no pointing, keeps it in sight. */
 @media (hover: hover) {
   /* It waits beside the paper, on its left, with no gap the pointer would leave the message by,
-     and keeps no room under the words. The paper leaves it its whole 44 pixels inside the
-     conversation, even on a narrow screen. */
+     and keeps no room under the words. The paper leaves it and the reply button beside it their
+     whole width inside the conversation, even on a narrow screen. */
   #root .wic-message-user {
-    max-width: min(72ch, calc(100% - 64px));
+    max-width: min(72ch, calc(100% - 144px));
   }
   #root .wic-message-user .wic-message-actions {
     position: absolute;
     right: 100%;
     bottom: 0;
+    flex-wrap: nowrap;
+    gap: 0;
     margin: 0;
     opacity: 0;
     transition: opacity var(--motion-paste) var(--ease-lift);
@@ -3317,6 +3320,14 @@
   }
   #root .wica-wall-name {
     font-size: min(30px, calc(100cqi / var(--wic-word, 0.5)));
+  }
+  /* Who else is in the room stands beside its name rather than under it. */
+  #root .wica-wall-text {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--space-4);
   }
   #root .wica-wall-about {
     display: none;

@@ -420,7 +420,9 @@ export function Conversation(props: {
     // The focus goes back to the pencil that opened the edit, once it is drawn again.
     requestAnimationFrame(() =>
       (box.current as HTMLElement | null)
-        ?.querySelector<HTMLElement>(`[data-entry="${key}"] .wic-message-actions button`)
+        ?.querySelector<HTMLElement>(
+          `[data-entry="${key}"] .wic-message-actions [aria-label="${EDIT}"]`,
+        )
         ?.focus({ preventScroll: true }),
     )
   }
@@ -446,11 +448,7 @@ export function Conversation(props: {
       <>
         {replyTo(entry.text)}
         {entry.files.length === 0 && mine(entry) ? (
-          <IconButton
-            icon="pencil-simple"
-            label="Edit this message"
-            onPress={() => setEditing(entry.key)}
-          />
+          <IconButton icon="pencil-simple" label={EDIT} onPress={() => setEditing(entry.key)} />
         ) : null}
       </>
     ) : ((entry.type === 'assistant' && !entry.streaming && calls.has(entry.key)) ||
@@ -875,6 +873,9 @@ function useAsleep(items: ReturnType<typeof useConversation>['items'], can: bool
   }, [when])
   return when !== null && Math.max(now, Date.now()) >= when
 }
+
+/** What the pencil of a message is called. */
+const EDIT = 'Edit this message'
 
 /** The word that quotes a message in the field, to answer it. */
 const ReplyButton = (props: { readonly onPress: () => void }) => (

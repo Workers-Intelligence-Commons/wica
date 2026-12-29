@@ -332,7 +332,7 @@ function WithPerson(props: Shown) {
       const to = { kind: 'person', id: who?.id ?? `@${username}` } as const
       const given = await client.giveAccess(shared.kind, shared.id, { with: to, level })
       if (!given.ok) return setFailure(nobodyWords(given.failure, username))
-      const asked = given.value !== null
+      const asked = given.value !== undefined
       notice({
         text: asked
           ? `${called} was asked. ${shared.name} opens for them once they accept.`

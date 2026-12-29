@@ -26,9 +26,11 @@ import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
 import { useIsGuest, usePeople, useRooms } from '../people/people.ts'
 import { SharedWall, TheirRows } from '../people/SharedWall.tsx'
+import { ShareWindow } from '../people/ShareWindow.tsx'
 import { theirs, useStanding } from '../people/standing.ts'
 import { navigate, pathOf } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
+import { useLayout } from '../ui/useLayout.ts'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Blocking, HouseCrab } from '../rooms/HouseCrab.tsx'
 import { adminOf, onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
@@ -174,6 +176,20 @@ function WithAgent(props: {
   useEffect(() => {
     if (update.failure) notice({ text: describe(update.failure), warn: true })
   }, [update.failure, notice])
+  const phone = useLayout() === 'phone'
+  const [sharing, setSharing] = useState(false)
+  // A phone's top line has no room for a word: sharing is the first row of the menu there.
+  const share = (close: () => void) =>
+    phone ? (
+      <MenuRow
+        icon="users"
+        label="Share"
+        onPress={() => {
+          close()
+          setSharing(true)
+        }}
+      />
+    ) : null
   const rename = (
     <Rename
       row
@@ -224,51 +240,64 @@ function WithAgent(props: {
             })
       }
       actions={
-        // The wall keeps the search alone; what the person does only sometimes waits here, in
-        // words, and the trash stands last, apart from the others.
-        reads !== null || guest ? null : owner !== null ? (
-          <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
-            {(close) => (
-              <>
-                {manages ? rename : null}
-                {manages && !stopped ? pause(close) : null}
-                <TheirRows shared={shared} close={close} />
-              </>
-            )}
-          </Menu>
-        ) : (
-          <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
-            {(close) => (
-              <>
-                <MenuRow
-                  icon="plug"
-                  label={tools ? 'Close your tools' : 'Give it a tool'}
-                  onPress={() => {
-                    setTools(!tools)
-                    close()
-                  }}
-                />
-                {rename}
-                <MenuRow
-                  icon="gear"
-                  label="Its settings"
-                  onPress={() => {
-                    close()
-                    navigate({
-                      page: 'settings',
-                      place: { group: 'you', section: 'wicamarades' },
-                      agentId: info.id,
-                    })
-                  }}
-                />
-                {stopped ? null : pause(close)}
-                <ArrangeRows id={info.id} arranged={agent ?? info} close={close} />
-                <MenuRule />
-                <DeleteButton row close={close} id={info.id} name={name} />
-              </>
-            )}
-          </Menu>
-        )
+        <>
+          {!manages || guest || reads !== null ? null : (
+            <>
+              {phone ? null : (
+                <WebView style={classes('wica-share-it')}>
+                  <Button variant="quiet" onClick={() => setSharing(true)} label="Share" />
+                </WebView>
+              )}
+              <ShareWindow shared={shared} open={sharing} onClose={() => setSharing(false)} />
+            </>
+          )}
+          {/* What the person does only sometimes waits in words, and the trash stands last, apart. */}
+          {reads !== null || guest ? null : owner !== null ? (
+            <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
+              {(close) => (
+                <>
+                  {manages ? share(close) : null}
+                  {manages ? rename : null}
+                  {manages && !stopped ? pause(close) : null}
+                  <TheirRows shared={shared} close={close} />
+                </>
+              )}
+            </Menu>
+          ) : (
+            <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
+              {(close) => (
+                <>
+                  {share(close)}
+                  <MenuRow
+                    icon="plug"
+                    label={tools ? 'Close your tools' : 'Give it a tool'}
+                    onPress={() => {
+                      setTools(!tools)
+                      close()
+                    }}
+                  />
+                  {rename}
+                  <MenuRow
+                    icon="gear"
+                    label="Its settings"
+                    onPress={() => {
+                      close()
+                      navigate({
+                        page: 'settings',
+                        place: { group: 'you', section: 'wicamarades' },
+                        agentId: info.id,
+                      })
+                    }}
+                  />
+                  {stopped ? null : pause(close)}
+                  <ArrangeRows id={info.id} arranged={agent ?? info} close={close} />
+                  <MenuRule />
+                  <DeleteButton row close={close} id={info.id} name={name} />
+                </>
+              )}
+            </Menu>
+          )}
+        </>
       }
     >
       <Conversation

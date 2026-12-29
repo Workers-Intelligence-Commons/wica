@@ -96,6 +96,9 @@
   min-width: 92px;
   margin-left: auto;
 }
+#root .wica-wall:has(> .wica-planned) > .wica-wall-right:has(.wica-share-it) {
+  min-width: 172px;
+}
 
 /* A toast keeps to its side of the wall, whatever the words it quotes. */
 #root .wica-wall:has(> .wica-planned) .wica-toast-text {
@@ -111,6 +114,10 @@
     width: auto;
     max-width: calc(100% - 148px - 68px);
     margin: 0;
+  }
+  #root .wica-wall:has(.wica-share-it) > .wica-planned {
+    right: 188px;
+    max-width: calc(100% - 188px - 68px);
   }
   #root .wica-planned-sheet {
     display: grid;

@@ -3,7 +3,6 @@
 
 import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
-import { useState } from 'react'
 import { describe } from '../failures.ts'
 import { navigate } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
@@ -11,7 +10,7 @@ import { MenuRow } from '../ui/Menu.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { OnTheWall, pageOf, useMates } from './Face.tsx'
 import { firstNameOf, handleOf, useIsGuest, usePeople } from './people.ts'
-import { type Shareable, ShareWindow } from './ShareWindow.tsx'
+import type { Shareable } from './ShareWindow.tsx'
 import { type Standing, useStanding } from './standing.ts'
 
 /** Whose the room is, when it is not the person's, and what they may do with it. */
@@ -25,14 +24,13 @@ export function SharedWall(props: {
   readonly shared: Shareable
   /** The Wicamarades of a channel. */
   readonly members?: readonly string[]
-  /** What opens in place of the window that shares, such as who is in a channel. */
+  /** Opens who is in a channel. */
   readonly onOpen?: () => void
 }) {
   const { shared, onOpen } = props
   const standing = useStanding(shared.id)
   const guest = useIsGuest()
   const mates = useMates(shared.id, props.members)
-  const [open, setOpen] = useState(false)
   if (guest)
     return standing.owner === null ? null : (
       <WebText style={classes('wica-handle')}>
@@ -41,18 +39,16 @@ export function SharedWall(props: {
           : `${firstNameOf(standing.owner)} lets you read this.`}
       </WebText>
     )
-  const show = onOpen ?? (() => setOpen(true))
   const says = ofWords(standing)
+  const invite = standing.manages ? onOpen : undefined
+  // Nobody else is in it: the wall keeps its height for the conversation.
+  if (invite === undefined && says === '' && mates.every((mate) => mate.kind === 'link'))
+    return null
   return (
     <WebView style={classes('wica-in')}>
-      <OnTheWall mates={mates} {...(standing.manages ? { onMore: show } : {})} />
+      <OnTheWall mates={mates} {...(invite === undefined ? {} : { onMore: invite })} />
       {says === '' ? null : <WebText style={classes('wica-handle')}>{says}</WebText>}
-      {standing.manages ? (
-        <Button variant="quiet" onClick={show} label={onOpen === undefined ? 'Share' : 'Invite'} />
-      ) : null}
-      {standing.manages && onOpen === undefined ? (
-        <ShareWindow shared={shared} open={open} onClose={() => setOpen(false)} />
-      ) : null}
+      {invite === undefined ? null : <Button variant="quiet" onClick={invite} label="Invite" />}
     </WebView>
   )
 }
