@@ -13,6 +13,7 @@ import { Microphone } from './Microphone.tsx'
 import { Settings } from './Settings.tsx'
 import { speak } from '../language.ts'
 import { application } from './application.ts'
+import { ListWords } from './words.tsx'
 
 /** How long a window that just came in front of the person takes no press. */
 const FRESH_MS = 700
@@ -65,7 +66,7 @@ function Page() {
     '/microphone': () => <Microphone microphone={state.microphone} />,
     '/quit': () => <Quit chosen={state.chosen} />,
   }
-  return pages[location.pathname]?.() ?? null
+  return <ListWords>{pages[location.pathname]?.()}</ListWords>
 }
 
 const root = document.getElementById('root')
