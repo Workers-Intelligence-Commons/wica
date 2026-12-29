@@ -290,7 +290,7 @@ test('a stranger opens a link, reads, talks, makes an account and keeps everythi
   await message(guest, 'Et pour trois, combien ça coûterait ?').waitFor()
   await field(guest).waitFor()
   // The same person: Ada sees their name on what they wrote before.
-  await ada.reload()
+  await ada.goto(`${wica.url}${room(trips)}`)
   await ada.getByText('Lou', { exact: true }).first().waitFor()
   expect(await ada.getByText('Guest', { exact: true }).count()).toBe(0)
 })
