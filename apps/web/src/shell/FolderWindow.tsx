@@ -11,6 +11,7 @@ import {
 import { Button, Dialog, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { MemberBoxes } from '../screens/ChannelRoom.tsx'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { inOrganization } from './organization.tsx'
@@ -21,6 +22,7 @@ export function FolderWindow(props: {
   readonly organizationId: string | null
   readonly onClose: () => void
 }) {
+  const t = useWords()
   const { folder } = props
   const client = useWicaClient()
   const { agents } = useAgents()
@@ -30,8 +32,12 @@ export function FolderWindow(props: {
     folder !== null && room.folder === folder
   const rooms = [
     ...agents.map((row) => ({ ...row, listed: true })),
-    ...channels.map((row) => ({ ...row, name: row.title || 'Untitled', listed: true })),
-    ...conversations.map((row) => ({ ...row, name: row.title || 'Untitled', listed: false })),
+    ...channels.map((row) => ({ ...row, name: row.title || t('common:untitled'), listed: true })),
+    ...conversations.map((row) => ({
+      ...row,
+      name: row.title || t('common:untitled'),
+      listed: false,
+    })),
   ].filter(
     (room) =>
       inOrganization(room, props.organizationId) &&
@@ -62,15 +68,11 @@ export function FolderWindow(props: {
   }
   const save = () => (ready ? put(name.trim(), chosen) : undefined)
   return (
-    <Dialog title={folder ?? 'New folder'} open onClose={props.onClose}>
+    <Dialog title={folder ?? t('shell:newFolder')} open onClose={props.onClose}>
       <Stack>
-        <P>
-          {folder === null
-            ? 'What you tick stands together in your list, and keeps working as before.'
-            : 'What you tick stands together in your list. Removing the folder keeps what is in it.'}
-        </P>
+        <P>{folder === null ? t('shell:folderNew') : t('shell:folderKept')}</P>
         <TextInput
-          label="Name"
+          label={t('common:name')}
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={200}
@@ -80,7 +82,10 @@ export function FolderWindow(props: {
         <MemberBoxes
           agents={rooms.map((room) => ({
             id: room.id,
-            name: room.folder && !within(room) ? `${room.name} (now in ${room.folder})` : room.name,
+            name:
+              room.folder && !within(room)
+                ? t('shell:nowIn', { name: room.name, folder: room.folder })
+                : room.name,
           }))}
           chosen={chosen}
           onChange={setChosen}
@@ -92,14 +97,14 @@ export function FolderWindow(props: {
             busy={busy}
             disabled={!ready}
             onClick={() => void save()}
-            label={folder === null ? 'Make the folder' : 'Save'}
+            label={folder === null ? t('shell:makeFolder') : t('common:save')}
           />
           {folder === null ? null : (
             <Button
               variant="quiet"
               busy={busy}
               onClick={() => void put('', new Set())}
-              label="Remove the folder"
+              label={t('shell:removeFolder')}
             />
           )}
         </Row>

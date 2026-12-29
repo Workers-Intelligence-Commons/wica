@@ -4,6 +4,7 @@
 import type { ConnectorView } from '@workers-intelligence-commons/wica-client'
 import { useResource } from '@workers-intelligence-commons/wica-react'
 import { Checkbox } from '@workers-intelligence-commons/components'
+import { useWords } from '../language/i18n.ts'
 import { P, Stack } from '../ui/kit.tsx'
 
 /** The Connectors the person can give an agent, or the problem that kept them from loading. */
@@ -17,8 +18,8 @@ export function ConnectorBoxes(props: {
   readonly chosen: ReadonlySet<string>
   readonly onChange: (chosen: ReadonlySet<string>) => void
 }) {
-  if (props.connectors.length === 0)
-    return <P>You have no tools yet. Add one in Settings, under Connectors, then give it here.</P>
+  const t = useWords()
+  if (props.connectors.length === 0) return <P>{t('setup:noTools')}</P>
   return (
     <Stack gap={0}>
       {props.connectors.map((connector) => (

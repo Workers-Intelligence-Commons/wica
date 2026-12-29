@@ -3,11 +3,13 @@
 
 import { Icon } from '@workers-intelligence-commons/icons'
 import { useAccount } from '@workers-intelligence-commons/wica-react'
+import { useWords } from '../language/i18n.ts'
 import { LinkButton } from '../Link.tsx'
 import { momentText } from '../settings/tree.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 
 export function TurnedAwayLine() {
+  const t = useWords()
   const account = useAccount()
   if (account.state !== 'ready' || !account.value.turnedAwaySince) return null
   return (
@@ -15,12 +17,12 @@ export function TurnedAwayLine() {
       <WebView style={classes('wica-reach-line wica-moved-line')}>
         <Icon name="warning" size={20} />
         <WebText style={classes('wica-reach-words')}>
-          {`Very many people asked to come in on ${momentText(account.value.turnedAwaySince)}, and some who are new here got no email. Those who have an account still get theirs.`}
+          {t('shell:turnedAway', { date: momentText(account.value.turnedAwaySince) })}
         </WebText>
         <LinkButton
           look="quiet"
           to={{ page: 'settings', place: { group: 'wica', section: 'accounts' } }}
-          label="See what to do"
+          label={t('shell:whatToDo')}
         />
       </WebView>
     </WebView>

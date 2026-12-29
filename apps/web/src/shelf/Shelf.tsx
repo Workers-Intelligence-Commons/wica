@@ -9,17 +9,16 @@ import type { ThingView } from '@workers-intelligence-commons/wica-client/api'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Paper } from '@workers-intelligence-commons/wica-crab'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { IconButton } from '../ui/IconButton.tsx'
 import { Empty } from '../ui/kit.tsx'
-import { NameField, UNNAMED, useChange, useTakeOff } from './actions.tsx'
+import { NameField, unnamed, useChange, useTakeOff } from './actions.tsx'
 import { useDragToFolder } from './drag.ts'
 import { resume } from './drafts.ts'
 import { isFound, MANY, type ShelfPlace, useShelfPlace } from './place.ts'
 import { Thing } from './Thing.tsx'
-
-const KINDS = { text: 'text', page: 'page', file: 'file', folder: 'folder' } as const
 
 export function Shelf() {
   const place = useShelfPlace()
@@ -40,6 +39,7 @@ export function Shelf() {
 }
 
 function Things(props: { readonly place: ShelfPlace }) {
+  const t = useWords()
   const { room, things, taken, changes, show, isLoading } = props.place
   const client = useWicaClient()
   const change = useChange()
@@ -72,10 +72,10 @@ function Things(props: { readonly place: ShelfPlace }) {
   )
   const folders = placed.filter(({ kind }) => kind === 'folder')
   const isFolder = new Set(folders.map(({ id }) => id))
-  const papersOf = (folder: string) => placed.filter((t) => t.folder === folder)
+  const papersOf = (folder: string) => placed.filter((it) => it.folder === folder)
   /** What lies on the shelf itself: a thing whose folder was taken off lies there too. */
   const top = placed.filter(
-    (t) => t.kind === 'folder' || t.folder === null || !isFolder.has(t.folder),
+    (it) => it.kind === 'folder' || it.folder === null || !isFolder.has(it.folder),
   )
   const looking = sought.trim() !== ''
   // The names and first words answer at once, then Wica looks in the whole texts.
@@ -97,11 +97,11 @@ function Things(props: { readonly place: ShelfPlace }) {
     }
   }, [client, room, sought, all])
   const looked = inside?.of === sought.trim() ? inside.ids : null
-  const found = looking ? placed.filter((t) => isFound(t, sought) || looked?.has(t.id)) : null
+  const found = looking ? placed.filter((it) => isFound(it, sought) || looked?.has(it.id)) : null
 
   const write = async () => {
     setMaking(true)
-    const made = await change(client.newText(room, { name: UNNAMED, text: '' }))
+    const made = await change(client.newText(room, { name: unnamed(), text: '' }))
     setMaking(false)
     if (made !== null) show(made.id)
   }
@@ -124,22 +124,19 @@ function Things(props: { readonly place: ShelfPlace }) {
   if (isLoading)
     return (
       <WebView style={classes('wica-shelf')}>
-        <Skeleton lines={3} label="Opening the shelf" />
+        <Skeleton lines={3} label={t('shelf:opening')} />
       </WebView>
     )
   if (things.length === 0 && taken.length === 0)
     return (
       <WebView {...explains('shelf')} style={classes('wica-shelf')}>
-        <Empty>
-          Nothing here yet. Texts, pages and files worth keeping stay on this shelf, for you and for
-          whoever answers in this room.
-        </Empty>
+        <Empty>{t('shelf:empty')}</Empty>
         {changes ? (
           <WebView style={classes('wica-shelf-start')}>
             <Button
               variant="quiet"
               busy={making}
-              label="Write a text"
+              label={t('shelf:write')}
               onClick={() => void write()}
             />
           </WebView>
@@ -177,8 +174,8 @@ function Things(props: { readonly place: ShelfPlace }) {
         {offers.current ? (
           <TextInput
             type="search"
-            label="Find on the shelf"
-            placeholder="Find on the shelf"
+            label={t('shelf:find')}
+            placeholder={t('shelf:find')}
             className="wica-bare-field"
             value={sought}
             onChange={(event) => setSought(event.target.value)}
@@ -189,14 +186,14 @@ function Things(props: { readonly place: ShelfPlace }) {
             <Button
               variant="quiet"
               busy={making}
-              label="Write a text"
+              label={t('shelf:write')}
               onClick={() => void write()}
             />
             {things.some(({ kind }) => kind !== 'folder') ? (
               // It stays while the person picks, so that nothing under it moves.
               <Button
                 variant="quiet"
-                label="Put in a folder"
+                label={t('shelf:putInFolder')}
                 aria-pressed={picked !== null}
                 onClick={() => setPicked(picked === null ? new Set() : null)}
               />
@@ -207,15 +204,15 @@ function Things(props: { readonly place: ShelfPlace }) {
       {found !== null ? (
         found.length === 0 ? (
           looked === null ? null : (
-            <Empty>Nothing on the shelf has these words.</Empty>
+            <Empty>{t('shelf:notFound')}</Empty>
           )
         ) : (
-          <WebView role="list" style={classes('wica-things')} aria-label="Found on the shelf">
+          <WebView role="list" style={classes('wica-things')} aria-label={t('shelf:found')}>
             {found.map(object)}
           </WebView>
         )
       ) : (
-        <WebView role="list" style={classes('wica-things')} aria-label="On the shelf">
+        <WebView role="list" style={classes('wica-things')} aria-label={t('shelf:onTheShelf')}>
           {top.flatMap((it) => [
             object(it),
             ...(opened.has(it.id)
@@ -262,9 +259,11 @@ function OnShelf(props: {
   readonly picked: boolean | null
   readonly onPress: () => void
 }) {
+  const t = useWords()
   const { thing, holds, picked } = props
   const folder = thing.kind === 'folder'
-  const what = folder ? `folder, ${holds === 1 ? '1 thing' : `${holds} things`}` : KINDS[thing.kind]
+  const what =
+    thing.kind === 'folder' ? t('shelf:holds', { count: holds }) : t(`shelf:${thing.kind}`)
   return (
     <WebView role="listitem" style={classes('wica-thing-place')}>
       <WebPressable
@@ -296,6 +295,7 @@ function OpenFolder(props: {
   readonly changes: boolean
   readonly children: ReactNode
 }) {
+  const t = useWords()
   const { folder } = props
   const client = useWicaClient()
   const change = useChange()
@@ -306,7 +306,7 @@ function OpenFolder(props: {
       <WebView style={classes('wica-folder-head')}>
         {naming ? (
           <NameField
-            label="Name of the folder"
+            label={t('shelf:folderName')}
             value={folder.name}
             onDone={(name) => {
               setNaming(false)
@@ -320,19 +320,19 @@ function OpenFolder(props: {
           <>
             <IconButton
               icon="pencil-simple"
-              label="Rename the folder"
+              label={t('shelf:renameFolder')}
               onPress={() => setNaming(true)}
             />
             <IconButton
               icon="trash"
-              label="Take the folder off"
+              label={t('shelf:takeFolderOff')}
               onPress={() => void takeOff(folder)}
             />
           </>
         ) : null}
       </WebView>
       {props.empty ? (
-        <Empty>Empty. Drop something on it, or press “Put in a folder”.</Empty>
+        <Empty>{t('shelf:folderEmpty')}</Empty>
       ) : (
         <WebView role="list" style={classes('wica-things')}>
           {props.children}
@@ -353,21 +353,20 @@ function Picking(props: {
   readonly onGather: (name: string) => Promise<void>
   readonly onCancel: () => void
 }) {
+  const t = useWords()
   const { count, folders } = props
   const [naming, setNaming] = useState(false)
   const [chosen, setChosen] = useState('')
   return (
-    <WebView style={classes('wica-picking')} role="group" aria-label="Put in a folder">
+    <WebView style={classes('wica-picking')} role="group" aria-label={t('shelf:putInFolder')}>
       <WebText style={classes('wica-picking-words')} role="status">
-        {count === 0
-          ? 'Pick what goes together, then where.'
-          : `${count === 1 ? '1 thing' : `${count} things`} picked. Where to?`}
+        {count === 0 ? t('shelf:pick') : t('shelf:picked', { count })}
       </WebText>
       {count === 0 ? null : naming ? (
         <NameField
-          label="Name of the new folder"
+          label={t('shelf:newFolderName')}
           value=""
-          placeholder="Name, then Enter"
+          placeholder={t('shelf:nameThenEnter')}
           onDone={(name) => {
             if (name === null) setNaming(false)
             else void props.onGather(name)
@@ -375,22 +374,22 @@ function Picking(props: {
         />
       ) : (
         <WebView style={classes('wica-picking-where')}>
-          <Button variant="ink" label="A new folder" onClick={() => setNaming(true)} />
+          <Button variant="ink" label={t('shelf:newFolder')} onClick={() => setNaming(true)} />
           {folders.length > FEW ? (
             <>
               <Select
-                label="A folder of the shelf"
+                label={t('shelf:aFolder')}
                 className="wica-bare-field"
                 value={chosen}
                 onChange={(event) => setChosen(event.target.value)}
                 options={[
-                  { value: '', label: 'Choose a folder' },
+                  { value: '', label: t('shelf:chooseFolder') },
                   ...folders.map(({ id, name }) => ({ value: id, label: name })),
                 ]}
               />
               <Button
                 variant="quiet"
-                label="Put them there"
+                label={t('shelf:putThere')}
                 disabled={chosen === ''}
                 onClick={() => void props.onMove(chosen)}
               />
@@ -408,19 +407,20 @@ function Picking(props: {
           {folders.length > 0 ? (
             <Button
               variant="quiet"
-              label="Out of any folder"
+              label={t('shelf:outOfFolders')}
               onClick={() => void props.onMove(null)}
             />
           ) : null}
         </WebView>
       )}
-      <Button variant="quiet" label="Cancel" onClick={props.onCancel} />
+      <Button variant="quiet" label={t('common:cancel')} onClick={props.onCancel} />
     </WebView>
   )
 }
 
 /** What was taken off, which goes back in one press or is erased for good. */
 function TakenOff(props: { readonly place: ShelfPlace }) {
+  const t = useWords()
   const { taken, things, changes } = props.place
   const client = useWicaClient()
   const change = useChange()
@@ -428,7 +428,7 @@ function TakenOff(props: { readonly place: ShelfPlace }) {
   const [erasing, setErasing] = useState<string | null>(null)
   const left = new Map(taken.map(({ id, takenAt }) => [id, takenAt]))
   // What left with its folder comes back with it, so the folder alone is listed.
-  const listed = taken.filter((t) => t.folder === null || left.get(t.folder) !== t.takenAt)
+  const listed = taken.filter((it) => it.folder === null || left.get(it.folder) !== it.takenAt)
   return (
     <WebView style={classes('wica-taken')}>
       <WebPressable
@@ -438,7 +438,9 @@ function TakenOff(props: { readonly place: ShelfPlace }) {
         onPress={() => setShown(!shown)}
       >
         <Icon name={shown ? 'caret-down' : 'caret-right'} size={16} />
-        <WebText style={classes('wica-taken-words')}>Taken off ({listed.length})</WebText>
+        <WebText style={classes('wica-taken-words')}>
+          {t('shelf:takenOff', { number: listed.length })}
+        </WebText>
       </WebPressable>
       {!shown ? null : (
         <WebView role="list">
@@ -449,24 +451,28 @@ function TakenOff(props: { readonly place: ShelfPlace }) {
                 <WebView style={classes('wica-taken-actions')}>
                   <Button
                     variant="quiet"
-                    label="Erase for good"
+                    label={t('shelf:eraseForGood')}
                     onClick={() => {
                       setErasing(null)
                       void change(client.eraseThing(thing.id))
                     }}
                   />
-                  <Button variant="quiet" label="Keep it" onClick={() => setErasing(null)} />
+                  <Button
+                    variant="quiet"
+                    label={t('shelf:keepIt')}
+                    onClick={() => setErasing(null)}
+                  />
                 </WebView>
               ) : (
                 <WebView style={classes('wica-taken-actions')}>
                   <Button
                     variant="quiet"
-                    label="Put it back"
+                    label={t('shelf:putBack')}
                     onClick={() => void change(client.putBackOnShelf(thing.id))}
                   />
                   <IconButton
                     icon="trash"
-                    label="Erase it for good"
+                    label={t('shelf:eraseItForGood')}
                     tip="left"
                     onPress={() => setErasing(thing.id)}
                   />

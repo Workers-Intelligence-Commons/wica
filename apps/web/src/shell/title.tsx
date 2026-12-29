@@ -4,6 +4,7 @@
 
 import { useConversations } from '@workers-intelligence-commons/wica-react'
 import { useEffect } from 'react'
+import { say, useWords } from '../language/i18n.ts'
 import type { Route } from '../navigation.ts'
 import { useRooms } from '../people/people.ts'
 import { useWaitingCount } from '../rooms/watch.tsx'
@@ -15,41 +16,41 @@ export type RoomNames = (id: string) => string | undefined
 export function pageName(route: Route, names: RoomNames = () => undefined): string | null {
   switch (route.page) {
     case 'home':
-      return 'Hall'
+      return say('shell:tabHall')
     case 'agent':
       return names(route.agentId) ?? null
     case 'conversation':
       return route.conversationId === null
-        ? 'New quick question'
-        : (names(route.conversationId) ?? 'Quick question')
+        ? say('shell:tabNewQuestion')
+        : (names(route.conversationId) ?? say('shell:quickQuestion'))
     case 'new-wicamarade':
-      return 'New Wicamarade'
+      return say('shell:newWicamarade')
     case 'settings':
-      return 'Settings'
+      return say('common:settings')
     case 'house':
-      return 'The house crab'
+      return say('common:houseCrab')
     case 'trash':
-      return 'Trash'
+      return say('common:trash')
     case 'sign-in':
     case 'sign-in-code':
-      return 'Sign in'
+      return say('shell:tabSignIn')
     case 'model-sign-in':
-      return 'Model sign-in'
+      return say('shell:tabModelSignIn')
     case 'enter':
     case 'link':
-      return 'Come in'
+      return say('shell:tabComeIn')
     case 'person':
       return `@${route.username}`
     case 'contacts':
-      return 'Contacts'
+      return say('common:contacts')
     case 'spending':
-      return route.bank === null ? 'Spending' : 'A bank'
+      return route.bank === null ? say('shell:tabSpending') : say('shell:tabBank')
     case 'pair':
-      return 'Pair a machine'
+      return say('shell:tabPair')
     case 'consent':
-      return 'Allow an application'
+      return say('shell:tabConsent')
     case 'not-found':
-      return 'No such page'
+      return say('common:noPage')
   }
 }
 
@@ -68,6 +69,7 @@ const useTabTitle = (title: string) =>
  * Names a page that shows no room in the tab: the one `route` names, else `page`, else Wica alone.
  */
 export function PageTitle(props: { readonly route: Route | null; readonly page?: string }) {
+  useWords()
   useTabTitle(tabTitle(props.route === null ? (props.page ?? null) : pageName(props.route)))
   return null
 }
@@ -77,6 +79,7 @@ export function PageTitle(props: { readonly route: Route | null; readonly page?:
  * and the rooms' watchers keep them current.
  */
 export function RoomTitle(props: { readonly route: Route }) {
+  useWords()
   const { agents, channels } = useRooms()
   const { conversations } = useConversations()
   const waiting = useWaitingCount()

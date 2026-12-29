@@ -4,6 +4,7 @@
 
 import { Crab } from '@workers-intelligence-commons/wica-crab'
 import { useEffect, useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { LiveCrab } from '../rooms/Avatar.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 
@@ -23,6 +24,7 @@ export const bornHere = (id: string): boolean =>
 
 /** The Wicamarade's own crab under the white one, which leaves; then its crab as everywhere. */
 export function BornCrab(props: { readonly id: string; readonly size: number }) {
+  const t = useWords()
   const [over, setOver] = useState(false)
   useEffect(() => {
     const timer = setTimeout(() => setOver(true), BIRTH_MS)
@@ -31,7 +33,7 @@ export function BornCrab(props: { readonly id: string; readonly size: number }) 
   return (
     <>
       <WebText role="status" style={classes('wica-hidden')}>
-        Your new Wicamarade is here.
+        {t('setup:born')}
       </WebText>
       {over ? (
         <LiveCrab id={props.id} size={props.size} />

@@ -38,6 +38,7 @@ import { commentOn } from '../composer/comments.ts'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { Markdown, TickContext } from '../markdown/Markdown.tsx'
 import { Failure, Unread } from '../ui/kit.tsx'
 import { enterAt, type LineKind, marked, sourcePlace, ticked, wrapped } from './blocks.ts'
@@ -52,12 +53,12 @@ import { useShelfPlace, whenOf } from './place.ts'
 import { bringIntoView, chosenIn, highlight, type Passage } from './view.ts'
 import { useWriterName } from './who.ts'
 
-const SAVING: Readonly<Record<DraftState['saving'], string>> = {
-  saved: 'Saved',
-  typing: 'Saving…',
-  saving: 'Saving…',
-  waiting: 'Not saved yet. It stays on this device and goes as soon as Wica answers.',
-}
+const SAVING = {
+  saved: 'shelf:saved',
+  typing: 'shelf:saving',
+  saving: 'shelf:saving',
+  waiting: 'shelf:notSaved',
+} as const satisfies Readonly<Record<DraftState['saving'], string>>
 
 export function TextSheet(props: {
   readonly thing: ThingView
@@ -74,6 +75,7 @@ export function TextSheet(props: {
   /** The text as it is now. */
   readonly onWords: (text: string) => void
 }) {
+  const t = useWords()
   const { thing, start, changes, gone, onWords } = props
   const client = useWicaClient()
   const [draft] = useState<Draft>(() => draftFor(client, thing.id, start as ServerText))
@@ -439,7 +441,7 @@ export function TextSheet(props: {
               >
                 <TextArea
                   ref={field}
-                  label="The words of this piece"
+                  label={t('shelf:pieceWords')}
                   className="wica-bare-field wica-writing-field"
                   rows={1}
                   data-start={writing.start}
@@ -458,14 +460,14 @@ export function TextSheet(props: {
                 <WebView
                   style={classes('wica-writing-tools')}
                   role="toolbar"
-                  aria-label="How it looks"
+                  aria-label={t('shelf:looks')}
                 >
                   {(
                     [
-                      ['title', 'Title'],
-                      ['bold', 'Bold'],
-                      ['list', 'List'],
-                      ['tasks', 'To do'],
+                      ['title', t('shelf:title')],
+                      ['bold', t('shelf:bold')],
+                      ['list', t('shelf:list')],
+                      ['tasks', t('common:toDo')],
                     ] as const
                   ).map(([kind, label]) => (
                     <WebPressable
@@ -490,7 +492,9 @@ export function TextSheet(props: {
                 onPress={goOn}
               >
                 <WebText style={classes('wica-writing-word')}>
-                  {text.trim() === '' && writing === null ? 'Write here' : 'Write more'}
+                  {text.trim() === '' && writing === null
+                    ? t('shelf:writeHere')
+                    : t('shelf:writeMore')}
                 </WebText>
               </WebPressable>
             ) : null}
@@ -512,41 +516,35 @@ export function TextSheet(props: {
         {pointed === null || found === undefined || found?.changed === false ? null : (
           <WebView style={classes('wica-text-others')} role="status">
             <WebText role="paragraph" style={classes('wica-text-others-words')}>
-              {found === null
-                ? 'These words are not in the text any more. They were:'
-                : 'These words changed since the comment. They were:'}
+              {found === null ? t('shelf:wordsGone') : t('shelf:wordsChanged')}
             </WebText>
             <WebView style={classes('wica-passage-whole')}>
               <Markdown text={pointed.words} />
             </WebView>
-            <Button variant="quiet" label="Got it" onClick={() => unpoint?.()} />
+            <Button variant="quiet" label={t('common:gotIt')} onClick={() => unpoint?.()} />
           </WebView>
         )}
         {state.stuck === null ? null : (
           <WebView style={classes('wica-text-others')} role="status">
             <WebText role="paragraph" style={classes('wica-text-others-words')}>
-              {state.stuck === 'undo'
-                ? 'Your last change can no longer be undone: someone changed the same words since.'
-                : 'This change can no longer be done again: someone changed the same words since.'}
+              {state.stuck === 'undo' ? t('shelf:noUndo') : t('shelf:noRedo')}
             </WebText>
           </WebView>
         )}
         {state.refused === null || gone ? null : (
           <WebView style={classes('wica-text-refused')}>
-            <Failure>
-              {`${describe(state.refused)} What you wrote is still here, on this device.`}
-            </Failure>
-            <Button variant="quiet" label="Try again" onClick={() => draft.retry()} />
+            <Failure>{t('shelf:stillHere', { why: describe(state.refused) })}</Failure>
+            <Button variant="quiet" label={t('common:tryAgain')} onClick={() => draft.retry()} />
             <Button
               variant="quiet"
-              label="Copy what I wrote"
+              label={t('shelf:copyMine')}
               onClick={() => void navigator.clipboard.writeText(text)}
             />
           </WebView>
         )}
         {changes || (writing !== null && !gone) ? (
           <WebText style={classes('wica-text-state')} role="status">
-            {SAVING[state.saving]}
+            {t(SAVING[state.saving])}
           </WebText>
         ) : null}
       </WebView>
@@ -627,6 +625,7 @@ const Piece = memo(
     readonly onWrite: (caret: number) => void
     readonly onTick: (index: number) => void
   }) {
+    const t = useWords()
     const box = useRef<HTMLDivElement | null>(null)
     const { onTick } = props
     const tick = useCallback(
@@ -669,7 +668,7 @@ const Piece = memo(
       <WebView
         ref={box}
         role="group"
-        aria-label={`${props.touched ? 'Changed. ' : ''}Press Enter to write here`}
+        aria-label={props.touched ? t('shelf:changedPressEnter') : t('shelf:pressEnter')}
         tabIndex={0}
         dataSet={{ at: String(props.at) }}
         style={classes(`${look} wica-piece-open wic-focus`)}
@@ -716,6 +715,7 @@ function Others(props: {
   readonly onRead: () => void
   readonly onSeen: () => void
 }) {
+  const t = useWords()
   const nameOf = useWriterName()
   const { others, twice } = props.state
   if (others === null && !twice) return null
@@ -723,19 +723,19 @@ function Others(props: {
   return (
     <WebView style={classes('wica-text-others')} role="status">
       <WebText role="paragraph" style={classes('wica-text-others-words')}>
-        {name === null ? '' : `${name} changed this text. `}
-        {twice
-          ? 'You both changed the same words, so both versions are in the text: keep the one you want.'
-          : ''}
+        {name === null
+          ? ''
+          : `${name === t('common:you') ? t('shelf:youChanged') : t('shelf:changed', { name })} `}
+        {twice ? t('shelf:bothChanged') : ''}
       </WebText>
       {others === null ? null : (
         <Button
           variant="quiet"
-          label={props.reading ? 'Back to the text' : 'See what changed'}
+          label={props.reading ? t('shelf:backToText') : t('shelf:seeChanges')}
           onClick={props.onRead}
         />
       )}
-      <Button variant="quiet" label="Got it" onClick={props.onSeen} />
+      <Button variant="quiet" label={t('common:gotIt')} onClick={props.onSeen} />
     </WebView>
   )
 }
@@ -768,6 +768,7 @@ function Versions(props: {
   readonly onClose: () => void
   readonly onBrought: (now: ServerText) => void
 }) {
+  const t = useWords()
   const { thing } = props
   const client = useWicaClient()
   const change = useChange()
@@ -778,7 +779,7 @@ function Versions(props: {
   const [open, setOpen] = useState<number | null>(null)
   const top = (
     <WebView style={classes('wica-text-top')}>
-      <Button variant="quiet" label="Back to the text" onClick={props.onClose} />
+      <Button variant="quiet" label={t('shelf:backToText')} onClick={props.onClose} />
     </WebView>
   )
   if (listed.state === 'failed')
@@ -792,7 +793,7 @@ function Versions(props: {
     return (
       <WebView style={classes('wica-text-scroll')}>
         {top}
-        <Skeleton lines={3} label="Loading its versions" />
+        <Skeleton lines={3} label={t('shelf:loadingVersions')} />
       </WebView>
     )
   const { versions } = listed.value
@@ -810,7 +811,7 @@ function Versions(props: {
             >
               <WebText style={classes('wica-text-version-who')}>{nameOf(version.by)}</WebText>
               <WebText style={classes('wica-text-version-when')}>
-                {i === 0 ? `now, since ${whenOf(version.at)}` : whenOf(version.at)}
+                {i === 0 ? t('shelf:nowSince', { when: whenOf(version.at) }) : whenOf(version.at)}
               </WebText>
             </WebPressable>
             {open === version.version ? (
@@ -822,7 +823,7 @@ function Versions(props: {
                 {props.changes && i > 0 ? (
                   <Button
                     variant="ink"
-                    label="Bring this version back"
+                    label={t('shelf:bringBack')}
                     onClick={() =>
                       void change(client.bringBackText(thing.id, version.version)).then((now) => {
                         if (now !== null) props.onBrought(now)
@@ -845,6 +846,7 @@ function Version(props: {
   readonly before: number | null
   readonly children: ReactNode
 }) {
+  const t = useWords()
   const { thing, version, before } = props
   const read = useResource((client) => client.textVersion(thing, version), `${thing}/${version}`)
   const earlier = useResource(
@@ -854,7 +856,7 @@ function Version(props: {
   if (read.state === 'failed')
     return <Unread onRetry={read.reload}>{describe(read.failure)}</Unread>
   if (read.state === 'loading' || earlier.state === 'loading')
-    return <Skeleton lines={3} label="Loading this version" />
+    return <Skeleton lines={3} label={t('shelf:loadingVersion')} />
   const text = read.value.text ?? ''
   const was = earlier.state === 'ready' ? (earlier.value.text ?? '') : text
   return (

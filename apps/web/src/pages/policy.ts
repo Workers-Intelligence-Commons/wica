@@ -46,11 +46,6 @@ export function pagePolicy(addresses: PageAddresses | null): string {
 /** The document the frame shows: the policy, then the page as it came. */
 export function framedDocument(html: string, policy: string): string {
   const content = policy.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
-  return [
-    '<!doctype html>',
-    '<meta charset="utf-8">',
-    `<meta http-equiv="Content-Security-Policy" content="${content}">`,
-    '<meta name="referrer" content="no-referrer">',
-    html,
-  ].join('')
+  // no translation: markup, which the browser reads.
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${content}"><meta name="referrer" content="no-referrer">${html}`
 }

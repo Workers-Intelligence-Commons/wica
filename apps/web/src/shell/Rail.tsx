@@ -9,6 +9,7 @@ import { Popover } from '@workers-intelligence-commons/components'
 import { MenuRow, MenuRows } from '../ui/Menu.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import type { Layout } from '../ui/layout.ts'
+import { say, useWords } from '../language/i18n.ts'
 import { navigate, type Route } from '../navigation.ts'
 import { useAlone, useIsGuest } from '../people/people.ts'
 import { CostMeter, useMonthCost } from '../rooms/Cost.tsx'
@@ -23,10 +24,15 @@ import { explains } from '../explain/explanations.ts'
 export type Organization = { readonly id: string | null; readonly name: string }
 
 /** The person alone, as the first organization of the rail. */
-export const JUST_ME: Organization = { id: null, name: 'Just me' }
+export const JUST_ME: Organization = {
+  id: null,
+  get name() {
+    return say('shell:justMe')
+  },
+}
 
 const shortName = (organization: Organization) =>
-  organization.id === null ? 'Me' : initialsOf(organization.name)
+  organization.id === null ? say('shell:me') : initialsOf(organization.name)
 
 function OrganizationButton(props: {
   readonly organization: Organization
@@ -63,6 +69,7 @@ export function Rail(props: {
   /** `null` where no one signs out, on a Wica that runs for one person. */
   readonly onSignOut: (() => void) | null
 }) {
+  const t = useWords()
   const waiting = useWaitingCount()
   const cost = useMonthCost(props.organizationId)
   const [searching, setSearching] = useState(false)
@@ -85,7 +92,7 @@ export function Rail(props: {
   return (
     <WebView
       role="navigation"
-      aria-label="Everywhere"
+      aria-label={t('shell:everywhere')}
       {...explains('rail')}
       style={classes('wica-rail')}
     >
@@ -97,11 +104,7 @@ export function Rail(props: {
           to={{ page: 'home' }}
           current={home}
           explain="home"
-          label={
-            waiting === 0
-              ? 'Home'
-              : `Home: ${waiting === 1 ? 'one thing waits' : `${waiting} things wait`} for you`
-          }
+          label={waiting === 0 ? t('shell:home') : t('shell:homeWaiting', { count: waiting })}
         />
         {waiting > 0 ? (
           <WebText style={classes('wica-count')} aria-hidden>
@@ -116,12 +119,12 @@ export function Rail(props: {
       {phone ? (
         props.organizations.length > 1 ? (
           <Popover
-            label="Organizations"
+            label={t('shell:organizations')}
             side="below"
             trigger={(open, toggle) => (
               <Pressable
                 role="button"
-                aria-label={`${current.name}: change the organization`}
+                aria-label={t('shell:changeOrganization', { name: current.name })}
                 aria-expanded={open}
                 {...explains('organizations')}
                 onPress={toggle}
@@ -158,13 +161,13 @@ export function Rail(props: {
           {/* Two letters no longer tell many organizations apart: their names are one click away. */}
           {props.organizations.length <= TOLD_BY_LETTERS ? null : (
             <Popover
-              label="Organizations"
+              label={t('shell:organizations')}
               side="right"
               trigger={(open, toggle) => (
                 <IconButton
                   icon="dots-three"
                   tip="right"
-                  label="Organizations by name"
+                  label={t('shell:organizationsByName')}
                   explain="organizations"
                   expanded={open}
                   onPress={toggle}
@@ -191,7 +194,7 @@ export function Rail(props: {
           icon="users"
           size={24}
           tip="right"
-          label="Contacts"
+          label={t('common:contacts')}
           explain="contacts"
           to={{ page: 'contacts' }}
           current={props.route.page === 'contacts'}
@@ -200,7 +203,7 @@ export function Rail(props: {
       <IconButton
         icon="magnifying-glass"
         tip={phone ? 'down' : 'right'}
-        label="Find a message or a room"
+        label={t('shell:find')}
         explain="search"
         onPress={() => setSearching(true)}
       />
@@ -211,7 +214,7 @@ export function Rail(props: {
         icon="gear"
         size={24}
         tip={phone ? 'down' : 'right'}
-        label="Settings"
+        label={t('common:settings')}
         explain="settings"
         to={{
           page: 'settings',
@@ -262,12 +265,13 @@ function OrganizationNames(props: {
  * the part they click next. It is the rail's, because asking acts on every screen.
  */
 function AskButton(props: { readonly phone: boolean }) {
+  const t = useWords()
   const asking = useAsking()
   return (
     <IconButton
       icon="question"
       tip={props.phone ? 'down' : 'right'}
-      label={asking.on ? 'Stop asking what things are' : 'What is this? Click any part'}
+      label={asking.on ? t('shell:stopAsking') : t('shell:ask')}
       pressed={asking.on}
       dataSet={{ explainToggle: '' }}
       onPress={() => asking.toggle(document.querySelector('[data-explain-toggle]'))}
@@ -283,6 +287,7 @@ function PersonMenu(props: {
   readonly contacts: boolean
   readonly onSignOut: (() => void) | null
 }) {
+  const t = useWords()
   const initial = [...props.name.trim()][0]?.toLocaleUpperCase() ?? '?'
   return (
     <Popover
@@ -291,7 +296,9 @@ function PersonMenu(props: {
       trigger={(open, toggle) => (
         <Pressable
           role="button"
-          aria-label={`${props.name}: ${props.onSignOut === null ? 'profile and trash' : 'profile, trash and sign out'}`}
+          aria-label={t(props.onSignOut === null ? 'shell:menuAlone' : 'shell:menu', {
+            name: props.name,
+          })}
           aria-expanded={open}
           {...explains('person')}
           onPress={toggle}
@@ -311,15 +318,15 @@ function PersonMenu(props: {
             to={{ page: 'settings', place: { group: 'you', section: 'profile' } }}
             onGo={close}
           >
-            Profile
+            {t('shell:profile')}
           </MenuLink>
           {props.contacts ? (
             <MenuLink to={{ page: 'contacts' }} onGo={close}>
-              Contacts
+              {t('common:contacts')}
             </MenuLink>
           ) : null}
           <MenuLink to={{ page: 'trash' }} onGo={close}>
-            Trash
+            {t('common:trash')}
           </MenuLink>
           {props.onSignOut === null ? null : (
             <Pressable
@@ -327,7 +334,7 @@ function PersonMenu(props: {
               onPress={props.onSignOut}
               style={classes('wic-menu-item wic-focus')}
             >
-              <WebText>Sign out</WebText>
+              <WebText>{t('shell:signOut')}</WebText>
             </Pressable>
           )}
         </WebView>

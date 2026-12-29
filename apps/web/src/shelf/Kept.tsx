@@ -3,6 +3,7 @@
 
 import { Paper } from '@workers-intelligence-commons/wica-crab'
 import { useRef } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { useStill } from '../ui/still.ts'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import type { Step } from '../conversation/turns.ts'
@@ -14,6 +15,7 @@ export function Kept(props: {
   /** Whether the reply goes on, which still moves what stands in it. */
   readonly running: boolean
 }) {
+  const t = useWords()
   const list = useRef<unknown>(null)
   const still = useStill(list, props.running)
   const place = useShelfPlace()
@@ -26,14 +28,14 @@ export function Kept(props: {
       ref={list as never}
       role="list"
       style={classes(`wica-kept${still ? '' : ' wica-kept-waits'}`)}
-      aria-label="On the shelf"
+      aria-label={t('shelf:onTheShelf')}
     >
       {things.map((thing) => (
         <WebView role="listitem" key={thing.id}>
           <WebPressable
             role="button"
             style={classes('wica-kept-thing wic-focus')}
-            aria-label={`Open ${thing.name}, on the shelf`}
+            aria-label={t('shelf:openNamed', { name: thing.name })}
             aria-pressed={place.open === thing.id}
             onPress={() => place.show(thing.id)}
           >

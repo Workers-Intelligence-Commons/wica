@@ -7,10 +7,16 @@ import type { ThingView } from '@workers-intelligence-commons/wica-client/api'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { useRef, useState } from 'react'
 import { describe } from '../failures.ts'
+import { shelf as en } from '../language/en/shelf.ts'
+import { shelf as fr } from '../language/fr/shelf.ts'
+import { say } from '../language/i18n.ts'
 import { useNotice } from '../notices.tsx'
 
 /** The name of a text until the person gives it one, or leaves it with a first line. */
-export const UNNAMED = 'New text'
+export const unnamed = () => say('shelf:newText')
+
+/** Whether nobody named a text yet, whatever the language it was made in. */
+export const isUnnamed = (name: string) => name === en.newText || name === fr.newText
 
 /** Runs a change of the shelf, and says in a toast why Wica refused it. */
 export function useChange() {
@@ -32,8 +38,8 @@ export function useTakeOff() {
     const answer = await client.takeOffShelf(thing.id)
     if (!answer.ok) return void notice({ text: describe(answer.failure), warn: true })
     notice({
-      text: `“${thing.name}” is off the shelf, and is erased in 30 days.`,
-      action: { label: 'Put it back', run: () => change(client.putBackOnShelf(thing.id)) },
+      text: say('shelf:wentOff', { name: thing.name }),
+      action: { label: say('shelf:putBack'), run: () => change(client.putBackOnShelf(thing.id)) },
     })
   }
 }

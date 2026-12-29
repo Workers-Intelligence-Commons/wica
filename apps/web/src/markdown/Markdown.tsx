@@ -22,6 +22,7 @@ import {
   Streamdown,
   type StreamdownProps,
 } from 'streamdown'
+import { useWords } from '../language/i18n.ts'
 import { Caught } from '../ui/Caught.tsx'
 import { letters } from '../ui/letters.ts'
 import { color, text } from '../ui/theme.ts'
@@ -134,6 +135,7 @@ function Link({ href, id, children }: Props<'a'>) {
   return (
     <WebText
       href={safe}
+      // no translation: what the browser reads.
       hrefAttrs={{ target: '_blank', rel: 'noreferrer noopener' }}
       style={styles.link}
     >
@@ -144,7 +146,8 @@ function Link({ href, id, children }: Props<'a'>) {
 
 /** An image of a reply shows as a link to it: loading it would tell its server who reads. */
 function Image({ src, alt }: Props<'img'>) {
-  const label = `Image: ${alt || 'no description'}`
+  const t = useWords()
+  const label = t('common:image', { what: alt || t('common:noDescription') })
   return typeof src === 'string' ? <Link href={src}>{label}</Link> : <>{label}</>
 }
 
@@ -184,6 +187,7 @@ export const TickContext = createContext<((box: HTMLElement) => void) | null>(nu
 
 /** The box of a thing to do. */
 function Box({ checked }: Props<'input'>) {
+  const t = useWords()
   const tick = useContext(TickContext)
   // A press by the keyboard is told by the page, so the box is found from what was pressed.
   const press = (target: unknown) => {
@@ -194,7 +198,7 @@ function Box({ checked }: Props<'input'>) {
     <WebPressable
       role="checkbox"
       aria-checked={checked === true}
-      aria-label={checked === true ? 'Done' : 'To do'}
+      aria-label={checked === true ? t('common:ticked') : t('common:toDo')}
       style={classes('wica-tick wic-focus')}
       onPress={(event) => press(event.target)}
       onKeyDown={(pressed) => {

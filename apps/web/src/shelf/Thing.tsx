@@ -10,13 +10,14 @@ import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState }
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { KeptImage } from '../conversation/Parts.tsx'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { OutLink } from '../Link.tsx'
 import { PageFrame } from '../pages/PageFrame.tsx'
 import type { ShownPage } from '../pages/pages.ts'
 import { IconButton } from '../ui/IconButton.tsx'
 import { Help, Unread } from '../ui/kit.tsx'
 import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
-import { NameField, UNNAMED, useChange, useTakeOff } from './actions.tsx'
+import { isUnnamed, NameField, useChange, useTakeOff } from './actions.tsx'
 import { resume } from './drafts.ts'
 import { nameFrom, type ShelfPlace } from './place.ts'
 import { TextSheet } from './TextSheet.tsx'
@@ -56,6 +57,7 @@ export function Thing(props: {
   /** Whether it was erased while it was open: a text stays, for what the person was writing. */
   readonly gone?: boolean
 }) {
+  const t = useWords()
   const { thing, place, gone = false } = props
   const client = useWicaClient()
   const change = useChange()
@@ -70,7 +72,7 @@ export function Thing(props: {
   const off = thing.takenAt !== null
   const changes = place.changes && !off && !gone
   const folders = place.things.filter(({ kind }) => kind === 'folder')
-  const fresh = thing.name === UNNAMED
+  const fresh = isUnnamed(thing.name)
 
   // The person who opened it goes on from it; back on the shelf, from the object they pressed.
   const back = () => {
@@ -80,6 +82,7 @@ export function Thing(props: {
     )
   }
   useEffect(() => {
+    // no translation: a selector.
     panel.current?.querySelector<HTMLElement>('.wica-open-head button')?.focus()
   }, [])
   // A text nobody named takes its first line as its name once the person leaves it.
@@ -97,14 +100,12 @@ export function Thing(props: {
     gone || off ? (
       <WebView style={classes('wica-text-others')} role="status">
         <WebText role="paragraph" style={classes('wica-text-others-words')}>
-          {gone
-            ? 'This text was erased. Its words are still here until you leave.'
-            : 'This is off the shelf, and is erased in 30 days.'}
+          {gone ? t('shelf:erased') : t('shelf:off')}
         </WebText>
         {!place.changes ? null : gone ? (
           <Button
             variant="quiet"
-            label="Keep as new text"
+            label={t('shelf:keepAsNew')}
             onClick={() =>
               void change(
                 client.newText(place.room, { name: thing.name, text: words.current ?? '' }),
@@ -116,7 +117,7 @@ export function Thing(props: {
         ) : (
           <Button
             variant="quiet"
-            label="Put it back"
+            label={t('shelf:putBack')}
             onClick={() => void change(client.putBackOnShelf(thing.id))}
           />
         )}
@@ -136,10 +137,10 @@ export function Thing(props: {
       }}
     >
       <WebView style={classes('wica-open-head')}>
-        <IconButton icon="arrow-left" label="Back to the shelf" tip="down" onPress={back} />
+        <IconButton icon="arrow-left" label={t('shelf:back')} tip="down" onPress={back} />
         {naming ? (
           <NameField
-            label="Its name"
+            label={t('shelf:itsName')}
             value={thing.name}
             onDone={(name) => {
               setNaming(false)
@@ -152,7 +153,7 @@ export function Thing(props: {
           </WebText>
         )}
         {gone ? null : (
-          <Menu label={`Actions for ${thing.name}`} tip="down">
+          <Menu label={t('shelf:actions', { name: thing.name })} tip="down">
             {(close) => {
               if (moving)
                 return (
@@ -170,7 +171,7 @@ export function Thing(props: {
                       />
                     ))}
                     <MenuRow
-                      label="On the shelf, in no folder"
+                      label={t('shelf:inNoFolder')}
                       current={thing.folder === null}
                       onPress={() => {
                         void change(client.moveThings(place.room, [thing.id], null))
@@ -186,7 +187,7 @@ export function Thing(props: {
                     <>
                       <MenuRow
                         icon="copy"
-                        label="Copy the text"
+                        label={t('shelf:copyText')}
                         onPress={() => {
                           void navigator.clipboard.writeText(words.current ?? '')
                           close()
@@ -194,7 +195,7 @@ export function Thing(props: {
                       />
                       <MenuRow
                         icon="clock-counter-clockwise"
-                        label="Earlier versions"
+                        label={t('shelf:versions')}
                         onPress={() => {
                           setHistory(true)
                           close()
@@ -206,7 +207,7 @@ export function Thing(props: {
                     <>
                       <MenuRow
                         icon="pencil-simple"
-                        label="Rename it"
+                        label={t('shelf:renameIt')}
                         onPress={() => {
                           setNaming(true)
                           close()
@@ -215,7 +216,7 @@ export function Thing(props: {
                       {folders.length > 0 ? (
                         <MenuRow
                           icon="arrow-bend-down-right"
-                          label="Put it in a folder"
+                          label={t('shelf:putItInFolder')}
                           onPress={() => setMoving(true)}
                         />
                       ) : null}
@@ -223,7 +224,7 @@ export function Thing(props: {
                       <MenuRow
                         icon="trash"
                         danger
-                        label="Take it off the shelf"
+                        label={t('shelf:takeOff')}
                         onPress={() => {
                           close()
                           void takeOff(thing)
@@ -239,7 +240,7 @@ export function Thing(props: {
         )}
       </WebView>
       <WebView style={classes('wica-open-body')}>
-        {content.state === 'loading' ? <Skeleton lines={4} label="Opening it" /> : null}
+        {content.state === 'loading' ? <Skeleton lines={4} label={t('shelf:openingIt')} /> : null}
         {content.state === 'failed' ? (
           <Unread onRetry={read}>{describe(content.failure)}</Unread>
         ) : null}
@@ -291,14 +292,16 @@ function KeptPage(props: { readonly thing: ThingView; readonly content: ThingCon
 }
 
 function KeptFile(props: { readonly thing: ThingView }) {
+  const t = useWords()
   const { thing } = props
   const client = useWicaClient()
   const { file } = thing
-  if (file === null) return <Help>This file is not there any more.</Help>
+  if (file === null) return <Help>{t('shelf:fileGone')}</Help>
   return (
     <WebView style={classes('wica-kept-file')}>
       <WebText role="paragraph" style={classes('wica-kept-line')}>
-        <OutLink href={client.fileAddress(file.id)}>Download it</OutLink> ({sizeWords(file.size)})
+        <OutLink href={client.fileAddress(file.id)}>{t('shelf:download')}</OutLink> (
+        {sizeWords(file.size)})
       </WebText>
       {file.mediaType.startsWith('image/') ? (
         <KeptImage file={file.id} mediaType={file.mediaType} label={thing.name} />
