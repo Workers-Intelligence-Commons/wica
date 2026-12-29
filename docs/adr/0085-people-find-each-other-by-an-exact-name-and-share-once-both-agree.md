@@ -16,7 +16,7 @@ Wica proposes one from the name of the person, and gives it at once, so that nob
 
 Two usernames that look alike count as the same one. A few names that would pass for Wica or its administrators are kept from everyone.
 
-A username the person had before stays theirs and still leads to them, so nobody can take it to receive what was meant for them. A person changes theirs a limited number of times in a period.
+A username the person had before stays theirs and still leads to them, even when it looks like the one they have now, so nobody can take it to receive what was meant for them. A person changes theirs a limited number of times in a period. A name tried as one's own says whether someone has it, so it counts among the names a person looks for, before any answer.
 
 The Wicamarade of someone is named by their username, then its own name.
 
@@ -34,9 +34,9 @@ The requests a person may send are counted, and one that was refused cannot be s
 
 ### Blocking takes everything back, and says nothing
 
-Blocking someone takes back what each of the two shared with the other, ends the contact, and keeps what they send away. Neither can share with the other any more, by name, by a link or through someone else, and the Wicamarades of one no longer read or wake those of the other. The one who is blocked is not told. In a channel where both remain, each stays, and the interface hides from the one who blocked what the other writes.
+Blocking someone ends the contact, keeps what they send away, and ends every access each of the two has to what the other owns, whoever gave it. The links one made to what the other owns are deleted, and what one gave others of it ends too. Otherwise the person who is blocked would come back by a door of their own or by someone else's. Neither can share with the other any more, by name, by a link or through someone else. Nobody else can share with them what belongs to the one who blocked, whose links open nothing for them and leave no access behind. The Wicamarades of one no longer read or wake those of the other. The one who is blocked is not told. In a channel where both remain, each stays, and the interface hides from the one who blocked what the other writes.
 
-Unblocking gives nothing back.
+Unblocking gives nothing of this back: what was shared is to share again. What a whole organization or everyone on the instance has is not shared with that person in particular, so it comes back by itself, and the person who blocks is told so.
 
 ### Only the person changes whom they know
 

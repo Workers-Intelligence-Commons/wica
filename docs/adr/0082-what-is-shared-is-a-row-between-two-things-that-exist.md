@@ -22,7 +22,7 @@ Each kind of thing that can be shared has its own table of accesses: Wicamarades
 - **Use** is also to talk in the room, or to use the thing.
 - **Manage** is also to settle everything about it, with who it is shared with.
 
-Someone who manages a thing for its owner does what managing says, wherever the thing is listed. Removing it for good stays with its owner, at every level and for every kind of thing. A viewer of an organization only sees what is shared with it.
+Someone who manages a thing for its owner does what managing says, wherever the thing is listed. Removing it for good stays with its owner, at every level and for every kind of thing. A viewer of an organization only sees what is shared with it. What such a viewer and what a guest may do is decided in one place, which every list and every check asks, so that no page says more or less than Wica allows.
 
 ### A Wicamarade is shared whole
 
@@ -38,7 +38,7 @@ An agent acts with the rights of its owner. In a turn that someone else asked fo
 
 Such a turn never does on the agent itself what this person could not do directly. When someone who does not manage the agent asks for a change of its own instructions, or of a timer or a script that others asked for, the change waits for whoever manages it. The other notes the agent keeps for itself stay free.
 
-Who asked goes with everything the turn starts or leaves, for example a timer, a script, a message to another agent, a program that runs on a machine, or a page of the shelf that asks for something later. The list of what an agent has planned says who asked for each thing. A turn that several people wrote in is asked by all of them, and reaches only what each one may. A call keeps those who asked for it, whatever others write while it waits. A request left without an answer stays with who made it, and is never carried out with the rights of the next person who writes.
+Who asked goes with everything the turn starts or leaves, for example a timer, a script, a message to another agent, a program that runs on a machine, or a page of the shelf that asks for something later. The list of what an agent has planned says who asked for each thing. A turn that several people wrote in is asked by all of them, and reaches only what each one may. A call keeps those who asked for it, whatever others write while it waits. A request left without an answer stays with who made it, and is never carried out with the rights of the next person who writes. Once those who asked have all lost the access, the request ends: it waits for nobody any more, and an answer given too late says that nothing was done.
 
 Who asked is never guessed. When nothing says it, for example for something kept by an older version, the agent does only what it would do for someone it does not know. What someone else asked for later ends when they may no longer talk to the agent. A limit an organization or the instance sets on its own services holds for whoever asks.
 
