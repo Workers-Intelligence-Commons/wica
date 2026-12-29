@@ -195,6 +195,17 @@ A request the person sends often is a button of theirs ([ADR 0091](../../../docs
 Tests: `apps/web/test/browser/buttons.browser.ts`. (1) Press twice at once: if two requests leave, or the second press takes the first one back, it fails. (2) Press, then leave the page: if the request is lost, it fails.
 From: the owner asked for buttons of their own for frequent requests, with a few seconds to undo, "at the bottom of the message field, not above it", and on Home when there are no stories.
 
+## A photo or a file with a message
+
+A file goes with the words, from the same field ([ADR 0092](../../../docs/adr/0092-a-message-names-the-files-its-person-adds.md)).
+
+- **It comes in one gesture**: the paperclip in the row of the field, a paste, or a drop anywhere on the page. A finger also finds the camera beside the paperclip.
+- **It lies over the field until the message is sent**, with its picture or its paper, its name and its size, and one press takes it back. Nobody has received it before then. It can be sent without a word.
+- **It stays in its message**, where it opens, and one press puts it on the shelf, then leads to it there.
+
+Test: `apps/web/test/browser/files.browser.ts`. Add three files, take one back and send: if the one taken back is anywhere in Wica, it fails.
+From: the owner asked for a photo or a file with a message, by a paperclip, a paste, a drop or the phone's camera, kept in the message and put on the shelf in one click.
+
 ## Several people: one list, and who else is there
 
 What someone shares with the person stands among the person's own things, and each thing shows who else is in it ([ADR 0085](../../../docs/adr/0085-people-find-each-other-by-an-exact-name-and-share-once-both-agree.md), [ADR 0086](../../../docs/adr/0086-in-a-channel-only-an-at-sign-wakes-an-agent.md), [ADR 0087](../../../docs/adr/0087-a-link-is-an-access-of-its-own-and-the-only-way-to-be-a-guest.md)).

@@ -1,0 +1,132 @@
+// A photo or a file with a message in a real browser (ADR 0092): chosen, pasted and dropped, taken
+// back, sent with words or alone, still there after a reload, and put on the shelf in one press.
+
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import type { BrowserContext, Page } from 'playwright-core'
+import { api, everyday, SIZES, sizeWords } from './everyday.ts'
+
+setDefaultTimeout(120_000)
+
+const PICTURE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+)
+let t: Awaited<ReturnType<typeof everyday>>
+beforeAll(async () => {
+  t = await everyday('files')
+})
+afterAll(() => t?.stop())
+
+for (const size of SIZES)
+  describe(sizeWords(size), () => {
+    let context: BrowserContext
+    let page: Page
+    let room = ''
+    const added = () => page.getByRole('list', { name: 'Added to your message' })
+    const sent = () => page.getByRole('list', { name: 'Files of this message' })
+    const field = () => page.getByRole('textbox', { name: 'Message', exact: true })
+    const files = async () =>
+      (
+        await api<{ files: { name: string }[] }>(page, 'GET', `/api/conversations/${room}/files`)
+      ).files.map(({ name }) => name)
+    /** Gives a file to the page as a paste or a drop does. */
+    const comes = (kind: 'paste' | 'drop', name: string) =>
+      page.evaluate(
+        ([how, called]) => {
+          const data = new DataTransfer()
+          data.items.add(new File(['Water the beans.'], called!, { type: 'text/plain' }))
+          const target = document.querySelector('.wic-composer-field')!
+          target.dispatchEvent(
+            how === 'paste'
+              ? new ClipboardEvent('paste', {
+                  clipboardData: data,
+                  bubbles: true,
+                  cancelable: true,
+                })
+              : new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }),
+          )
+        },
+        [kind, name] as const,
+      )
+
+    beforeAll(async () => {
+      ;({ context, page } = await t.open(size))
+      room = (await api(page, 'POST', '/api/agents', { name: `Plot ${SIZES.indexOf(size) + 1}` }))
+        .id
+      await page.goto(`${t.wica.url}/a/${room}`)
+      await field().waitFor()
+    })
+    afterAll(() => context?.close())
+
+    test('is chosen, pasted or dropped, and one taken back is given to nobody', async () => {
+      const choosing = page.waitForEvent('filechooser')
+      await page.getByRole('button', { name: 'Add a photo or a file' }).click()
+      await (await choosing).setFiles({ name: 'pot.png', mimeType: 'image/png', buffer: PICTURE })
+      await comes('paste', 'pasted.txt')
+      await comes('drop', 'a long name that goes on and on for the third plot of beans.txt')
+      await added().getByRole('listitem').nth(2).waitFor()
+      expect(await t.problems(page, size, 'added')).toEqual([])
+      await added()
+        .getByRole('listitem')
+        .filter({ hasText: 'pasted.txt' })
+        .getByRole('button')
+        .click()
+      expect(await added().getByRole('listitem').count()).toBe(2)
+      expect(await files()).toEqual([])
+    })
+
+    test('goes with the words, and stays in the message after a reload', async () => {
+      await field().fill('What do you see?')
+      await page.getByRole('button', { name: 'Send', exact: true }).click()
+      await sent().waitFor()
+      await added().waitFor({ state: 'detached' })
+      expect((await files()).toSorted()).toEqual([
+        'a long name that goes on and on for the third plot of beans.txt',
+        'pot.png',
+      ])
+      await page.reload()
+      await sent().getByRole('img', { name: 'pot.png' }).waitFor()
+      await sent().getByText('for the third plot').waitFor()
+      expect(await t.problems(page, size, 'sent')).toEqual([])
+    })
+
+    test('goes on the shelf in one press', async () => {
+      const one = sent().getByRole('listitem').filter({ hasText: 'pot.png' })
+      await one.getByRole('button', { name: 'Keep this file on the shelf' }).click()
+      await one.getByRole('button', { name: 'Open it on the shelf' }).waitFor()
+      const { things } = await api<{ things: { name: string }[] }>(
+        page,
+        'GET',
+        `/api/conversations/${room}/shelf`,
+      )
+      expect(things.map(({ name }) => name)).toEqual(['pot.png'])
+    })
+
+    test('goes alone, by the keyboard', async () => {
+      const choosing = page.waitForEvent('filechooser')
+      await page.getByRole('button', { name: 'Add a photo or a file' }).focus()
+      await page.keyboard.press('Enter')
+      await (
+        await choosing
+      ).setFiles({ name: 'alone.txt', mimeType: 'text/plain', buffer: Buffer.from('a') })
+      const alone = page.getByRole('button', { name: 'Send without words' })
+      await alone.waitFor()
+      await alone.focus()
+      await page.keyboard.press('Enter')
+      await sent().getByText('alone.txt').waitFor()
+      expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true)
+    })
+
+    test('starts a question from Home', async () => {
+      await page.goto(`${t.wica.url}/`)
+      const choosing = page.waitForEvent('filechooser')
+      await page.getByRole('button', { name: 'Add a photo or a file' }).first().click()
+      await (
+        await choosing
+      ).setFiles({ name: 'home.txt', mimeType: 'text/plain', buffer: Buffer.from('a') })
+      await added().waitFor()
+      expect(await t.problems(page, size, 'home')).toEqual([])
+      await page.getByRole('button', { name: 'Send without words' }).click()
+      await sent().getByText('home.txt').waitFor()
+    })
+  })

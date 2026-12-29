@@ -26,6 +26,7 @@ export {
   useJournalItems,
   usePlanned,
   useWatching,
+  messageParts,
   useSend,
   useThread,
   useShelf,

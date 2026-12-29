@@ -67,6 +67,8 @@ import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { programOf, senderLabel } from './another.ts'
 import { readButtons } from '../buttons/own.ts'
 import { MakeButton, RoomButtons } from '../buttons/OwnButtons.tsx'
+import { type Attached, give } from '../composer/attached.ts'
+import { SentFiles } from './SentFiles.tsx'
 import { useCame } from './arrival.ts'
 import { Awaiting, StopButton } from './Awaiting.tsx'
 import type { Led } from './led.ts'
@@ -406,12 +408,18 @@ export function Conversation(props: {
   const answers =
     unread.length > 0 || last === undefined ? null : (props.led?.answersTo(last) ?? null)
   const wrote = unread.length > 0 || view.entries.some((e) => e.type === 'person')
-  const say = async (text: string) => {
+  const say = async (text: string, attached: readonly Attached[] = []) => {
     const { model, reasoning } = sentChoice(choice)
+    const given = await give(client, id, attached)
+    if (!given.ok) return given
+    const files = given.value
     const after = conversation.items.at(-1)?.id ?? null
-    const taken = await send.run(text, reasoning, model, sheet.current ?? undefined)
+    const taken = await send.run(text, reasoning, model, sheet.current ?? undefined, files)
     if (!taken.ok) return taken
-    setSent((before) => [...before, { id: taken.value.id, text, after, branch: thread.journal }])
+    setSent((before) => [
+      ...before,
+      { id: taken.value.id, text, after, branch: thread.journal, files },
+    ])
     end.toEnd()
     return taken
   }
@@ -457,7 +465,7 @@ export function Conversation(props: {
     readsOnly ? null : entry.type === 'person' ? (
       <>
         {replyTo(entry.text)}
-        {entry.files.length === 0 && mine(entry) ? (
+        {entry.text.trim() !== '' && mine(entry) ? (
           <IconButton icon="pencil-simple" label={EDIT} onPress={() => setEditing(entry.key)} />
         ) : null}
         {props.led === undefined && entry.text.trim() !== '' && writerOf(entry) === null ? (
@@ -530,7 +538,7 @@ export function Conversation(props: {
           onCancel={() => stopEditing(entry.key)}
           onSend={async (text, chosen) => {
             const { model, reasoning } = sentChoice(chosen)
-            const made = await edit.run(entry.key, text, model, reasoning)
+            const made = await edit.run(entry.key, text, model, reasoning, entry.files)
             if (!made.ok) throw new Error(describe(made.failure))
             setEditing(null)
           }}
@@ -761,6 +769,7 @@ export function Conversation(props: {
         {unread.map((message) => (
           <WebView key={message.id} style={classes('wica-now')}>
             <Message from="user" labelHidden entering>
+              <SentFiles room={id} parts={message.files ?? []} />
               <Spoken text={message.text} />
             </Message>
             {paused || view.working || view.waiting ? (
@@ -835,6 +844,7 @@ export function Conversation(props: {
             choice={choice}
             answersWith={answersWith}
             draft={id}
+            attaches={props.led === undefined}
             {...(props.led === undefined
               ? { buttons: <RoomButtons room={id} onSend={sendOwn} /> }
               : {})}
@@ -850,14 +860,17 @@ export function Conversation(props: {
                 : props.placeholder === undefined
                   ? {}
                   : { placeholder: props.placeholder })}
-            onSend={async (text) => {
+            onSend={async (text, files) => {
               // The composer keeps the text when the promise rejects.
-              if (question?.type === 'question') {
+              const inWords = question?.type === 'question' && text.trim() !== ''
+              if (inWords) {
                 const { callId } = question
                 const given = await answer.run(id, { callId, answer: { kind: 'text', text } })
                 if (!given.ok) throw new Error(describe(given.failure))
-              } else {
-                const taken = await say(text)
+              }
+              // An answer is words alone: files that came with it follow in a message.
+              if (!inWords || files.length > 0) {
+                const taken = await say(inWords ? '' : text, files)
                 if (!taken.ok) throw new Error(describe(taken.failure))
               }
               end.toEnd()

@@ -124,7 +124,13 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
   })
   const agents = createAgents({
     ...deps,
-    model: (agent) => withFiles(deps.model(agent), agent.id, files),
+    model: (agent) =>
+      withFiles(
+        deps.model(agent),
+        agent.id,
+        files,
+        agent.place?.kind === 'seat' ? agent.place.channel : undefined,
+      ),
     store,
     journal: filedJournal(journal, {
       files,

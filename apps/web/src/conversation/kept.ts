@@ -4,7 +4,7 @@
 // break, and what the person typed in a text of the shelf that Wica did not take yet. Signing out
 // forgets it all.
 
-import type { Item } from '@workers-intelligence-commons/wica-client'
+import type { Item, Part } from '@workers-intelligence-commons/wica-client'
 import {
   afterSending,
   type Comments,
@@ -257,6 +257,7 @@ export type Sent = {
   readonly text: string
   readonly after: string | null
   readonly branch?: string
+  readonly files?: readonly Part[]
 }
 
 export const sentOf = (conversationId: string): readonly Sent[] =>

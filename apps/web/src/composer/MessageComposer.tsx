@@ -64,6 +64,8 @@ import {
   type Written,
 } from './comments.ts'
 import { takesWords } from './field.ts'
+import { type Attached, detach, useAttached } from './attached.ts'
+import { AttachButtons, AttachedFiles, useDropped } from './Attach.tsx'
 import { PassagesWritten } from './Passages.tsx'
 import { ProviderLogo } from './ProviderLogo.tsx'
 import { explains } from '../explain/explanations.ts'
@@ -120,7 +122,9 @@ export function MessageComposer(props: {
    * absent, the person chooses.
    */
   readonly answersWith?: AnsweringModelView | null | undefined
-  readonly onSend: (text: string) => Promise<void>
+  readonly onSend: (text: string, files: readonly Attached[]) => Promise<void>
+  /** Whether a photo or a file may go with the message; it needs a `draft`. */
+  readonly attaches?: boolean
   readonly running?: boolean
   readonly onStop?: () => void
   /** For an edit: the text it starts from, and how to leave it. */
@@ -142,6 +146,11 @@ export function MessageComposer(props: {
   const models = props.models.state === 'ready' ? props.models.value : null
   const { draft, focus, onCancel } = props
   const zone = useRef<unknown>(null)
+  const place = props.attaches === true ? draft : undefined
+  const files = useAttached(place)
+  const comes = useDropped(zone, place)
+  /** Whether the field holds words, which take the files along. */
+  const [worded, setWorded] = useState(false)
   /** What the field starts from, and which field this is: another one takes other words. */
   const [begun, setBegun] = useState(() => {
     if (props.defaultValue !== undefined) {
@@ -297,12 +306,31 @@ export function MessageComposer(props: {
     element?.addEventListener('keydown', escape)
     return () => element?.removeEventListener('keydown', escape)
   }, [])
+  useEffect(() => {
+    const element = zone.current as HTMLElement | null
+    if (place === undefined || element === null) return
+    const read = () => setWorded(field()?.value.trim() !== '')
+    read()
+    element.addEventListener('input', read)
+    return () => element.removeEventListener('input', read)
+  }, [place, field, begun])
+  const post = async (sent: Written) => {
+    const done = props.onSend(messageWith(sent), files).then(() => {
+      if (place !== undefined) detach(place, files)
+    })
+    await (draft === undefined ? done : whileSent(draft, sent, done))
+    // The field then drops what was sent by itself, which no input says.
+    setTimeout(() => {
+      shared.current?.meet()
+      setWorded(field()?.value.trim() !== '')
+    })
+  }
   return (
     <WebView
       ref={zone as never}
       {...explains('composer')}
       style={classes(
-        `wica-explain-zone${comments.before.length > 0 || comments.about ? ' wica-commenting' : ''}`,
+        `wica-explain-zone${comments.before.length > 0 || comments.about ? ' wica-commenting' : ''}${comes ? ' wica-dropping' : ''}`,
       )}
     >
       <PassagesWritten
@@ -311,6 +339,18 @@ export function MessageComposer(props: {
         onRemove={(index) => rewrite((now) => withoutPassage(now, index))}
         onDone={() => field()?.focus()}
       />
+      {place === undefined ? null : (
+        <AttachedFiles
+          place={place}
+          files={files}
+          onSend={
+            worded || comments.about !== null || comments.before.length > 0
+              ? undefined
+              : // What went wrong is told where the message is sent.
+                () => post({ comments: NO_COMMENTS, field: '' }).catch(() => {})
+          }
+        />
+      )}
       <Composer
         label={props.label ?? 'Message'}
         placeholder={props.placeholder}
@@ -320,13 +360,7 @@ export function MessageComposer(props: {
         running={props.running}
         onStop={props.onStop}
         onCancel={props.onCancel}
-        onSend={async (text) => {
-          const sent = { comments: latest.current, field: text }
-          const done = props.onSend(messageWith(sent))
-          await (draft === undefined ? done : whileSent(draft, sent, done))
-          // The field then drops what was sent by itself, which no input says.
-          setTimeout(() => shared.current?.meet())
-        }}
+        onSend={(text) => post({ comments: latest.current, field: text })}
         tools={
           <>
             {props.answersWith === undefined ? (
@@ -334,6 +368,7 @@ export function MessageComposer(props: {
             ) : props.answersWith === null ? null : (
               <ModelSaid model={props.answersWith} />
             )}
+            {place === undefined ? null : <AttachButtons place={place} />}
             {props.buttons}
           </>
         }

@@ -641,6 +641,7 @@ export function createChannels(deps: ChannelsDeps) {
               defer: true,
               parts: [
                 { type: 'text', text: `${authorName} wrote in the channel: ${textOf(parts)}` },
+                ...parts.filter((part) => part.type === 'file'),
               ],
             },
             key,

@@ -742,7 +742,8 @@ function QuickQuestion(props: {
         models={models}
         choice={choice}
         draft={NEW_DRAFT}
-        onSend={(text) => start(text, choice)}
+        attaches
+        onSend={(text, files) => start(text, choice, files)}
       />
     </WebView>
   )

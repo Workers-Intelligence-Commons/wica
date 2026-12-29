@@ -14,11 +14,13 @@ import {
   useConversations,
   useModels,
   useResource,
+  messageParts,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { Button, MessageList, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { type Attached, give } from '../composer/attached.ts'
 import { MessageComposer, sentChoice, useChoice } from '../composer/MessageComposer.tsx'
 import { Conversation } from '../conversation/Conversation.tsx'
 import { NEW_DRAFT } from '../conversation/kept.ts'
@@ -439,7 +441,11 @@ export function useStartConversation(organizationId: string | null) {
     notice({ text: words, warn: true })
     return new Error(words)
   }
-  return async (text: string, choice: Parameters<typeof sentChoice>[0]) => {
+  return async (
+    text: string,
+    choice: Parameters<typeof sentChoice>[0],
+    attached: readonly Attached[] = [],
+  ) => {
     if (started.current === null) {
       const made = await client.startConversation(undefined, organizationId)
       if (!made.ok) throw refused(made.failure)
@@ -447,8 +453,10 @@ export function useStartConversation(organizationId: string | null) {
     }
     const id = started.current
     const { model, reasoning } = sentChoice(choice)
+    const given = await give(client, id, attached)
+    if (!given.ok) throw refused(given.failure)
     const sent = await client.send(id, {
-      parts: [{ type: 'text', text }],
+      parts: messageParts(text, given.value),
       ...(model === undefined ? {} : { model }),
       ...(reasoning === undefined ? {} : { reasoning }),
     })
@@ -486,7 +494,8 @@ export function NewConversation(props: { readonly organizationId?: string | null
           placeholder="Ask anything"
           draft={NEW_DRAFT}
           focus="keyboard"
-          onSend={(text) => start(text, choice)}
+          attaches
+          onSend={(text, files) => start(text, choice, files)}
         />
       </View>
     </Room>

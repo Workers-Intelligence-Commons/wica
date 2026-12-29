@@ -32,6 +32,7 @@ import type {
 import { Effect, Stream } from 'effect'
 import { type Conversation, isHouse, isNewcomer } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
+import { readable } from './readable.ts'
 import {
   type Action,
   asAgent,
@@ -724,7 +725,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         message: `Wica cannot call ${provider.name}'s model ${model.id}: ${port._tag}.`,
         retryable: false,
       })
-    return port
+    return readable(port, model.api)
   }
 
   /** A provider's model, paid at each call by the access `fund` finds. */

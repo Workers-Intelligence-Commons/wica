@@ -751,10 +751,10 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
       kind: 'change',
       ...reaching(inRoom(talk)),
       description:
-        'Keep on the shelf the files one of your calls returned, such as an image or a table, so that the person finds them again.',
+        'Keep on the shelf the files one of your calls returned, such as an image or a table, or a file the person added to a message, so that the person finds them again.',
       input: object({
         call: text('The id of the call that returned them.'),
-        file: text('The id of one file, when you have it.'),
+        file: text('The id of one file, such as the one written before a file of a message.'),
         name: text('Its name on the shelf; the name of the file when left out.'),
         conversation: CONVERSATION,
       }),

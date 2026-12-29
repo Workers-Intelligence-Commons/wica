@@ -3199,6 +3199,104 @@
   }
 }
 
+/* A photo or a file added to a message: over the field while it is written, then in the message. */
+#root .wica-attach {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+#root .wica-attach-photo {
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+#root .wica-attach-word,
+#root .wica-attached-name {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+}
+#root .wica-attached {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  /* Many files leave the field and the conversation in sight. */
+  max-height: 30vh;
+  overflow-y: auto;
+  padding: var(--space-2) 0;
+}
+#root .wica-attached-list {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+#root .wica-attached-one {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding-left: var(--space-2);
+  background: var(--paper-raised);
+}
+#root .wica-attached-paper,
+#root .wica-attached-picture {
+  flex: none;
+  width: 40px;
+  height: 48px;
+  object-fit: contain;
+}
+#root .wica-attached-words {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+#root .wica-attached-name {
+  overflow-wrap: anywhere;
+}
+#root .wica-attached-size {
+  margin-left: var(--space-2);
+  font-family: var(--font-gothic);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-muted);
+}
+#root .wica-attached-words > .wica-attached-size {
+  margin-left: 0;
+}
+#root .wica-dropping .wic-composer-box {
+  outline: 3px dashed var(--ochre);
+  outline-offset: 2px;
+}
+#root .wica-sent-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 100%;
+}
+#root .wica-sent-file {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  max-width: 100%;
+}
+#root .wica-sent-file-line {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
 /* The person's own buttons: a row at the bottom of the message field, and one in the hall. */
 #root .wica-owns {
   display: flex;

@@ -1,0 +1,89 @@
+// The files the person added to a message they are writing. They stay on this device until the
+// message is sent, so that one they take back was never given to anyone, and they stay with their
+// message while the person visits other rooms.
+
+import type { ClientFailure, Part, WicaClient } from '@workers-intelligence-commons/wica-client'
+import { fileUri } from '@workers-intelligence-commons/wica-client/api'
+import { useSyncExternalStore } from 'react'
+
+export type Attached = {
+  readonly id: string
+  readonly file: File
+  /** Where the page draws an image from; `null` for any other file. */
+  readonly picture: string | null
+}
+
+const NONE: readonly Attached[] = []
+const places = new Map<string, readonly Attached[]>()
+/** What Wica already holds, by room and file, so that a message sent again adds nothing twice. */
+const held = new Map<string, Part>()
+const listeners = new Set<() => void>()
+
+const put = (place: string, files: readonly Attached[]) => {
+  if (files.length === 0) places.delete(place)
+  else places.set(place, files)
+  for (const tell of listeners) tell()
+}
+const at = (place: string) => places.get(place) ?? NONE
+
+/** The images every browser draws. */
+const DRAWN = /^image\/(?:png|jpeg|gif|webp|avif|bmp)$/u
+
+export function attach(place: string, files: Iterable<File>) {
+  const added = Array.from(files, (file) => ({
+    id: crypto.randomUUID(),
+    file,
+    picture: DRAWN.test(file.type) ? URL.createObjectURL(file) : null,
+  }))
+  put(place, [...at(place), ...added])
+}
+
+/** Takes `files` off the message, once they are sent or when the person removes one. */
+export function detach(place: string, files: readonly Attached[]) {
+  const gone = new Set(files.map(({ id }) => id))
+  for (const { picture } of files) if (picture !== null) URL.revokeObjectURL(picture)
+  put(
+    place,
+    at(place).filter(({ id }) => !gone.has(id)),
+  )
+}
+
+export const useAttached = (place: string | undefined) =>
+  useSyncExternalStore(
+    (tell) => {
+      listeners.add(tell)
+      return () => void listeners.delete(tell)
+    },
+    () => (place === undefined ? NONE : at(place)),
+    () => NONE,
+  )
+
+const hashOf = async (file: File) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('')
+
+/** Gives `files` to `room`, and the parts of the message that name them there. */
+export async function give(
+  client: WicaClient,
+  room: string,
+  files: readonly Attached[],
+): Promise<
+  | { readonly ok: true; readonly value: readonly Part[] }
+  | { readonly ok: false; readonly failure: ClientFailure }
+> {
+  const parts: Part[] = []
+  for (const { id, file } of files) {
+    const key = `${room} ${id}`
+    let part = held.get(key)
+    if (part === undefined) {
+      const added = await client.addFile(room, file.name, file)
+      if (!added.ok) return added
+      const { mediaType } = added.value
+      part = { type: 'file', uri: fileUri(added.value.id), mediaType, sha256: await hashOf(file) }
+      held.set(key, part)
+    }
+    parts.push(part)
+  }
+  return { ok: true, value: parts }
+}

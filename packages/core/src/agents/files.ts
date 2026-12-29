@@ -1,5 +1,6 @@
-// The files that calls return, kept apart from the conversation (ADR 0072): the journal names each
-// one, and the model receives its bytes at each call, as it received them from the journal before.
+// The files of a conversation, those that calls return and those a person adds to a message, kept
+// apart from it (ADR 0072, 0092): the journal names each one, and the model receives at each call
+// its words, when it is a written text, or its bytes.
 
 import {
   type Item,
@@ -60,18 +61,25 @@ function bytesIn(part: FilePart): Uint8Array<ArrayBuffer> | null {
 async function withParts(item: Item, change: (part: Part) => Promise<Part>): Promise<Item> {
   if (item.kind === 'tool_result' || item.kind === 'tool_outcome')
     return { ...item, output: await Promise.all(item.output.map(change)) }
+  if (item.kind === 'message' || item.kind === 'agent_message' || item.kind === 'context')
+    return { ...item, parts: await Promise.all(item.parts.map(change)) }
   return item
 }
 
-/** The kept files the results in `items` name. */
+const partsOf = (item: Item): readonly Part[] =>
+  'output' in item && Array.isArray(item.output)
+    ? item.output
+    : 'parts' in item && Array.isArray(item.parts)
+      ? item.parts
+      : []
+
+/** The kept files that the results and the messages in `items` name. */
 export const filesIn = (items: readonly Item[]): string[] =>
   items.flatMap((item) =>
-    item.kind === 'tool_result' || item.kind === 'tool_outcome'
-      ? item.output.flatMap((part) => {
-          const id = part.type === 'file' ? fileOfUri(part.uri) : null
-          return id === null ? [] : [id]
-        })
-      : [],
+    partsOf(item).flatMap((part) => {
+      const id = part.type === 'file' ? fileOfUri(part.uri) : null
+      return id === null ? [] : [id]
+    }),
   )
 
 /** `items` naming the file `copies` gives for each one they name. */
@@ -160,6 +168,22 @@ export function filedJournal(
   }
 }
 
+/** The most characters of written files that one call gives the model, which reads them all again. */
+export const MODEL_FILE_WORDS = 100_000
+
+/** What is never read as words, so that its bytes are not looked at for nothing. */
+const NOT_WORDS = /^(?:image|audio|video|font)\/|^application\/(?:pdf|zip|gzip|x-tar)$/u
+
+/** What `bytes` say when they are written words, whatever type the file claims; `null` otherwise. */
+function wordsIn(mediaType: string, bytes: Uint8Array): string | null {
+  if (NOT_WORDS.test(mediaType) || bytes.includes(0)) return null
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return null
+  }
+}
+
 /** The base64 of `bytes`, in runs that a call can take as arguments. */
 function base64(bytes: Uint8Array): string {
   let text = ''
@@ -183,55 +207,76 @@ const lost = (part: FilePart) =>
 /**
  * `model`, which receives the bytes of the kept files that its request names, the latest first
  * within `MODEL_FILE_BYTES`, and words in place of the others. Only those of the conversation
- * `conversationId` are read: an address written in a message opens nobody else's.
+ * `conversationId`, and of the channel it is a seat in, are read: an address written in a message
+ * opens nobody else's.
  */
-export function withFiles(model: ModelPort, conversationId: string, files: Files): ModelPort {
+export function withFiles(
+  model: ModelPort,
+  conversationId: string,
+  files: Files,
+  channel?: string,
+): ModelPort {
   const mine = async (id: string) => {
     const found = await files.find(id)
     if (!found.ok) throw found.failure
-    return found.value?.conversationId === conversationId ? found.value : null
+    const of = found.value?.conversationId
+    return of != null && (of === conversationId || of === channel) ? found.value : null
   }
-  /** The bytes of `file` in the address of `part`. */
-  async function whole(part: FilePart, file: StoredFile): Promise<Part> {
+  /** What `file` says when it is written words, up to `room` characters, or its bytes in `part`. */
+  async function whole(part: FilePart, file: StoredFile, room: number): Promise<Part> {
     const opened = await files.open(file)
     if (!opened.ok) throw opened.failure
     if (opened.value === null) return lost(part)
     const bytes = new Uint8Array(await new Response(opened.value).arrayBuffer())
-    return { ...part, uri: `data:${part.mediaType};base64,${base64(bytes)}` }
+    const words = wordsIn(part.mediaType, bytes)
+    if (words === null) return { ...part, uri: `data:${part.mediaType};base64,${base64(bytes)}` }
+    if (words.length <= room) return said(words)
+    return said(
+      `${words.slice(0, room)}\n[The file goes on for ${words.length - room} more characters, which are not given to you. Say so when the answer may depend on them.]`,
+    )
   }
   async function filled(request: ModelRequest): Promise<ModelRequest> {
     const parts = request.view.flatMap((entry) =>
       'output' in entry ? entry.output : 'parts' in entry ? entry.parts : [],
     )
-    const given = new Map<Part, Part>()
+    const given = new Map<Part, readonly Part[]>()
     let left = MODEL_FILE_BYTES
+    let room = MODEL_FILE_WORDS
     // One after the other, so that no more than one is being read.
     for (const part of parts.toReversed()) {
       const id = part.type === 'file' ? fileOfUri(part.uri) : null
       if (part.type !== 'file' || id === null) continue
       const file = await mine(id)
-      if (file === null) given.set(part, lost(part))
-      else if (file.size > left)
-        given.set(
-          part,
+      if (file === null) {
+        given.set(part, [lost(part)])
+        continue
+      }
+      // A person knows their file by its name, and a tool that keeps it needs its identifier.
+      const named =
+        file.origin === 'person' ? [said(`[File ${JSON.stringify(file.name)}, id ${id}]`)] : []
+      if (file.size > left)
+        given.set(part, [
+          ...named,
           said(
             `[A file of type ${part.mediaType} and ${file.size} bytes is kept here. It is not given to you, because the files of one call are limited to ${MODEL_FILE_BYTES} bytes and the latest come first.]`,
           ),
-        )
+        ])
       else {
         left -= file.size
-        given.set(part, await whole(part, file))
+        const read = await whole(part, file, room)
+        if (read.type === 'text') room = Math.max(0, room - read.text.length)
+        given.set(part, [...named, read])
       }
     }
     if (given.size === 0) return request
-    const of = (part: Part) => given.get(part) ?? part
+    const of = (part: Part) => given.get(part) ?? [part]
     return {
       ...request,
       view: request.view.map((entry) =>
         'output' in entry
-          ? { ...entry, output: entry.output.map(of) }
+          ? { ...entry, output: entry.output.flatMap(of) }
           : 'parts' in entry
-            ? { ...entry, parts: entry.parts.map(of) }
+            ? { ...entry, parts: entry.parts.flatMap(of) }
             : entry,
       ),
     }
