@@ -3,6 +3,7 @@
 // their own Wicamarades. A bank is money of its owner, so an agent only proposes to make one, to
 // add credit or to raise a limit. No answer here holds a key.
 
+import { type Language } from '@workers-intelligence-commons/wica-client/api'
 import type {
   BankPageView,
   BanksView,
@@ -59,8 +60,12 @@ export type BankServicesOptions = {
 }
 
 const unavailable = () => new Refusal('StorageUnavailable')
-const money = (amount: number) =>
-  `$${amount.toLocaleString('en-US', { minimumFractionDigits: amount % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`
+const money = (amount: number, language: Language) => {
+  const digits = { minimumFractionDigits: amount % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 }
+  return language === 'fr'
+    ? `${amount.toLocaleString('fr-FR', digits)}\u00a0$`
+    : `$${amount.toLocaleString('en-US', digits)}`
+}
 
 /** An amount of dollars a person gives, in billionths of a dollar; a refusal for anything else. */
 function amountIn(value: unknown, zero = false): number | Refusal {
@@ -310,7 +315,19 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
         if (amount instanceof Refusal) return amount
         const perPerson = input.perPerson == null ? null : amountIn(input.perPerson)
         if (perPerson instanceof Refusal) return perPerson
-        return `Make a bank named ${quoted(idOf(input.name))}: up to ${money(dollars(amount))} may be spent through your ${idOf(input.provider)} key by those you share it with${perPerson === null ? '' : `, ${money(dollars(perPerson))} at most for each person`}. They never see the key.`
+        return (say, language) => {
+          const bank = {
+            name: quoted(idOf(input.name)),
+            amount: money(dollars(amount), language),
+            provider: idOf(input.provider),
+          }
+          return perPerson === null
+            ? say('agreements', 'makeBank', bank)
+            : say('agreements', 'makeBankEach', {
+                ...bank,
+                each: money(dollars(perPerson), language),
+              })
+        }
       },
       async run(call, input) {
         const { person } = call
@@ -365,14 +382,19 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
       async says(call, input) {
         const bank = await named(call, input)
         if (bank instanceof Refusal) return bank
-        const renamed = typeof input.name === 'string' ? ` Name it ${quoted(input.name)}.` : ''
-        const limit =
-          input.perPerson === undefined
-            ? ''
-            : input.perPerson === null
-              ? ' Each person may spend everything in it.'
-              : ` Each person may spend ${money(Number(input.perPerson))} of it.`
-        return `Change the bank ${quoted(bank.name)}.${renamed}${limit}`
+        const { name, perPerson } = input
+        return (say, language) =>
+          [
+            say('agreements', 'changeBank', { name: quoted(bank.name) }),
+            ...(typeof name === 'string'
+              ? [say('agreements', 'nameBank', { name: quoted(name) })]
+              : []),
+            ...(perPerson === undefined
+              ? []
+              : perPerson === null
+                ? [say('agreements', 'eachAll')]
+                : [say('agreements', 'eachMost', { amount: money(Number(perPerson), language) })]),
+          ].join(' ')
       },
       async run(call, input) {
         const bank = await named(call, input)
@@ -411,7 +433,11 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
         const amount = amountIn(input.amount)
         return amount instanceof Refusal
           ? amount
-          : `Add ${money(dollars(amount))} to the bank ${quoted(bank.name)}, which those who have it may spend on your key.`
+          : (say, language) =>
+              say('agreements', 'fillBank', {
+                amount: money(dollars(amount), language),
+                name: quoted(bank.name),
+              })
       },
       async run(call, input) {
         const bank = await named(call, input)
@@ -448,16 +474,22 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
         if (bank instanceof Refusal) return bank
         const seen = await knows.views([idOf(input.person)])
         if (seen === null) return unavailable()
-        const who = seen.get(idOf(input.person))
-        const name = who?.username ? `@${who.username}` : 'the guest who asks'
+        const username = seen.get(idOf(input.person))?.username
+        const name = quoted(bank.name)
         const credit = Number(input.credit ?? 0)
         const more = Number(input.more ?? 0)
-        if (credit === 0 && more === 0)
-          return `Add nothing to the bank ${quoted(bank.name)} for ${name}.`
-        return [
-          ...(credit > 0 ? [`Add ${money(credit)} to the bank ${quoted(bank.name)}.`] : []),
-          ...(more > 0 ? [`Let ${name} spend ${money(more)} more of it.`] : []),
-        ].join(' ')
+        return (say, language) => {
+          const who = username ? `@${username}` : say('agreements', 'guestWhoAsks')
+          if (credit === 0 && more === 0) return say('agreements', 'addNothing', { name, who })
+          return [
+            ...(credit > 0
+              ? [say('agreements', 'addCredit', { amount: money(credit, language), name })]
+              : []),
+            ...(more > 0
+              ? [say('agreements', 'spendMore', { who, amount: money(more, language) })]
+              : []),
+          ].join(' ')
+        }
       },
       async run(call, input) {
         const bank = await named(call, input)
@@ -545,15 +577,17 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
       async says(call, input) {
         const room = await options.managed(call, idOf(input.room))
         if (room instanceof Refusal) return room
-        if (input.bank === null) return `Pay for ${quoted(room.title)} with your own key.`
+        const title = quoted(room.title)
+        if (input.bank === null) return (say) => say('agreements', 'payOwn', { room: title })
         const bank = await store.get(idOf(input.bank))
         if (!bank.ok) return unavailable()
         const may =
           bank.value !== null &&
           (await rights.may(call.principal, 'bank.use', bankResource(bank.value)))
         if (may === null) return unavailable()
-        return may && bank.value
-          ? `Have the bank ${quoted(bank.value.name)} pay for ${quoted(room.title)}.`
+        const name = bank.value?.name
+        return may && name !== undefined
+          ? (say) => say('agreements', 'payBank', { bank: quoted(name), room: title })
           : new Refusal('UnknownBank')
       },
       async run(call, input) {

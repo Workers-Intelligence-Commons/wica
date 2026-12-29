@@ -76,20 +76,21 @@ import { saidServices } from './said/services.ts'
 import { sheetServices } from './sheet/services.ts'
 import { shelfServices } from './shelf/services.ts'
 import {
+  type Caller,
+  callerNamed,
+  callerText,
   type CallKey,
   type CallRecord,
-  type Caller,
+  kindOfTool,
+  type Phrase,
+  type ProgramName,
+  programNamed,
+  programText,
   quoted,
   quotedAmong,
   Refusal,
   type Service,
   type Services,
-  callerNamed,
-  callerText,
-  programNamed,
-  programText,
-  type ProgramName,
-  kindOfTool,
 } from './services/port.ts'
 import { requestServices } from './services/requests.ts'
 import { createServices } from './services/services.ts'
@@ -435,6 +436,10 @@ export function wicaServices(options: WicaOptions): Services {
     if (named?.kind === 'agent') await agents?.agents.answerTool(person, named.agentId, callId, {})
   }
 
+  const keySaid =
+    (name: string): Phrase =>
+    (say) =>
+      say('agreements', 'key', { name })
   /** A program of the person, its name alone and in words; `null` when Wica no longer knows it. */
   const programOf = async (person: string, program: ProgramName) => {
     if (program.kind === 'unknown') return null
@@ -444,7 +449,7 @@ export function wicaServices(options: WicaOptions): Services {
       const key = keys.value.find(({ id }) => id === program.id)
       return key === undefined
         ? null
-        : { name: key.name, said: `the key ${quotedAmong(key, keys.value)}` }
+        : { name: key.name, said: keySaid(quotedAmong(key, keys.value)) }
     }
     const client = await ports.auth.oauth.client(program.id)
     if (!client.ok) return new Refusal('StorageUnavailable')
@@ -453,7 +458,11 @@ export function wicaServices(options: WicaOptions): Services {
     const name = clientName(client.value)
     const [back] = client.value.redirectUris
     const host = back !== undefined && URL.canParse(back) ? new URL(back).host : ''
-    return { name, said: `the program ${quoted(name)}${host === '' ? '' : ` at ${host}`}` }
+    const said: Phrase = (say) =>
+      host === ''
+        ? say('agreements', 'program', { name: quoted(name) })
+        : say('agreements', 'programAt', { name: quoted(name), host })
+    return { name, said }
   }
   const programName = async (person: string, program: ProgramName) => {
     const found = await programOf(person, program)

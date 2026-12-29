@@ -1,6 +1,7 @@
 // People as each other sees them (ADR 0085): their usernames, their contacts, what they share with
 // each other and the links they make.
 
+import { type Language, SOURCE_LANGUAGE } from './language.ts'
 import type { AccessView, ConversationView } from './protocol.ts'
 
 /** Someone as others see them. Their address is never here. */
@@ -125,14 +126,17 @@ const listWords = (names: readonly string[]) =>
 
 /**
  * What sharing a room gives, in the words its owner reads before they do it: everything the other
- * one can read, and what they can have it do. A channel has no reach of its own.
+ * one can read, and what they can have it do. A channel has no reach of its own. `who` is said in
+ * `language` already.
  */
 export function sharingWords(
   who: string,
   name: string,
   level: ShareLevel,
   reach: ReachView | null,
+  language: Language = SOURCE_LANGUAGE,
 ): string {
+  if (language === 'fr') return sharingInFrench(who, name, level, reach)
   const reads =
     reach === null
       ? `${who} can read all of ${name}, old messages too`
@@ -156,4 +160,45 @@ export function sharingWords(
           ]
   const alone = yolo ? ` ${name} acts without asking you, so it does what they ask at once.` : ''
   return `${reads}. They can ${listWords(['talk to it', ...uses, ...settles])}. It can repeat your personal notes.${alone}`
+}
+
+const listInFrench = (names: readonly string[]) =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} et ${names.at(-1)}`
+
+/** `sharingWords` in French, which says each thing the English says. */
+function sharingInFrench(
+  who: string,
+  name: string,
+  level: ShareLevel,
+  reach: ReachView | null,
+): string {
+  const starts = `${who.charAt(0).toUpperCase()}${who.slice(1)}`
+  const reads =
+    reach === null
+      ? `${starts} peut lire tout ${name}, même les anciens messages`
+      : `${starts} peut lire toutes les conversations de ${name}, même les anciennes, et tout ce qu’il sait`
+  if (level === 'see') return `${reads}, mais ne peut pas y écrire.`
+  const settles =
+    level === 'manage'
+      ? ['changer ses réglages', 'donner son accord à ce qu’il demande', 'le partager']
+      : []
+  if (reach === null)
+    return `${reads}. Cette personne peut ${listInFrench(['y écrire', 'réveiller ses Wicamarades avec tous leurs outils', ...settles])}.`
+  const { tools, yolo } = reach
+  const more = (tools?.length ?? 0) - 4
+  const uses =
+    tools === null
+      ? ['lui faire utiliser tous tes outils']
+      : tools.length === 0
+        ? []
+        : [
+            `lui faire utiliser ${listInFrench([
+              ...tools.slice(0, 4),
+              ...(more > 0 ? [`${more} ${more === 1 ? 'autre' : 'autres'}`] : []),
+            ])}`,
+          ]
+  const alone = yolo
+    ? ` ${name} agit sans te demander, donc il fait tout de suite ce que cette personne demande.`
+    : ''
+  return `${reads}. Cette personne peut ${listInFrench(['lui parler', ...uses, ...settles])}. Il peut répéter tes notes personnelles.${alone}`
 }

@@ -138,8 +138,12 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
       description:
         'Pair a computer that shows a code, so agents can work on it: the person reads you the code the machine shows.',
       input: object({ code: text('The code the machine shows, such as K7QF-3MZD.') }, ['code']),
-      says: async (_call, { code }) =>
-        `Pair the computer that shows the code ${quoted(typeof code === 'string' ? code : '')}, so that your Wicamarades can work on it.`,
+      says:
+        async (_call, { code }) =>
+        (say) =>
+          say('agreements', 'approveMachine', {
+            code: quoted(typeof code === 'string' ? code : ''),
+          }),
       async run({ person }, { code }) {
         if (typeof code !== 'string')
           return new Refusal('InvalidRequest', 'The code must be a text.')

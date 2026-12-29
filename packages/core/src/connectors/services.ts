@@ -31,12 +31,14 @@ import { type OrgStore, ownVisibility, type Placement, sameOwner } from '../orgs
 import { secretWithheldReason } from '../machines/port.ts'
 import type { SecretRef, Secrets } from '../secrets/port.ts'
 import {
+  fieldInAll,
+  givesOthers,
   type Input,
   isRecord,
   NOTHING,
   object,
-  givesOthers,
   OWNER_INPUT,
+  type Phrase,
   quoted,
   Refusal,
   type Service,
@@ -271,7 +273,7 @@ const setOf = (connector: Pick<Connector, 'name'>, held: Pick<ConnectorAccount, 
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : quoted(url))
 
 /** The field in which the person gives a key, which no agent sees. */
-const KEY_FIELD = { name: 'value', label: 'Key' } as const
+const KEY_FIELD = fieldInAll({ name: 'value', label: 'Key' })
 
 const CONNECTOR_ID = text('The id of the Connector, from list_connectors.')
 const ACCOUNT_ID = text("The id of the account, from the Connector's accounts.")
@@ -675,14 +677,20 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
         // A suite makes several Connectors, which the agent is given one by one.
         if ('suite' in given.server) return null
         // A service Wica knows has its name from Wica; another one has only its address.
-        const service =
-          'entry' in given.server
-            ? given.server.entry.name
-            : `${quoted(given.name)} at ${hostOf(given.server.url)}`
+        const { server } = given
+        const service: Phrase = (say) =>
+          'entry' in server
+            ? server.entry.name
+            : say('agreements', 'serviceAt', { name: quoted(given.name), host: hostOf(server.url) })
         return {
           words: {
-            both: `Connect ${service} and give it to ${quoted(agent)}`,
-            alone: `Connect ${service} only`,
+            both: (say, language) =>
+              say('agreements', 'connectBoth', {
+                service: service(say, language),
+                agent: quoted(agent),
+              }),
+            alone: (say, language) =>
+              say('agreements', 'connectAlone', { service: service(say, language) }),
           },
           service: 'give_to_agent',
           input: (value) => ({

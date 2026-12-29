@@ -21,3 +21,13 @@ export function firstSpoken(wanted: readonly string[]): Language {
   }
   return SOURCE_LANGUAGE
 }
+
+/** The words of a text in the languages other than its English, for one kept until someone reads it. */
+export type InOthers = Readonly<Partial<Record<Exclude<Language, typeof SOURCE_LANGUAGE>, string>>>
+
+/** `english` in `language`, or as it is when nothing says it in that language. */
+export const inLanguage = (
+  language: Language,
+  english: string,
+  others: InOthers | undefined,
+): string => (language === SOURCE_LANGUAGE ? english : (others?.[language] ?? english))

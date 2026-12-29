@@ -2,6 +2,7 @@
 // an organization, the person, one of their agents and a program they connected. An answer is a
 // permission, so an agent reads them and only proposes a change.
 
+import { type Say } from '../texts/port.ts'
 import type {
   PermissionHeld,
   PermissionLevelName,
@@ -14,13 +15,14 @@ import { type GrantedKind, grantsGive, type Rights } from '../authz/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 import {
-  programNamed,
-  type ProgramName,
   flag,
   idOf,
   type Input,
   object,
   oneOf,
+  type Phrase,
+  type ProgramName,
+  programNamed,
   quoted,
   quotedAmong,
   Refusal,
@@ -63,7 +65,7 @@ export type PermissionServicesOptions = {
   readonly thingOf: ThingOf
   readonly orgs: Pick<OrgStore, 'organizations' | 'viewer'>
   /** A program of the person in words, such as `the key “Backup”`; `null` for one Wica lost. */
-  readonly programSaid: (person: string, program: ProgramName) => Promise<string | null | Refusal>
+  readonly programSaid: (person: string, program: ProgramName) => Promise<Phrase | null | Refusal>
   /** The Connectors and the machines the person or the organizations may use. */
   readonly placesOf: (audience: {
     readonly personId: string | null
@@ -92,7 +94,7 @@ type Place = {
   /** The levels whose answers reach a call made there, this one included. */
   readonly chain: readonly PermissionLevel[]
   /** Whose calls it holds for, as the person reads it. */
-  readonly whose: string
+  readonly whose: Phrase
   readonly places: PermissionPlaces
   /** Whether the caller only manages the agent for its owner. */
   readonly forOwner: boolean
@@ -106,12 +108,6 @@ const sameTarget = (a: PermissionTarget, b: PermissionTarget) =>
 const inSight = ({ places }: Place, { connectorId, machineId }: PermissionTarget) =>
   (connectorId === undefined || places.connectors.some(({ id }) => id === connectorId)) &&
   (machineId === undefined || places.machines.some(({ id }) => id === machineId))
-
-const DOES = {
-  no: 'is always refused',
-  ask: 'asks you first',
-  yolo: 'goes ahead without asking you',
-} as const satisfies Readonly<Record<Answer, string>>
 
 const askerAt = ({ level }: Place) => (level.kind === 'program' ? { program: level.program } : {})
 
@@ -190,7 +186,7 @@ export function permissionServices(options: PermissionServicesOptions): readonly
               ...base,
               level: instance,
               chain: [instance],
-              whose: 'everyone on this Wica',
+              whose: (say) => say('agreements', 'wholeWica'),
               places,
             }
       }
@@ -203,7 +199,7 @@ export function permissionServices(options: PermissionServicesOptions): readonly
           ...base,
           level: here,
           chain: [instance, here],
-          whose: `everyone in ${found.said}`,
+          whose: (say) => say('agreements', 'everyoneIn', { name: found.said }),
           places,
         }
       }
@@ -216,7 +212,7 @@ export function permissionServices(options: PermissionServicesOptions): readonly
               ...base,
               level: here,
               chain: [instance, here],
-              whose: 'all your Wicamarades',
+              whose: (say) => say('agreements', 'allYours'),
               places,
             }
       }
@@ -255,7 +251,7 @@ export function permissionServices(options: PermissionServicesOptions): readonly
             { kind: 'person', personId: agent.owner },
             here,
           ],
-          whose: quoted(agent.title),
+          whose: () => quoted(agent.title),
           places: {
             connectors: places.connectors.filter(has('connector')),
             machines: places.machines.filter(has('machine')),
@@ -437,15 +433,19 @@ export function permissionServices(options: PermissionServicesOptions): readonly
   }
   type Change = Exclude<Awaited<ReturnType<typeof changeOf>>, Refusal>
 
-  const onWords = ({ on, where }: Change) => {
-    const there = where === null ? '' : quoted(where)
-    if (on.action === undefined) return there === '' ? 'everything' : `everything on ${there}`
+  const onWords = (say: Say, { on, where: named }: Change) => {
+    const where = named === null ? '' : quoted(named)
+    if (on.action === undefined)
+      return where === ''
+        ? say('agreements', 'everything')
+        : say('agreements', 'everythingOn', { where })
     // The tools of a service, or of whoever hosts this Wica, are not known here: the person reads
     // that a name matches none, which may be a mistake of the agent that proposes it.
     const known =
       on.connectorId !== undefined || options.actions().some(({ name }) => name === on.action)
-    const said = `${quoted(on.action.replaceAll('_', ' '))}${known ? '' : ' (no tool of Wica has this name)'}`
-    return there === '' ? said : `${said} on ${there}`
+    const called = quoted(on.action.replaceAll('_', ' '))
+    const action = known ? called : say('agreements', 'unknownAction', { action: called })
+    return where === '' ? action : say('agreements', 'actionOn', { action, where })
   }
 
   const LEVEL = {
@@ -492,31 +492,32 @@ export function permissionServices(options: PermissionServicesOptions): readonly
         const change = await changeOf(call, input)
         if (change instanceof Refusal) return change
         const { place, on, answer, all, gone } = change
-        const what = onWords(change)
-        if (answer !== null) {
-          const said = `For ${place.whose}: ${what} ${DOES[answer]}.`
-          if (answer !== 'yolo') return said
-          const removed =
-            gone.length === 0
-              ? ''
-              : gone.length === 1
-                ? ' The one answer that is stricter goes.'
-                : ` The ${gone.length} answers that are stricter go.`
-          return `${said}${removed} Only what erases for ever still asks.`
-        }
+        if (answer !== null)
+          return (say, language) =>
+            [
+              say('agreements', 'answers', {
+                whose: place.whose(say, language),
+                what: onWords(say, change),
+                does: say('agreements', answer),
+              }),
+              ...(answer === 'yolo' && gone.length > 0
+                ? [say('agreements', 'stricter', { count: gone.length })]
+                : []),
+              ...(answer === 'yolo' ? [say('agreements', 'erasesAsk')] : []),
+            ].join(' ')
         const without = all.filter(
           (it) => !(sameLevel(it.level, place.level) && sameTarget(it.on, on)),
         )
         const left = await decidedAt(place, without, on)
         if (left instanceof Refusal) return left
         const then = left.answer
-        const does =
-          then === null
-            ? on.action === undefined
-              ? 'reads freely and asks you before it changes anything'
-              : 'goes ahead only on what is the agent’s own, and asks you otherwise'
-            : DOES[then]
-        return `For ${place.whose}, take the answer of the level above for ${what}, which then ${does}.`
+        const does = then ?? (on.action === undefined ? 'readsFreely' : 'ownOnly')
+        return (say, language) =>
+          say('agreements', 'answersAbove', {
+            whose: place.whose(say, language),
+            what: onWords(say, change),
+            does: say('agreements', does),
+          })
       },
       async run(call, input) {
         const change = await changeOf(call, input)

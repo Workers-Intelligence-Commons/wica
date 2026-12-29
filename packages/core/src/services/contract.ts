@@ -18,6 +18,7 @@ import type { Action } from '../authz/port.ts'
 import type { PermissionTarget } from '../permissions/port.ts'
 import type { Refusal } from '../refusal.ts'
 import type { Result } from '../result.ts'
+import type { Phrase } from './words.ts'
 
 export { Refusal } from '../refusal.ts'
 export type { ProposalView, SecretField, Wait } from '@workers-intelligence-commons/wica-client/api'
@@ -113,7 +114,7 @@ export type CallOrigin = Pick<ServiceCall, 'address' | 'request'>
 /** A change of permission that goes with a call, once the person accepted both. */
 export type JointChange = {
   /** The two answers the person may give, in the words of their buttons. */
-  readonly words: { readonly both: string; readonly alone: string }
+  readonly words: { readonly both: Phrase; readonly alone: Phrase }
   /** The service of kind `permission` that makes the change. */
   readonly service: string
   /** What that service takes, from what the call gave back. */
@@ -249,7 +250,7 @@ export type Service = {
   readonly says?: (
     call: ServiceCall,
     input: Readonly<Record<string, unknown>>,
-  ) => Promise<string | Refusal>
+  ) => Promise<Phrase | Refusal>
   /**
    * The change of permission this call of an agent is of no use to it without, which the person may
    * accept in the same answer (ADR 0056); `null` when there is none.

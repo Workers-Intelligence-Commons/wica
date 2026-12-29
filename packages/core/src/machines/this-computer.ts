@@ -129,8 +129,8 @@ export function thisComputerServices(computer: ThisComputer): readonly Service[]
         const path = await named(input)
         if (path instanceof Refusal) return path
         return input.write === true
-          ? `Let your Wicamarades read, change and delete everything in the folder ${quoted(path)}.`
-          : `Let your Wicamarades read everything in the folder ${quoted(path)}, without changing it.`
+          ? (say) => say('agreements', 'openFolderWrite', { path: quoted(path) })
+          : (say) => say('agreements', 'openFolderRead', { path: quoted(path) })
       },
       run: async (_call, input) => {
         const path = await named(input)
@@ -146,7 +146,7 @@ export function thisComputerServices(computer: ThisComputer): readonly Service[]
       input: object({ path: PATH }, ['path']),
       says: async (_call, { path }) =>
         typeof path === 'string'
-          ? `Close the folder ${quoted(path)} to your Wicamarades.`
+          ? (say) => say('agreements', 'closeFolder', { path: quoted(path) })
           : new Refusal('InvalidRequest'),
       run: async (_call, { path }) =>
         typeof path === 'string' ? did(computer.closeFolder(path)) : new Refusal('InvalidRequest'),
@@ -162,7 +162,8 @@ export function thisComputerServices(computer: ThisComputer): readonly Service[]
         const offer = computer.view()
         if (offer === null) return notRunning()
         if (offer.account === null) return refusal({ _tag: 'AccountUnknown' })
-        return `Let your Wicamarades run any command on this computer, as ${quoted(offer.account)}. They can then do all that this account can: read, change or delete any of its files, those of Wica included.`
+        const account = quoted(offer.account)
+        return (say) => say('agreements', 'openTerminal', { account })
       },
       run: async () => did(computer.setShell(true)),
     },
@@ -172,7 +173,7 @@ export function thisComputerServices(computer: ThisComputer): readonly Service[]
       right: 'machine.manage',
       description: "Stop the person's agents from running commands on the computer Wica runs on.",
       input: NOTHING,
-      says: async () => 'Stop your Wicamarades from running commands on this computer.',
+      says: async () => (say) => say('agreements', 'closeTerminal'),
       run: async () => did(computer.setShell(false)),
     },
   ]
