@@ -12,6 +12,8 @@ import { useBanks } from '../spending/banks.ts'
 import { amount } from '../spending/words.ts'
 import { Standalone, Unread } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
+import { useOwnAccountRequest } from './account-requests.ts'
+import { AskAccount } from './AskAccount.tsx'
 import { handleOf } from './people.ts'
 
 /**
@@ -40,15 +42,18 @@ export function GuestEntry(props: { readonly whole: ReactNode; readonly only: Re
 }
 
 /** Who pays for the guest, how much is left, and the account that keeps what they made. */
-export function PaidLine(props: { readonly onSign: (how: 'new' | 'known') => void }) {
+export function PaidLine(props: {
+  readonly onSign: (how: 'new' | 'known', email?: string) => void
+}) {
   const banks = useBanks()
+  const own = useOwnAccountRequest()
   if (banks.state !== 'ready') return null
   const [bank] = banks.value.lent
   const owner = bank && banks.value.people.find(({ id }) => id === bank.owner)
   const who = owner === undefined ? 'Someone' : handleOf(owner)
   return (
-    <WebView role="status" style={classes('wica-keep wica-paid')}>
-      <WebText style={classes('wica-keep-words')}>
+    <WebView style={classes('wica-keep wica-paid')}>
+      <WebText role="status" style={classes('wica-keep-words')}>
         {bank === undefined
           ? 'Nobody pays for your Wicamarades any more. With an account you keep them, and your own key can pay.'
           : bank.left <= 0
@@ -56,7 +61,13 @@ export function PaidLine(props: { readonly onSign: (how: 'new' | 'known') => voi
             : `${who} pays for you: ${amount(bank.left)} left. An account keeps what you make here.`}
       </WebText>
       <WebView style={classes('wica-paid-ways')}>
-        <Button variant="ink" onClick={() => props.onSign('new')} label="Create an account" />
+        {own.state === 'ready' ? (
+          <AskAccount
+            own={own.value}
+            onAsked={own.reload}
+            onCreate={(email) => props.onSign('new', email)}
+          />
+        ) : null}
         <Button variant="quiet" onClick={() => props.onSign('known')} label="I have an account" />
       </WebView>
     </WebView>
@@ -66,15 +77,25 @@ export function PaidLine(props: { readonly onSign: (how: 'new' | 'known') => voi
 /** The pages, or the way to an account once the guest asked for it. */
 export function useSigning() {
   const [signing, setSigning] = useState<'new' | 'known' | null>(null)
+  /** The address an administrator accepted. */
+  const [accepted, setAccepted] = useState<string | undefined>(undefined)
   return {
-    sign: setSigning,
+    sign: (how: 'new' | 'known', email?: string) => {
+      setAccepted(email)
+      setSigning(how)
+    },
     page:
       signing === null ? null : (
         <>
           <PageTitle route={{ page: 'sign-in', error: null }} />
           <SignIn
             error={null}
-            joining={{ isNew: signing === 'new', made: true, onBack: () => setSigning(null) }}
+            joining={{
+              isNew: signing === 'new',
+              made: true,
+              onBack: () => setSigning(null),
+              ...(accepted === undefined ? {} : { email: accepted }),
+            }}
             onSignedIn={() => location.reload()}
           />
         </>

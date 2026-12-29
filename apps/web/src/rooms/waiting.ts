@@ -7,6 +7,7 @@ import type { Request } from '../conversation/view.ts'
 import type { Route } from '../navigation.ts'
 import type { News } from './news.ts'
 import { mentionOf, type PersonView } from '@workers-intelligence-commons/wica-client/api'
+import type { AccountRequest } from '../people/account-requests.ts'
 import type { Given } from '../people/given.ts'
 import type { CreditAsk } from '../spending/banks.ts'
 import type { RoomState } from './watch.tsx'
@@ -75,6 +76,8 @@ export type FromSomeone =
   | { readonly kind: 'contact'; readonly person: PersonView }
   /** Someone a bank of the person pays for has no credit left, and waits (ADR 0089). */
   | { readonly kind: 'credit'; readonly asked: CreditAsk }
+  /** A guest asks an administrator for an account (ADR 0097). */
+  | { readonly kind: 'account'; readonly request: AccountRequest }
   | {
       readonly kind: 'given'
       readonly given: Given
@@ -89,6 +92,7 @@ export const isTalk = (story: Story): story is Talk =>
   story.kind !== 'program' &&
   story.kind !== 'contact' &&
   story.kind !== 'credit' &&
+  story.kind !== 'account' &&
   story.kind !== 'given'
 
 /** Whether a story only tells: nobody waits for an answer. */
@@ -115,7 +119,10 @@ export const seatOf = (story: Story): Seat | undefined =>
 
 /** The Wicamarade a thing that waits is about; `undefined` for a channel as a whole or a program. */
 export const agentOf = (waiting: Story): AgentRow | undefined =>
-  waiting.kind === 'held' || waiting.kind === 'contact' || waiting.kind === 'credit'
+  waiting.kind === 'held' ||
+  waiting.kind === 'contact' ||
+  waiting.kind === 'credit' ||
+  waiting.kind === 'account'
     ? undefined
     : waiting.agent
 
@@ -232,10 +239,13 @@ export const withPeople = (
   asks: readonly PersonView[],
   given: readonly Extract<FromSomeone, { kind: 'given' }>[],
   credit: readonly CreditAsk[] = [],
+  accounts: readonly AccountRequest[] = [],
 ): Story[] => [
   // One at a time, however many strangers ask: the page of the contacts holds them all.
   ...asks.slice(0, 1).map((person) => ({ kind: 'contact' as const, person })),
   ...credit.map((asked) => ({ kind: 'credit' as const, asked })),
+  // The same: the settings of the accounts hold them all.
+  ...accounts.slice(0, 1).map((request) => ({ kind: 'account' as const, request })),
   ...beforeNews(stories, given),
 ]
 
@@ -252,6 +262,8 @@ export const keyOf = (story: Story): string => {
       return `contact:${story.person.id}`
     case 'credit':
       return `credit:${story.asked.bank.id}:${story.asked.ask.person}`
+    case 'account':
+      return `account:${story.request.email}`
     case 'given':
       return `given:${story.given.room.id}`
     case 'program':

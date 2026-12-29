@@ -51,6 +51,11 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     icon: 'users',
   },
   read_sign_up: { done: 'Looked at who may join', doing: 'Looking at who may join', icon: 'users' },
+  list_account_requests: {
+    done: 'Looked at who asks for an account',
+    doing: 'Looking at who asks for an account',
+    icon: 'users',
+  },
   list_accounts: {
     done: 'Looked at the accounts',
     doing: 'Looking at the accounts',

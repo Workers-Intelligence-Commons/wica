@@ -61,13 +61,15 @@ const nameOf = (story: Story): string =>
     ? story.person.name
     : story.kind === 'credit'
       ? story.asked.person.name
-      : story.kind === 'given'
-        ? story.name
-        : story.kind === 'held'
-          ? story.channel.title || 'Untitled'
-          : story.kind === 'program'
-            ? (story.request.check?.agent ?? story.request.program ?? 'A program')
-            : story.agent.name
+      : story.kind === 'account'
+        ? story.request.email
+        : story.kind === 'given'
+          ? story.name
+          : story.kind === 'held'
+            ? story.channel.title || 'Untitled'
+            : story.kind === 'program'
+              ? (story.request.check?.agent ?? story.request.program ?? 'A program')
+              : story.agent.name
 
 /** What a story says once it no longer waits. */
 function Over({ story }: { readonly story: Story }) {
@@ -75,7 +77,7 @@ function Over({ story }: { readonly story: Story }) {
   if (story.kind === 'contact') return <ContactOver story={story} />
   return (
     <OverText>
-      {story.kind === 'credit'
+      {story.kind === 'credit' || story.kind === 'account'
         ? 'This no longer waits.'
         : story.kind === 'failure'
           ? 'It started again.'

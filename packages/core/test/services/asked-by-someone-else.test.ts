@@ -174,6 +174,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
   'done -, done -, done -': ['list_connectors', 'list_known_services', 'list_notes'],
   // Never an agent's own to do, or a change of permission, which only its owner is proposed.
   'refused -, refused -, - -': [
+    'accept_account_request',
     'accept_contact',
     'add_administrator',
     'add_member_by_email',
@@ -183,6 +184,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'answer_request',
     'approve_machine',
     'ask_contact',
+    'ask_for_account',
     'block_person',
     'change_bank',
     'change_username',
@@ -205,7 +207,9 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'mark_seen',
     'open_terminal',
     'propose_change',
+    'read_my_account_request',
     'read_notification_key',
+    'refuse_account_request',
     'refuse_contact',
     'remove_administrator',
     'remove_contact',
@@ -251,6 +255,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'keep_files_here',
     'leave_files_service',
     'list_accepted_texts',
+    'list_account_requests',
     'list_accounts',
     'list_administrators',
     'list_agents',

@@ -16,6 +16,8 @@ import {
   type SearchBody,
   type SettingCheckView,
   type SignUpView,
+  type AccountRequestsView,
+  type OwnAccountRequestView,
   type AgentGrantsBody,
   type GrantKind,
   type InstanceAdminsView,
@@ -1381,6 +1383,14 @@ export function createWicaClient(options: WicaClientOptions) {
     invite: (email: string) => call('POST', apiPaths.invitations(), { email }, none),
     withdrawInvitation: (email: string) =>
       call('DELETE', apiPaths.invitation(email), undefined, none),
+    /** Where the guest stands with the account they may ask for (ADR 0097). */
+    ownAccountRequest: () => call<OwnAccountRequestView>('GET', apiPaths.ownAccountRequest()),
+    askForAccount: (email: string) =>
+      call<OwnAccountRequestView>('PUT', apiPaths.ownAccountRequest(), { email }),
+    /** The guests who wait for an account, for the administrators. */
+    accountRequests: () => call<AccountRequestsView>('GET', apiPaths.accountRequests()),
+    answerAccountRequest: (email: string, answer: 'accept' | 'refuse') =>
+      call('POST', apiPaths.accountRequest(email, answer), undefined, none),
 
     /** Reads a stream from a position over HTTP, for a client that follows no socket. */
     read: (name: string, after: number | null) =>

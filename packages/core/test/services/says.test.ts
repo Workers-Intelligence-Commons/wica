@@ -125,6 +125,7 @@ test('each field of a change of permission is in its sentence, or is refused', a
     approve_machine: [{ code: 'K7QF-3MZD' }, { code: 'K7QF-3MZE' }],
     set_sign_up: [{ mode: 'open' }, { mode: 'invitation' }],
     invite_to_sign_up: [{ email: 'eve@example.com' }, { email: 'fay@example.com' }],
+    accept_account_request: [{ email: 'eve@example.com' }, { email: 'fay@example.com' }],
     withdraw_invitation: [{ email: 'eve@example.com' }, { email: 'fay@example.com' }],
     disconnect_everything_else: [{}, { endpoint: 'https://push.example/1' }],
     set_scim_claim: [{ claim: 'oid' }, { claim: 'employee' }],

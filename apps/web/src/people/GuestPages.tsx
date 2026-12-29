@@ -9,6 +9,8 @@ import { useEffect, useRef, useState } from 'react'
 import { writerOf } from '../conversation/view.ts'
 import { navigate, type Route } from '../navigation.ts'
 import { Link } from '../Link.tsx'
+import { useOwnAccountRequest } from './account-requests.ts'
+import { AskAccount, requestWords } from './AskAccount.tsx'
 import { MateCrab } from './Face.tsx'
 import { firstNameOf, usePeople } from './people.ts'
 import { keepRoom } from './kept.ts'
@@ -28,6 +30,8 @@ export function GuestPages(props: { readonly route: Route }) {
   const { around } = useAround()
   const people = usePeople()
   const [signing, setSigning] = useState<'new' | 'known' | null>(null)
+  /** The address an administrator accepted. */
+  const [accepted, setAccepted] = useState<string | undefined>(undefined)
   const rooms = [...people.rooms.values()]
   const asked =
     route.page === 'agent'
@@ -45,7 +49,8 @@ export function GuestPages(props: { readonly route: Route }) {
   useEffect(() => {
     if (only !== undefined) navigate(roomRoute(only.kind, only.id), { replace: true })
   }, [only])
-  const sign = (how: 'new' | 'known') => {
+  const sign = (how: 'new' | 'known', email?: string) => {
+    setAccepted(email)
     if (room !== undefined)
       keepRoom({
         to: roomRoute(room.kind, room.id),
@@ -60,7 +65,11 @@ export function GuestPages(props: { readonly route: Route }) {
         <PageTitle route={{ page: 'sign-in', error: null }} />
         <SignIn
           error={null}
-          joining={{ isNew: signing === 'new', onBack: () => setSigning(null) }}
+          joining={{
+            isNew: signing === 'new',
+            onBack: () => setSigning(null),
+            ...(accepted === undefined ? {} : { email: accepted }),
+          }}
           onSignedIn={() => location.reload()}
         />
       </>
@@ -117,7 +126,13 @@ export function GuestPages(props: { readonly route: Route }) {
         <ConversationScreen
           key={room.id}
           conversationId={room.id}
-          above={<Keep room={room.id} me={people.me?.id ?? null} onKeep={() => sign('new')} />}
+          above={
+            <Keep
+              room={room.id}
+              me={people.me?.id ?? null}
+              onKeep={(email) => sign('new', email)}
+            />
+          }
         />
       </WebView>
     </WebView>
@@ -137,20 +152,27 @@ export function wasAnswered(items: readonly Item[], me: string): boolean {
   )
 }
 
-/** Once something answered the guest: how to keep the conversation. */
+/** Once something answered the guest: how to keep the conversation, and what they asked for it. */
 function Keep(props: {
   readonly room: string
   readonly me: string | null
-  readonly onKeep: () => void
+  readonly onKeep: (email?: string) => void
 }) {
   const { items } = useConversation(props.room)
-  if (props.me === null || !wasAnswered(items, props.me)) return null
+  const own = useOwnAccountRequest()
+  if (props.me === null || own.state !== 'ready') return null
+  const asked = requestWords(own.value) !== null
+  if (!asked && !wasAnswered(items, props.me)) return null
   return (
-    <WebView role="status" style={classes('wica-keep')}>
-      <WebText style={classes('wica-keep-words')}>
-        Create an account to keep this conversation
-      </WebText>
-      <Button variant="ink" onClick={props.onKeep} label="Create an account" />
+    <WebView style={classes('wica-keep')}>
+      {asked ? null : (
+        <WebText role="status" style={classes('wica-keep-words')}>
+          {own.value.state === 'closed'
+            ? 'Create an account to keep this conversation'
+            : 'Ask an administrator for an account to keep this conversation'}
+        </WebText>
+      )}
+      <AskAccount own={own.value} onAsked={own.reload} onCreate={props.onKeep} />
     </WebView>
   )
 }

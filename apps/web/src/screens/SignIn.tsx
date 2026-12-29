@@ -84,6 +84,8 @@ export type Joining = {
   readonly isNew: boolean
   /** They made Wicamarades of their own, which only a new account keeps (ADR 0089). */
   readonly made?: boolean
+  /** The address an administrator accepted, for which the account is made (ADR 0097). */
+  readonly email?: string
   readonly onBack: () => void
 }
 
@@ -254,7 +256,7 @@ function ByWica(props: {
     setForm(next)
     props.onCreating(next === 'new')
   }
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(props.joining?.email ?? '')
   const passkeys = way.passkeys && takesPasskeys()
   // Known once: using a passkey here must not move the button under the person's hand.
   const [here] = useState(() => passkeys && passkeyUsedHere())

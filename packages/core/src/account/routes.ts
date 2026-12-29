@@ -19,6 +19,8 @@ export function accountRoutes(options: {
   app.put('/theme', serve('set_theme'))
   app.post('/setup', serve('finish_setup'))
   app.put('/username', serve('change_username'))
+  app.get('/account-request', serve('read_my_account_request'))
+  app.put('/account-request', serve('ask_for_account'))
   app.get('/consents', serve('list_accepted_texts'))
   app.get(
     '/export',
