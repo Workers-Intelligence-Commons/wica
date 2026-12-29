@@ -163,9 +163,11 @@ export const stepWords = (value: number, unit: Unit) =>
     ? compact.format(value)
     : value === 0
       ? '$0'
-      : value < 1
+      : value < 0.1
         ? `$${Number(value.toPrecision(2))}`
-        : `$${compact.format(value)}`
+        : value < 100 && !Number.isInteger(value)
+          ? dollars.format(value)
+          : `$${compact.format(value)}`
 
 export const barDays = ({ from, to }: Pick<Bar, 'from' | 'to'>) =>
   from === to ? dayLong(from) : `${dayLong(from)} to ${dayLong(to)}`
@@ -199,7 +201,8 @@ const again = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' }
 export function limitWords(limit: SpendingLimitView): string {
   const { kind, name, own } = limit
   const [spent, most] = [amount(limit.spent), amount(limit.limit)]
-  if (kind === 'bank') return `You spent ${spent} of the ${most} the bank ${name} gives you.`
+  if (kind === 'bank')
+    return `The bank ${name} has ${amount(Math.max(0, limit.limit - limit.spent))} left for you.`
   const starts =
     limit.again === null ? '' : ` It starts again on ${again.format(new Date(limit.again))}.`
   return own

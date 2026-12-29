@@ -119,8 +119,9 @@
   position: relative;
   display: flex;
   height: 220px;
-  margin-top: var(--space-2);
-  padding-left: 48px;
+  /* The word of the highest line stands over it. */
+  margin-top: var(--space-6);
+  padding-left: 56px;
 }
 #root .wica-chart-steps {
   position: absolute;
@@ -140,7 +141,7 @@
 }
 #root .wica-chart-empty {
   position: absolute;
-  inset: 0 0 0 48px;
+  inset: 0 0 0 56px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -191,7 +192,7 @@
   flex-direction: row;
   justify-content: space-between;
   gap: var(--space-2);
-  padding-left: 48px;
+  padding-left: 56px;
 }
 #root .wica-numbers {
   display: flex;
@@ -301,6 +302,7 @@
 }
 #root .wica-paid-ways {
   display: flex;
+  max-width: 100%;
   flex-direction: row;
   flex-wrap: wrap;
   gap: var(--space-1);
@@ -314,10 +316,28 @@
   #root .wica-chart {
     padding: var(--space-3);
   }
+  /* What it cost goes under its name, which keeps the width. */
   #root .wica-key-face {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  #root .wica-key-amount {
+    grid-row: 2;
+    grid-column: 2;
+    max-width: none;
+    text-align: left;
+  }
+  #root .wica-key-face:not(:has(.wica-key-amount + .wic-icon)) .wica-key-amount {
+    grid-column: 2 / -1;
+  }
+  #root .wica-key-line .wica-key-cost {
+    max-width: none;
+    text-align: left;
   }
   #root .wica-paid {
+    padding-inline: var(--space-3);
+  }
+  #root .wica-paid-ways .wic-btn {
     padding-inline: var(--space-3);
   }
 }

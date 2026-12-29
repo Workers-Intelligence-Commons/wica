@@ -42,7 +42,11 @@ const SPENDING: Route = { page: 'spending', of: null, bank: null }
 const pageOf = (bank: string): Route => ({ page: 'spending', of: null, bank })
 
 /** The banks on the page of spending: those of the person, and those they may spend from. */
-export function Banks(props: { readonly guest: boolean }) {
+export function Banks(props: {
+  readonly guest: boolean
+  /** Whether the page already shows a key; without one it offers to connect the first above. */
+  readonly anyKey: boolean
+}) {
   const banks = useBanks()
   const [making, setMaking] = useState(false)
   if (banks.state === 'loading') return <Skeleton lines={3} label="Reading your banks" />
@@ -81,7 +85,7 @@ export function Banks(props: { readonly guest: boolean }) {
                       </WebText>
                     </WebView>
                     <WebText style={classes('wica-key-amount')}>
-                      {`${amount(bank.left)} left of ${money(bank.amount)}`}
+                      {`${amount(bank.left)} left of ${amount(bank.amount)}`}
                     </WebText>
                     <Icon name="caret-right" size={16} />
                   </Link>
@@ -95,13 +99,15 @@ export function Banks(props: { readonly guest: boolean }) {
                 A bank needs an API key of yours. A subscription cannot be shared, by the terms of
                 its provider.
               </Help>
-              <WebView style={classes('wica-start')}>
-                <LinkButton
-                  look="ink"
-                  to={{ page: 'settings', place: { group: 'you', section: 'models' } }}
-                  label="Connect a key"
-                />
-              </WebView>
+              {props.anyKey ? (
+                <WebView style={classes('wica-start')}>
+                  <LinkButton
+                    look="ink"
+                    to={{ page: 'settings', place: { group: 'you', section: 'models' } }}
+                    label="Connect a key"
+                  />
+                </WebView>
+              ) : null}
             </>
           ) : (
             <WebView style={classes('wica-start')}>
@@ -311,7 +317,7 @@ function Bank(props: {
           {amount(bank.left)}
         </WebText>
         <WebText style={classes('wica-spent-what')}>
-          {`left of ${money(bank.amount)}, on your ${bank.provider.name} key`}
+          {`left of ${amount(bank.amount)}, on your ${bank.provider.name} key`}
         </WebText>
         <WebView style={classes('wica-meter')} aria-hidden>
           <WebView

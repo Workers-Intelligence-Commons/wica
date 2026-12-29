@@ -135,9 +135,12 @@ function Spent(props: {
   return (
     <>
       <Total view={view} {...props} />
-      {view.limits.map((limit) => (
-        <Limit key={`${limit.kind} ${limit.id} ${limit.own}`} limit={limit} />
-      ))}
+      {/* What a bank has left stands with the bank, below. */}
+      {view.limits
+        .filter(({ kind }) => kind !== 'bank')
+        .map((limit) => (
+          <Limit key={`${limit.kind} ${limit.id} ${limit.own}`} limit={limit} />
+        ))}
       <WebView style={classes('wica-spent-days')}>
         <WebView style={classes('wica-spent-filters')}>
           <Choice
@@ -214,7 +217,7 @@ function Spent(props: {
           {`${amount(view.earlier)} more was counted before the detail was kept. Subscriptions were counted in it as if they were paid, and no limit counts it.`}
         </Help>
       )}
-      {mine && !props.alone ? <Banks guest={props.guest} /> : null}
+      {mine && !props.alone ? <Banks guest={props.guest} anyKey={view.keys.length > 0} /> : null}
     </>
   )
 }

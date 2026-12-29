@@ -25,10 +25,8 @@ export function Chart(props: {
   const { keys, from, to, unit } = props
   const most = useLayout() === 'phone' ? MOST.phone : MOST.wide
   const bars = useMemo(() => barsOf(keys, { from, to }, unit, most), [keys, from, to, unit, most])
-  const last = Math.max(
-    0,
-    bars.findLastIndex(({ spent }) => spent.calls > 0),
-  )
+  const used = bars.findLastIndex(({ spent }) => spent.calls > 0)
+  const last = used === -1 ? bars.length - 1 : used
   const [chosen, setChosen] = useState<number | null>(null)
   const [table, setTable] = useState(false)
   // Other days, another key or another unit: what was chosen is not what is there now.
@@ -47,7 +45,7 @@ export function Chart(props: {
     setChosen(Math.max(0, Math.min(bars.length - 1, Math.floor(along * bars.length))))
   }
   const move = (event: KeyboardEvent) => {
-    const to = {
+    const next = {
       ArrowRight: at + 1,
       ArrowUp: at + 1,
       ArrowLeft: at - 1,
@@ -55,9 +53,9 @@ export function Chart(props: {
       Home: 0,
       End: bars.length - 1,
     }[event.key]
-    if (to === undefined) return
+    if (next === undefined) return
     event.preventDefault()
-    setChosen(Math.max(0, Math.min(bars.length - 1, to)))
+    setChosen(Math.max(0, Math.min(bars.length - 1, next)))
   }
   const length = (value: number) => `${(value / top) * 100}%` as const
   return (
@@ -106,7 +104,9 @@ export function Chart(props: {
           {bars.map(({ from: day, paid, included }, i) => (
             <WebView
               key={day}
-              style={classes(`wica-chart-place${i === at ? ' wica-chart-chosen' : ''}`)}
+              style={classes(
+                `wica-chart-place${i === at && highest > 0 ? ' wica-chart-chosen' : ''}`,
+              )}
               aria-hidden
             >
               {included > 0 ? (

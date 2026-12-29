@@ -101,6 +101,11 @@ export async function startSeveral(
     /** Whether nobody shares anything yet: the people are there, and that is all. */
     readonly bare?: boolean
     readonly before?: (request: Request) => Promise<Response | null>
+    /** What the server is made with besides, such as invented providers. */
+    readonly wica?: Pick<
+      NonNullable<Parameters<typeof startDemoWica>[2]>,
+      'modelFetch' | 'mute' | 'set' | 'now'
+    >
   } = {},
 ) {
   let calls = 0
@@ -148,6 +153,7 @@ export async function startSeveral(
     )
   }
   const wica = await startDemoWica('accounts', options.port ?? 0, {
+    ...options.wica,
     delayMs,
     script,
     ...(options.before ? { before: options.before } : {}),

@@ -236,6 +236,12 @@ export async function startDemoWica(
      * nothing leaves the computer: every place then says that it did not take them.
      */
     readonly push?: typeof fetch
+    /**
+     * The providers of models, invented; absent, a pretend OpenRouter answers and nothing else does.
+     */
+    readonly modelFetch?: typeof fetch
+    /** Settings of the instance, set before it starts. */
+    readonly set?: Partial<Settings>
     /** What answers before Wica does, such as the doors of a demonstration with several people. */
     readonly before?: (request: Request) => Promise<Response | null>
   } = {},
@@ -327,6 +333,8 @@ export async function startDemoWica(
   const settings = createInstanceSettings({ store: ports.settings, secrets, now: clock })
   const { clients } = options
   if (clients) await settings.change('clients', () => clients)
+  for (const [name, value] of Object.entries(options.set ?? {}))
+    await settings.change(name as keyof Settings, () => value as never)
   const mail = options.emails ? await fakeSmtp({ security: 'none' }, options.emails) : null
   if (mail)
     await settings.change('email', () => ({
@@ -368,7 +376,7 @@ export async function startDemoWica(
       ? {}
       : { defaultModel: { id: 'demo', port: demoModel(options.delayMs, options.script) } }),
     // No provider is reached: a key typed here goes nowhere.
-    modelFetch: pretendOpenRouter(notion.fetch),
+    modelFetch: options.modelFetch ?? pretendOpenRouter(notion.fetch),
     toolSources: () => [demoTools(options.delayMs)],
     connectors: { fetch: connectorsFetch },
     settings,
@@ -423,6 +431,9 @@ export async function startDemoWica(
     auth: ports.auth,
     /** The answers of the permissions, to set a scene before the person warned of YOLO. */
     permissions: ports.permissions,
+    /** The ledger and the banks, to set a scene of what was spent before the server started. */
+    spending: ports.spending,
+    banks: ports.banks,
     /** The tool calls that reached the pretend calendar and mail server, by server. */
     appsCalls: apps.calls,
     /** Goes on with a change of the files' place, as the server's timer does. */

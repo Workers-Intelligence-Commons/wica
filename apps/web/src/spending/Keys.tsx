@@ -81,7 +81,7 @@ function KeyCard(props: {
           <WebText style={classes('wica-spent-help')}>
             {[
               view.calls === 0 ? null : units(view, searches),
-              view.connected || searches ? null : 'no longer connected',
+              view.connected || searches || !props.settles ? null : 'no longer connected',
               view.estimates === 0 ? null : `${view.estimates} counted at an estimate`,
             ]
               .filter(Boolean)

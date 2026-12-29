@@ -149,7 +149,7 @@ test('the limit nearest its end shows first, and says when it starts again', () 
   expect(limitWords(acme)).toBe(
     'You spent $9.00 of the $10.00 Acme gives you each month. It starts again on 1 January.',
   )
-  expect(limitWords(bank)).toBe('You spent $0.50 of the $1.00 the bank Shared credit gives you.')
+  expect(limitWords(bank)).toBe('The bank Shared credit has $0.50 left for you.')
 })
 
 describe('a bank', () => {
