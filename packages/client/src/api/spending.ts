@@ -13,6 +13,9 @@ export type SpentView = {
   readonly unknown: number
   /** Calls counted at an estimate, because nobody said what they used. */
   readonly estimates: number
+  /** Of the voice, which has no token (ADR 0094); left out for none. */
+  readonly seconds?: number
+  readonly characters?: number
 }
 
 /** One day in the time zone asked for, as `2026-12-29`; a day without a call is left out. */
@@ -27,6 +30,7 @@ export type SpentUse =
   | 'house'
   | 'newcomer'
   | 'trial'
+  | 'voice'
   /** Wicamarades that no longer exist. */
   | 'erased'
   /** What others asked with their own, through a bank or an access they were given. */

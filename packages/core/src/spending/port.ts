@@ -20,7 +20,7 @@ export const dollars = (amount: number): number => amount / NANO
 export type SpendingKind = 'amount' | 'subscription' | 'unknown'
 
 /** What a call was for, which stays once the room it was for is gone. */
-export const USES = ['wicamarade', 'question', 'house', 'newcomer', 'trial'] as const
+export const USES = ['wicamarade', 'question', 'house', 'newcomer', 'trial', 'voice'] as const
 export type Use = (typeof USES)[number]
 
 export type Tokens = {
@@ -93,6 +93,9 @@ export type SpendingSum = Tokens & {
   readonly calls: number
   /** How many of the calls are counted at an estimate. */
   readonly estimates: number
+  /** What the voice is counted in (ADR 0094): seconds of recording and characters said. */
+  readonly seconds: number
+  readonly characters: number
 }
 
 /** The moments at which each day begins, as many as there are days, then the end of the last one. A day is of 24 hours, save where the clocks change. */
@@ -110,7 +113,14 @@ export interface SpendingStore {
   /** Says what a held call cost. A row that is no longer held stays as it is. */
   settle(
     id: string,
-    cost: { readonly amount: number; readonly tokens: Tokens; readonly estimate?: true },
+    cost: {
+      readonly amount: number
+      readonly tokens: Tokens
+      /** Of a call of the voice, which has no token (ADR 0094). */
+      readonly seconds?: number
+      readonly characters?: number
+      readonly estimate?: true
+    },
   ): Promise<Result<void, StorageUnavailable>>
   /** Forgets a held call that never reached its provider. */
   release(id: string): Promise<Result<void, StorageUnavailable>>

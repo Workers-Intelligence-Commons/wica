@@ -5,7 +5,6 @@ import type { SheetStep, SheetView, StepState } from '@workers-intelligence-comm
 import type { AgentFailure, Conversation } from '../agents/port.ts'
 import type { Action } from '../authz/port.ts'
 import type { Result } from '../result.ts'
-import type { Room } from '../agents/room.ts'
 import {
   idOf,
   type Input,
@@ -14,6 +13,7 @@ import {
   object,
   oneOf,
   Refusal,
+  type Room,
   type Service,
   type ServiceCall,
   text,
@@ -21,8 +21,6 @@ import {
 import {
   DESCRIPTION_MAX,
   NAME_MAX,
-  type Sheet,
-  sheetView,
   STEPS_MAX,
   THINGS_MAX,
   TITLE_MAX,
@@ -31,9 +29,10 @@ import {
   withStep,
   withSteps,
 } from './sheet.ts'
+import { type Sheet, sheetView } from './port.ts'
 
 export type SheetServicesOptions = {
-  readonly room: Room
+  readonly room: Room<Conversation>
   /** Writes the sheet of a room if it is still at `revision`. */
   readonly write: (
     conversation: Conversation,

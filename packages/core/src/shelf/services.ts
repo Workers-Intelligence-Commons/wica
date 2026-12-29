@@ -14,7 +14,6 @@ import { changesBetween } from '@workers-intelligence-commons/wica-client/merge'
 import { readPlace } from '@workers-intelligence-commons/wica-client/passage'
 import { seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { type Conversation, journalsOf } from '../agents/port.ts'
-import { placeOf, type Reached, roomWith } from '../agents/room.ts'
 import { type Action, askersIn, type Authorization, union, UNKNOWN_ASKER } from '../authz/port.ts'
 import type { Files, StoredFile } from '../files/port.ts'
 import {
@@ -29,6 +28,9 @@ import {
   type Service,
   type ServiceCall,
   text,
+  placeOf,
+  type Reached,
+  roomWith,
 } from '../services/port.ts'
 import { viewOf, writerOf } from './view.ts'
 import {

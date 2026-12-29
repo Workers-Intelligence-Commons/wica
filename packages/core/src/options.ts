@@ -1,5 +1,6 @@
 // What a composition root gives Wica: the adapters it chose and the options of its platform.
 
+import type { Voice } from './voice/voice.ts'
 import type { NoteStore } from './notes/port.ts'
 import type { Files, FileStore } from './files/port.ts'
 import type { SaidSearch } from './said/search.ts'
@@ -136,6 +137,8 @@ export type WicaOptions = {
     }
     /** The models the agents call and the access people connect to them (ADR 0022). */
     readonly models: ModelAccess
+    /** What writes down what a person says, and says what an agent wrote (ADR 0094). */
+    readonly voice: Voice
     /** Which bank pays for what (ADR 0089). */
     readonly paying: Payings
     /** Tells people, wherever they are, that what they have changed. */

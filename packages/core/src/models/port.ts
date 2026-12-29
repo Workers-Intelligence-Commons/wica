@@ -4,6 +4,7 @@
 // access. The credentials themselves are secrets of their owner (ADR 0013); this module keeps only
 // the sign-ins in progress, the warnings given and the model servers.
 
+import type { ModelFailed } from '@workers-intelligence-commons/harness'
 import type {
   ModelAccessView,
   ModelChoiceLevel,
@@ -27,6 +28,20 @@ import type { Refresh, SecretMaterial } from '../secrets/port.ts'
 import type { Principal } from '../auth/port.ts'
 import type { Result } from '../result.ts'
 import type { Owner } from '../orgs/port.ts'
+
+/** What a voice is for: a conversation, or a question its person has not sent yet. */
+export type VoiceOf =
+  | { readonly agent: Conversation }
+  | { readonly personId: string; readonly organizationId: string | null }
+
+/** The key that pays for a call to a provider, and through which bank. */
+export type VoiceKey = {
+  readonly owner: Owner
+  readonly bankId: string | null
+  /** Who a bank pays for, when it is whoever asked. */
+  readonly asker?: string
+  readonly key: string
+}
 
 /** The secret that holds an owner's credential for a provider. */
 export const modelSecretName = (provider: string) => `model:${provider}`
@@ -380,6 +395,11 @@ export interface ModelAccess {
   chosen(
     agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning' | 'place'>,
   ): Promise<Result<ChosenModel, ModelAccessFailure>>
+  /**
+   * The API key that pays for the voice of a conversation, or of a question not begun yet, at
+   * `provider` (ADR 0094): the one that would pay for a model of it. A subscription gives none.
+   */
+  keyOf(of: VoiceOf, provider: string): Promise<Result<VoiceKey, ModelFailed>>
   /** The credit left behind the key of `owner`, where its provider tells it to such a key. */
   creditOf(owner: Owner, provider: string): Promise<Result<KeyCredit, StorageUnavailable>>
   /**

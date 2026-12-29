@@ -36,6 +36,8 @@ export type Providers = {
   before?: (call: { readonly url: string }) => Promise<unknown>
   /** Answers a model in place of the usual reply. */
   answer?: (body: Record<string, unknown>) => Response | undefined
+  /** Answers the voice in place of the usual words and sound. */
+  voice?: (url: string) => Response | undefined
 }
 
 /** A reply of the Responses API that calls a tool. */
@@ -76,11 +78,24 @@ function providers(): { net: Providers; fetch: typeof fetch } {
       (url.endsWith('/chat/completions') ? chatText('Hello.') : responsesText('Hello.', usage))
     )
   }
+  const voiced = async (request: Request) => {
+    const { url } = request
+    if (url.includes('/audio/voices')) return json({ data: [{ id: 'anne', languages: ['fr'] }] })
+    const speech = url.endsWith('/speech')
+    const form = speech ? null : await request.formData()
+    net.calls.push({ url, body: form === null ? await request.json() : Object.fromEntries(form) })
+    await net.before?.({ url })
+    return (
+      net.voice?.(url) ??
+      json(speech ? { audio_data: btoa('sound') } : { text: ' Water the beans. ', usage: {} })
+    )
+  }
   const answer = async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init)
     const { url } = request
     if (request.method === 'POST' && /\/(responses|chat\/completions|embeddings)$/u.test(url))
       return paid(url, (await request.json()) as Record<string, unknown>)
+    if (url.includes('/audio/')) return voiced(request)
     if (url.endsWith('/models')) return json({ data: [{ id: 'gpt-6.1-terra' }, { id: 'house' }] })
     if (url.endsWith('/usage')) return json({})
     throw new TypeError(`nothing answers ${request.method} ${url}`)

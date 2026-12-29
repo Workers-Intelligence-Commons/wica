@@ -753,6 +753,7 @@ function QuickQuestion(props: {
         choice={choice}
         draft={NEW_DRAFT}
         attaches
+        speaks={{ room: null, organizationId: props.organizationId }}
         onSend={(text, files) => start(text, choice, files)}
       />
     </WebView>

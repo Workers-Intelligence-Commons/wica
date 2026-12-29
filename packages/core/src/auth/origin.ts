@@ -59,6 +59,8 @@ export function crossOrigin(allowed: readonly string[]): MiddlewareHandler {
     if (origin === undefined || !origins.has(origin)) return
     c.header('access-control-allow-origin', origin)
     c.header('access-control-allow-credentials', 'true')
+    // How many parts an answer read aloud has (ADR 0094).
+    c.header('access-control-expose-headers', 'x-wica-parts')
     // The answers differ by origin, so a cache keeps them apart.
     c.header('vary', 'Origin', { append: true })
   }

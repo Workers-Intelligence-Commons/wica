@@ -515,6 +515,7 @@ function Field(props: {
       choice={choice}
       answersWith={answersWith}
       draft={draftFor(story)}
+      speaks={{ room: talk.id, organizationId: null }}
       onSend={async (text) => {
         if (story.kind === 'step' && !over) {
           const answered = await answerStep(client, talk.id, story.step, text, calledFor(story))

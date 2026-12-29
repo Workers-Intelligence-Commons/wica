@@ -16,7 +16,7 @@ import {
 import { type SQL, sql } from 'drizzle-orm'
 import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import { NO_GRANT } from '../../authz/port.ts'
-import { type Sheet, sheetView } from '../../sheet/sheet.ts'
+import { type Sheet, sheetView } from '../../sheet/port.ts'
 import type { ChangeInput, Json } from '../../sync/port.ts'
 import {
   type Branch,

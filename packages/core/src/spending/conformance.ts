@@ -89,8 +89,21 @@ export function spendingConformance(bare: ConformanceDatabases): void {
               calls: 1,
               estimates: 0,
               ...tokens,
+              seconds: 0,
+              characters: 0,
             },
           ])
+        }))
+
+      test('a call of the voice says its seconds or its characters', () =>
+        on(async (store) => {
+          for (const units of [{ seconds: 40 }, { characters: 900 }, { seconds: 20 }]) {
+            const held = call({ amount: 10, usedFor: 'voice' })
+            value(await store.hold(held, []))
+            value(await store.settle(held.id, { amount: 7, tokens: NO_TOKENS, ...units }))
+          }
+          const [sum] = value(await store.sums({ payer: ADA }, days, NOW))
+          expect(sum).toMatchObject({ amount: 21, calls: 3, seconds: 60, characters: 900 })
         }))
 
       test('a call that never left gives its place back', () =>

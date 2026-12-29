@@ -9,6 +9,7 @@ import {
   journalId,
   journalOf,
   type ModelsView,
+  seatId,
   sleepsAt,
   type Versions as Found,
   versionsOf,
@@ -69,6 +70,8 @@ import { readButtons } from '../buttons/own.ts'
 import { MakeButton, RoomButtons } from '../buttons/OwnButtons.tsx'
 import { type Attached, give } from '../composer/attached.ts'
 import { SentFiles } from './SentFiles.tsx'
+import { Listen } from '../voice/Listen.tsx'
+import { hush, useVoice } from '../voice/voice.ts'
 import { useCame } from './arrival.ts'
 import { Awaiting, StopButton } from './Awaiting.tsx'
 import type { Led } from './led.ts'
@@ -408,6 +411,9 @@ export function Conversation(props: {
   const answers =
     unread.length > 0 || last === undefined ? null : (props.led?.answersTo(last) ?? null)
   const wrote = unread.length > 0 || view.entries.some((e) => e.type === 'person')
+  // Read once for the room, not under each answer.
+  const { reads } = useVoice({ room: id, organizationId: null })
+  useEffect(() => hush, [id])
   const say = async (text: string, attached: readonly Attached[] = []) => {
     const { model, reasoning } = sentChoice(choice)
     const given = await give(client, id, attached)
@@ -595,6 +601,12 @@ export function Conversation(props: {
                   actions={
                     <>
                       {midway ? null : replyTo(entry.text, of?.agent)}
+                      {!reads || midway || entry.text.trim() === '' ? null : (
+                        <Listen
+                          conversation={of === undefined ? id : seatId(id, of.agent)}
+                          item={entry.key}
+                        />
+                      )}
                       {of === undefined ? actionsOf(entry, start) : null}
                     </>
                   }
@@ -845,6 +857,7 @@ export function Conversation(props: {
             answersWith={answersWith}
             draft={id}
             attaches={props.led === undefined}
+            speaks={{ room: id, organizationId: null }}
             {...(props.led === undefined
               ? { buttons: <RoomButtons room={id} onSend={sendOwn} /> }
               : {})}

@@ -3,10 +3,21 @@
 // channels it is in.
 
 import type { Action, Authorization } from '../authz/port.ts'
-import { type Input, Refusal, type ServiceCall } from '../services/port.ts'
-import type { Conversation } from './port.ts'
+import { Refusal, type ServiceCall } from './contract.ts'
+import type { Input } from './schema.ts'
 
-export type RoomOptions = {
+/** What of a conversation says which room it is in. */
+type InRoom = {
+  readonly id: string
+  readonly place:
+    | { readonly kind: 'seat'; readonly channel: string }
+    | { readonly kind: 'channel'; readonly members: readonly string[] }
+    | { readonly kind: 'house' | 'newcomer' }
+    | null
+  readonly deletedAt: Date | null
+}
+
+export type RoomOptions<Conversation extends InRoom> = {
   readonly authorization: Pick<Authorization, 'isGuest'>
   /** The conversation a call names, once its caller may do `action` on it. */
   readonly conversationOf: (
@@ -23,14 +34,14 @@ export const placeOf = ({ principal }: ServiceCall) =>
   principal.kind === 'agent' ? (principal.conversationId ?? principal.agentId) : undefined
 
 /** Whether the room of the conversation is the Wicamarade's own: its room, or its channel. */
-export const isOwn = (agentId: string, { id, place }: Conversation) =>
+export const isOwn = (agentId: string, { id, place }: InRoom) =>
   id === agentId || (place?.kind === 'channel' && place.members.includes(agentId))
 
-export type Reached = (call: ServiceCall, input: Input) => Promise<Conversation | Refusal>
+export type Reached = (call: ServiceCall, input: Input) => Promise<InRoom | Refusal>
 
-export type Room = ReturnType<typeof roomWith>
+export type Room<Conversation extends InRoom> = ReturnType<typeof roomWith<Conversation>>
 
-export function roomWith(options: RoomOptions) {
+export function roomWith<Conversation extends InRoom>(options: RoomOptions<Conversation>) {
   return {
     /** The room of the conversation `id`: a seat's is the channel it is in. */
     async named(call: ServiceCall, id: unknown, action: Action) {

@@ -2,7 +2,7 @@
 // none, each one long conversation that the SDK harness runs, woken by inputs that wait in a queue,
 // by timers and by events.
 
-import type { Sheet } from '../sheet/sheet.ts'
+import type { Sheet } from '../sheet/port.ts'
 import type { Stale } from '../shelf/port.ts'
 import type { Agreement } from '../services/port.ts'
 import type {

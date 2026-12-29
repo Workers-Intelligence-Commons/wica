@@ -30,6 +30,9 @@ export const API_PREFIX = '/api'
  * - `UnknownConversation` (404): no such conversation or agent, or not one of the person's;
  * - `NotAnAgent` (409): the action needs an agent and the conversation has none;
  * - `HasAgent` (409): the conversation to give an agent has one already;
+ * - `NoVoice` (409): nobody who pays for this conversation has an access that dictates, or that
+ *   reads aloud;
+ * - `VoiceFailed` (502): the voice could not be paid for or did not answer, for the reason given;
  * - `UnknownMessage` (404): the conversation holds no message of the person with this identifier;
  * - `AgentStopped` (409): the conversation is stopped and takes no input;
  * - `InvalidTimer` and `InvalidLimit` (422): Wica refused the timer or the limit;
@@ -117,6 +120,8 @@ export type ApiErrorTag =
   | 'UnknownFile'
   | 'FileTooLarge'
   | 'FilesApart'
+  | 'NoVoice'
+  | 'VoiceFailed'
   | 'NoteChanged'
   | 'Changed'
   | 'UnknownThing'
@@ -198,6 +203,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   NotAnAgent: 409,
   HasAgent: 409,
   UnknownMessage: 404,
+  NoVoice: 409,
+  VoiceFailed: 502,
   UnknownBranch: 404,
   Working: 409,
   AgentStopped: 409,
@@ -2388,6 +2395,10 @@ export type IndexCheck = {
 
 export const INDEX_CHECK_PREFIX = 'check:'
 
+/** What the voice can do in a conversation for the person who asks (ADR 0094). */
+export type VoiceView = { readonly dictates: boolean; readonly reads: boolean }
+export type DictatedView = { readonly text: string }
+
 /** The sheet on the wall of a room of the person (ADR 0093), under `sheet:<conversation>`. */
 export type IndexSheet = { readonly conversationId: string; readonly sheet: SheetView }
 
@@ -2637,6 +2648,23 @@ export const apiPaths = {
     `${API_PREFIX}/conversations/${segment(conversationId)}/sheet/steps/${segment(step)}`,
   sheetOff: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/sheet/off`,
+  /** The voice of a conversation, or of a question not begun yet that `organization` pays for. */
+  voice: (conversationId: string | null, organizationId: string | null = null) =>
+    conversationId === null
+      ? withQuery(
+          `${API_PREFIX}/voice`,
+          organizationId === null ? {} : { organization: organizationId },
+        )
+      : `${API_PREFIX}/conversations/${segment(conversationId)}/voice`,
+  dictation: (conversationId: string | null, organizationId: string | null = null) =>
+    conversationId === null
+      ? withQuery(
+          `${API_PREFIX}/voice/dictation`,
+          organizationId === null ? {} : { organization: organizationId },
+        )
+      : `${API_PREFIX}/conversations/${segment(conversationId)}/voice/dictation`,
+  reading: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/voice/reading`,
   arrangement: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/arrangement`,
   /** The conversations without agent: start one, or search them by title. */

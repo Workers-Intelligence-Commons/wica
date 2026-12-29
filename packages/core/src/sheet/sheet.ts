@@ -1,14 +1,8 @@
 // What a change makes of the sheet of a long errand (ADR 0093): its title and its steps, in the
 // order they are done. Pure: `services.ts` reads the sheet, changes it here and writes it back.
 
-import type { SheetStep, SheetView, StepState } from '@workers-intelligence-commons/wica-client/api'
-
-/** The sheet as it is kept. `revision` grows at each change, and a write names the one it read. */
-export type Sheet = SheetView & {
-  readonly revision: number
-  /** When it was taken down, an ISO 8601 date; `null` while it is on the wall. */
-  readonly takenAt: string | null
-}
+import type { SheetStep, StepState } from '@workers-intelligence-commons/wica-client/api'
+import type { Sheet } from './port.ts'
 
 export const STEPS_MAX = 60
 export const TITLE_MAX = 80
@@ -64,7 +58,3 @@ export const withoutStep = (sheet: Sheet, id: string): Sheet | null =>
   sheet.steps.some((it) => it.id === id)
     ? { ...sheet, steps: sheet.steps.filter((it) => it.id !== id) }
     : null
-
-/** What everyone who sees the room sees of it; `null` with no sheet on the wall. */
-export const sheetView = (sheet: Sheet | null): SheetView | null =>
-  sheet === null || sheet.takenAt !== null ? null : { title: sheet.title, steps: sheet.steps }

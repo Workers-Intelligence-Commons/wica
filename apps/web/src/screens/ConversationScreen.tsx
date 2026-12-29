@@ -501,6 +501,7 @@ export function NewConversation(props: { readonly organizationId?: string | null
           draft={NEW_DRAFT}
           focus="keyboard"
           attaches
+          speaks={{ room: null, organizationId }}
           onSend={(text, files) => start(text, choice, files)}
         />
       </View>

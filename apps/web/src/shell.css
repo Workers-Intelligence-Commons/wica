@@ -3297,6 +3297,38 @@
   min-width: 0;
   max-width: 100%;
 }
+/* Dictating, in the row of the field, and listening, under an answer. */
+#root .wica-dictate {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+#root .wica-dictate-time {
+  min-width: 44px;
+  padding: 0 var(--space-1);
+  font-family: var(--font-typewriter);
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink);
+}
+#root .wica-listen {
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  cursor: pointer;
+}
+#root .wica-listen-word {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+}
+#root .wica-listen:hover .wica-listen-word {
+  text-decoration: underline;
+}
+
 /* The person's own buttons: a row at the bottom of the message field, and one in the hall. */
 #root .wica-owns {
   display: flex;

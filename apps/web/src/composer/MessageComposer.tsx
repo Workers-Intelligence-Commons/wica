@@ -66,6 +66,8 @@ import {
 import { takesWords } from './field.ts'
 import { type Attached, detach, useAttached } from './attached.ts'
 import { AttachButtons, AttachedFiles, useDropped } from './Attach.tsx'
+import { Dictate } from '../voice/Dictate.tsx'
+import type { VoiceAt } from '../voice/voice.ts'
 import { PassagesWritten } from './Passages.tsx'
 import { ProviderLogo } from './ProviderLogo.tsx'
 import { explains } from '../explain/explanations.ts'
@@ -123,6 +125,8 @@ export function MessageComposer(props: {
    */
   readonly answersWith?: AnsweringModelView | null | undefined
   readonly onSend: (text: string, files: readonly Attached[]) => Promise<void>
+  /** Where a voice would write down the message, for the button that dictates; it needs a `draft`. */
+  readonly speaks?: VoiceAt
   /** Whether a photo or a file may go with the message; it needs a `draft`. */
   readonly attaches?: boolean
   readonly running?: boolean
@@ -369,6 +373,9 @@ export function MessageComposer(props: {
               <ModelSaid model={props.answersWith} />
             )}
             {place === undefined ? null : <AttachButtons place={place} />}
+            {draft === undefined || props.speaks === undefined ? null : (
+              <Dictate at={props.speaks} place={draft} />
+            )}
             {props.buttons}
           </>
         }

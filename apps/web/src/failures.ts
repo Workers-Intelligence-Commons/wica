@@ -88,6 +88,10 @@ export function describe(failure: ClientFailure): string {
       return 'This file does not exist any more, or is not yours.'
     case 'FileTooLarge':
       return failure.reason ?? 'This file is larger than this Wica keeps.'
+    case 'NoVoice':
+      return 'Nobody connected a voice for this conversation.'
+    case 'VoiceFailed':
+      return failure.reason ?? 'The voice did not answer. Try again.'
     case 'FilesApart':
       return failure.reason ?? 'This server of Wica cannot keep files now. Tell who runs this Wica.'
     case 'UnknownSkill':

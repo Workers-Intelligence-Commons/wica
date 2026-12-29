@@ -1,4 +1,4 @@
-import { sheetView } from '../sheet/sheet.ts'
+import { sheetView } from '../sheet/port.ts'
 import type { Item } from '@workers-intelligence-commons/harness'
 import type {
   AgentView,

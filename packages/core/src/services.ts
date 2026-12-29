@@ -47,7 +47,7 @@ import {
   rightsOf,
   UNKNOWN_ASKER,
 } from './authz/port.ts'
-import { roomWith } from './agents/room.ts'
+import { roomWith } from './services/rooms.ts'
 import { conversationView } from './agents/views.ts'
 import { aroundServices } from './around/services.ts'
 import { usernames } from './contacts/people.ts'

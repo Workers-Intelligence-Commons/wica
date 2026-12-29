@@ -207,6 +207,18 @@ A file goes with the words, from the same field ([ADR 0092](../../../docs/adr/00
 Test: `apps/web/test/browser/files.browser.ts`. Add three files, take one back and send: if the one taken back is anywhere in Wica, it fails.
 From: the owner asked for a photo or a file with a message, by a paperclip, a paste, a drop or the phone's camera, kept in the message and put on the shelf in one click.
 
+## Speaking and listening
+
+The person can dictate a message and have an answer read aloud, where someone's key can do it ([ADR 0094](../../../docs/adr/0094-the-voice-has-two-parts-each-paid-like-a-call-to-a-model.md)).
+
+- **A part that nobody pays for shows no button**, and nothing says that it is missing outside Settings.
+- **Dictating is one press to begin and one to end**, on the same button in the row of the field. While it records, the time runs beside it, and one more button, or Escape, forgets what was said.
+- **What was said comes in the field**, after what is there, with the cursor in it. It never leaves by itself.
+- **"Listen" stands under each answer**, and becomes "Stop". One answer is heard at a time, and leaving the room stops it.
+
+Test: `apps/web/test/browser/voice.browser.ts`. Dictate after words already written: if one of them is lost, or the message leaves by itself, it fails.
+From: the owner dictates most of what they write, and asked for the voice in two separate parts, with the dictated words in the field to correct before sending.
+
 ## Several people: one list, and who else is there
 
 What someone shares with the person stands among the person's own things, and each thing shows who else is in it ([ADR 0085](../../../docs/adr/0085-people-find-each-other-by-an-exact-name-and-share-once-both-agree.md), [ADR 0086](../../../docs/adr/0086-in-a-channel-only-an-at-sign-wakes-an-agent.md), [ADR 0087](../../../docs/adr/0087-a-link-is-an-access-of-its-own-and-the-only-way-to-be-a-guest.md)).

@@ -67,6 +67,8 @@ import {
   INDEX_SEEN_PREFIX,
   type SeenMark,
   INDEX_CHECK_PREFIX,
+  type VoiceView,
+  type DictatedView,
   INDEX_SHEET_PREFIX,
   type IndexSheet,
   type SheetResult,
@@ -745,6 +747,22 @@ export function createWicaClient(options: WicaClientOptions) {
       call<SheetResult>('PUT', apiPaths.sheetOff(conversationId), {}),
     putBackSheet: (conversationId: string) =>
       call<SheetResult>('DELETE', apiPaths.sheetOff(conversationId)),
+    // The voice (ADR 0094)
+    /** What it can do in a conversation, or in a question not begun yet when `conversationId` is `null`. */
+    voice: (conversationId: string | null, organizationId: string | null = null) =>
+      call<VoiceView>('GET', apiPaths.voice(conversationId, organizationId)),
+    /** The words of `recording`, a WAV of one voice at 16 000 samples a second. */
+    dictate: (conversationId: string | null, organizationId: string | null, recording: Blob) =>
+      call<DictatedView>('POST', apiPaths.dictation(conversationId, organizationId), recording),
+    /** One part of an answer said aloud, and how many parts it has. */
+    readAloud: (
+      conversationId: string,
+      body: { readonly item: string; readonly part: number; readonly language: string },
+    ) =>
+      call('POST', apiPaths.reading(conversationId), body, async (response) => ({
+        sound: await response.blob(),
+        parts: Number(response.headers.get('x-wica-parts') ?? 1),
+      })),
     /** Puts a conversation in a folder, among the favorites, or hides it (ADR 0057). */
     arrange: (conversationId: string, body: ArrangementBody) =>
       call<ConversationView>('PUT', apiPaths.arrangement(conversationId), body),
