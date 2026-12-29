@@ -2,9 +2,11 @@
 // with invented providers.
 
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test'
+import { accessStore } from '../../src/authz/adapters/access.ts'
 import { responsesText } from '../models/fake-net.ts'
 import { modelAccessId } from '../../src/authz/port.ts'
 import {
+  callsTool,
   HOUSE,
   PRICED,
   PRICED_COST,
@@ -340,6 +342,30 @@ for (const [name, world] of Object.entries(spendingWorlds)) {
         await t.as(who, 'POST', `/api/conversations/${t.agent}/messages`, { text: 'Again.' })
       await t.settle()
       expect(models()).toHaveLength(calls)
+    })
+
+    test('whoever loses the room between two steps of a reply never has the key pay the next', async () => {
+      t = await world({})
+      const bank = await bankOf(1)
+      await t.as('bob', 'GET', '/api/banks')
+      const bob = { kind: 'person', personId: 'bob' } as const
+      await t.ports.access.give('agent', t.agent, {
+        to: bob,
+        level: 'use',
+        givenBy: 'ada',
+        givenAt: new Date(),
+        paidBy: { bankId: bank.id },
+      })
+      // Nobody is told of it, as when the word of it is late.
+      const silent = accessStore(t.db)
+      t.net.before = async () => {
+        await silent.take('agent', t.agent, bob, 'ada')
+      }
+      t.net.answer = () => (models().length > 1 ? undefined : callsTool('current_time', {}))
+      await say('bob', t.agent)
+      await t.settle()
+      const { spent } = await ok('ada', 'GET', '/api/me/spending')
+      expect(spent).toBeCloseTo((await page(bank)).spent, 9)
     })
 
     test('who talks on a bank stays on it, whoever else talks there on the key of its owner', async () => {
