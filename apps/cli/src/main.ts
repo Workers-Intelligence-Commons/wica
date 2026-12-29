@@ -45,11 +45,12 @@ const computer: Computer = {
   keychain: env['WICA_KEYCHAIN'] === 'file' ? null : systemKeychain(),
   startup: systemStartup(env, home),
 }
-const stopped = new Promise<void>((resolve) => {
-  process.once('SIGINT', () => resolve())
-  process.once('SIGTERM', () => resolve())
-  process.once('SIGHUP', () => resolve())
-})
+/** Until the person or the system stops the command, which then ends what it began by itself. */
+const untilStopped = () =>
+  new Promise<void>((resolve) => {
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+      process.once(signal, () => resolve())
+  })
 
 /** Runs `what` with the Wica at `address`, or says why there is none. */
 async function at(address: string, what: (server: string) => Promise<number>): Promise<number> {
@@ -86,12 +87,14 @@ async function run(command: Command): Promise<number> {
         return status(computer, { json: false, print })
       }
       const { openScreens } = await import('./screens/index.ts')
-      return openScreens(computer, stopped)
+      return openScreens(computer, untilStopped())
     }
     case 'pair':
-      return at(command.address, (wica) => pair(computer, { ...command, wica, log, stopped }))
+      return at(command.address, (wica) =>
+        pair(computer, { ...command, wica, log, stopped: untilStopped() }),
+      )
     case 'machine':
-      return machine(computer, { log, stopped })
+      return machine(computer, { log, stopped: untilStopped() })
     case 'status':
       return status(computer, { json: command.json, print })
     case 'folders':
@@ -106,7 +109,7 @@ async function run(command: Command): Promise<number> {
           browser: command.browser,
           env,
           log,
-          stopped,
+          stopped: untilStopped(),
         }),
       )
     case 'acp':
