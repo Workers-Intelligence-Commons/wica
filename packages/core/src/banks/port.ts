@@ -4,6 +4,7 @@
 import type { Result } from '../result.ts'
 import type { Placement } from '../orgs/port.ts'
 import { quoted } from '../services/port.ts'
+import type { Say } from '../texts/port.ts'
 
 export type Bank = {
   readonly id: string
@@ -116,9 +117,11 @@ export const PAID_BY = {
 } as const
 
 /** Said once what pays was chosen. */
-export const paidWords = (bank: Bank | null | undefined): string =>
+export const paidWords = (say: Say, bank: Bank | null | undefined): readonly string[] =>
   bank === undefined
-    ? ''
-    : bank === null
-      ? ' Your own key pays for what they ask there.'
-      : ` Your bank ${quoted(bank.name)} pays for what they ask there.`
+    ? []
+    : [
+        bank === null
+          ? say('agreements', 'ownKeyPays')
+          : say('agreements', 'bankPays', { name: quoted(bank.name) }),
+      ]

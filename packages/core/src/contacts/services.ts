@@ -11,7 +11,15 @@ import type {
 import type { PeopleStore, SignInTryStore } from '../auth/port.ts'
 import type { Rights } from '../authz/port.ts'
 import type { Result } from '../result.ts'
-import { NOTHING, object, Refusal, type Service, type ServiceCall, text } from '../services/port.ts'
+import {
+  NOTHING,
+  object,
+  type Phrase,
+  Refusal,
+  type Service,
+  type ServiceCall,
+  text,
+} from '../services/port.ts'
 import {
   type ContactStore,
   type Knowing,
@@ -136,7 +144,7 @@ export function contactServices(options: ContactServicesOptions): {
     return found
   }
 
-  const said = async (call: ServiceCall, value: unknown, words: (who: string) => string) => {
+  const said = async (call: ServiceCall, value: unknown, words: (who: string) => Phrase) => {
     const it = await other(call, value)
     if (it instanceof Refusal) return it
     const called = await names.of([it.found.id])
@@ -156,7 +164,7 @@ export function contactServices(options: ContactServicesOptions): {
   const change = (
     name: string,
     description: string,
-    words: (who: string) => string,
+    words: (who: string) => Phrase,
     run: (
       call: ServiceCall,
       it: Exclude<Awaited<ReturnType<typeof other>>, Refusal>,
@@ -185,7 +193,7 @@ export function contactServices(options: ContactServicesOptions): {
         const username = readUsername(input.username)
         return username === null
           ? new Refusal('InvalidName', 'Use 2 to 30 small letters, digits and hyphens.')
-          : `Take the username @${username}, by which others find you.`
+          : (say) => say('agreements', 'takeUsername', { username })
       },
       async run({ person }, input) {
         const username = readUsername(input.username)
@@ -272,7 +280,7 @@ export function contactServices(options: ContactServicesOptions): {
     change(
       'ask_contact',
       'Ask someone to be a contact of the person, by their exact username. Once they accept, each shares with the other in one click. Nothing is shared by asking.',
-      (who) => `Ask ${who} to be your contact.`,
+      (who) => (say) => say('agreements', 'askContact', { who }),
       async ({ person }, { found, between }) => {
         if (between.blocked)
           return new Refusal('InvalidRequest', 'You blocked them. Unblock them first.')
@@ -287,7 +295,7 @@ export function contactServices(options: ContactServicesOptions): {
     change(
       'accept_contact',
       'Accept someone who asks to be a contact of the person. What they promised to share opens then.',
-      (who) => `Accept ${who} as your contact.`,
+      (who) => (say) => say('agreements', 'acceptContact', { who }),
       async ({ person }, { found }) => {
         const met = await accepted(person, found.id)
         return met === null ? unavailable() : met ? null : new Refusal('NotFound')
@@ -296,26 +304,25 @@ export function contactServices(options: ContactServicesOptions): {
     change(
       'refuse_contact',
       'Refuse someone who asks to be a contact of the person. They are not told.',
-      (who) => `Refuse ${who} as your contact.`,
+      (who) => (say) => say('agreements', 'refuseContact', { who }),
       async ({ person }, { found }) => did(await store.refuse(person, found.id, now())),
     ),
     change(
       'withdraw_contact_request',
       'Take back the request of the person to someone who did not accept it yet.',
-      (who) => `Take back your request to ${who}.`,
+      (who) => (say) => say('agreements', 'withdrawContact', { who }),
       async ({ person }, { found }) => did(await store.withdraw(person, found.id)),
     ),
     change(
       'remove_contact',
       'Remove someone from the contacts of the person. What they share with each other stays, until take_access.',
-      (who) => `Remove ${who} from your contacts. What you share with each other stays.`,
+      (who) => (say) => say('agreements', 'removeContact', { who }),
       async ({ person }, { found }) => did(await store.remove(person, found.id)),
     ),
     change(
       'block_person',
       'Block someone: they can no longer ask, share or write to the person or their Wicamarades. Each loses what the other shared with them, and they lose whatever they have of the person, whoever gave it, with the links they made and what they gave of it. They are not told.',
-      (who) =>
-        `Block ${who}. Each of you loses what the other shared, and they lose all they have of yours, whoever gave it. They are not told.`,
+      (who) => (say) => say('agreements', 'blockPerson', { who }),
       async ({ person }, { found }) => {
         const blocked = await store.block(person, found.id, now())
         if (!blocked.ok) return unavailable()
@@ -325,8 +332,7 @@ export function contactServices(options: ContactServicesOptions): {
     change(
       'unblock_person',
       'Unblock someone. They can ask to be a contact again. Nothing shared with them before comes back, except what an organization they are in, or everyone on this Wica, has.',
-      (who) =>
-        `Unblock ${who}. What was shared with them stays ended, except what everyone in an organization they are in, or on this Wica, has.`,
+      (who) => (say) => say('agreements', 'unblockPerson', { who }),
       async ({ person }, { found }) => did(await store.unblock(person, found.id)),
     ),
   ]

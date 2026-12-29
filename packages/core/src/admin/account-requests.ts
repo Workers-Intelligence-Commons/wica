@@ -226,8 +226,10 @@ export function accountRequestServices(options: AccountRequestOptions): readonly
       description:
         'For an administrator of this Wica: accept a guest who asks for an account, which invites their address.',
       input: object({ email: EMAIL }, ['email']),
-      says: async (_call, { email }) =>
-        `Accept the request of ${quoted(idOf(email))}, who can then create an account on this Wica.`,
+      says:
+        async (_call, { email }) =>
+        (say) =>
+          say('agreements', 'acceptAccount', { email: quoted(idOf(email)) }),
       run: answers('accepted'),
     },
     {

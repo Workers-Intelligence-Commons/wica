@@ -17,12 +17,12 @@ import {
 import { union, UNKNOWN_ASKER } from '../authz/port.ts'
 import { askedNext, askersOf, isQuestion, isUnderWay, refusedCall } from './asked.ts'
 import {
+  type Language,
   MODEL_CALL_META,
   type ModelCallMeta,
   STOPPED_BY_META,
   TOOL_RUN_META,
   type ToolRunMeta,
-  type Language,
 } from '@workers-intelligence-commons/wica-client/api'
 import { asleepAt } from '@workers-intelligence-commons/wica-client/api'
 import {
@@ -38,7 +38,7 @@ import { REQUESTED_SUMMARY_PROMPT, requestedRange, summaryRequest } from './comp
 import { askNotice, newsNotices, type Notice, stoppedNotice } from './notices.ts'
 import type { Notifier } from './notifier.ts'
 import { ok, type Result } from '../result.ts'
-import { type Say, sayIn } from '../texts/port.ts'
+import { reasonIn, type Say, sayIn } from '../texts/port.ts'
 import {
   currentJournal,
   DEADLINE_TIMER,
@@ -405,17 +405,21 @@ export function createRunner(deps: RunnerDeps): Runner {
    */
   async function notify(
     agent: Conversation,
-    of: (items: readonly Item[], say: Say) => readonly (Notice | null)[],
+    of: (items: readonly Item[], say: Say, language: Language) => readonly (Notice | null)[],
   ) {
     const items = await deps.journal.read(agent.id).catch(() => null)
     if (items === null) return
-    const say = sayIn(await deps.languageOf(agent.owner))
-    for (const notice of of(items, say)) if (notice !== null) await deps.notifier.notify(notice)
+    const language = await deps.languageOf(agent.owner)
+    for (const notice of of(items, sayIn(language), language))
+      if (notice !== null) await deps.notifier.notify(notice)
   }
   const stopped = (
     agent: Conversation,
-    said: (say: Say, name: string) => Pick<Notice, 'title' | 'text'>,
-  ) => notify(agent, (items, say) => [stoppedNotice(agent, items, said(say, agent.title))])
+    said: (say: Say, name: string, language: Language) => Pick<Notice, 'title' | 'text'>,
+  ) =>
+    notify(agent, (items, say, language) => [
+      stoppedNotice(agent, items, said(say, agent.title, language)),
+    ])
 
   /**
    * One call to `send`. When the agent is stopped, here or by a stop another process stored, the
@@ -676,9 +680,9 @@ export function createRunner(deps: RunnerDeps): Runner {
         case 'call_back': {
           if (last?.kind === 'model_failed') {
             const error = String(last.error)
-            await stopped(agent, (say, name) => ({
+            await stopped(agent, (say, name, language) => ({
               title: say('notices', 'stoppedTitle', { name }),
-              text: say('notices', 'stoppedText', { error }),
+              text: say('notices', 'stoppedText', { error: reasonIn(language, error) }),
             }))
             return true
           }

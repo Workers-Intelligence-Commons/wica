@@ -2,6 +2,7 @@
 // 0040, 0056). A conversation, with an agent or none, takes the same calls. What an agent is given is
 // a permission, so another agent only proposes to change it.
 
+import { type Say, sayIn } from '../texts/port.ts'
 import { type Item, type Part, REASONING_LEVELS } from '@workers-intelligence-commons/harness'
 import {
   type AgentResourcesView,
@@ -15,6 +16,7 @@ import {
   type SeenMark,
   type SendBody,
   type ShownCall,
+  SOURCE_LANGUAGE,
   type Stopper,
 } from '@workers-intelligence-commons/wica-client/api'
 import { conversationStream, journalOf } from '@workers-intelligence-commons/wica-client/protocol'
@@ -188,33 +190,37 @@ export const ANSWERED_IN_WORDS =
 const READ_LIMIT = 200
 const unavailable = () => new Refusal('StorageUnavailable')
 /** A place that receives notifications, as the person reads it. */
-const targetSaid = (target: GivenNotificationSettings['targets'][number]): string =>
+const targetSaid = (say: Say, target: GivenNotificationSettings['targets'][number]): string =>
   isDevice(target)
     ? target.endpoint
     : target.channel === 'email'
-      ? `the address ${quoted(target.address)}`
-      : `the topic ${quoted(target.topic)} on ${quoted(target.server)}`
+      ? say('agreements', 'emailPlace', { address: quoted(target.address) })
+      : say('agreements', 'topicPlace', {
+          topic: quoted(target.topic),
+          server: quoted(target.server),
+        })
 
-const LEAST_SAID = {
-  low: 'for everything',
-  normal: 'for what is of normal urgency or more',
-  high: 'only for what is urgent',
-} as const
+const LEAST_SAID = { low: 'forAll', normal: 'forNormal', high: 'forHigh' } as const
 
 const PASSES_SAID = {
-  low: 'everything still comes',
-  normal: 'only what is of normal urgency or more comes',
-  high: 'only what is urgent comes',
-  nothing: 'nothing comes',
+  low: 'passLow',
+  normal: 'passNormal',
+  high: 'passHigh',
+  nothing: 'passNothing',
 } as const
 
 const clock = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 
-const quietSaid = (quiet: GivenNotificationSettings['quietHours']): string =>
+const quietSaid = (say: Say, quiet: GivenNotificationSettings['quietHours']): string =>
   quiet === null
-    ? 'You have no quiet hours.'
-    : `Your quiet hours are from ${clock(quiet.from)} to ${clock(quiet.to)} in ${quoted(quiet.timeZone)}, when ${PASSES_SAID[quiet.passes]}.`
+    ? say('agreements', 'notQuiet')
+    : say('agreements', 'quiet', {
+        from: clock(quiet.from),
+        to: clock(quiet.to),
+        timeZone: quoted(quiet.timeZone),
+        passes: say('agreements', PASSES_SAID[quiet.passes]),
+      })
 
 const invalid = (reason?: string) => new Refusal('InvalidRequest', reason)
 const same = (id: string) => `Your own when left out: ${id}.`
@@ -263,15 +269,12 @@ const NEW_AGENT = {
 
 /** The field of the API that holds what an agent is given of a kind, and what people call one. */
 const KINDS: Readonly<
-  Record<
-    GrantedKind,
-    { readonly field: keyof AgentResourcesView; readonly one: string; readonly use: Action }
-  >
+  Record<GrantedKind, { readonly field: keyof AgentResourcesView; readonly use: Action }>
 > = {
-  connector: { field: 'connectors', one: 'the service', use: 'connector.use' },
-  machine: { field: 'machines', one: 'the machine', use: 'machine.use' },
-  skill: { field: 'skills', one: 'the skill', use: 'skill.use' },
-  model: { field: 'models', one: 'the access to models', use: 'model.use' },
+  connector: { field: 'connectors', use: 'connector.use' },
+  machine: { field: 'machines', use: 'machine.use' },
+  skill: { field: 'skills', use: 'skill.use' },
+  model: { field: 'models', use: 'model.use' },
 }
 const isKind = (value: unknown): value is GrantedKind =>
   (GRANTED_KINDS as readonly unknown[]).includes(value)
@@ -798,7 +801,12 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     const all = await offered(agent.owner)
     if (all instanceof Refusal) return all
     const items = all[KINDS[kind].field]
-    const said = `${KINDS[kind].one} ${nameOf(items, id)}`
+    /** What the person reads of the change: the agent and the thing. */
+    const said = (say: Say) => ({
+      agent: quoted(agent.title),
+      thing: say('agreements', kind),
+      name: nameOf(items, id),
+    })
     return { agent, kind, id, items, held, said }
   }
   type OneGrant = Exclude<Awaited<ReturnType<typeof oneGrant>>, Refusal>
@@ -993,11 +1001,23 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           if (ids === undefined) return []
           const names = ids?.map((id) => nameOf(resources[field], id))
           return [
-            `${field}: ${names === undefined ? 'every one you may use' : names.length === 0 ? 'none' : names.join(', ')}`,
+            (say: Say) =>
+              say('agreements', field, {
+                names:
+                  names === undefined
+                    ? say('agreements', 'everyOne')
+                    : names.length === 0
+                      ? say('agreements', 'none')
+                      : names.join(', '),
+              }),
           ]
         })
         if (each.length === 0) return invalid('Say what the agent may use.')
-        return `Change what ${quoted(agent.title)} may use, and nothing else. ${each.join('; ')}.`
+        return (say) =>
+          say('agreements', 'grants', {
+            agent: quoted(agent.title),
+            each: each.map((it) => it(say)).join(say('agreements', 'separator')),
+          })
       },
       run: withAgent('agent.manage', async (agent, { person }, input) => {
         const lists = readGrants(input)
@@ -1022,7 +1042,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       async says(call, input) {
         const one = await oneGrant(call, input)
         if (one instanceof Refusal) return one
-        return `Let ${quoted(one.agent.title)} use ${one.said}.`
+        return (say) => say('agreements', 'giveToAgent', one.said(say))
       },
       async run(call, input) {
         const one = await oneGrant(call, input)
@@ -1043,7 +1063,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const one = await oneGrant(call, input)
         if (one instanceof Refusal) return one
         if (!one.held) return invalid('This agent does not have it.')
-        return `Stop ${quoted(one.agent.title)} from using ${one.said}.`
+        return (say) => say('agreements', 'takeFromAgent', one.said(say))
       },
       async run(call, input) {
         const one = await oneGrant(call, input)
@@ -1963,7 +1983,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const agent = await reachAgent(principal, input.agent, 'conversation.erase')
         return agent instanceof Refusal
           ? agent
-          : `Give ${quoted(agent.title)} a new address: whoever has it wakes this Wicamarade, and the old address stops working.`
+          : (say) => say('agreements', 'newAddress', { agent: quoted(agent.title) })
       },
       run: withAgent('conversation.erase', async (agent, { address }) => {
         const renewed = await agents.newWebhook(agent.owner, agent.id)
@@ -2061,8 +2081,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (settings === null) return null
         const kept = await agents.notificationSettings(person)
         if (!kept.ok) return agentRefusal(kept.failure)
-        const known = new Set(kept.value.targets.map(targetSaid))
-        return settings.targets.every((it) => isDevice(it) || known.has(targetSaid(it)))
+        const say = sayIn(SOURCE_LANGUAGE)
+        const known = new Set(kept.value.targets.map((it) => targetSaid(say, it)))
+        return settings.targets.every((it) => isDevice(it) || known.has(targetSaid(say, it)))
           ? null
           : 'Whoever reads a new place reads the notifications of the person, so an agent does not add one. Propose it to them with propose_change.'
       },
@@ -2076,11 +2097,21 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             isDevice(it) ? [[it.endpoint, it.name] as const] : [],
           ),
         )
-        const places = settings.targets.map(
-          (it) =>
-            `${isDevice(it) ? quoted(named.get(it.endpoint) ?? it.endpoint) : targetSaid(it)}, ${LEAST_SAID[it.minimum]}`,
-        )
-        return `Send your notifications to ${places.join('; ')}. ${quietSaid(settings.quietHours)}`
+        return (say) => {
+          const quiet = quietSaid(say, settings.quietHours)
+          const places = settings.targets.map((it) => {
+            const place = isDevice(it)
+              ? quoted(named.get(it.endpoint) ?? it.endpoint)
+              : targetSaid(say, it)
+            return `${place}, ${say('agreements', LEAST_SAID[it.minimum])}`
+          })
+          return places.length === 0
+            ? say('agreements', 'notifyNowhere', { quiet })
+            : say('agreements', 'notify', {
+                places: places.join(say('agreements', 'separator')),
+                quiet,
+              })
+        }
       },
       right: 'settings.manage',
       // The link that confirms an email address needs Wica's own address, which a request tells.

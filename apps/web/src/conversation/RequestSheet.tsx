@@ -1,7 +1,12 @@
 // What waits for the person, answered where it shows: the same sheet in the room and in the hall, and
 // in the hall alone for a program the person connected, which has no room.
 
-import type { PermissionPlace, RequestView, Wait } from '@workers-intelligence-commons/wica-client'
+import {
+  type PermissionPlace,
+  type RequestView,
+  type Wait,
+  waitIn,
+} from '@workers-intelligence-commons/wica-client'
 import { FormPlace, forgetForm } from './form.ts'
 import {
   useAction,
@@ -10,7 +15,7 @@ import {
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { useEffect, useMemo, useState } from 'react'
-import { say, useWords } from '../language/i18n.ts'
+import { say, shownLanguage, useWords } from '../language/i18n.ts'
 import { describe } from '../failures.ts'
 import { useNotice } from '../notices.tsx'
 import { SignInWindow } from '../settings/Models.tsx'
@@ -101,6 +106,8 @@ function KeptCall(props: {
   readonly onAnswered?: () => void
 }) {
   const { call, from } = props
+  // Shown again when the language changes.
+  useWords()
   const client = useWicaClient()
   const answer = useAction(client.answerRequest)
   const signIn = useAction(client.signInConnector)
@@ -123,7 +130,7 @@ function KeptCall(props: {
         names={names}
         {...(props.asker ? { asker: props.asker } : {})}
         whole={whole}
-        wait={call.wait}
+        wait={waitIn(shownLanguage(), call.wait)}
         onSignIn={async (connectorId, accountId, suite) => {
           const started = await signIn.run(connectorId, accountId, suite)
           if (started.ok) location.assign(started.value.url)

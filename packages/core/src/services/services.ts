@@ -2,6 +2,8 @@
 // agent or a program is decided here: by the kind of the service, then by the permissions, then
 // by the person, whose answer is kept here and holds for that one call and what it would do.
 
+import { fieldInAll, inOthers, phraseIn } from './words.ts'
+import { SOURCE_LANGUAGE } from '@workers-intelligence-commons/wica-client/api'
 import type { PermissionAnswer, ToolRun } from '@workers-intelligence-commons/harness'
 import { isEditor, isInterface, type Principal } from '../auth/port.ts'
 import {
@@ -243,13 +245,24 @@ const outcomeOf = (kept: Kept): CallOutcome =>
       ? { type: 'ran', tool: kept.ran }
       : { type: 'done', value: kept.value }
 
+/** The two answers of a call that a change goes with, in every language. */
+const jointInAll = ({ words: { both, alone } }: JointChange) => ({
+  both: phraseIn(SOURCE_LANGUAGE, both),
+  alone: phraseIn(SOURCE_LANGUAGE, alone),
+  bothIn: inOthers((language) => phraseIn(language, both)),
+  aloneIn: inOthers((language) => phraseIn(language, alone)),
+})
+
 /** The fields of the service that hold a secret, for this call. */
 const fieldsOf = async (
   service: Service,
   call: ServiceCall,
   input: Input,
 ): Promise<readonly SecretField[]> =>
-  typeof service.secrets === 'function' ? service.secrets(call, input) : (service.secrets ?? [])
+  (typeof service.secrets === 'function'
+    ? await service.secrets(call, input)
+    : (service.secrets ?? [])
+  ).map(fieldInAll)
 
 export function createServices({
   services,
@@ -450,7 +463,11 @@ export function createServices({
             ? { for: 'secret', fields }
             : {
                 for: 'agreement',
-                ...(joint ? { joint: joint.words } : lasting ? { lasting: true as const } : {}),
+                ...(joint
+                  ? { joint: jointInAll(joint) }
+                  : lasting
+                    ? { lasting: true as const }
+                    : {}),
               },
       state: null,
       joint: false,
@@ -788,7 +805,8 @@ export function createServices({
         (await unfit(service, call, found.given)) ?? (await service.says(call, found.given))
       if (says instanceof Refusal) return says
       return {
-        says,
+        says: phraseIn(SOURCE_LANGUAGE, says),
+        saysIn: inOthers((language) => phraseIn(language, says)),
         ...(until ? { until: until.toISOString() } : {}),
         ...(found.fields.length > 0 ? { fields: found.fields } : {}),
       }

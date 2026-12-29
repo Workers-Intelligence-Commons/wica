@@ -314,14 +314,16 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         endpoint: text('The device whose notifications stay, by its endpoint; none when left out.'),
       }),
       async says({ person }, { endpoint }) {
-        const all =
-          'Disconnect everything that has access to your account: your passkeys, your keys, your programs, and every browser but the one you accept this in'
-        if (endpoint === undefined) return `${all}.`
+        if (endpoint === undefined) return (say) => say('agreements', 'disconnectAll')
         const settings = await options.notified?.notificationSettings(person)
         if (settings && !settings.ok) return unavailable()
         const kept = settings?.value.targets.find((it) => isDevice(it) && it.endpoint === endpoint)
         return kept !== undefined && isDevice(kept)
-          ? `${all}. The notifications of ${quoted(kept.name)} stay.`
+          ? (say) =>
+              [
+                say('agreements', 'disconnectAll'),
+                say('agreements', 'notificationsStay', { name: quoted(kept.name) }),
+              ].join(' ')
           : new Refusal('InvalidRequest', 'No device of theirs has this endpoint.')
       },
       async run(call, input) {
@@ -403,8 +405,9 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         if (name === null) return new Refusal('InvalidName')
         const rights = rightsIn(input)
         return rights.includes(ALL_RIGHTS)
-          ? `Create a key named ${quoted(name)} that lets a program do in Wica everything you can, under its own permissions.`
-          : `Create a key named ${quoted(name)} that lets a program act for you, only for: ${quotedList(rights)}.`
+          ? (say) => say('agreements', 'makeKey', { name: quoted(name) })
+          : (say) =>
+              say('agreements', 'makeKeyFor', { name: quoted(name), rights: quotedList(rights) })
       },
       async run({ principal, person, secrets }, input) {
         const name = nameOf(input.name)
@@ -476,7 +479,7 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         const key = await keyNamed(person, input.key)
         return key instanceof Refusal
           ? key
-          : `Revoke the key ${key.said}: the programs that use it stop at once, for good.`
+          : (say) => say('agreements', 'revokeKey', { name: key.said })
       },
       async run({ person }, input) {
         const revoked = await stores.apiKeys.revoke(person, idOf(input.key), now())
@@ -511,7 +514,7 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         const program = await programNamed(person, input.program)
         return program instanceof Refusal
           ? program
-          : `Disconnect ${program.said}: it stops acting for you at once.`
+          : (say) => say('agreements', 'disconnectProgram', { name: program.said })
       },
       async run({ person }, input) {
         const program = await programNamed(person, input.program)
