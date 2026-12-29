@@ -65,13 +65,23 @@ function migrated(): Uint8Array {
   return copy
 }
 
+/** The same for Postgres, whose migrations take several seconds on a busy computer. */
+let migratedPostgres: ReturnType<typeof postgresMigrated> | undefined
+
+async function postgresMigrated() {
+  const client = new PGlite()
+  await migratePglite(drizzlePglite(client), { migrationsFolder: migrations('postgres') })
+  const copy = await client.dumpDataDir('none')
+  await client.close()
+  return copy
+}
+
 /** Fresh databases, migrated like a new server: PGlite for Postgres, bun:sqlite and D1 for SQLite. */
 export const databases: ConformanceDatabases = {
   async postgres() {
-    const client = new PGlite()
-    const db = drizzlePglite(client)
-    await migratePglite(db, { migrationsFolder: migrations('postgres') })
-    return { db, close: () => client.close() }
+    const client = new PGlite({ loadDataDir: await (migratedPostgres ??= postgresMigrated()) })
+    await client.waitReady
+    return { db: drizzlePglite(client), close: () => client.close() }
   },
   async sqlite() {
     const client = Database.deserialize((migratedSqlite ??= migrated()))
