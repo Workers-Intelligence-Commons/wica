@@ -92,6 +92,7 @@ const UNREACHED = [
   'accept_text',
   'answer_question',
   'answer_tool_question',
+  'change_button',
   'change_channel',
   'change_kept_page',
   'edit_note',
@@ -105,6 +106,7 @@ const UNREACHED = [
   'offer_provider',
   'postpone_agent_timer',
   'propose_change',
+  'remove_button',
   'remove_passkey',
   'remove_password',
   'rename_api_key',
@@ -129,6 +131,7 @@ const TAKES: Readonly<Record<string, readonly Row[]>> = {
   ],
   set_scim_groups: [{ groups: [{ group: 'sales', organization: 'acme', role: 'admin' }] }],
   approve_machine: [{ code: 'PAIR-CODE' }],
+  set_text_size: [{ size: 'larger' }],
   connect_service: [{}, { owner: { kind: 'organization', id: 'acme' } }].map((more) => ({
     name: 'garden',
     url: 'https://garden.example/mcp',

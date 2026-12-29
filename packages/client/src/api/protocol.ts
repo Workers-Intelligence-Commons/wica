@@ -73,6 +73,8 @@ export const API_PREFIX = '/api'
  * - `NotInTrash` (409): only a conversation in the trash can be erased at once;
  * - `SignInAgain` (403): the action needs a sign-in of the last minutes, such as deleting the
  *   account: the person signs in again first;
+ * - `UnknownButton` (404): the person has no such button, or it is of another room than the agent's;
+ * - `TooManyButtons` (409): the person has as many buttons as they may;
  * - `UnknownBank` (404): no such bank is the person's, or is there for them to spend from;
  * - `UnknownPerson` (404): no account on this Wica signs in with this email address;
  * - `LastWayIn` (409): the passkey or the password is the only way the person has to come in, so
@@ -158,6 +160,8 @@ export type ApiErrorTag =
   | 'NotInTrash'
   | 'SignInAgain'
   | 'UnknownPerson'
+  | 'UnknownButton'
+  | 'TooManyButtons'
   | 'UnknownBank'
   | 'LastWayIn'
   | 'WrongPassword'
@@ -233,6 +237,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   NotInTrash: 409,
   SignInAgain: 403,
   UnknownPerson: 404,
+  UnknownButton: 404,
+  TooManyButtons: 409,
   UnknownBank: 404,
   LastWayIn: 409,
   WrongPassword: 401,
@@ -866,6 +872,15 @@ export type LedConversationView = {
    */
   readonly returned?: { readonly organizationId: string; readonly name: string | null }
 }
+
+/** A button of the person (ADR 0091): one press sends `text` as their message in `conversation`. */
+export type ButtonView = {
+  readonly id: string
+  readonly conversation: string
+  readonly name: string
+  readonly text: string
+}
+export type ButtonsView = { readonly buttons: readonly ButtonView[] }
 
 /** The sizes of the text of the whole interface. */
 export type TextSize = 'usual' | 'large' | 'larger' | 'largest'
@@ -2735,6 +2750,10 @@ export const apiPaths = {
   me: () => `${API_PREFIX}/me`,
   theme: () => `${API_PREFIX}/me/theme`,
   textSize: () => `${API_PREFIX}/me/text-size`,
+  buttons: () => `${API_PREFIX}/me/buttons`,
+  buttonsIn: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/buttons`,
+  button: (id: string) => `${API_PREFIX}/me/buttons/${encodeURIComponent(id)}`,
   /** The person's answers to the association's texts. */
   myConsents: () => `${API_PREFIX}/me/consents`,
   /** Ends the setup of the person's first visit, finished or skipped. */

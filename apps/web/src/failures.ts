@@ -121,6 +121,10 @@ export function describe(failure: ClientFailure): string {
       return 'Wica could not reach the provider to check this key, so it did not keep it. Try again in a moment.'
     case 'UnknownSignIn':
       return 'This sign-in ended. Start it again.'
+    case 'UnknownButton':
+      return 'This button is not there any more.'
+    case 'TooManyButtons':
+      return failure.reason ?? 'You have as many buttons as Wica keeps. Remove one first.'
     case 'UnknownBank':
       return 'This bank does not exist any more, or is not open to you.'
     case 'UnknownServer':

@@ -193,6 +193,13 @@ export type AgentsDeps = {
     conversationIds: readonly string[],
   ) => Promise<Result<void, { readonly _tag: string }>>
   /**
+   * Forgets what is kept elsewhere about rooms that are being erased, such as the buttons that lead
+   * to them (ADR 0091).
+   */
+  readonly forgetRooms?: (
+    ids: readonly string[],
+  ) => Promise<Result<void, { readonly _tag: string }>>
+  /**
    * The files kept with the conversations (ADR 0072), which go where their conversation goes;
    * absent, the journals hold what calls return.
    */
@@ -1125,6 +1132,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     const programs = await deps.leavePrograms?.(tree.value.map(({ id }) => id))
     if (programs && !programs.ok)
       return fail({ _tag: 'StorageUnavailable', cause: programs.failure })
+    const around = await deps.forgetRooms?.(tree.value.map(({ id }) => id))
+    if (around && !around.ok) return fail({ _tag: 'StorageUnavailable', cause: around.failure })
     const files = await deps.files?.forget(tree.value.map(({ id }) => id))
     if (files && !files.ok) return files
     const shelves = await deps.shelf?.forget(tree.value.map(({ id }) => id))

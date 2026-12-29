@@ -306,6 +306,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           connectors,
           secrets,
           accepted,
+          buttons,
         ] = await Promise.all([
           agents.everything(person),
           agents.notificationSettings(person),
@@ -320,6 +321,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
             ? options.secrets.list({ kind: 'person', personId: person })
             : ({ ok: true, value: [] } as const),
           answers(person),
+          options.buttons.of(person),
         ])
         if (
           !everything.ok ||
@@ -329,7 +331,8 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           !keys.ok ||
           !connectors.ok ||
           !secrets.ok ||
-          !accepted.ok
+          !accepted.ok ||
+          !buttons.ok
         )
           return unavailable()
         const rooms = everything.value.map(({ id }) => id)
@@ -366,6 +369,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           consents: accepted.value.map((a) => ({ ...a, acceptedAt: a.acceptedAt.toISOString() })),
           conversations,
           shelf,
+          buttons: buttons.value,
           notificationSettings,
           permissions: permissions.value,
           skills: skills.value.map((skill) => ({

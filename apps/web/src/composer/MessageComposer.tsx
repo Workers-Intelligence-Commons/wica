@@ -14,6 +14,7 @@ import { Pressable } from 'react-native'
 import { Choice, Empty } from '../ui/kit.tsx'
 import {
   type KeyboardEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -135,6 +136,8 @@ export function MessageComposer(props: {
    * is at hand, since on a touch screen the cursor would open one over the page.
    */
   readonly focus?: 'always' | 'keyboard'
+  /** What stands at the bottom of the field, such as the person's own buttons. */
+  readonly buttons?: ReactNode
 }) {
   const models = props.models.state === 'ready' ? props.models.value : null
   const { draft, focus, onCancel } = props
@@ -325,11 +328,14 @@ export function MessageComposer(props: {
           setTimeout(() => shared.current?.meet())
         }}
         tools={
-          props.answersWith === undefined ? (
-            <ModelChoice models={models} choice={props.choice} />
-          ) : props.answersWith === null ? undefined : (
-            <ModelSaid model={props.answersWith} />
-          )
+          <>
+            {props.answersWith === undefined ? (
+              <ModelChoice models={models} choice={props.choice} />
+            ) : props.answersWith === null ? null : (
+              <ModelSaid model={props.answersWith} />
+            )}
+            {props.buttons}
+          </>
         }
       />
     </WebView>

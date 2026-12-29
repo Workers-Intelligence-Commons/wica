@@ -435,6 +435,13 @@
       "when": 1798568590420,
       "tag": "0061_the_size_of_the_text",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798573256313,
+      "tag": "0062_buttons_of_people",
+      "breakpoints": true
     }
   ]
 }

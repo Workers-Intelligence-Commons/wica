@@ -37,6 +37,7 @@ const WITHOUT_KEY: Readonly<Record<string, string>> = {
   'machine_tasks.task_id': 'given by the machine',
   'machines.boot_id': 'given by the machine',
   'model_installation.key': 'its own, the one row there is',
+  'own_buttons.room': 'on Cloudflare a button and the room it writes to are in two databases',
   'notes.asked_by': WHO_ASKED,
   'people.deactivated_by': 'a word: what closed the account',
   'scim_users.external_id': 'given by the directory',

@@ -3199,6 +3199,116 @@
   }
 }
 
+/* The person's own buttons: a row at the bottom of the message field, and one in the hall. */
+#root .wica-owns {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* Under the model and Send, over the whole width of the field. */
+#root .wica-owns-room {
+  order: 2;
+  flex: 1 1 100%;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+#root .wica-owns-hall {
+  max-width: 720px;
+  margin-top: var(--space-4);
+}
+@media (max-width: 767px) {
+  #root .wica-owns-hall {
+    padding: 0 var(--space-4);
+  }
+}
+#root .wica-owns-list {
+  display: contents;
+}
+#root .wica-own-place {
+  max-width: 100%;
+}
+#root .wica-own {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background-color: var(--paper-raised);
+  color: var(--ink);
+  cursor: pointer;
+}
+#root .wica-own:hover {
+  border-color: var(--ink);
+}
+#root .wica-own-words {
+  display: grid;
+  min-width: 0;
+}
+#root .wica-own-name,
+#root .wica-own-now {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: inherit;
+}
+#root .wica-own-now {
+  min-width: 5ch;
+}
+#root .wica-own-undo .wica-own-name,
+#root .wica-own-sent .wica-own-name {
+  visibility: hidden;
+}
+/* Taken back until the ink that leaves has gone. */
+#root .wica-own-undo {
+  background-image: linear-gradient(var(--ochre), var(--ochre));
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: 100% 4px;
+  animation: wica-own-leaves 6s linear forwards;
+}
+@keyframes wica-own-leaves {
+  to {
+    background-size: 0 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .wica-own-undo {
+    animation: none;
+  }
+}
+#root .wica-owns-change,
+#root .wica-owns-one {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+#root .wica-owns-one + .wica-owns-one {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+#root .wica-owns-acts {
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-3);
+}
+#root .wica-owns-failed {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--red-ink);
+}
 /* A message the search found: when it was written, and what it says around the words. */
 #root .wica-found-when {
   font-family: var(--font-gothic);

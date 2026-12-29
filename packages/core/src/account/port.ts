@@ -3,6 +3,7 @@
 // the account holds as one file. This file names what its services need from the rest of Wica,
 // which the composition gives them.
 
+import type { ButtonStore } from '../buttons/port.ts'
 import type { Agents } from '../agents/port.ts'
 import type { Erasure } from './erasure.ts'
 export type { Erasure }
@@ -35,6 +36,7 @@ export type AccountOptions = {
    * from which the export reads each conversation.
    */
   readonly log: Pick<SyncLog, 'snapshot'>
+  readonly buttons: Pick<ButtonStore, 'of'>
   /** What the person lets go ahead without asking (ADR 0084). */
   readonly permissions: Pick<PermissionStore, 'ofPerson'>
   readonly skills: Pick<SkillStore, 'ownedBy'>

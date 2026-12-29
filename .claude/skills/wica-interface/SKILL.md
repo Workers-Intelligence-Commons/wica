@@ -184,6 +184,17 @@ The design system's README holds this rule for every app of the association: wha
 Tests: (1) For each piece of information, ask "does the person need this on most visits to this screen to understand or act?" If not and it is shown in full, it fails. (2) On a finished reply, reasoning is folded. (3) Without a mouse, every tooltip's content can be reached. (4) Without hovering, the composer shows the provider's logo, the model's name and the thinking level, and no reply chip.
 From: "information useful only sometimes (stats, reasoning, ids, advanced settings) is an icon alone, details on hover or click"; the reasoning then left its icon for its place in the conversation; the model button shows the provider's logo, so the person knows whose credit a reply uses, with the model and the thinking level, and choosing there sets the Wicamarade's model; no one-tap reply chips at all.
 
+## The person's own buttons
+
+A request the person sends often is a button of theirs ([ADR 0091](../../../docs/adr/0091-a-button-of-a-person-sends-a-request-of-theirs.md)).
+
+- **One press sends it**, and the button itself becomes "Undo" for a few seconds, in the same place. Nothing leaves before then, so that taking it back leaves nothing done.
+- **It is made from a message already sent**, in one press under that message, or by asking a Wicamarade. No form comes first.
+- **It stands at the bottom of the message field** in the room it speaks to, never above it, and on Home when no story waits. A person who has none sees nothing of it.
+
+Tests: `apps/web/test/browser/buttons.browser.ts`. (1) Press twice at once: if two requests leave, or the second press takes the first one back, it fails. (2) Press, then leave the page: if the request is lost, it fails.
+From: the owner asked for buttons of their own for frequent requests, with a few seconds to undo, "at the bottom of the message field, not above it", and on Home when there are no stories.
+
 ## Several people: one list, and who else is there
 
 What someone shares with the person stands among the person's own things, and each thing shows who else is in it ([ADR 0085](../../../docs/adr/0085-people-find-each-other-by-an-exact-name-and-share-once-both-agree.md), [ADR 0086](../../../docs/adr/0086-in-a-channel-only-an-at-sign-wakes-an-agent.md), [ADR 0087](../../../docs/adr/0087-a-link-is-an-access-of-its-own-and-the-only-way-to-be-a-guest.md)).

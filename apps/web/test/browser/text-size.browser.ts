@@ -30,6 +30,9 @@ const sizes = (page: Page) =>
     return found
   })
 
+/** Read in the page. */
+const bigger = () => document.documentElement.style.getPropertyValue('--text-size') !== ''
+
 for (const size of SIZES)
   describe(sizeWords(size), () => {
     let context: BrowserContext
@@ -56,7 +59,6 @@ for (const size of SIZES)
       await page.goto(`${t.wica.url}/settings/appearance`)
       await page.getByRole('radio', { name: 'Largest' }).click()
       expect(await t.problems(page, size, 'settings')).toEqual([])
-      const bigger = () => document.documentElement.style.getPropertyValue('--text-size') !== ''
       await tab.waitForFunction(bigger)
       // The person comes back to the other device.
       await other.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))

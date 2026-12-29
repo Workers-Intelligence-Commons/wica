@@ -33,6 +33,7 @@ import type { SkillStore } from './skills/port.ts'
 import type { SettingAdministration, SettingStore } from './settings/port.ts'
 import type { ContactStore } from './contacts/port.ts'
 import type { LinkStore } from './links/port.ts'
+import type { ButtonStore } from './buttons/port.ts'
 import type { CallStore, Services } from './services/port.ts'
 import type { ModelAccess, ModelAccessStore } from './models/port.ts'
 import type { MachineStore } from './machines/port.ts'
@@ -51,6 +52,8 @@ export type WicaPorts = {
   readonly contacts: ContactStore
   /** The links that open a room to whoever has one (ADR 0085). */
   readonly links: LinkStore
+  /** The buttons of people, each of which sends a request of theirs (ADR 0091). */
+  readonly buttons: ButtonStore
   /** What may go ahead without asking a person (ADR 0084). */
   readonly permissions: PermissionStore
   /** What each agent is given of what its person may use (ADR 0084). */

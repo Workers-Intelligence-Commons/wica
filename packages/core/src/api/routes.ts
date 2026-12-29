@@ -123,6 +123,8 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.get('/conversations/:conversation', serve('read_conversation_details'))
   app.patch('/conversations/:conversation', serve('change_conversation'))
   app.delete('/conversations/:conversation', serve('trash_conversation'))
+  // It names the room in its path, which says where the room lives when agents live apart.
+  app.post('/conversations/:conversation/buttons', serve('make_button', 201))
   app.put('/conversations/:conversation/agent', serve('give_conversation_agent'))
   app.post('/conversations/:conversation/rewrite', serve('rewrite_conversation'))
   app.put('/conversations/:conversation/branch', serve('show_branch'))

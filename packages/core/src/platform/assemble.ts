@@ -675,6 +675,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           },
         }
       : {}),
+    forgetRooms: (ids) => ports.buttons.forgetRooms(ids),
     permissions: decides,
     answers: ports.permissions,
     // An agent made before notes keeps its pinned memory as its general note (ADR 0058).

@@ -97,6 +97,7 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     'answer_tool_question',
     'write_to_agent',
     'create_channel',
+    'make_button',
   ],
   manage: [
     'make_link',

@@ -218,6 +218,10 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Looking at your account',
     icon: 'user-circle',
   },
+  list_buttons: { done: 'Read your buttons', doing: 'Reading your buttons', icon: 'list' },
+  make_button: { done: 'Made a button', doing: 'Making a button', icon: 'plus' },
+  change_button: { done: 'Changed a button', doing: 'Changing a button', icon: 'pencil-simple' },
+  remove_button: { done: 'Removed a button', doing: 'Removing a button', icon: 'trash' },
   set_text_size: {
     done: 'Changed the size of the text',
     doing: 'Changing the size of the text',

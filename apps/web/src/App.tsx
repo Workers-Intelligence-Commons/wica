@@ -49,6 +49,7 @@ import { WordsLeft } from './rooms/WordsLeft.tsx'
 import { JUST_ME, Rail } from './shell/Rail.tsx'
 import { RoomList } from './shell/RoomList.tsx'
 import { OrganizationProvider, useOrganizationPlace } from './shell/organization.tsx'
+import { readButtons } from './buttons/own.ts'
 import { applyDisplay, readDisplay } from './shell/display.ts'
 import { OnceProvider } from './conversation/Once.tsx'
 import { Caught } from './ui/Caught.tsx'
@@ -357,12 +358,14 @@ function SetupFirst(props: { readonly route: Route; readonly children: ReactNode
   )
 }
 
-/** Takes how Wica looks for the person as they arrive, and as they come back to the page. */
+/** Takes how Wica looks for the person, and their buttons, as they arrive, and as they come back to the page. */
 function FollowDisplay(props: { readonly client: WicaClient }) {
   const { client } = props
   useEffect(() => {
     const read = () => {
-      if (document.visibilityState === 'visible') void readDisplay(client)
+      if (document.visibilityState !== 'visible') return
+      void readDisplay(client)
+      void readButtons(client)
     }
     read()
     document.addEventListener('visibilitychange', read)

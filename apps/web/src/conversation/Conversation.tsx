@@ -65,6 +65,8 @@ import { space } from '../ui/theme.ts'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { programOf, senderLabel } from './another.ts'
+import { readButtons } from '../buttons/own.ts'
+import { MakeButton, RoomButtons } from '../buttons/OwnButtons.tsx'
 import { useCame } from './arrival.ts'
 import { Awaiting, StopButton } from './Awaiting.tsx'
 import type { Led } from './led.ts'
@@ -232,10 +234,12 @@ export function Conversation(props: {
       ? calm
       : { ...calm, working: seated.working, doing: null, waiting: seated.waiting }
   }, [own, paused, seated])
-  // What the Wicamarade just did may have changed how Wica looks, such as the dark theme.
+  // What the Wicamarade just did may have changed how Wica looks, or made a button.
   const { working } = view
   useEffect(() => {
-    if (!working) void readDisplay(client)
+    if (working) return
+    void readDisplay(client)
+    void readButtons(client)
   }, [working, client])
   const reread = useRef(props.reread)
   reread.current = props.reread
@@ -412,6 +416,12 @@ export function Conversation(props: {
     return taken
   }
 
+  /** Sends the request of one of the person's buttons. */
+  const sendOwn = async (text: string) => {
+    const taken = await say(text)
+    if (!taken.ok) notice({ text: describe(taken.failure), warn: true })
+  }
+
   /** The question that waits, which a message written below answers in the person's own words. */
   const question =
     readsFor === undefined ? view.entries.findLast((e) => e.type === 'question') : undefined
@@ -449,6 +459,9 @@ export function Conversation(props: {
         {replyTo(entry.text)}
         {entry.files.length === 0 && mine(entry) ? (
           <IconButton icon="pencil-simple" label={EDIT} onPress={() => setEditing(entry.key)} />
+        ) : null}
+        {props.led === undefined && entry.text.trim() !== '' && writerOf(entry) === null ? (
+          <MakeButton room={id} text={entry.text} />
         ) : null}
       </>
     ) : ((entry.type === 'assistant' && !entry.streaming && calls.has(entry.key)) ||
@@ -822,6 +835,9 @@ export function Conversation(props: {
             choice={choice}
             answersWith={answersWith}
             draft={id}
+            {...(props.led === undefined
+              ? { buttons: <RoomButtons room={id} onSend={sendOwn} /> }
+              : {})}
             {...(byKey ? {} : { focus: 'keyboard' as const })}
             {...(question ||
             (readsFor === undefined &&

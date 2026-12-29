@@ -67,6 +67,7 @@ import { fail, ok, type Result } from './result.ts'
 import { skillServices } from './skills/services.ts'
 import { noteServices } from './notes/services.ts'
 import { folderResource } from './shelf/port.ts'
+import { buttonServices } from './buttons/services.ts'
 import { saidServices } from './said/services.ts'
 import { shelfServices } from './shelf/services.ts'
 import {
@@ -738,6 +739,7 @@ export function wicaServices(options: WicaOptions): Services {
         skills: ports.skills,
         apiKeys: ports.auth.apiKeys,
         connectors: ports.connectors,
+        buttons: ports.buttons,
         conversationStream,
         now,
         ...(erasure ? { erasure } : {}),
@@ -757,6 +759,21 @@ export function wicaServices(options: WicaOptions): Services {
         },
         thingOf: sharingOptions.thingOf,
         now,
+      }),
+      ...buttonServices({
+        store: ports.buttons,
+        async roomOf(call, id) {
+          const { principal } = call
+          const found = await reachOf(agents.agents, rights)(principal, id, 'conversation.talk')
+          if (found instanceof Refusal) return found
+          // A seat is an agent's place in a channel: the person writes in the channel.
+          if (found.agent === 'seat') return new Refusal('UnknownConversation')
+          return principal.kind === 'agent' && !readableBy(principal.agentId, found)
+            ? new Refusal('Forbidden', 'An agent makes a button for its own room.')
+            : found
+        },
+        now,
+        newId,
       }),
       ...pagesOf(options, agents),
       ...saidServices({

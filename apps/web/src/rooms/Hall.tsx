@@ -25,6 +25,7 @@ import {
 import { Button } from '@workers-intelligence-commons/components'
 import { Pressable } from 'react-native'
 import { useEffect, useRef, useState } from 'react'
+import { HallButtons } from '../buttons/OwnButtons.tsx'
 import { MessageComposer, useChoice } from '../composer/MessageComposer.tsx'
 import { NEW_DRAFT } from '../conversation/kept.ts'
 import { failureWords } from '../conversation/failure-words.ts'
@@ -250,12 +251,15 @@ export function Hall(props: {
     )
   // The stories hold the slot of the toasts while they cover the hall: what fails there is told there.
   const slot = opened === null ? <ToastSlot /> : null
+  /** No story waits, put off or not: the person's own buttons have the hall. */
+  const calm = stories.length === 0
   const whole = phone ? (
     <WebView style={classes('wica-hall wica-hall-phone')}>
       {first}
       {othersWaiting}
       {contactsWaiting}
       {creditWaiting}
+      {calm ? <HallButtons /> : null}
       {mayStart ? null : <OnlyReads organizationName={props.organizationName} />}
       {here.length === 0 && !isLoading && mayStart ? (
         <WebView style={classes('wica-hall-first')}>
@@ -295,6 +299,7 @@ export function Hall(props: {
             onAsking={setAsking}
           />
         ) : null)}
+      {calm ? <HallButtons /> : null}
       {othersWaiting}
       {contactsWaiting}
       {creditWaiting}

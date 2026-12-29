@@ -54,6 +54,8 @@ import {
   type LedConversationView,
   type MessagesFoundView,
   type TextSize,
+  type ButtonsView,
+  type ButtonView,
   type NewAgentConversationBody,
   type WaitingCallView,
   type EditBody,
@@ -234,6 +236,8 @@ export type Session =
   | { readonly kind: 'guest'; readonly personId: string }
 
 const none = async () => undefined
+/** How long a message may be, in characters, for the browser to send it after its page is left. */
+const KEPT_ALIVE = 15_000
 
 /** What an answered request gives the person alone, when it gives anything. */
 const answered = async (response: Response): Promise<RequestAnswered> =>
@@ -398,12 +402,14 @@ export function createWicaClient(options: WicaClientOptions) {
     path: string,
     body?: unknown,
     read: (response: Response) => Promise<A> = async (r) => (await r.json()) as A,
+    init: Pick<RequestInit, 'keepalive'> = {},
   ): ClientResult<A> {
     let response: Response
     try {
       response = await send(
         new Request(`${base}${path}`, {
           method,
+          ...init,
           ...(body === undefined
             ? {}
             : body instanceof Blob
@@ -782,7 +788,9 @@ export function createWicaClient(options: WicaClientOptions) {
     async send(agentId: string, body: SendBody): ClientResult<{ readonly id: string }> {
       const id = body.id ?? (await actionId(agentId, body, random))
       const named = { ...body, id }
-      let sent = await call('POST', apiPaths.messages(agentId), named, none)
+      // One sent as the page is left still arrives; a browser keeps no more than this for it.
+      const keepalive = JSON.stringify(named).length < KEPT_ALIVE
+      let sent = await call('POST', apiPaths.messages(agentId), named, none, { keepalive })
       if (!sent.ok && sent.failure._tag === 'NetworkFailed')
         sent = await call('POST', apiPaths.messages(agentId), named, none)
       return sent.ok ? ok({ id }) : sent
@@ -1075,6 +1083,14 @@ export function createWicaClient(options: WicaClientOptions) {
       call('PUT', apiPaths.theme(), { theme }, none),
     /** Keeps the size of the text the person chose, for every device. */
     setTextSize: (size: TextSize) => call('PUT', apiPaths.textSize(), { size }, none),
+    /** The person's buttons, each of which sends a request of theirs. */
+    buttons: () => call<ButtonsView>('GET', apiPaths.buttons()),
+    /** Makes one that writes `text` in a conversation. */
+    makeButton: (conversationId: string, body: { readonly text: string; readonly name?: string }) =>
+      call<ButtonView>('POST', apiPaths.buttonsIn(conversationId), body),
+    changeButton: (id: string, to: { readonly name?: string; readonly text?: string }) =>
+      call<ButtonView>('PATCH', apiPaths.button(id), to),
+    removeButton: (id: string) => call('DELETE', apiPaths.button(id), undefined, none),
     /** Renames the person; only from a browser session. */
     rename: (name: string) => call('PATCH', apiPaths.person(), { name }, none),
     /** The person's answers to the association's texts, on the official instance. */
