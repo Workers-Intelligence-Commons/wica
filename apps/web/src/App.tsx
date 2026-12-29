@@ -49,6 +49,7 @@ import { WordsLeft } from './rooms/WordsLeft.tsx'
 import { JUST_ME, Rail } from './shell/Rail.tsx'
 import { RoomList } from './shell/RoomList.tsx'
 import { OrganizationProvider, useOrganizationPlace } from './shell/organization.tsx'
+import { applyLanguage, readLanguage } from './language/choice.ts'
 import { applyTheme, readTheme } from './shell/theme.ts'
 import { OnceProvider } from './conversation/Once.tsx'
 import { Caught } from './ui/Caught.tsx'
@@ -81,6 +82,8 @@ import './pages/page.css'
 
 // The theme this browser kept applies before the first page is drawn, then the one Wica keeps.
 applyTheme()
+// So does its language (ADR 0096).
+applyLanguage()
 
 // Outside the components, which a change of address may draw anew: what held the focus before counts.
 if (typeof document !== 'undefined') keepFocus(document)
@@ -269,7 +272,7 @@ function Session(props: { readonly page: ReactNode }) {
                 <RoomsProvider currentRoom={roomOf(route)}>
                   <YoloProvider>
                     <WordsLeft />
-                    <FollowTheme client={client} />
+                    <FollowLook client={client} />
                     <FollowNotifications person={session.session.personId} />
                     <ExplainProvider>
                       <OnceProvider>
@@ -357,12 +360,14 @@ function SetupFirst(props: { readonly route: Route; readonly children: ReactNode
   )
 }
 
-/** Takes the person's theme from Wica as they arrive, and as they come back to the page. */
-function FollowTheme(props: { readonly client: WicaClient }) {
+/** Takes the person's theme and language from Wica as they arrive, and as they come back to the page. */
+function FollowLook(props: { readonly client: WicaClient }) {
   const { client } = props
   useEffect(() => {
     const read = () => {
-      if (document.visibilityState === 'visible') void readTheme(client)
+      if (document.visibilityState !== 'visible') return
+      void readTheme(client)
+      void readLanguage(client)
     }
     read()
     document.addEventListener('visibilitychange', read)

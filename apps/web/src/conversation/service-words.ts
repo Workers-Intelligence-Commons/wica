@@ -218,6 +218,11 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Looking at your account',
     icon: 'user-circle',
   },
+  set_language: {
+    done: 'Changed the language',
+    doing: 'Changing the language',
+    icon: 'question',
+  },
   set_theme: { done: 'Changed the theme', doing: 'Changing the theme', icon: 'circle-half' },
   finish_setup: { done: 'Finished the setup', doing: 'Finishing the setup', icon: 'check-circle' },
   delete_my_account: {

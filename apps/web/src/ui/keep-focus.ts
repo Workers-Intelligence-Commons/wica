@@ -35,6 +35,7 @@ const opensKeyboard = (element: Element) =>
 /** The title of the page, which can take the focus without being a stop of the keyboard. */
 function title(): HTMLElement | null {
   const found =
+    // no translation: the selector of a title.
     document.querySelector<HTMLElement>('main h1') ??
     document.querySelector<HTMLElement>('h1') ??
     document.querySelector<HTMLElement>('main')

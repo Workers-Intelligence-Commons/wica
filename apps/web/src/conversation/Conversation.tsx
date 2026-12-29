@@ -49,6 +49,7 @@ import {
   useChoice,
 } from '../composer/MessageComposer.tsx'
 import { describe } from '../failures.ts'
+import { readLanguage } from '../language/choice.ts'
 import { readTheme } from '../shell/theme.ts'
 // Without its extension, so that Metro takes `Markdown.native.tsx` on iOS and Android.
 import { Markdown } from '../markdown/Markdown'
@@ -235,7 +236,9 @@ export function Conversation(props: {
   // What the Wicamarade just did may have changed how Wica looks, such as the dark theme.
   const { working } = view
   useEffect(() => {
-    if (!working) void readTheme(client)
+    if (working) return
+    void readTheme(client)
+    void readLanguage(client)
   }, [working, client])
   const reread = useRef(props.reread)
   reread.current = props.reread

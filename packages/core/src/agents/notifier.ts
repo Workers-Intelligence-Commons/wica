@@ -3,6 +3,7 @@
 // person sees or answers meanwhile, on any device, notifies nothing. Once sent, Wica keeps it for as
 // long as it waits for them, to take it back from the devices that allow it.
 
+import { type Language } from '@workers-intelligence-commons/wica-client/api'
 import { fail, ok, type Result } from '../result.ts'
 import type { Notice } from './notices.ts'
 import type {
@@ -18,6 +19,7 @@ import type {
 } from './port.ts'
 import { usable } from './port.ts'
 import { route } from './routing.ts'
+import { sayIn } from '../texts/texts.ts'
 
 /** How long a notification waits for the person to see what it is about where they are. */
 export const GRACE_MS = 5000
@@ -81,6 +83,8 @@ export function createNotifier(deps: {
   readonly channels: () => readonly NotificationChannel[]
   /** Whether a notification still waits for the person. */
   readonly waits: (notification: Notification) => Promise<boolean>
+  /** The language a person reads (ADR 0096). */
+  readonly languageOf: (personId: string) => Promise<Language>
   readonly now: () => Date
   readonly newId: () => string
   readonly later: Later
@@ -154,10 +158,11 @@ export function createNotifier(deps: {
   ): Promise<readonly TestedTarget[]> {
     // An address not yet proved to be the person's receives nothing but its confirmation. The
     // others go together, so that a silent one delays none of them.
+    const language = await deps.languageOf(notification.personId)
     const results = await Promise.all(
       targets.filter(usable).map(async (target) => ({
         target,
-        result: await channelOf(target)?.send(target, notification, waiting),
+        result: await channelOf(target)?.send(target, notification, waiting, language),
       })),
     )
     // Each change rewrites the person's settings, so they are made one after the other.
@@ -303,14 +308,15 @@ export function createNotifier(deps: {
         if (!kept.ok) return kept
         return await inTurn(personId, async () => {
           const sent = await sentTo(personId)
+          const say = sayIn(await deps.languageOf(personId))
           const tested = await send(
             settings.value.targets,
             {
               id: deps.newId(),
               personId,
               agentId: '',
-              title: 'Notifications work here',
-              text: 'You asked Wica for this test.',
+              title: say('notices', 'testTitle'),
+              text: say('notices', 'testText'),
               urgency: 'high',
               about: { kind: 'test' },
               who: { id: 'wica', name: 'Wica' },

@@ -22,6 +22,7 @@ import {
   rootOf,
   sameConversation,
   roomGivenIn,
+  type Language,
 } from '@workers-intelligence-commons/wica-client/api'
 import {
   asPerson,
@@ -54,6 +55,7 @@ import { asAsked, askedForCall, askedForPage, NO_LONGER, waitingForOthers } from
 import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
 import { checkNotice, heldNotice, stillWaits } from './notices.ts'
 import { createNotifier, type Later } from './notifier.ts'
+import { sayIn } from '../texts/texts.ts'
 import {
   type ChannelPlace,
   channelPlace,
@@ -225,6 +227,8 @@ export type AgentsDeps = {
   readonly authorization: Authorization
   /** How a person is called, for the agents of others. */
   readonly personName: (personId: string) => Promise<string>
+  /** The language a person reads, which what notifies them is written in (ADR 0096). */
+  readonly languageOf: (personId: string) => Promise<Language>
   /** The username of each of the people who has one (ADR 0085). */
   readonly usernames: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>
   /** Whether one of the two people blocked the other (ADR 0085). */
@@ -443,6 +447,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
   const notifier = createNotifier({
     store,
     channels: deps.channels,
+    languageOf: deps.languageOf,
     waits: async (notification) =>
       (await mayBeTold(notification.personId)) && asksStill(notification),
     now: deps.now,
@@ -497,6 +502,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     replied: (agent) => channels.replied(agent),
     dropped: (agent, wake) => channels.dropped(agent, wake),
     model: assembled.model,
+    languageOf: deps.languageOf,
     notifier,
     ...(deps.scheduled ? { scheduled: deps.scheduled } : {}),
     mayWork: (agentId) => mayWake(agentId),
@@ -544,8 +550,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
           mayWake: (agentId) => mayWake(agentId),
           mayAsk: (agentId, askers) => mayAsk(agentId, askers),
           drain: (agentId) => background(runner.drain(agentId)),
-          async notify(agent, { checkId, calls, text }) {
-            const notice = checkNotice(agent, checkId, calls, { does: 'waits for you', text })
+          async notify(agent, { checkId, calls, note, services: asks }) {
+            const say = sayIn(await deps.languageOf(agent.owner))
+            const notice = checkNotice(agent, checkId, calls, {
+              title: say('notices', 'permissionTitle', { name: agent.title }),
+              text: say('notices', 'checkText', { note, services: asks }),
+            })
             if (notice !== null) await notifier.notify(notice)
           },
           background,
@@ -583,7 +593,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
     wake: (seat, wake) => wakeAgent(seat, wake),
     nothingSeen: (seat) => nothingSeen(seat),
-    held: (channel, names, message) => notifier.notify(heldNotice(channel, names, message)),
+    async held(channel, names, message) {
+      const say = sayIn(await deps.languageOf(channel.owner))
+      return notifier.notify(heldNotice(channel, names, message, say))
+    },
     freed: (channel) => notifier.settle(channel.owner),
   })
 
@@ -2642,7 +2655,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
           })
         // The link goes out before the settings are kept, so a kept pending address had one.
         const token = deps.newToken()
-        const delivered = await confirming(given, confirmLink(`${personId}.${token}`))
+        const delivered = await confirming(
+          given,
+          confirmLink(`${personId}.${token}`),
+          await deps.languageOf(personId),
+        )
         if (!delivered.ok)
           return fail({
             _tag: 'NotOffered',

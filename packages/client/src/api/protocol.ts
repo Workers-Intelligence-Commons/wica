@@ -2,6 +2,7 @@
 // with and its errors. Wica serves this contract and the client speaks it, so it lives in the
 // published client and Wica imports it from here, as it does the sync protocol.
 
+import { type Language, type LanguageChoice } from './language.ts'
 import type { Item, Part, ReasoningLevel, ToolMode } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
@@ -904,6 +905,10 @@ export type AccountView = {
    * chose one, which looks as the system does.
    */
   readonly theme: 'light' | 'dark' | 'system' | null
+  /** The language the person chose for every device, `system` for the one of each device. */
+  readonly language: LanguageChoice
+  /** The language of the device they used last, which only the page knows; `null` until it said so. */
+  readonly systemLanguage: Language | null
   readonly organizations: readonly {
     readonly id: string
     readonly name: string
@@ -2703,6 +2708,7 @@ export const apiPaths = {
   /** The person's account: their name, their roles, and its deletion. */
   me: () => `${API_PREFIX}/me`,
   theme: () => `${API_PREFIX}/me/theme`,
+  language: () => `${API_PREFIX}/me/language`,
   /** The person's answers to the association's texts. */
   myConsents: () => `${API_PREFIX}/me/consents`,
   /** Ends the setup of the person's first visit, finished or skipped. */

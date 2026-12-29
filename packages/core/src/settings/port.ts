@@ -3,6 +3,7 @@
 // for Connectors, email, search by meaning, limits, the directory of an SSO, the proxy in front of
 // Wica, and where the files are kept.
 
+import { type Language } from '@workers-intelligence-commons/wica-client/api'
 import type { ScimSetting, SsoNote } from '../auth/port.ts'
 import type { Result } from '../result.ts'
 
@@ -314,7 +315,7 @@ export type SettingAdministration = {
     place(place: string): Promise<Trial>
   }
   /** Sends one email through the saved setting. */
-  sendTrial(to: string): Promise<Trial>
+  sendTrial(to: string, language: Language): Promise<Trial>
   readonly files: {
     held(place: string): Promise<Result<FilesHeld, StorageUnavailable>>
     /** What the place left still holds alone. */

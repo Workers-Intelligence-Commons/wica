@@ -120,6 +120,7 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
   const files = createFiles({ ...store, records: ports.files, now })
   const runtime = agentsRuntime({
     files,
+    languageOf: async () => 'en' as const,
     personName: async (personId) => personId,
     usernames: async () => new Map(),
     apart: async () => false,

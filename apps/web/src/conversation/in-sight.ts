@@ -139,6 +139,7 @@ export function useEndInSight(
       finger = at
     }
     const key = (event: KeyboardEvent) => {
+      // no translation: the name of a key.
       if (event.target === list && ['ArrowUp', 'PageUp', 'Home'].includes(event.key)) leave()
     }
     const passive = { passive: true }

@@ -22,7 +22,7 @@
     "dev:reset": "bun scripts/dev-reset.ts",
     "postinstall": "bun run --filter @workers-intelligence-commons/tokens build && bun run --filter @workers-intelligence-commons/components build && bun run --filter @workers-intelligence-commons/icons build",
     "typecheck": "bun run --filter './packages/*' --filter './apps/*' --filter './packaging' typecheck",
-    "lint": "oxlint --deny-warnings",
+    "lint": "oxlint --deny-warnings && bun run --cwd apps/web texts",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "test": "bun test",

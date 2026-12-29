@@ -13,6 +13,8 @@ import {
   TextInput,
 } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { listed, wholeDay } from '../language/format.ts'
+import { say, useWords } from '../language/i18n.ts'
 import { useBusy } from '../ui/busy.ts'
 import { describe } from '../failures.ts'
 import { navigate, type Route } from '../navigation.ts'
@@ -47,12 +49,8 @@ export const TRASH_DAYS = 30
 
 const DAY_MS = 86_400_000
 
-/** A date as people read it, such as "3 December 2026". */
-export const day = (date: Date) =>
-  date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-
 const erasedOn = (deletedAt: string) =>
-  day(new Date(new Date(deletedAt).getTime() + TRASH_DAYS * DAY_MS))
+  wholeDay(new Date(new Date(deletedAt).getTime() + TRASH_DAYS * DAY_MS))
 
 /** The page of a conversation, with its agent or without one. */
 export const pageOf = (conversation: { readonly id: string; readonly agent: string | null }) =>
@@ -72,9 +70,9 @@ export function useMoveToTrash() {
     if (!trashed.ok) return describe(trashed.failure)
     navigate({ page: 'home' })
     notice({
-      text: `“${name}” went to the trash, to be erased on ${erasedOn(new Date().toISOString())}.`,
+      text: say('trash:went', { name, date: erasedOn(new Date().toISOString()) }),
       action: {
-        label: 'Undo',
+        label: say('common:undo'),
         run: async () => {
           const restored = await client.restore(id)
           if (restored.ok) navigate(pageOf(restored.value))
@@ -96,10 +94,11 @@ export function DeleteButton(props: {
   readonly row?: boolean
   readonly close?: () => void
 }) {
+  const t = useWords()
   const moveToTrash = useMoveToTrash()
   const notice = useNotice()
   const [busy, setBusy] = useState(false)
-  const label = `Put “${props.name}” in the trash`
+  const label = t('trash:put', { name: props.name })
   const put = () => {
     setBusy(true)
     void moveToTrash(props.id, props.name).then((problem) => {
@@ -117,7 +116,7 @@ export function DeleteButton(props: {
         style={classes('wic-menu-item wic-menu-danger wic-busy wic-focus')}
       >
         <Icon name="trash" size={16} />
-        <WebText>Put it in the trash</WebText>
+        <WebText>{t('trash:putIt')}</WebText>
       </Pressable>
     )
   return <IconButton icon="trash" tip="down" label={label} busy={busy} onPress={put} />
@@ -126,20 +125,27 @@ export function DeleteButton(props: {
 /** What a row of the trash says of what it holds: what it is, and when Wica erases it. */
 export function trashedLine(conversation: Pick<ConversationView, 'agent' | 'deletedAt'>): string {
   const kind = trashedKind(conversation)
-  return conversation.deletedAt ? `${kind} · erased on ${erasedOn(conversation.deletedAt)}` : kind
+  return conversation.deletedAt
+    ? say('trash:erasedOn', { kind, date: erasedOn(conversation.deletedAt) })
+    : kind
 }
 
 export function Trash() {
+  const t = useWords()
   const trash = useTrash()
   return (
-    <Room title="Trash" crab={null} icon="trash" views={[]} explain="trash-room" find={false}>
+    <Room
+      title={t('trash:title')}
+      crab={null}
+      icon="trash"
+      views={[]}
+      explain="trash-room"
+      find={false}
+    >
       <PageBody>
-        <P>
-          What you delete waits here for {TRASH_DAYS} days, then Wica erases it. Until then you can
-          restore it as it was.
-        </P>
+        <P>{t('trash:explained', { count: TRASH_DAYS })}</P>
         {trash.state === 'loading' ? (
-          <Skeleton lines={4} label="Loading the trash" />
+          <Skeleton lines={4} label={t('trash:loading')} />
         ) : trash.state === 'failed' ? (
           <Unread onRetry={trash.reload}>{describe(trash.failure)}</Unread>
         ) : (
@@ -153,28 +159,29 @@ export function Trash() {
 /** What a row of the trash holds, in the words of the interface. */
 export const trashedKind = (conversation: Pick<ConversationView, 'agent'>): string =>
   conversation.agent === null
-    ? 'quick question'
+    ? say('trash:quickQuestion')
     : conversation.agent === 'channel'
-      ? 'channel'
-      : 'Wicamarade'
+      ? say('trash:channel')
+      : say('trash:wicamarade')
 
-const nameOf = (conversation: Pick<ConversationView, 'title'>) => conversation.title || 'Untitled'
+const nameOf = (conversation: Pick<ConversationView, 'title'>) =>
+  conversation.title || say('common:untitled')
 
 /** How many names a sentence says before it counts the rest. */
 const NAMED = 5
 
 /** The names of some conversations in a sentence, the first few when there are many. */
 export function namesOf(conversations: readonly Pick<ConversationView, 'title'>[]): string {
-  const said = conversations.slice(0, NAMED).map((c) => `“${nameOf(c)}”`)
+  const said = conversations.slice(0, NAMED).map((c) => say('common:quoted', { name: nameOf(c) }))
   const more = conversations.length - said.length
-  if (more > 0) return `${said.join(', ')} and ${more} more`
-  return said.length < 2 ? said.join('') : `${said.slice(0, -1).join(', ')} and ${said.at(-1)}`
+  return more > 0 ? say('common:andMore', { names: said.join(', '), count: more }) : listed(said)
 }
 
 function Trashed(props: {
   readonly conversations: readonly ConversationView[]
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [confirming, setConfirming] = useState(false)
@@ -186,7 +193,7 @@ function Trashed(props: {
   const chosen = conversations.filter((c) => selected.has(c.id))
   const all = conversations.length > 0 && chosen.length === conversations.length
 
-  if (conversations.length === 0) return <Empty>The trash is empty.</Empty>
+  if (conversations.length === 0) return <Empty>{t('trash:empty')}</Empty>
 
   const toggle = (id: string) => {
     const next = new Set(selected)
@@ -220,7 +227,7 @@ function Trashed(props: {
       setRenaming(taken)
       setConfirming(false)
       await props.reload()
-      if (failed.length > 0) setFailure(`Wica could not do it for ${namesOf(failed)}. Try again.`)
+      if (failed.length > 0) setFailure(t('trash:failed', { names: namesOf(failed) }))
     })
 
   const agents = chosen.filter((c) => c.agent !== null).length
@@ -228,16 +235,16 @@ function Trashed(props: {
   return (
     <Stack>
       {/* It stays at the top while the list scrolls, with what the chosen rows can do. */}
-      <WebView style={classes('wica-list-bar')} role="group" aria-label="The chosen items">
+      <WebView style={classes('wica-list-bar')} role="group" aria-label={t('trash:chosenItems')}>
         <Checkbox
-          label="Select all"
+          label={t('trash:selectAll')}
           checked={all}
           onChange={() => setSelected(all ? new Set() : new Set(conversations.map((c) => c.id)))}
         />
         <WebText role="status" style={classes('wica-list-bar-words')}>
           {chosen.length === 0
-            ? 'Choose what to restore or erase now.'
-            : `${chosen.length} of ${conversations.length} chosen`}
+            ? t('trash:choose')
+            : t('trash:chosen', { count: chosen.length, all: conversations.length })}
         </WebText>
         <Row gap={space[2]}>
           <Button
@@ -245,13 +252,13 @@ function Trashed(props: {
             busy={busy.on('restore')}
             disabled={busy.any || chosen.length === 0}
             onClick={() => void each('restore', (id) => client.restore(id))}
-            label="Restore"
+            label={t('trash:restore')}
           />
           <Button
             variant="quiet"
             disabled={busy.any || chosen.length === 0}
             onClick={() => setConfirming(true)}
-            label="Erase now"
+            label={t('trash:eraseNow')}
           />
         </Row>
       </WebView>
@@ -260,7 +267,7 @@ function Trashed(props: {
         {conversations.map((c) => (
           <RowItem key={c.id}>
             <Checkbox
-              label={c.title || 'Untitled'}
+              label={nameOf(c)}
               checked={selected.has(c.id)}
               onChange={() => toggle(c.id)}
             />
@@ -271,9 +278,9 @@ function Trashed(props: {
               variant="quiet"
               busy={busy.on(c.id)}
               disabled={busy.any}
-              aria-label={`Restore “${c.title || 'Untitled'}”`}
+              aria-label={t('trash:restoreNamed', { name: nameOf(c) })}
               onClick={() => void each(c.id, (id) => client.restore(id), [c])}
-              label="Restore"
+              label={t('trash:restore')}
             />
           </RowItem>
         ))}
@@ -289,27 +296,28 @@ function Trashed(props: {
           }}
         />
       ) : null}
-      <Dialog title="Erase now" open={confirming} onClose={() => setConfirming(false)}>
+      <Dialog title={t('trash:eraseNow')} open={confirming} onClose={() => setConfirming(false)}>
         <Stack>
           <Heading level={3}>
-            {chosen.length === 1 ? `“${nameOf(chosen[0]!)}”` : `${chosen.length} items`}
+            {chosen.length === 1 ? namesOf(chosen) : t('trash:items', { count: chosen.length })}
           </Heading>
           {chosen.length === 1 ? null : <P>{namesOf(chosen)}.</P>}
           <P>
-            {chosen.length === 1 ? 'It is' : 'They are'} erased now, with every message. You cannot
-            get {chosen.length === 1 ? 'it' : 'them'} back.
-            {agents > 0
-              ? ` A Wicamarade erased also ends its timers and the addresses other services wake it through.`
-              : ''}
+            {t('trash:erased', { count: chosen.length })}
+            {agents > 0 ? ` ${t('trash:endsTimers')}` : ''}
           </P>
           <Row>
             <Button
               variant="primary"
               busy={busy.on('erase')}
               onClick={() => void each('erase', client.erase)}
-              label="Erase now"
+              label={t('trash:eraseNow')}
             />
-            <Button variant="quiet" onClick={() => setConfirming(false)} label="Cancel" />
+            <Button
+              variant="quiet"
+              onClick={() => setConfirming(false)}
+              label={t('common:cancel')}
+            />
           </Row>
         </Stack>
       </Dialog>
@@ -322,23 +330,23 @@ function Trashed(props: {
  * Wica erases it, and the way to restore it.
  */
 export function InTrash(props: { readonly conversation: ConversationView }) {
+  const t = useWords()
   const { conversation } = props
   const client = useWicaClient()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [renaming, setRenaming] = useState(false)
-  const title = conversation.title || 'Untitled'
-  const what = conversation.agent === null ? 'This conversation' : 'This Wicamarade'
+  const what = conversation.agent === null ? 'conversation' : 'wicamarade'
   return (
     <Page>
-      <TopBar title={title}>
-        <Aside>in the trash</Aside>
+      <TopBar title={nameOf(conversation)}>
+        <Aside>{t('trash:inTheTrash')}</Aside>
       </TopBar>
       <PageBody>
         <P>
           {conversation.deletedAt
-            ? `${what} is in the trash. Wica erases it on ${erasedOn(conversation.deletedAt)}, unless you restore it.`
-            : `${what} is in the trash. Wica erases it unless you restore it.`}
+            ? t(`trash:${what}Until`, { date: erasedOn(conversation.deletedAt) })
+            : t(`trash:${what}Soon`)}
         </P>
         <Row>
           <Button
@@ -353,7 +361,7 @@ export function InTrash(props: { readonly conversation: ConversationView }) {
                 else setFailure(describe(restored.failure))
               })
             }}
-            label="Restore"
+            label={t('trash:restore')}
           />
         </Row>
         <Failure>{failure}</Failure>
@@ -378,6 +386,7 @@ function RestoreUnderName(props: {
   readonly onClose: () => void
   readonly onRestored: (restored: ConversationView) => void | Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const [name, setName] = useState('')
   const box = useFocusFirstField()
@@ -393,15 +402,12 @@ function RestoreUnderName(props: {
     else setFailure(describe(restored.failure))
   }
   return (
-    <Dialog title="Restore under another name" open onClose={props.onClose}>
+    <Dialog title={t('trash:otherName')} open onClose={props.onClose}>
       <WebView ref={box as never}>
         <Stack>
-          <P>
-            Another of your Wicamarades is now named “{props.conversation.title}”. Give this one
-            another name to restore it.
-          </P>
+          <P>{t('trash:nameTaken', { name: props.conversation.title })}</P>
           <TextInput
-            label="New name"
+            label={t('trash:newName')}
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={200}
@@ -415,9 +421,9 @@ function RestoreUnderName(props: {
               busy={busy}
               disabled={!name.trim()}
               onClick={() => void restore()}
-              label="Restore"
+              label={t('trash:restore')}
             />
-            <Button variant="quiet" onClick={props.onClose} label="Cancel" />
+            <Button variant="quiet" onClick={props.onClose} label={t('common:cancel')} />
           </Row>
         </Stack>
       </WebView>

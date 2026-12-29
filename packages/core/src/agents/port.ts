@@ -14,6 +14,7 @@ import type {
   BranchRecord,
   PostponeTimerBody,
   Stopper,
+  Language,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 /** Who makes a conversation, when it is not the person in Wica's interface or in their editor. */
@@ -1032,6 +1033,8 @@ export interface NotificationChannel<T extends ChannelTarget = ChannelTarget> {
     target: T,
     notification: NamedNotification,
     waiting: readonly string[],
+    /** What the person reads, for a channel that writes words of its own; English when left out. */
+    language?: Language,
   ): Promise<Result<void, ChannelFailure>>
   /**
    * For a channel that can take notifications back: removes from the target every one that is not
@@ -1045,7 +1048,7 @@ export interface NotificationChannel<T extends ChannelTarget = ChannelTarget> {
    * sends the target the `link` that proves it is the person's. A channel without it uses a
    * target as given.
    */
-  confirm?(target: T, link: string): Promise<Result<void, ChannelFailure>>
+  confirm?(target: T, link: string, language?: Language): Promise<Result<void, ChannelFailure>>
 }
 
 export type EmbeddingsFailure = { readonly _tag: 'EmbeddingsUnavailable'; readonly cause: unknown }

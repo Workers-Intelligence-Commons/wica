@@ -214,6 +214,8 @@ export function inputOf(
     daily: 5,
     mode: 'open',
     theme: 'dark',
+    language: 'fr',
+    system: 'fr',
     stopped: true,
     targets: [],
     code: 'CODE-CODE',

@@ -3,7 +3,7 @@
 // quotas around each agent's model, the Machines MCP among each agent's tools, the notification
 // channels, and Wica that serves them.
 
-import { SPENDING_STOPS } from '@workers-intelligence-commons/wica-client/api'
+import { SPENDING_STOPS, SOURCE_LANGUAGE } from '@workers-intelligence-commons/wica-client/api'
 import { usernames } from '../contacts/people.ts'
 import { callerText } from '../services/port.ts'
 import {
@@ -649,6 +649,12 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         organizationIds: [...viewer.value.organizations.keys()],
       })
       return shared.ok ? ok(new Set(shared.value.map(({ id }) => id))) : shared
+    },
+    async languageOf(personId) {
+      const person = await ports.auth.people.get(personId)
+      if (!person.ok || person.value === null) return SOURCE_LANGUAGE
+      const { language, systemLanguage } = person.value
+      return language === 'system' ? (systemLanguage ?? SOURCE_LANGUAGE) : language
     },
     async personName(personId) {
       const person = await ports.auth.people.get(personId)

@@ -1,3 +1,4 @@
+import { isLanguage } from '@workers-intelligence-commons/wica-client/api'
 import {
   and,
   asc,
@@ -160,6 +161,8 @@ const rights = (text: string) => text.split(' ').filter((right) => right.length 
 const personOf = (row: typeof people.$inferSelect): Person => ({
   ...row,
   theme: THEMES.find((theme) => theme === row.theme) ?? null,
+  language: isLanguage(row.language) ? row.language : 'system',
+  systemLanguage: isLanguage(row.systemLanguage) ? row.systemLanguage : null,
   deactivatedBy: row.deactivatedBy === 'sso' ? 'sso' : row.deactivatedAt === null ? null : 'scim',
 })
 const identityIs = ({ provider, subject }: Identity) =>
@@ -252,6 +255,15 @@ function peopleStore(db: PostgresDatabase): PeopleStore {
         const updated = await db
           .update(people)
           .set({ theme })
+          .where(eq(people.id, personId))
+          .returning({ id: people.id })
+        return ok(updated.length > 0)
+      }),
+    setLanguage: (personId, spoken) =>
+      attempt(async () => {
+        const updated = await db
+          .update(people)
+          .set(spoken)
           .where(eq(people.id, personId))
           .returning({ id: people.id })
         return ok(updated.length > 0)

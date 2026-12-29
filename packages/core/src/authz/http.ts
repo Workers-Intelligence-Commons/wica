@@ -1,6 +1,7 @@
 // What every route of Wica's HTTP API shares (ADR 0040): who a request acts as, how a refusal is
 // answered, and how the API names an owner and a visibility.
 
+import { languageAsked, reasonIn } from '../texts/texts.ts'
 import {
   API_ERROR_STATUS,
   type ApiError,
@@ -22,10 +23,14 @@ export type AuthorizedEnv = {
   }
 }
 
+/** An English `reason` in the language the page that asks shows (ADR 0096). */
+export const reasonFor = (c: Context, reason: string) =>
+  reasonIn(languageAsked(c.req.header('accept-language')), reason)
+
 /** The API's answer to a refused request, with its status. */
 export const refuse = (c: Context, error: ApiErrorTag, reason?: string) =>
   c.json(
-    { error, ...(reason === undefined ? {} : { reason }) } satisfies ApiError,
+    { error, ...(reason === undefined ? {} : { reason: reasonFor(c, reason) }) } satisfies ApiError,
     API_ERROR_STATUS[error] as ContentfulStatusCode,
   )
 

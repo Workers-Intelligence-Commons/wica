@@ -2,6 +2,7 @@
 // platform. Each adapter is built when its setting is first used, and again only once the setting
 // changed, so a change applies to the next use without a restart.
 
+import { sayIn } from '../texts/texts.ts'
 import type { Embeddings } from '../agents/port.ts'
 import { countedSearch, type SpentForNow } from './search.ts'
 import type { Ledger } from '../spending/meter.ts'
@@ -310,15 +311,16 @@ export function liveInstance(options: {
           return tried(placeName(service), () => checkObjects(trialOf(service)))
         },
       },
-      async sendTrial(to) {
+      async sendTrial(to, language) {
+        const say = sayIn(language)
         const setting = current().email
         const sender = senderOf(setting)
         if (setting === null || sender === null)
           return fail({ _tag: 'NotWorking', reason: 'This Wica sends no email yet.' })
         const sent = await sender.send({
           to,
-          subject: 'A trial email from Wica',
-          text: 'This email was sent from the settings of Wica to see that it arrives. It did, so there is nothing to do.',
+          subject: say('emails', 'trialSubject'),
+          text: say('emails', 'trialText'),
         })
         if (sent.ok) return ok(undefined)
         return fail({

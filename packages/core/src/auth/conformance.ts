@@ -95,6 +95,8 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
               deactivatedBy: null,
               setupEndedAt: null,
               theme: null,
+              language: 'system',
+              systemLanguage: null,
             },
           })
           expect(await people.owner(sso)).toEqual({ ok: true, value: 'p1' })
@@ -194,6 +196,8 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
               deactivatedBy: 'sso',
               setupEndedAt: null,
               theme: null,
+              language: 'system',
+              systemLanguage: null,
             },
           })
           await people.setDeactivated('p1', null)
@@ -225,6 +229,30 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await people.setTheme('p1', 'system')).toEqual({ ok: true, value: true })
           expect(await people.get('p1')).toMatchObject({ value: { theme: 'system' } })
           expect(await people.setTheme('nobody', 'dark')).toEqual({ ok: true, value: false })
+        }),
+      )
+
+      test(
+        'keeps the language a person chose apart from the one of their device',
+        withStores(async ({ people }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          expect(await people.setLanguage('p1', { systemLanguage: 'fr' })).toEqual({
+            ok: true,
+            value: true,
+          })
+          expect(await people.get('p1')).toMatchObject({
+            value: { language: 'system', systemLanguage: 'fr' },
+          })
+          await people.setLanguage('p1', { language: 'en' })
+          expect(await people.get('p1')).toMatchObject({
+            value: { language: 'en', systemLanguage: 'fr' },
+          })
+          await people.setLanguage('p1', { language: 'system' })
+          expect(await people.get('p1')).toMatchObject({ value: { language: 'system' } })
+          expect(await people.setLanguage('nobody', { language: 'fr' })).toEqual({
+            ok: true,
+            value: false,
+          })
         }),
       )
 

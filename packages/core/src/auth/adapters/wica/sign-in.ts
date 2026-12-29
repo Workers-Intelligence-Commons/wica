@@ -1,4 +1,5 @@
 import { type Context, Hono } from 'hono'
+import { languageAsked, reasonIn, sayIn } from '../../../texts/texts.ts'
 import type {
   ApiError,
   ApiErrorTag,
@@ -94,9 +95,15 @@ const PASSWORD_REASONS = {
 
 type Body = Readonly<Record<string, unknown>>
 
+/** The language of the page that asks, which its emails are written in too (ADR 0096). */
+const pageLanguage = (c: Context) => languageAsked(c.req.header('accept-language'))
+
 const refuse = (c: Context, error: ApiErrorTag, reason?: string) =>
   c.json(
-    { error, ...(reason === undefined ? {} : { reason }) } satisfies ApiError,
+    {
+      error,
+      ...(reason === undefined ? {} : { reason: reasonIn(pageLanguage(c), reason) }),
+    } satisfies ApiError,
     API_ERROR_STATUS[error] as 400,
   )
 
@@ -333,7 +340,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
   const tell = (c: Context, to: string | null, changed: Changed) => {
     const sender = options.email()
     if (sender !== null && to !== null)
-      afterAnswer(c, send(sender, changedEmail(to, host, changed)))
+      afterAnswer(c, send(sender, changedEmail(sayIn(pageLanguage(c)), to, host, changed)))
   }
 
   /** The link of a token while it serves, with whom it is for. */
@@ -489,6 +496,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
       app.post('/link', async (c) => {
         const address = addressOf(c.var.body)
         if (address === null) return refuse(c, 'InvalidRequest', 'Give your email address.')
+        const say = sayIn(pageLanguage(c))
         const sender = options.email()
         if (sender === null) return refuse(c, 'NotOffered')
         // Whether emails leave at all is told, since it is the same for every address.
@@ -542,10 +550,10 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
               const url = made?.url ?? null
               const email =
                 personId.value === null && typed.value.length > 0
-                  ? unconfirmedEmail(address, host, url)
+                  ? unconfirmedEmail(say, address, host, url)
                   : url === null
-                    ? noAccountEmail(address, host)
-                    : enterEmail(address, host, url, lastsMs)
+                    ? noAccountEmail(say, address, host)
+                    : enterEmail(say, address, host, url, lastsMs)
               return { email, link: made }
             },
             expected,
@@ -616,6 +624,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
       app.post('/email', async (c) => {
         const address = addressOf(c.var.body)
         if (address === null) return refuse(c, 'InvalidRequest', 'Give an email address.')
+        const say = sayIn(pageLanguage(c))
         const sender = options.email()
         if (sender === null) return refuse(c, 'NotOffered')
         const found = await proved(c)
@@ -629,9 +638,9 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
             const owner = await people.byEmail(address)
             if (!owner.ok) throw new Error('could not read the accounts')
             if (owner.value !== null && owner.value !== id)
-              return { email: takenEmail(address, host), link: null }
+              return { email: takenEmail(say, address, host), link: null }
             const made = await link('confirm', id, address)
-            const email = confirmEmail(address, host, made.url, EMAILED_LINK_MS)
+            const email = confirmEmail(say, address, host, made.url, EMAILED_LINK_MS)
             return { email, link: made }
           }),
         )

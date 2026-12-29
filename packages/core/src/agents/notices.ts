@@ -10,6 +10,7 @@ import {
   waitsForPerson,
 } from '@workers-intelligence-commons/wica-client/told'
 import type { SeenStore } from '../seen/port.ts'
+import type { Say } from '../texts/texts.ts'
 import {
   type AgentStore,
   type Conversation,
@@ -23,8 +24,8 @@ import {
 export type Notice = Notification & { readonly key: string }
 
 type Words = Pick<Notification, 'title' | 'text'> & Partial<Pick<Notification, 'urgency'>>
-/** How the title goes on after the name of the agent. */
-type Said = { readonly does: string; readonly text: string }
+/** Its title and its text, in the language of the person (ADR 0096). */
+type Said = Pick<Notification, 'title' | 'text'>
 
 /** Whether anything of the conversation notifies: an agent's own room, or its seat in a channel. */
 const notifies = (agent: Conversation) =>
@@ -72,7 +73,12 @@ const placesOfCall = (items: readonly Item[], callId: string) => {
  * What the agent chose to say by itself in the turn that began at `began`: one notification,
  * however many times it spoke. None when it notified the person itself, whose words went already.
  */
-export function newsNotices(agent: Conversation, items: readonly Item[], began: Date): Notice[] {
+export function newsNotices(
+  agent: Conversation,
+  items: readonly Item[],
+  began: Date,
+  say: Say,
+): Notice[] {
   if (!notifies(agent)) return []
   const before = items.findIndex((item) => Date.parse(item.at) >= began.getTime())
   if (before === -1) return []
@@ -87,8 +93,8 @@ export function newsNotices(agent: Conversation, items: readonly Item[], began: 
     {
       // It leads to the last thing said, its answer, since what came before is a step of the work.
       ...about(agent, items, [last.place]),
-      title: `${agent.title} tells you something`,
-      text: 'Open Wica to read it.',
+      title: say('notices', 'newsTitle', { name: agent.title }),
+      text: say('notices', 'newsText'),
       key: `${journal}:${last.key}`,
       about: { kind: 'news', journal, places },
     },
@@ -101,15 +107,14 @@ export function askNotice(
   items: readonly Item[],
   kind: 'question' | 'permission',
   callIds: readonly string[],
-  { does, text }: Said,
+  said: Said,
 ): Notice | null {
   if (!notifies(agent)) return null
   const places = callIds.flatMap((callId) => placesOfCall(items, callId))
   const journal = currentJournal(agent)
   return {
     ...about(agent, items, places),
-    title: `${agent.title} ${does}`,
-    text,
+    ...said,
     key: `${journal}:${callIds.at(-1)}:${kind}`,
     about: { kind, journal, places, callIds },
   }
@@ -119,7 +124,7 @@ export function askNotice(
 export function stoppedNotice(
   agent: Conversation,
   items: readonly Item[],
-  { does, text }: Said,
+  said: Said,
 ): Notice | null {
   if (!notifies(agent)) return null
   // One that has nothing yet has no place to see it at.
@@ -127,8 +132,7 @@ export function stoppedNotice(
   const journal = currentJournal(agent)
   return {
     ...about(agent, items, places),
-    title: `${agent.title} ${does}`,
-    text,
+    ...said,
     key: `${journal}:${items.length}:stopped`,
     about: { kind: 'stopped', journal, places },
   }
@@ -139,13 +143,12 @@ export function checkNotice(
   agent: Conversation,
   checkId: string,
   calls: readonly string[],
-  { does, text }: Said,
+  said: Said,
 ): Notice | null {
   if (!notifies(agent)) return null
   return {
     ...about(agent, [], []),
-    title: `${agent.title} ${does}`,
-    text,
+    ...said,
     path: '/',
     key: `${agent.id}:check:${checkId}:${calls.join(',')}`,
     about: { kind: 'check', checkId },
@@ -160,13 +163,16 @@ export function heldNotice(
   channel: Conversation,
   names: readonly string[],
   message: string,
+  say: Say,
 ): Notice {
   const all =
-    names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+    names.length < 2
+      ? names.join('')
+      : say('notices', 'and', { names: names.slice(0, -1).join(', '), last: names.at(-1) ?? '' })
   return {
     ...about(channel, [], []),
-    title: `${all} wait for you`,
-    text: 'They answered each other many times without you, and go on once you let them.',
+    title: say('notices', 'heldTitle', { names: all }),
+    text: say('notices', 'heldText'),
     path: `/${encodeURIComponent(channel.organizationId ?? channel.owner)}/c/${encodeURIComponent(channel.id)}`,
     key: `${channel.id}:held:${message}`,
     about: { kind: 'held' },

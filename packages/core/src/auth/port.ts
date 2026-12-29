@@ -1,4 +1,9 @@
-import { COMMAND_LINE_CLIENT, type WayInView } from '@workers-intelligence-commons/wica-client/api'
+import {
+  COMMAND_LINE_CLIENT,
+  type WayInView,
+  type Language,
+  type LanguageChoice,
+} from '@workers-intelligence-commons/wica-client/api'
 import type { Hono } from 'hono'
 import type { Role } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
@@ -164,6 +169,10 @@ export type Person = {
   readonly setupEndedAt: Date | null
   /** The theme the person chose, `system` for their system's; `null` while they never chose. */
   readonly theme: Theme | null
+  /** The language the person chose, `system` for the one of the device they are on (ADR 0096). */
+  readonly language: LanguageChoice
+  /** The language of the device they used last; `null` until a page said it. */
+  readonly systemLanguage: Language | null
 }
 
 /** The provider of the identity of a person who may enter by Wica itself, whose subject is their id. */
@@ -217,6 +226,11 @@ export interface PeopleStore {
   endSetup(personId: string, at: Date): Promise<Result<boolean, StorageFailure>>
   /** Keeps the theme the person chose; false when the person is unknown. */
   setTheme(personId: string, theme: Theme): Promise<Result<boolean, StorageFailure>>
+  /** Keeps what `spoken` gives and leaves the rest as it is; false when the person is unknown. */
+  setLanguage(
+    personId: string,
+    spoken: { readonly language?: LanguageChoice; readonly systemLanguage?: Language },
+  ): Promise<Result<boolean, StorageFailure>>
   /**
    * Says that the person left, or with `null` that they are back; false when they do not exist, or
    * when they left after `unlessAfter`, so that an older word never brings them back.

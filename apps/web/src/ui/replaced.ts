@@ -106,7 +106,8 @@ export function guardPresses(window: Window): () => void {
   const key = (event: KeyboardEvent) => {
     const acts = writes(event.target)
       ? event.key === 'Enter' && !event.shiftKey
-      : ['Enter', ' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)
+      : // no translation: the name of a key.
+        ['Enter', ' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)
     if (!acts) return
     if (!event.repeat) held = turns
     // A key held since before the replacement stays refused until it is let go.

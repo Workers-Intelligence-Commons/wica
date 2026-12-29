@@ -1,25 +1,30 @@
-// How Wica looks on this screen (the wica-interface skill, "Theme"): it follows the system, unless
-// the person chooses light or dark here, the only place that sets it. Wica keeps the choice for every device.
+// How Wica looks and which language it speaks (the wica-interface skill, "Theme"): both follow the
+// system, unless the person chooses here, the only place that sets them. Wica keeps the choices for
+// every device.
 
-import { Choice } from '../ui/kit.tsx'
-import { type ThemeChoice, useTheme } from '../shell/theme.ts'
+import { useWords } from '../language/i18n.ts'
+import { Choice, Stack } from '../ui/kit.tsx'
+import { useTheme } from '../shell/theme.ts'
 import { Description } from './frame.tsx'
-
-export const THEMES: readonly { readonly value: ThemeChoice; readonly label: string }[] = [
-  { value: 'system', label: 'As the system' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-]
+import { Language } from './Language.tsx'
 
 export function Appearance() {
+  const t = useWords()
   const [theme, setTheme] = useTheme()
   return (
-    <>
-      <Description>
-        Wica is light or dark as your system is, unless you choose here. Every device you sign in on
-        follows your choice.
-      </Description>
-      <Choice label="Theme" options={THEMES} value={theme} onChange={setTheme} />
-    </>
+    <Stack>
+      <Description>{t('settings:appearance')}</Description>
+      <Choice
+        label={t('settings:theme')}
+        options={[
+          { value: 'system', label: t('settings:asTheSystem') },
+          { value: 'light', label: t('settings:light') },
+          { value: 'dark', label: t('settings:dark') },
+        ]}
+        value={theme}
+        onChange={setTheme}
+      />
+      <Language />
+    </Stack>
   )
 }

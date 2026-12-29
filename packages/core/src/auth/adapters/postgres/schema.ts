@@ -27,6 +27,10 @@ export const people = pgTable('people', {
   setupEndedAt: at('setup_ended_at'),
   /** The theme the person chose, `system` for their system's; `null` while they never chose. */
   theme: text('theme'),
+  /** The language the person chose, `system` for their device's; `null` while they never chose. */
+  language: text('language'),
+  /** The language of the device they used last. */
+  systemLanguage: text('system_language'),
 })
 
 /**

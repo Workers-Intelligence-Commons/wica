@@ -4,6 +4,7 @@
 // work changes nothing. A saved secret is never given back, and serves only the address it was
 // saved for: another address asks for it again.
 
+import { languageAsked } from '../texts/texts.ts'
 import type {
   FilesPlaceView,
   ProxyTrialView,
@@ -735,12 +736,17 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       offered: offers.email !== null,
       description: 'send one email to an address, to see that it arrives.',
       input: object({ to: text('The address that receives it.') }, ['to']),
-      async run(_call, input) {
+      async run({ request }, input) {
         const to = needed(input, 'to', 'the address that receives the email')
         if (to instanceof Refusal) return to
         if (settings.current().email === null)
           return new Refusal('NotOffered', 'Set how this Wica sends emails first.')
-        return notWorking(await administration.sendTrial(to))
+        return notWorking(
+          await administration.sendTrial(
+            to,
+            languageAsked(request?.headers.get('accept-language')),
+          ),
+        )
       },
     }),
     service({

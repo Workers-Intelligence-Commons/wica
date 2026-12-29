@@ -8,6 +8,9 @@ import {
   type ConsentAnswerView,
   type ConversationEntry,
   type RoleName,
+  isLanguage,
+  LANGUAGE_CHOICES,
+  LANGUAGES,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import type { ChannelTarget, Conversation } from '../agents/port.ts'
@@ -123,6 +126,8 @@ export function accountServices(options: AccountOptions): readonly Service[] {
         principal.kind === 'person' ? (principal.signedInAt?.toISOString() ?? null) : null,
       setupEndedAt: found.value?.setupEndedAt?.toISOString() ?? null,
       theme: found.value?.theme ?? null,
+      language: found.value?.language ?? 'system',
+      systemLanguage: found.value?.systemLanguage ?? null,
       organizations: organizations.toSorted((a, b) => a.name.localeCompare(b.name)),
     }
   }
@@ -196,6 +201,32 @@ export function accountServices(options: AccountOptions): readonly Service[] {
         if (theme !== 'light' && theme !== 'dark' && theme !== 'system')
           return new Refusal('InvalidRequest')
         const set = await people.setTheme(person, theme)
+        if (!set.ok) return unavailable()
+        return set.value ? null : new Refusal('UnknownPerson')
+      },
+    },
+    {
+      name: 'set_language',
+      kind: 'change',
+      right: 'settings.manage',
+      description:
+        'Choose the language Wica speaks to the person on every device: English, French, or the one of each device. It changes the texts of Wica, not the language you answer in.',
+      input: object({
+        language: oneOf(LANGUAGE_CHOICES, 'The language; `system` for the one of each device.'),
+        system: oneOf(
+          LANGUAGES,
+          "The language of the person's device, which only Wica's own page can tell: leave it out.",
+        ),
+      }),
+      async run({ person }, { language, system }) {
+        const chosen = LANGUAGE_CHOICES.find((it) => it === language)
+        if (language !== undefined && chosen === undefined) return new Refusal('InvalidRequest')
+        if (system !== undefined && !isLanguage(system)) return new Refusal('InvalidRequest')
+        if (chosen === undefined && system === undefined) return new Refusal('InvalidRequest')
+        const set = await people.setLanguage(person, {
+          ...(chosen === undefined ? {} : { language: chosen }),
+          ...(system === undefined ? {} : { systemLanguage: system }),
+        })
         if (!set.ok) return unavailable()
         return set.value ? null : new Refusal('UnknownPerson')
       },

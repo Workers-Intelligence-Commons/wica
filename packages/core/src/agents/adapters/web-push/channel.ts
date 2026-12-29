@@ -1,3 +1,5 @@
+import { type Language, SOURCE_LANGUAGE } from '@workers-intelligence-commons/wica-client/api'
+import { sayIn } from '../../../texts/texts.ts'
 import { importJWK, SignJWT } from 'jose'
 import { fail, ok } from '../../../result.ts'
 import type { Result } from '../../../result.ts'
@@ -135,21 +137,38 @@ const MAX_WAITING = 100
  * What the browser shows (ADR 0077): who needs the person and why, never what was said, since the
  * screen may be locked, or shared.
  */
-function shownWords({ who, about }: NamedNotification): { title: string; text: string } {
+function shownWords(
+  { who, about }: NamedNotification,
+  language: Language | undefined,
+): { title: string; text: string } {
+  const say = sayIn(language ?? SOURCE_LANGUAGE)
+  const { name } = who
   switch (about.kind) {
     case 'news':
-      return { title: `${who.name} tells you something`, text: 'Press to read it.' }
+      return { title: say('notices', 'newsTitle', { name }), text: say('notices', 'shownNewsText') }
     case 'question':
-      return { title: `${who.name} asks you something`, text: 'Press to answer.' }
+      return {
+        title: say('notices', 'shownQuestionTitle', { name }),
+        text: say('notices', 'shownAnswerText'),
+      }
     case 'permission':
     case 'check':
-      return { title: `${who.name} asks for your permission`, text: 'Press to answer.' }
+      return {
+        title: say('notices', 'shownPermissionTitle', { name }),
+        text: say('notices', 'shownAnswerText'),
+      }
     case 'held':
-      return { title: `Your Wicamarades wait in ${who.name}`, text: 'Press to let them go on.' }
+      return {
+        title: say('notices', 'shownHeldTitle', { name }),
+        text: say('notices', 'shownHeldText'),
+      }
     case 'stopped':
-      return { title: `${who.name} stopped`, text: 'Press to see why.' }
+      return {
+        title: say('notices', 'stoppedTitle', { name }),
+        text: say('notices', 'shownStoppedText'),
+      }
     case 'test':
-      return { title: 'Notifications work here', text: 'You asked Wica for this test.' }
+      return { title: say('notices', 'testTitle'), text: say('notices', 'testText') }
   }
 }
 
@@ -207,7 +226,7 @@ export function webPushChannel(options: {
 
   return {
     channel: 'web-push',
-    send: (target, notification, waiting) =>
+    send: (target, notification, waiting, language) =>
       push(
         target,
         {
@@ -216,7 +235,7 @@ export function webPushChannel(options: {
             from: { id: notification.who.id, name: notification.who.name },
             kind: notification.about.kind,
             path: notification.path,
-            ...shownWords(notification),
+            ...shownWords(notification, language),
           },
           waiting: waiting.slice(-MAX_WAITING),
         },

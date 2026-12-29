@@ -22,6 +22,7 @@ import {
   STOPPED_BY_META,
   TOOL_RUN_META,
   type ToolRunMeta,
+  type Language,
 } from '@workers-intelligence-commons/wica-client/api'
 import { asleepAt } from '@workers-intelligence-commons/wica-client/api'
 import {
@@ -37,6 +38,7 @@ import { REQUESTED_SUMMARY_PROMPT, requestedRange, summaryRequest } from './comp
 import { askNotice, newsNotices, type Notice, stoppedNotice } from './notices.ts'
 import type { Notifier } from './notifier.ts'
 import { ok, type Result } from '../result.ts'
+import { type Say, sayIn } from '../texts/texts.ts'
 import {
   currentJournal,
   DEADLINE_TIMER,
@@ -65,6 +67,8 @@ export type LiveText = {
 }
 
 export type RunnerDeps = {
+  /** The language a person reads, which what notifies them is written in (ADR 0096). */
+  readonly languageOf: (personId: string) => Promise<Language>
   readonly store: AgentStore
   /**
    * The journals of every conversation, on the sync streams' storage: under a conversation's
@@ -401,14 +405,17 @@ export function createRunner(deps: RunnerDeps): Runner {
    */
   async function notify(
     agent: Conversation,
-    of: (items: readonly Item[]) => readonly (Notice | null)[],
+    of: (items: readonly Item[], say: Say) => readonly (Notice | null)[],
   ) {
     const items = await deps.journal.read(agent.id).catch(() => null)
     if (items === null) return
-    for (const notice of of(items)) if (notice !== null) await deps.notifier.notify(notice)
+    const say = sayIn(await deps.languageOf(agent.owner))
+    for (const notice of of(items, say)) if (notice !== null) await deps.notifier.notify(notice)
   }
-  const stopped = (agent: Conversation, does: string, text: string) =>
-    notify(agent, (items) => [stoppedNotice(agent, items, { does, text })])
+  const stopped = (
+    agent: Conversation,
+    said: (say: Say, name: string) => Pick<Notice, 'title' | 'text'>,
+  ) => notify(agent, (items, say) => [stoppedNotice(agent, items, said(say, agent.title))])
 
   /**
    * One call to `send`. When the agent is stopped, here or by a stop another process stored, the
@@ -645,11 +652,11 @@ export function createRunner(deps: RunnerDeps): Runner {
           if (pending !== undefined) await deps.store.dequeue(agent.id, pending)
           return true
         }
-        await stopped(
-          agent,
-          'could not go on',
-          `Wica could not run the agent: ${result.failure._tag}.`,
-        )
+        const failure = result.failure._tag
+        await stopped(agent, (say, name) => ({
+          title: say('notices', 'couldNotTitle', { name }),
+          text: say('notices', 'couldNotText', { failure }),
+        }))
         return false
       }
       if (pending !== undefined) {
@@ -668,15 +675,19 @@ export function createRunner(deps: RunnerDeps): Runner {
       switch (final.type) {
         case 'call_back': {
           if (last?.kind === 'model_failed') {
-            await stopped(agent, 'stopped', `A model call failed: ${last.error}`)
+            const error = String(last.error)
+            await stopped(agent, (say, name) => ({
+              title: say('notices', 'stoppedTitle', { name }),
+              text: say('notices', 'stoppedText', { error }),
+            }))
             return true
           }
           if (++steps >= maxSteps) {
-            await stopped(
-              agent,
-              'paused',
-              `The agent made ${steps} model calls for one input and waits to be resumed.`,
-            )
+            const count = steps
+            await stopped(agent, (say, name) => ({
+              title: say('notices', 'pausedTitle', { name }),
+              text: say('notices', 'pausedText', { count }),
+            }))
             return true
           }
           const message = await nextMessage(agent)
@@ -739,27 +750,34 @@ export function createRunner(deps: RunnerDeps): Runner {
           )
           if (questions.length > 0) {
             const callIds = questions.map(({ callId }) => callId)
-            const said = { does: 'asks you', text: 'It waits for your answer.' }
-            await notify(agent, (items) => [askNotice(agent, items, 'question', callIds, said)])
+            await notify(agent, (items, say) => [
+              askNotice(agent, items, 'question', callIds, {
+                title: say('notices', 'questionTitle', { name: agent.title }),
+                text: say('notices', 'questionText'),
+              }),
+            ])
           }
           if (permissions.length > 0) {
             const tools = permissions.map((c) => reachedTool(c, toolMode).tool).join(', ')
             const callIds = permissions.map(({ callId }) => callId)
-            const said = { does: 'waits for you', text: `It asks permission to use ${tools}.` }
-            await notify(agent, (items) => [askNotice(agent, items, 'permission', callIds, said)])
+            await notify(agent, (items, say) => [
+              askNotice(agent, items, 'permission', callIds, {
+                title: say('notices', 'permissionTitle', { name: agent.title }),
+                text: say('notices', 'permissionText', { tools }),
+              }),
+            ])
           }
           return true
         }
         case 'context_exceeded':
-          await stopped(
-            agent,
-            'is stuck',
-            'The last step no longer fits the model; stop it or give it a larger model.',
-          )
+          await stopped(agent, (say, name) => ({
+            title: say('notices', 'stuckTitle', { name }),
+            text: say('notices', 'stuckText'),
+          }))
           return true
         case 'done':
           await deps.replied?.(agent)
-          await notify(agent, (items) => newsNotices(agent, items, began))
+          await notify(agent, (items, say) => newsNotices(agent, items, began, say))
           return true
       }
     }
@@ -822,7 +840,7 @@ export function createRunner(deps: RunnerDeps): Runner {
     const written = await deps.journal.read(agent.id).catch(() => [])
     if (!written.some(isTold)) return
     limited.set(agent.id, day)
-    await notify(agent, (items) => newsNotices(agent, items, began))
+    await notify(agent, (items, say) => newsNotices(agent, items, began, say))
   }
 
   /**

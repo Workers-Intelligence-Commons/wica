@@ -209,7 +209,13 @@ export type ChecksDeps = CheckOptions & {
   /** Tells the agent's person something, unless they hid the agent. */
   readonly notify: (
     agent: Conversation,
-    waits: { readonly checkId: string; readonly calls: readonly string[]; readonly text: string },
+    waits: {
+      readonly checkId: string
+      readonly calls: readonly string[]
+      /** What the check watches for, as its agent wrote it, and what it needs an agreement for. */
+      readonly note: string
+      readonly services: string
+    },
   ) => Promise<void>
   readonly background: (work: Promise<unknown>) => void
   readonly now: () => Date
@@ -616,7 +622,8 @@ export function createChecks(deps: ChecksDeps) {
         await deps.notify(agent, {
           checkId: claimed.id,
           calls: asks,
-          text: `Its check “${claimed.note}” needs your agreement: ${stoppedAs.services.join(', ')}.`,
+          note: claimed.note,
+          services: stoppedAs.services.join(', '),
         })
       return stoppedAs
     }

@@ -1,6 +1,7 @@
 // The client of Wica (ADR 0008): every action of the public API as a function, and every
 // stream the person reads as a TanStack DB collection kept current from Wica.
 
+import { type Language, type LanguageChoice } from './api/language.ts'
 import { type Collection, createCollection } from '@tanstack/db'
 import {
   type PricesView,
@@ -1068,6 +1069,9 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Renames the person; only from a browser session. */
     setTheme: (theme: 'light' | 'dark' | 'system') =>
       call('PUT', apiPaths.theme(), { theme }, none),
+    /** The person's choice of language, the language of this device, or both (ADR 0096). */
+    setLanguage: (body: { readonly language?: LanguageChoice; readonly system?: Language }) =>
+      call('PUT', apiPaths.language(), body, none),
     rename: (name: string) => call('PATCH', apiPaths.person(), { name }, none),
     /** The person's answers to the association's texts, on the official instance. */
     consentAnswers: () => call<{ answers: ConsentAnswerView[] }>('GET', apiPaths.myConsents()),

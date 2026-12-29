@@ -18,6 +18,7 @@ import {
   type TextStyle,
   View,
 } from 'react-native'
+import { useWords } from '../language/i18n.ts'
 import { color, space, text } from './theme.ts'
 import { ConnectionLine } from '../shell/ConnectionLine.tsx'
 import { classes, WebText, WebView } from './web.ts'
@@ -128,6 +129,7 @@ export function Unread(props: {
   readonly children?: ReactNode
   readonly onRetry: () => Promise<unknown>
 }) {
+  const t = useWords()
   const [busy, setBusy] = useState(false)
   return (
     <Row>
@@ -139,7 +141,7 @@ export function Unread(props: {
           setBusy(true)
           void props.onRetry().finally(() => setBusy(false))
         }}
-        label="Try again"
+        label={t('common:tryAgain')}
       />
     </Row>
   )
@@ -293,6 +295,7 @@ export function Choice<V extends string>(props: {
   /** Leaves the label to screen readers, where the place already says what is chosen. */
   readonly labelHidden?: boolean
 }) {
+  const t = useWords()
   if (props.options.length > HANDFUL && props.labelHidden !== true)
     return (
       <Select
@@ -303,7 +306,7 @@ export function Choice<V extends string>(props: {
         onChange={(event) => props.onChange(event.target.value as V)}
         options={
           props.value === null
-            ? [{ value: '', label: 'Choose one' }, ...props.options]
+            ? [{ value: '', label: t('common:chooseOne') }, ...props.options]
             : props.options
         }
       />

@@ -316,7 +316,9 @@ From: the owner's idea that the button opens "a conversation with a Wicamarade t
 
 - An agent is a **Wicamarade** (plural Wicamarades) in every text the person reads, whoever made it: a Wicamarade another one made is a Wicamarade like the others, in the same list ([ADR 0057](../../../docs/adr/0057-an-agent-has-many-conversations-and-channels-gather-several.md)). A conversation without a Wicamarade is a **quick question**.
 - Words such as agent, sub-agent, harness, journal, session, token, environment, MCP or tool call never appear in the interface. The page of spending is the one place that counts in tokens, because the person asks for them there. Where the person must deal with the thing, use the word of daily life: a machine, a tool, a model, a key. A Connector keeps its name only in Settings.
-- Texts are in English, plain, and say what the person can do and what will happen, never how Wica works ([ADR 0026](../../../docs/adr/0026-interface-structure.md)).
+- Texts are plain, and say what the person can do and what will happen, never how Wica works ([ADR 0026](../../../docs/adr/0026-interface-structure.md)).
+- Every text exists in English, the source, and in French, and the page shows the language of the person ([ADR 0096](../../../docs/adr/0096-wica-speaks-the-language-of-the-person.md)). No text is written in a screen: it lives in `apps/web/src/language`, by area. A French text says the meaning at its place on the screen rather than the English words, says « tu » to the person, and keeps out the words listed above in French too. Being longer, it is looked at on a phone before it is kept.
+- In French, a Wicamarade keeps its name, a quick question is a « question rapide », a room a « pièce », a channel a « salon », the shelf the « étagère », and a bank a « banque ».
 
 Test: search the interface strings for those words, and every hit outside Settings fails. This belongs in a check over the strings.
 From: "agents are called Wicamarades in the interface"; every agent is of the same kind, so none is shown as a child of another.
@@ -337,7 +339,7 @@ From: all icons are recut to look like cut paper, like the logos, and the set li
 
 ## Theme
 
-The theme follows the system, with a manual choice in Settings (Appearance) only, so that the control lives in one layer. Wica keeps the choice for the person on every device, and a Wicamarade can make it when asked ([ADR 0056](../../../docs/adr/0056-everything-a-person-can-do-is-a-tool.md)). Both themes come from the design system's tokens, and nothing in Wica picks a colour outside them.
+The theme and the language follow the system, with a manual choice of each in Settings (Appearance) only, so that the control lives in one layer. Wica keeps the choice for the person on every device, and a Wicamarade can make it when asked ([ADR 0056](../../../docs/adr/0056-everything-a-person-can-do-is-a-tool.md)). Both themes come from the design system's tokens, and nothing in Wica picks a colour outside them.
 
 Tests: (1) With no choice made, switching the system's theme switches Wica's. (2) Grep Wica's styles for hexadecimal colours, and any hit fails.
 From: "theme follows the system, with a manual choice in settings."
