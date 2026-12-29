@@ -134,6 +134,33 @@ test('someone asks for a contact by an exact username; once accepted, sharing ta
   await message(joel, 'J’ai bien lu ton message').waitFor()
 })
 
+test('on a phone, the window that shares opens on the level chosen before', async () => {
+  for (const other of ['leo', 'ines', 'joel', 'samira', 'mina', 'nour'] as const)
+    await known('ada', other)
+  const shop = await wica.agent('ada', 'Courses')
+  const ada = await as('ada', room(shop), 360)
+  await press(button(ada, /^Actions for/u))
+  await press(ada.getByText('Share', { exact: true }))
+  const share = ada.getByRole('dialog', { name: 'Share Courses' })
+  for (const way of ['A person', 'A link']) {
+    if (way === 'A link') await share.getByText(way, { exact: true }).click()
+    const chosen = share.getByRole('radio', { checked: true, name: /Use/u })
+    await chosen.waitFor()
+    expect(await problems(ada)).toEqual([])
+    // Nothing lies over it, at its top as at its bottom.
+    expect(
+      await chosen.evaluate((level) => {
+        const { left, top, bottom } = level.getBoundingClientRect()
+        return [top + 4, bottom - 4].map((y) =>
+          level.contains(document.elementFromPoint(left + 20, y)),
+        )
+      }),
+    ).toEqual([true, true])
+    const act = share.getByRole('button', { name: way === 'A link' ? 'Make the link' : 'Share' })
+    expect(await act.evaluate((it) => it.getBoundingClientRect().bottom <= innerHeight)).toBe(true)
+  }
+})
+
 test('each level lets someone do what it says, on the screen too', async () => {
   await known('sam', 'leo')
   const seeds = await wica.agent('sam', 'Semis')
@@ -214,6 +241,22 @@ test('a stranger opens a link, reads, talks, makes an account and keeps everythi
       'Everyone in this conversation, and anyone with the link, can read what you write. Ada pays for you.',
     )
     .waitFor()
+  // The whole of it is read on a phone: nothing around it cuts it.
+  expect(
+    await guest.getByText('Everyone in this conversation').evaluate((said) => {
+      const text = document.createRange()
+      text.selectNodeContents(said)
+      const { bottom, right } = text.getBoundingClientRect()
+      const cuts: string[] = []
+      for (let box = said as Element | null; box !== null; box = box.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(box)
+        const edge = box.getBoundingClientRect()
+        if (overflowY !== 'visible' && edge.bottom < bottom - 1) cuts.push(box.className)
+        if (overflowX !== 'visible' && edge.right < right - 1) cuts.push(box.className)
+      }
+      return cuts
+    }),
+  ).toEqual([])
   expect(await guest.getByText('Create an account to keep this conversation').count()).toBe(0)
   expect(await problems(guest)).toEqual([])
   await say(guest, 'Et pour trois, combien ça coûterait ?')
