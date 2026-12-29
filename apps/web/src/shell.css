@@ -2495,10 +2495,10 @@
    touch screen, which has no pointing, keeps it in sight. */
 @media (hover: hover) {
   /* It waits beside the paper, on its left, with no gap the pointer would leave the message by,
-     and keeps no room under the words. The paper leaves it and the reply button beside it their
+     and keeps no room under the words. The paper leaves it and the two buttons beside it their
      whole width inside the conversation, even on a narrow screen. */
   #root .wic-message-user {
-    max-width: min(72ch, calc(100% - 144px));
+    max-width: min(72ch, calc(100% - 184px));
   }
   #root .wic-message-user .wic-message-actions {
     position: absolute;
