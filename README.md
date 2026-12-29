@@ -22,7 +22,8 @@ bun run --filter @workers-intelligence-commons/wica-web build
 bun run --filter @workers-intelligence-commons/wica-desktop package
 ```
 
-On Linux they are an AppImage, which runs from where it is, and a package for pacman.
+On Linux they are an AppImage, which runs from where it is, and a package for pacman. Making the
+package needs `libcrypt.so.1`, which `libxcrypt-compat` gives on Arch Linux.
 
 ## Install the command line
 

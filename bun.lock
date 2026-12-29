@@ -54,7 +54,6 @@
         "@workers-intelligence-commons/harness": "workspace:*",
         "@workers-intelligence-commons/testing": "workspace:*",
         "electron": "45.8.2",
-        "electron-builder": "26.18.0",
         "playwright-core": "1.65.2",
       },
     },
@@ -224,6 +223,7 @@
       "version": "0.0.0",
       "devDependencies": {
         "@types/bun": "1.4.5",
+        "electron-builder": "26.18.0",
       },
     },
     "vendor/wic-agent-sdk/packages/acp": {
