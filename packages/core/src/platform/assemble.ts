@@ -64,7 +64,14 @@ import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
 import { machineResource } from '../machines/port.ts'
 import { answeredPermissions, type ToolSources, toolsFor } from '../agents/assemble.ts'
 import type { AccessServicesOptions } from '../authz/access-services.ts'
-import { asAgent, asPerson, endingShares, THINGS_RIGHTS, whileAllowed } from '../authz/port.ts'
+import {
+  asAgent,
+  asPerson,
+  countAnswers,
+  endingShares,
+  THINGS_RIGHTS,
+  whileAllowed,
+} from '../authz/port.ts'
 import { type TellRights, tellRights, toldPorts, toldStorage } from './told.ts'
 import { withGrants } from '../grants/given.ts'
 import { agentSkills } from '../skills/tools.ts'
@@ -679,6 +686,13 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
               callerText({ kind: 'agent', agentId: conversationId }),
               callIds,
             ),
+      refuse: (conversationId, callId, reason) =>
+        ports.calls.move(
+          { caller: callerText({ kind: 'agent', agentId: conversationId }), callId },
+          ['waiting'],
+          { status: 'denied', wait: null, state: null, reason },
+          now(),
+        ),
       scripted: (agent, check, tools) => {
         return scriptedCalls({
           services: servicesOf,
@@ -713,6 +727,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.notifyAfterMs === undefined ? {} : { notifyAfterMs: options.notifyAfterMs }),
     ...(options.scheduled ? { scheduled: options.scheduled } : {}),
     quotas,
+    countAnswer: countAnswers({ authorization, guests: ports.auth.guests, now }),
     authorization,
     forgetFolders: (ids) => ports.access.forgetFolders(ids),
     now,

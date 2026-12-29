@@ -24,6 +24,17 @@ export const usernames = sqliteTable(
   (t) => [index('usernames_person').on(t.personId)],
 )
 
+/**
+ * The usernames someone had that look like one they took since, whose place in `usernames` that one
+ * has: they still lead to them.
+ */
+export const formerUsernames = sqliteTable('former_usernames', {
+  username: text('username').primaryKey(),
+  key: text('key')
+    .notNull()
+    .references(() => usernames.key, { onDelete: 'cascade' }),
+})
+
 /** Two people who accepted each other: one row from each side. */
 export const contacts = sqliteTable(
   'contacts',

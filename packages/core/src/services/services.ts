@@ -4,7 +4,7 @@
 
 import type { PermissionAnswer, ToolRun } from '@workers-intelligence-commons/harness'
 import { isEditor, isInterface, type Principal } from '../auth/port.ts'
-import { asPerson, askersIn, type Rights, union } from '../authz/port.ts'
+import { asPerson, askersIn, type CountAnswer, type Rights, union } from '../authz/port.ts'
 import type { Placement } from '../orgs/port.ts'
 import { askerOf, type Deciding, harnessAnswer } from '../permissions/port.ts'
 import type { Permission, PermissionTarget } from '../permissions/port.ts'
@@ -40,6 +40,8 @@ export type ServicesDeps = {
   readonly services: readonly Service[]
   readonly calls: CallStore
   readonly rights: Pick<Rights, 'denyOwn'>
+  /** Counts one answer of a model for whoever has a daily count of them. */
+  readonly countAnswer: CountAnswer
   /** The answers people set (ADR 0084). */
   readonly permissions: Deciding
   /** Why the call could not run whatever was answered, so that nobody is asked; `null` for none. */
@@ -243,6 +245,7 @@ export function createServices({
   services,
   calls,
   rights,
+  countAnswer,
   permissions,
   closed,
   callerOf,
@@ -301,9 +304,19 @@ export function createServices({
       : refusal
   }
 
+  /** `null` when the caller may have one more answer of a model today, or needs none for this. */
+  const spent = async (service: Service, { principal }: ServiceCall) => {
+    if (service.modelAnswers !== true) return null
+    const counted = await countAnswer(principal)
+    if (!counted.ok) return unavailable()
+    return counted.value
+      ? null
+      : new Refusal('DailyLimitReached', 'Come back tomorrow, or sign in.')
+  }
+
   /** Does what the service does, for a caller who has the right it needs. */
   const perform = async (service: Service, call: ServiceCall, input: Input): Promise<unknown> =>
-    (await unfit(service, call, input)) ?? service.run(call, input)
+    (await unfit(service, call, input)) ?? (await spent(service, call)) ?? service.run(call, input)
 
   /** What the permissions and the kind of the service say of a call, before the person is asked. */
   async function ruled(

@@ -188,6 +188,10 @@ export function contactServices(options: ContactServicesOptions): {
           'NameTaken',
           `@${username} is taken, or looks too much like one that is.`,
         )
+        // Whether it is free says as much as looking for whoever has it, so it counts the same.
+        const look = await tries.take(`usernames:${person}`, LOOKS, now())
+        if (!look.ok) return unavailable()
+        if (look.value !== null) return new Refusal('TooManyTries', TOO_MANY)
         if (!mayTake(username)) return taken
         const whose = await names.whose(username)
         if (!whose.ok) return unavailable()
@@ -299,8 +303,9 @@ export function contactServices(options: ContactServicesOptions): {
     ),
     change(
       'block_person',
-      'Block someone: they can no longer ask, share or write to the person or their Wicamarades, and each loses what the other shared with them. They are not told.',
-      (who) => `Block ${who}. Each of you loses what the other shared, and they are not told.`,
+      'Block someone: they can no longer ask, share or write to the person or their Wicamarades. Each loses what the other shared with them, and they lose whatever they have of the person, whoever gave it, with the links they made and what they gave of it. They are not told.',
+      (who) =>
+        `Block ${who}. Each of you loses what the other shared, and they lose all they have of yours, whoever gave it. They are not told.`,
       async ({ person }, { found }) => {
         const blocked = await store.block(person, found.id, now())
         if (!blocked.ok) return unavailable()
@@ -309,8 +314,9 @@ export function contactServices(options: ContactServicesOptions): {
     ),
     change(
       'unblock_person',
-      'Unblock someone. They can ask to be a contact again, and nothing shared before comes back.',
-      (who) => `Unblock ${who}.`,
+      'Unblock someone. They can ask to be a contact again. Nothing shared with them before comes back, except what an organization they are in, or everyone on this Wica, has.',
+      (who) =>
+        `Unblock ${who}. What was shared with them stays ended, except what everyone in an organization they are in, or on this Wica, has.`,
       async ({ person }, { found }) => did(await store.unblock(person, found.id)),
     ),
   ]

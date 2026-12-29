@@ -3,6 +3,7 @@
 // half way leaves the person able to sign in and run the erasure again.
 
 import { type Agents, TRASH_DAYS } from '../agents/port.ts'
+import type { LinkStore } from '../links/port.ts'
 import { type AccessStore, forgetWhatTheyShared } from '../authz/port.ts'
 import type { GuestStore, PeopleStore } from '../auth/port.ts'
 import type { ConnectorStore } from '../connectors/port.ts'
@@ -71,6 +72,7 @@ export type ErasureDeps = {
   readonly disconnect?: (machineId: string) => Promise<unknown>
   /** What they shared with others from what was shared with them (ADR 0082). */
   readonly access: Pick<AccessStore, 'of' | 'take' | 'givenFromAccess'>
+  readonly links: Pick<LinkStore, 'of' | 'close' | 'madeFromAccess'>
   readonly models: Pick<ModelAccessStore, 'forget'>
   readonly quotas: Pick<Quotas, 'forget'>
   readonly consents: Pick<ConsentStore, 'forget'>

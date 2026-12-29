@@ -3,7 +3,15 @@
 // the turn does afterwards carries them, so the authorization keeps it within what they may reach.
 // Pure.
 
-import type { Input, Item } from '@workers-intelligence-commons/harness'
+import {
+  type CallState,
+  type Input,
+  type Item,
+  reachedTool,
+  replay,
+  type ToolMode,
+} from '@workers-intelligence-commons/harness'
+import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import { union, UNKNOWN_ASKER } from '../authz/port.ts'
 import type { Conversation, WakeSource } from './port.ts'
 import { wakeSourceOf } from './wakes.ts'
@@ -228,7 +236,7 @@ export function askedNext(
   }
 }
 
-const NO_LONGER = 'Whoever asked for this may no longer talk to you, so it was not done.'
+export const NO_LONGER = 'Whoever asked for this may no longer talk to you, so it was not done.'
 
 /**
  * What ends the call `input` is about, when whoever asked for it may no longer talk to the agent;
@@ -254,4 +262,36 @@ export function refusedCall(input: Input): Input | null {
     default:
       return null
   }
+}
+
+/** Whether the call asks a question in the conversation: `ask_user`, or a tool that asks as it runs. */
+export const isQuestion = (call: CallState, toolMode: ToolMode): boolean =>
+  call.permission === 'allow' &&
+  (reachedTool(call, toolMode).tool === ASK_USER_TOOL || call.asking !== undefined)
+
+/** A call that waits for an answer, with those who asked for it and what ends it without them. */
+export type WaitingCall = {
+  readonly callId: string
+  readonly askedBy: readonly string[]
+  readonly refused: Input
+}
+
+/** The calls that wait for someone's answer and that someone else than the owner asked for. */
+export function waitingForOthers(items: readonly Item[], owner: string, at: Date): WaitingCall[] {
+  const { calls, opened } = replay(items)
+  const [mode, now] = [opened?.toolMode ?? 'fixed', at.toISOString()]
+  return calls.flatMap((call) => {
+    const { callId } = call
+    if (call.result === 'final' || call.outcome || call.running) return []
+    const askedBy = askedForCall(items, owner, callId) ?? NOBODY
+    if (askedBy.length === 0) return []
+    const answer: Input | null =
+      call.permission === 'pending'
+        ? { type: 'permission', callId, decision: { answer: 'allow' }, decidedBy: 'wica', at: now }
+        : isQuestion(call, mode)
+          ? { type: 'tool_outcome', callId, output: [], at: now }
+          : null
+    const refused = answer && refusedCall(answer)
+    return refused ? [{ callId, askedBy, refused }] : []
+  })
 }

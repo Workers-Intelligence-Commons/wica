@@ -73,6 +73,59 @@ export function linkStore(db: PostgresDatabase | SqliteDatabase): LinkStore {
           found.push(...(await where(sql`room_id in (${listed(some)})`)))
         return found
       }),
+    madeFromAccess: (personId) =>
+      attempt(() =>
+        rowsFrom<{ kind: LinkedKind; id: string }>(
+          db,
+          sql`select distinct kind, room_id as id from links
+            where made_by = ${personId} and from_access = ${lite ? 1 : true} order by id`,
+        ),
+      ),
+    opensTo: (id, personId) =>
+      attempt(async () => {
+        const known =
+          personId === null
+            ? sql``
+            : sql` and not exists (select 1 from blocks where blocked_id = ${personId}
+                  and person_id in (links.made_by, rooms.person_id))
+                and not exists (select 1 from link_removals
+                  where link_id = links.id and person_id = ${personId})`
+        const found = await rowsFrom(
+          db,
+          sql`select links.id from links join rooms on rooms.id = links.room_id
+            where links.id = ${id} and not exists (select 1 from people
+              where people.id in (links.made_by, rooms.person_id) and deactivated_at is not null)${known}`,
+        )
+        return found.length > 0
+      }),
+    remove: (ids, personId) =>
+      attempt(async () => {
+        for (const id of ids)
+          await rowsFrom(
+            db,
+            sql`insert into link_removals (link_id, person_id)
+              select id, cast(${personId} as text) from links where id = ${id}
+              on conflict do nothing returning link_id`,
+          )
+      }),
+    removeToo: (from, to) =>
+      attempt(async () => {
+        await rowsFrom(
+          db,
+          sql`insert into link_removals (link_id, person_id)
+            select link_id, cast(${to} as text) from link_removals where person_id = ${from}
+            on conflict do nothing returning link_id`,
+        )
+      }),
+    part: (owner, personId) =>
+      attempt(async () => {
+        const closed = await rowsFrom<{ kind: LinkedKind; id: string }>(
+          db,
+          sql`delete from links where made_by = ${personId}
+            and room_id in (select id from rooms where person_id = ${owner}) returning kind, room_id as id`,
+        )
+        return closed
+      }),
     close: (id) =>
       attempt(
         async () =>

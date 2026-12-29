@@ -544,6 +544,8 @@ export function accessStoreConformance(bare: ConformanceDatabases): void {
     givenAt: at,
   })
 
+  const givenOf = (to: AccessTo, by: string) => ({ ...gives(to, 'use'), givenBy: by })
+
   for (const [name, open] of Object.entries(adapters))
     describe(`AccessStore: ${name}`, () => {
       test('gives each kind of thing at one level to each one, and takes back that one alone', async () => {
@@ -654,6 +656,23 @@ export function accessStoreConformance(bare: ConformanceDatabases): void {
         const nowhere = { kind: 'organization', organizationId: 'nowhere' } as const
         expect(await store.give('skill', 'thing', gives(nowhere, 'see'))).toEqual(unknown)
         expect(await store.of('skill', 'thing')).toEqual({ ok: true, value: [] })
+        await close()
+      })
+
+      test('takes back, of what someone owns, all another one has and gave, whoever gave it', async () => {
+        const { store, close } = await open()
+        const cy = { kind: 'person', personId: 'cy' } as const
+        for (const kind of SHARED)
+          for (const access of [givenOf(bob, 'cy'), givenOf(cy, 'bob'), givenOf(acme, 'bob')])
+            await store.give(kind, 'thing', access, kind === 'folder' ? 'thing' : undefined)
+        await store.give('skill', 'other', givenOf(acme, 'ada'))
+        const nothing = await store.part('cy', 'bob')
+        expect(nothing).toEqual({ ok: true, value: [] })
+        const taken = await store.part('ada', 'bob')
+        expect(taken).toEqual({ ok: true, value: SHARED.map((kind) => ({ kind, id: 'thing' })) })
+        for (const kind of SHARED)
+          expect(await store.of(kind, 'thing')).toEqual({ ok: true, value: [] })
+        expect(await store.of('skill', 'other')).toMatchObject({ value: [{ to: acme }] })
         await close()
       })
 

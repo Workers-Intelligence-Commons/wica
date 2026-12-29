@@ -7,7 +7,6 @@ import { Hono } from 'hono'
 import type { Authenticator, AuthStores, Guests, Rate, StorageFailure } from '../auth/port.ts'
 import type { AccessStore } from '../authz/port.ts'
 import { endWhatNoLongerHolds, refuse } from '../authz/port.ts'
-import type { ContactStore } from '../contacts/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import { ok, type Result } from '../result.ts'
 import type { LinkStore } from './port.ts'
@@ -26,7 +25,6 @@ export type OpenLinksOptions = {
   readonly guests: Guests
   readonly links: LinkStore
   readonly access: AccessStore
-  readonly contacts: Pick<ContactStore, 'between'>
   readonly orgs: Pick<OrgStore, 'viewer'>
   readonly now: () => Date
 }
@@ -73,11 +71,10 @@ export function linkRoutes(options: OpenLinksOptions): Hono {
     let personId = who.value?.personId ?? null
     const opened = { kind: link.kind, id: link.roomId } satisfies LinkOpenedView
     if (personId === link.madeBy) return c.json(opened)
-    if (personId !== null) {
-      const between = await options.contacts.between(link.madeBy, personId)
-      if (!between.ok) return refuse(c, 'StorageUnavailable')
-      if (between.value.blocked) return refuse(c, 'LinkEnded', ENDED)
-    }
+    // Nothing is written for someone it does not open to.
+    const opens = await links.opensTo(link.id, personId)
+    if (!opens.ok) return refuse(c, 'StorageUnavailable')
+    if (!opens.value) return refuse(c, 'LinkEnded', ENDED)
     let cookie: string | null = null
     if (personId === null) {
       const refused = await crowded(c.req.raw, link.id)
@@ -87,8 +84,9 @@ export function linkRoutes(options: OpenLinksOptions): Hono {
       personId = guest.value.personId
       cookie = guest.value.cookie
     }
+    const to = { kind: 'person', personId } as const
     const given = await access.give(link.kind, link.roomId, {
-      to: { kind: 'person', personId },
+      to,
       level: link.level,
       givenBy: link.madeBy,
       givenAt: now(),
@@ -100,19 +98,16 @@ export function linkRoutes(options: OpenLinksOptions): Hono {
       return given.failure._tag === 'NotFound'
         ? refuse(c, 'LinkEnded', ENDED)
         : refuse(c, 'StorageUnavailable')
-    if (link.fromAccess) {
-      // It holds only while whoever made it may still share the room.
-      const settled = await endWhatNoLongerHolds(
-        { access, orgs: options.orgs },
-        link.kind,
-        link.roomId,
-      )
-      const still = await access.of(link.kind, link.roomId)
-      if (!settled.ok || !still.ok) return refuse(c, 'StorageUnavailable')
-      if (!still.value.some((it) => it.link === link.id)) {
-        await links.close(link.id)
-        return refuse(c, 'LinkEnded', ENDED)
-      }
+    // One made from an access holds only while whoever made it may still share the room.
+    const settled = link.fromAccess
+      ? await endWhatNoLongerHolds({ access, links, orgs: options.orgs }, link.kind, link.roomId)
+      : ok(undefined)
+    // Someone blocked or taken out meanwhile did not see this access, so it ends here.
+    const still = await links.opensTo(link.id, personId)
+    if (!settled.ok || !still.ok) return refuse(c, 'StorageUnavailable')
+    if (!still.value) {
+      const taken = await access.take(link.kind, link.roomId, to, link.madeBy)
+      return taken.ok ? refuse(c, 'LinkEnded', ENDED) : refuse(c, 'StorageUnavailable')
     }
     if (cookie !== null) c.header('set-cookie', cookie)
     return c.json(opened)

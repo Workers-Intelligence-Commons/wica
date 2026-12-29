@@ -42,7 +42,7 @@ export type AccessServicesOptions = {
   readonly people: Pick<PeopleStore, 'get' | 'isGuest'>
   /** How the person of the call finds someone, and what they are to each other (ADR 0085). */
   readonly knows: Knowing
-  readonly links: Pick<LinkStore, 'of'>
+  readonly links: Pick<LinkStore, 'of' | 'close' | 'madeFromAccess' | 'remove'>
   /** What a Wicamarade can reach; `null` for a channel, whose Wicamarades each reach their own. */
   readonly reachOf: (id: string) => Promise<Result<ReachView | null, { readonly _tag: string }>>
   /** The thing of this kind and identifier; `null` when there is none that can be shared. */
@@ -89,6 +89,9 @@ const LEVEL_WORDS: Readonly<Record<AccessLevel, string>> = {
 
 const unavailable = () => new Refusal('StorageUnavailable')
 const NOBODY = 'Nobody here has this username. Check it with them: it must be exact.'
+
+/** Said of someone the owner blocked, which it does not say. */
+const NOT_WITH_THEM = 'Only its owner can share it with them.'
 
 const THING = {
   type: 'object',
@@ -161,7 +164,15 @@ const byUsername = (value: unknown): value is { readonly kind: 'person'; readonl
 
 /** What the services about one shared thing begin with: finding it, and whether it may be shared. */
 export function sharing(options: AccessServicesOptions) {
-  const { rights, access, orgs, people } = options
+  const { rights, access, links, orgs, people } = options
+
+  /** Whether the owner of the thing blocked the person, who then has it from nobody (ADR 0085). */
+  async function keptFrom({ thing }: Named, to: AccessTo): Promise<boolean | null> {
+    const { owner } = thing.resource.placement
+    if (owner.kind !== 'person' || to.kind !== 'person') return false
+    const between = await options.knows.between(owner.personId, to.personId)
+    return between.ok ? between.value.blocked : null
+  }
 
   /** With whom, by the identifiers Wica keeps, once the person of the call may find them. */
   async function whom({ person }: ServiceCall, value: unknown): Promise<AccessTo | Refusal> {
@@ -304,7 +315,10 @@ export function sharing(options: AccessServicesOptions) {
     const refused = await unshareable(call, found, to, level)
     if (refused) return refused
     const way = await reaches(call, found, to)
-    return way instanceof Refusal ? way : { ...found, to, level, way }
+    if (way instanceof Refusal) return way
+    const kept = await keptFrom(found, to)
+    if (kept === null) return unavailable()
+    return kept ? new Refusal('Forbidden', NOT_WITH_THEM) : { ...found, to, level, way }
   }
   async function taking(call: ServiceCall, input: Input) {
     const { by } = input
@@ -320,7 +334,7 @@ export function sharing(options: AccessServicesOptions) {
 
   /** Takes back what nobody who may share the thing stands behind any more. */
   const settle = async ({ kind, id }: Named): Promise<Refusal | null> =>
-    (await endWhatNoLongerHolds({ access, orgs }, kind, id)).ok ? null : unavailable()
+    (await endWhatNoLongerHolds({ access, links, orgs }, kind, id)).ok ? null : unavailable()
 
   /**
    * Whether the caller shares the thing from an access of theirs rather than for its owner. A place
@@ -368,12 +382,13 @@ export function sharing(options: AccessServicesOptions) {
       : rights.may(asPerson(call.person), 'access.manage', found.value.resource)
   }
 
-  return { shareable, nameOf, giving, taking, settle, fromAccess, stillShares }
+  return { shareable, nameOf, giving, taking, settle, fromAccess, stillShares, keptFrom }
 }
 
 export function accessServices(options: AccessServicesOptions): readonly Service[] {
   const { rights, access, orgs, now, knows } = options
-  const { shareable, nameOf, giving, taking, settle, fromAccess, stillShares } = sharing(options)
+  const { shareable, nameOf, giving, taking, settle, fromAccess, stillShares, keptFrom } =
+    sharing(options)
 
   return [
     {
@@ -524,16 +539,17 @@ export function accessServices(options: AccessServicesOptions): readonly Service
           return given.failure._tag === 'NotFound' ? new Refusal('NotFound') : unavailable()
         // What the caller acts with may have ended since it was asked.
         const holds = (await options.stillHolds?.(call.principal)) ?? ok(true)
-        const may = await stillShares(call, change)
-        if (!holds.ok || !holds.value || may !== true) await access.take(kind, id, to, call.person)
+        const [may, kept] = [await stillShares(call, change), await keptFrom(change, to)]
+        if (!holds.ok || !holds.value || may !== true || kept !== false)
+          await access.take(kind, id, to, call.person)
         const left = await settle(change)
         await options.changed(kind, id)
-        if (!holds.ok || may === null) return unavailable()
+        if (!holds.ok || may === null || kept === null) return unavailable()
         if (!holds.value) return new Refusal('Unauthenticated')
         if (left) return left
-        const kept = await access.of(kind, id)
-        if (!kept.ok) return unavailable()
-        return kept.value.some((it) => same(it.to, to) && it.givenBy === call.person)
+        const there = await access.of(kind, id)
+        if (!there.ok) return unavailable()
+        return there.value.some((it) => same(it.to, to) && it.givenBy === call.person)
           ? null
           : new Refusal('Forbidden')
       },
@@ -546,7 +562,7 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         return found instanceof Refusal ? found : null
       },
       description:
-        'Stop sharing a thing with a person, an organization or everyone, at once, and with those they shared it with. Several people may have shared it with the same ones: give `by`, the id of one of them from read_access, to take back what that one gave and leave the rest. The person also uses it to leave what someone shares with them.',
+        'Stop sharing a thing with a person, an organization or everyone, at once, and with those they shared it with. Several people may have shared it with the same ones: give `by`, the id of one of them from read_access, to take back what that one gave and leave the rest. Someone who came by a link does not come back by it, though another browser would let them in: only close_link keeps everyone out. The person also uses it to leave what someone shares with them.',
       input: object(
         {
           thing: THING,
@@ -572,6 +588,17 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         const change = await taking(call, input)
         if (change instanceof Refusal) return change
         const { kind, id, to, by } = change
+        // Whoever leaves may come back by the link they came by; whoever is taken out may not.
+        if (to.kind === 'person' && !leaves(call, to)) {
+          const given = await access.of(kind, id)
+          if (!given.ok) return unavailable()
+          const came = given.value.flatMap((it) =>
+            same(it.to, to) && it.link !== undefined && (by === undefined || it.givenBy === by)
+              ? [it.link]
+              : [],
+          )
+          if (!(await options.links.remove(came, to.personId)).ok) return unavailable()
+        }
         const taken = await access.take(kind, id, to, by)
         if (!taken.ok) return unavailable()
         const left = await settle(change)

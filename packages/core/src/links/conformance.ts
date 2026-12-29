@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { AccessStore } from '../authz/port.ts'
 import { withCast } from '../known-rows.ts'
 import type { ConformanceDatabases, PostgresDatabase, SqliteDatabase } from '../storage.ts'
+import type { ContactStore } from '../contacts/port.ts'
 import { linkStore } from './adapters/store.ts'
 import type { Link, LinkStore } from './port.ts'
 
@@ -29,24 +30,30 @@ const link = (over: Partial<Link> = {}): Link => ({
 export function linkStoreConformance(
   bare: ConformanceDatabases,
   accessStore: (db: PostgresDatabase | SqliteDatabase) => AccessStore,
+  contactStore: (db: PostgresDatabase | SqliteDatabase) => ContactStore,
 ): void {
   const databases = withCast(bare, {
     people: ['ada', 'bob', 'cy', 'dee'],
-    rooms: { a1: 'ada', a2: 'ada' },
+    rooms: { a1: 'ada', a2: 'ada', c1: 'cy' },
   })
-  type Opened = { store: LinkStore; access: AccessStore; close: () => Promise<void> }
+  type Opened = {
+    store: LinkStore
+    access: AccessStore
+    db: PostgresDatabase | SqliteDatabase
+    close: () => Promise<void>
+  }
   const adapters: Record<string, () => Promise<Opened>> = {
     postgres: async () => {
       const { db, close } = await databases.postgres()
-      return { store: linkStore(db), access: accessStore(db), close }
+      return { store: linkStore(db), access: accessStore(db), db, close }
     },
     sqlite: async () => {
       const { db, close } = await databases.sqlite()
-      return { store: linkStore(db), access: accessStore(db), close }
+      return { store: linkStore(db), access: accessStore(db), db, close }
     },
     d1: async () => {
       const { db, close } = await databases.d1()
-      return { store: linkStore(db), access: accessStore(db), close }
+      return { store: linkStore(db), access: accessStore(db), db, close }
     },
   }
   for (const [name, open] of Object.entries(adapters)) {
@@ -132,6 +139,65 @@ export function linkStoreConformance(
           kind: 'person',
           personId: 'bob',
         })
+        await close()
+      })
+
+      test('opens to nobody its maker or the owner blocked, nor whoever was taken out', async () => {
+        const { store, db, close } = await open()
+        const contacts = contactStore(db)
+        value(await store.make(link({ madeBy: 'bob', fromAccess: true })))
+        const opens = async (id: string | null) => value(await store.opensTo('l1', id))
+        expect(await opens(null)).toBe(true)
+        expect(await opens('cy')).toBe(true)
+        value(await contacts.block('ada', 'cy', at))
+        value(await contacts.block('bob', 'dee', at))
+        expect([await opens('cy'), await opens('dee'), await opens(null)]).toEqual([
+          false,
+          false,
+          true,
+        ])
+        value(await contacts.unblock('ada', 'cy'))
+        expect(await opens('cy')).toBe(true)
+        value(await store.remove(['l1', 'gone'], 'cy'))
+        value(await store.remove(['l1'], 'cy'))
+        expect(await opens('cy')).toBe(false)
+        expect(await store.opensTo('gone', null)).toEqual({ ok: true, value: false })
+        // The account of someone who was taken out as a guest does not come in either.
+        value(await contacts.unblock('bob', 'dee'))
+        value(await store.removeToo('cy', 'dee'))
+        expect(await opens('dee')).toBe(false)
+        await close()
+      })
+
+      test('names the rooms someone linked from an access, and closes their links to an owner’s', async () => {
+        const { store, close } = await open()
+        value(await store.make(link({ madeBy: 'bob', fromAccess: true })))
+        value(await store.make(link({ id: 'l2', token: 't2', roomId: 'a2', madeBy: 'bob' })))
+        value(await store.make(link({ id: 'l3', token: 't3', roomId: 'a2' })))
+        value(await store.make(link({ id: 'l4', token: 't4', roomId: 'c1', madeBy: 'bob' })))
+        expect(value(await store.madeFromAccess('bob'))).toEqual([{ kind: 'agent', id: 'a1' }])
+        expect(value(await store.madeFromAccess('ada'))).toEqual([])
+        const closed = value(await store.part('ada', 'bob'))
+        expect(closed.map(({ id }) => id).toSorted()).toEqual(['a1', 'a2'])
+        expect(value(await store.of(['a1', 'a2', 'c1'])).map(({ id }) => id)).toEqual(['l3', 'l4'])
+        await close()
+      })
+
+      test('hands over nothing of a room whose owner blocked the account', async () => {
+        const { store, access, db, close } = await open()
+        value(await store.make(link()))
+        value(
+          await access.give('agent', 'a1', {
+            to: { kind: 'person', personId: 'cy' },
+            level: 'use',
+            givenBy: 'ada',
+            givenAt: at,
+            link: 'l1',
+          }),
+        )
+        value(await contactStore(db).block('ada', 'dee', at))
+        value(await access.handOver('cy', 'dee'))
+        expect(value(await access.of('agent', 'a1'))).toEqual([])
         await close()
       })
     })

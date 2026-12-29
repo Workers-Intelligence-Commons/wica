@@ -57,7 +57,11 @@ export function createWica(options: WicaOptions): Hono {
     ...(options.scim ? { scim: options.scim } : {}),
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
     // The guest is forgotten like any other, once idle.
-    guestCame: (guest, personId) => ports.access.handOver(guest, personId),
+    async guestCame(guest, personId) {
+      // What a link no longer opens for the guest stays closed to their account.
+      const removed = await ports.links.removeToo(guest, personId)
+      return removed.ok ? ports.access.handOver(guest, personId) : removed
+    },
     pages: { home: pages.home, signIn: pages.signIn, consent: pages.consent, ...auth.pages },
     ...(interfaceAddress === '' ? {} : { interfaceAddress }),
   })
@@ -192,7 +196,6 @@ export function createWica(options: WicaOptions): Hono {
       guests,
       links: ports.links,
       access: ports.access,
-      contacts: ports.contacts,
       orgs: ports.orgs,
       now,
     }),

@@ -25,6 +25,7 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import {
   asPerson,
+  type CountAnswer,
   type Authorization,
   EVERY_GRANT,
   type Grants,
@@ -49,7 +50,7 @@ import { HOUSE_TITLE, openHouse } from './house.ts'
 import type { LedDeps } from './led.ts'
 import { NEWCOMER_TITLE, newcomerLanguage, openNewcomer } from './newcomer.ts'
 import { readableBy } from './reach.ts'
-import { asAsked, askedForPage } from './asked.ts'
+import { asAsked, askedForCall, askedForPage, NO_LONGER, waitingForOthers } from './asked.ts'
 import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
 import { checkNotice, heldNotice, stillWaits } from './notices.ts'
 import { createNotifier, type Later } from './notifier.ts'
@@ -215,6 +216,8 @@ export type AgentsDeps = {
   /** Runs work in a moment; absent, `background` waits for it. */
   readonly later?: Later
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
+  /** Counts one answer of a model for whoever has a daily count of them, such as a guest. */
+  readonly countAnswer?: CountAnswer
   /**
    * Decides whether a person may create an agent that spends for an organization, and which tools
    * each agent receives (ADR 0020).
@@ -412,6 +415,8 @@ function sameGrants(a: Grants, b: Grants): boolean {
   })
 }
 
+const whoIsKnown = (askers: readonly string[]) => askers.filter((id) => id !== UNKNOWN_ASKER)
+
 export function createAgents(deps: AgentsDeps): Agents & {
   /** The runner, for the platform that drains queues itself, and for tests. */
   readonly drain: (agentId: string) => Promise<void>
@@ -501,6 +506,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
         : mayTalkTo(people, found.value, 'conversation.manage')
     },
     quotas: deps.quotas,
+    async countAnswer(people) {
+      for (const person of people) {
+        const left = (await deps.countAnswer?.(asPerson(person))) ?? ok(true)
+        if (!left.ok || !left.value) return left
+      }
+      return ok(true)
+    },
     streamOf: deps.streamOf,
     now: deps.now,
     holder: deps.holder,
@@ -1462,6 +1474,18 @@ export function createAgents(deps: AgentsDeps): Agents & {
     for (const { id, askedBy } of watching.value)
       if (await gone(askedBy)) await checks?.cancel(agentId, id)
   }
+  /** Ends what waits for an answer when whoever asked for it may no longer talk to the agent. */
+  async function endCallsAsked(agentId: string): Promise<void> {
+    const [found, items] = [await store.conversation(agentId), await journalOf(agentId)]
+    if (!found.ok || found.value === null || !items.ok) return
+    const agent = found.value
+    for (const call of waitingForOthers(items.value, agent.owner, deps.now())) {
+      const may = await mayAsk(agentId, whoIsKnown(call.askedBy))
+      if (!may.ok || may.value) continue
+      await deps.services?.refuse(agentId, call.callId, NO_LONGER)
+      await wakeAgent(agent, { source: { kind: 'wica' }, input: call.refused })
+    }
+  }
   const endTimer = (agentId: string, id: string) => {
     const at = deps.now()
     return store.cancelTimer(agentId, id, at, keptSince(at))
@@ -2253,6 +2277,17 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const waits = call?.permission === 'pending' && call.result !== 'final' && !call.outcome
       return ok(waits ? { input: call.input, tool: call.tool } : null)
     },
+    async stillAsked(personId, conversationId, callId) {
+      const found = await live(personId, conversationId)
+      if (!found.ok) return found
+      const { id, owner } = found.value
+      const items = await journalOf(id)
+      if (!items.ok) return items
+      const call = replay(items.value).calls.findLast((it) => it.callId === callId)
+      if (call === undefined) return ok(true)
+      if (call.permission !== 'pending' || call.result === 'final' || call.outcome) return ok(false)
+      return mayAsk(id, whoIsKnown(askedForCall(items.value, owner, callId) ?? []))
+    },
     async lastingPermission(personId, conversationId, callId) {
       const found = await live(personId, conversationId)
       if (!found.ok) return found
@@ -2298,18 +2333,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
         input: { type: 'tool_answer', callId, answer },
       })
     },
-    mayAsk: (conversationId, askers) =>
-      mayAsk(
-        conversationId,
-        askers.filter((id) => id !== UNKNOWN_ASKER),
-      ),
+    mayAsk: (conversationId, askers) => mayAsk(conversationId, whoIsKnown(askers)),
     async accessChanged(conversationId) {
       const found = await store.conversation(conversationId)
       if (!found.ok || found.value === null) return
       const seats = await store.seatsOf(conversationId)
       await Promise.all(
         [conversationId, ...(seats.ok ? seats.value.map(({ id }) => id) : [])].map((id) =>
-          Promise.all([runner.accessChanged(id), endAskedFor(id)]),
+          Promise.all([runner.accessChanged(id), endAskedFor(id), endCallsAsked(id)]),
         ),
       )
       if (found.value.agent === 'agent') await leaveOthers(found.value)

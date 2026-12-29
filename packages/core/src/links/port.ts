@@ -32,6 +32,25 @@ export interface LinkStore {
   byToken(token: string): Promise<Result<Link | null, LinksFailure>>
   /** The open links of the rooms, the oldest first. */
   of(roomIds: readonly string[]): Promise<Result<readonly Link[], LinksFailure>>
+  /** The rooms the person made a link to from an access of theirs, not for the owner. */
+  madeFromAccess(
+    personId: string,
+  ): Promise<Result<readonly { readonly kind: LinkedKind; readonly id: string }[], LinksFailure>>
+  /**
+   * Whether the link opens now: not while whoever made it or the owner of its room is deactivated,
+   * nor for someone one of the two blocked or who was taken out of the room. `personId` is `null` for
+   * someone nobody knows yet.
+   */
+  opensTo(id: string, personId: string | null): Promise<Result<boolean, LinksFailure>>
+  /** The links that no longer open for the person, who was taken out of their room. */
+  remove(ids: readonly string[], personId: string): Promise<Result<void, LinksFailure>>
+  /** What no longer opens for the first person does not for the second one either. */
+  removeToo(from: string, to: string): Promise<Result<void, LinksFailure>>
+  /** Closes the links the person made to the rooms of `owner`; which rooms those were. */
+  part(
+    owner: string,
+    personId: string,
+  ): Promise<Result<readonly { readonly kind: LinkedKind; readonly id: string }[], LinksFailure>>
   /** Closes the link, and every access someone got by it ends in the same step; false when gone. */
   close(id: string): Promise<Result<boolean, LinksFailure>>
 }

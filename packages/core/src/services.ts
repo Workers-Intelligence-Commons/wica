@@ -32,10 +32,12 @@ import {
 } from './agents/port.ts'
 import {
   asAgent,
+  countAnswers,
   askersIn,
   asPerson,
   endWhatNoLongerHolds,
   LINKED_KINDS,
+  type SharedKind,
   type Principal,
   rightsOf,
   UNKNOWN_ASKER,
@@ -212,6 +214,7 @@ export function erasureOf({
     people: ports.auth.people,
     orgs: ports.orgs,
     access: ports.access,
+    links: ports.links,
     skills: ports.skills,
     connectors: ports.connectors,
     secrets: ports.secrets,
@@ -499,17 +502,28 @@ export function wicaServices(options: WicaOptions): Services {
       }
     },
     async part(one, other) {
+      const lost: { readonly kind: SharedKind; readonly id: string }[] = []
       for (const [by, to] of [
         [one, other],
         [other, one],
       ] as const) {
         const taken = await ports.access.takeAll(by, to)
         if (!taken.ok) return taken
-        for (const { kind, id } of taken.value) {
-          const ended = await endWhatNoLongerHolds({ access: ports.access, orgs }, kind, id)
-          if (!ended.ok) return ended
-          await accessChanged(kind, id)
-        }
+        lost.push(...taken.value)
+      }
+      // The one blocked keeps nothing of what is the other's, by whomever it came, and nor does
+      // anyone they shared it with.
+      const closed = await ports.links.part(one, other)
+      if (!closed.ok) return closed
+      const taken = await ports.access.part(one, other)
+      if (!taken.ok) return taken
+      const all = new Map(
+        [...lost, ...closed.value, ...taken.value].map((it) => [`${it.kind}/${it.id}`, it]),
+      )
+      for (const { kind, id } of all.values()) {
+        const ended = await endWhatNoLongerHolds({ ...ports, orgs }, kind, id)
+        if (!ended.ok) return ended
+        await accessChanged(kind, id)
       }
       return ok(undefined)
     },
@@ -827,20 +841,6 @@ export function wicaServices(options: WicaOptions): Services {
             { caller: callerText({ kind: 'agent', agentId: conversationId }), callId },
             changes,
           ),
-        async countMessage(personId, limit) {
-          const day = now().toISOString().slice(0, 10)
-          // The counts of earlier days are of no use any more. Forgetting them can fail and be done
-          // at the next message: the count of today does not depend on it.
-          await ports.auth.guests.forgetCountsBefore(day)
-          const counted = await ports.auth.guests.count([`person:${personId}`], day, limit)
-          if (!counted.ok || !counted.value) return counted
-          const guest = await authorization.isGuest(personId)
-          if (!guest.ok) return guest
-          if (!guest.value) return counted
-          // The guest is active today, so Wica keeps it for 30 more days (ADR 0029, 0040).
-          const marked = await ports.auth.guests.markActive(personId, now())
-          return marked.ok ? counted : marked
-        },
       }),
       ...requestServices({
         services: () => services,
@@ -871,6 +871,7 @@ export function wicaServices(options: WicaOptions): Services {
     )
   const services = createServices({
     services: all,
+    countAnswer: countAnswers({ authorization, guests: ports.auth.guests, now }),
     calls: ports.calls,
     rights,
     callerOf,

@@ -132,6 +132,12 @@ export type AgentServices = {
     conversationId: string,
     callIds?: readonly string[],
   ) => Promise<Result<void, { readonly _tag: string }>>
+  /** Refuses the call when it still waits for the person, who is asked nothing more about it. */
+  readonly refuse: (
+    conversationId: string,
+    callId: string,
+    reason: string,
+  ) => Promise<Result<unknown, { readonly _tag: string }>>
   /** `tools` and the services as the functions of a check's script (ADR 0076). */
   readonly scripted: (agent: Conversation, check: Check, tools: ToolsPort) => CheckCall
   /** What is kept of the calls of a check. */

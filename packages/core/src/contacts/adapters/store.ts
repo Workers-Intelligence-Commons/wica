@@ -43,14 +43,21 @@ export function contactStore(db: PostgresDatabase | SqliteDatabase): ContactStor
 
   return {
     take: (personId, username, when) =>
-      attempt(() =>
-        some(
+      attempt(async () => {
+        // The one it looks like leads to them still, once this one has its place.
+        await rows(
+          sql`insert into former_usernames (username, key)
+            select username, key from usernames
+              where key = ${keyOf(username)} and person_id = ${personId} and username <> ${username}
+            on conflict do nothing returning key`,
+        )
+        return some(
           sql`insert into usernames (key, username, person_id, taken_at)
             values (${keyOf(username)}, ${username}, ${personId}, ${at(when)})
             on conflict (key) do update set username = excluded.username, taken_at = excluded.taken_at
             where usernames.person_id = excluded.person_id returning key`,
-        ),
-      ),
+        )
+      }),
     usernames: (personIds) =>
       attempt(async () => {
         const found = new Map<string, string>()
@@ -65,7 +72,8 @@ export function contactStore(db: PostgresDatabase | SqliteDatabase): ContactStor
     whose: (username) =>
       attempt(async () => {
         const [row] = await rows<{ person_id: string }>(
-          sql`select person_id from usernames where username = ${username}`,
+          sql`select person_id from usernames where username = ${username} or key =
+            (select key from former_usernames where former_usernames.username = ${username})`,
         )
         return row?.person_id ?? null
       }),
@@ -192,6 +200,11 @@ export function contactStore(db: PostgresDatabase | SqliteDatabase): ContactStor
         )
         await forgetRequests(personId, otherId)
         await unknow(personId, otherId)
+        // Nobody else's request opens later what is theirs.
+        await rows(
+          sql`delete from contact_request_shares where to_id = ${otherId}
+            and room_id in (select id from rooms where person_id = ${personId}) returning room_id`,
+        )
       }),
     unblock: (personId, otherId) =>
       attempt(() =>

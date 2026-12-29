@@ -1,8 +1,11 @@
 // What someone shares from an access of theirs, rather than for the owner of the thing, holds only
 // while they may still say who it is shared with (ADR 0082). Here is what holds of the accesses to a
-// thing, and what ends the rest: when an access is taken away, and when a role changes.
+// thing, and what ends the rest, links included: when an access is taken away, and when a role
+// changes.
 
 import type { Access, SharedKind } from '../access-rows.ts'
+import { isLinked } from '../access-rows.ts'
+import type { LinkStore } from '../links/port.ts'
 import type { OrgStore, Role } from '../orgs/port.ts'
 import { ok, type Result } from '../result.ts'
 import type { AccessStore } from './access.ts'
@@ -70,15 +73,17 @@ async function holding(
 
 type Stores = {
   readonly access: Pick<AccessStore, 'of' | 'take' | 'givenFromAccess'>
+  readonly links: Pick<LinkStore, 'of' | 'close' | 'madeFromAccess'>
   readonly orgs: Pick<OrgStore, 'viewer'>
 }
 
 /**
- * Takes back what no longer holds of the accesses to a thing. Whatever changes one of them calls it
+ * Takes back what no longer holds of the accesses to a thing, and closes the links made from them,
+ * which a right given again later does not open again (ADR 0087). Whatever changes one of them calls it
  * once the change is written, so of two changes at once, the last one sees the other.
  */
 export async function endWhatNoLongerHolds(
-  { access, orgs }: Stores,
+  { access, links, orgs }: Stores,
   kind: SharedKind,
   id: string,
 ): Promise<Result<void, Failed>> {
@@ -91,7 +96,30 @@ export async function endWhatNoLongerHolds(
     const taken = await access.take(kind, id, one.to, one.givenBy)
     if (!taken.ok) return taken
   }
+  const open = isLinked(kind) ? await links.of([id]) : ok([])
+  if (!open.ok) return open
+  for (const link of open.value) {
+    if (!link.fromAccess) continue
+    const backed = await managesBy(held.value, link.madeBy, roleNow(orgs))
+    if (!backed.ok) return backed
+    if (backed.value) continue
+    const closed = await links.close(link.id)
+    if (!closed.ok) return closed
+  }
   return ok(undefined)
+}
+
+/** What the person shared from an access of theirs, by name or by a link; a thing may come twice. */
+async function sharedFurther(
+  { access, links }: Stores,
+  personId: string,
+): Promise<Result<readonly { readonly kind: SharedKind; readonly id: string }[], Failed>> {
+  const [given, opened] = [
+    await access.givenFromAccess(personId),
+    await links.madeFromAccess(personId),
+  ]
+  if (!given.ok) return given
+  return opened.ok ? ok([...given.value, ...opened.value]) : opened
 }
 
 /** The same, for every thing the person had shared from an access of theirs. */
@@ -99,7 +127,7 @@ export async function endWhatTheyShared(
   stores: Stores,
   personId: string,
 ): Promise<Result<void, Failed>> {
-  const given = await stores.access.givenFromAccess(personId)
+  const given = await sharedFurther(stores, personId)
   if (!given.ok) return given
   for (const { kind, id } of given.value) {
     const ended = await endWhatNoLongerHolds(stores, kind, id)
@@ -116,7 +144,7 @@ export async function forgetWhatTheyShared(
   stores: Stores,
   personId: string,
 ): Promise<Result<void, Failed>> {
-  const given = await stores.access.givenFromAccess(personId)
+  const given = await sharedFurther(stores, personId)
   if (!given.ok) return given
   for (const { kind, id } of given.value) {
     const all = await stores.access.of(kind, id)
@@ -137,9 +165,13 @@ export async function forgetWhatTheyShared(
  * the organization gave them, whichever way the change came: the settings, a directory, or an
  * account that is erased.
  */
-export function endingShares<P extends { readonly orgs: OrgStore; readonly access: AccessStore }>(
-  ports: P,
-): P {
+export function endingShares<
+  P extends {
+    readonly orgs: OrgStore
+    readonly access: AccessStore
+    readonly links: LinkStore
+  },
+>(ports: P): P {
   const { orgs } = ports
   const ending =
     <A extends readonly unknown[], R extends Result<unknown, Failed>>(

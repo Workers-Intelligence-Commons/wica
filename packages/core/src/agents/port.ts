@@ -1532,6 +1532,16 @@ export interface Agents {
     >
   >
   /**
+   * Whether the call still waits for a permission that would get something done: it is not over, and
+   * whoever asked for it may still talk to the conversation (ADR 0082). A call the conversation does
+   * not hold is not known to be over.
+   */
+  stillAsked(
+    personId: string,
+    conversationId: string,
+    callId: string,
+  ): Promise<Result<boolean, AgentFailure>>
+  /**
    * The person's decision on a call that waits for their permission. `inWords`: the decision is
    * a sentence the person sent instead of pressing a button, which the journal records as such,
    * with what they saw of the call.

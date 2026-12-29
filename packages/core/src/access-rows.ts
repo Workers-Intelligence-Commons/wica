@@ -37,16 +37,49 @@ export type Access = {
   readonly link?: string
 }
 
-/** The table of each kind of thing, with its column that names the thing. */
+/** The rooms of a person, whose folders are in `shelf_folders`. */
+const rooms = (owner: string) => sql`select id from rooms where person_id = ${owner}`
+
+/**
+ * The table of each kind of thing, with its column that names the thing, and the identifiers of
+ * those a person owns.
+ */
 export const ACCESS_TABLES = {
-  agent: { table: 'agent_access', thing: 'agent_id' },
-  channel: { table: 'channel_access', thing: 'channel_id' },
-  machine: { table: 'machine_access', thing: 'machine_id' },
-  connector: { table: 'connector_access', thing: 'connector_id' },
-  skill: { table: 'skill_access', thing: 'skill_id' },
-  model: { table: 'model_access', thing: 'connection_id' },
-  folder: { table: 'shelf_folder_access', thing: 'folder_id' },
-} as const
+  agent: { table: 'agent_access', thing: 'agent_id', ownedBy: rooms },
+  channel: { table: 'channel_access', thing: 'channel_id', ownedBy: rooms },
+  machine: {
+    table: 'machine_access',
+    thing: 'machine_id',
+    ownedBy: (owner: string) => sql`select id from machines where owner = ${owner}`,
+  },
+  connector: {
+    table: 'connector_access',
+    thing: 'connector_id',
+    ownedBy: (owner: string) => sql`select id from connectors where owner_person_id = ${owner}`,
+  },
+  skill: {
+    table: 'skill_access',
+    thing: 'skill_id',
+    ownedBy: (owner: string) => sql`select id from skills where owner_person_id = ${owner}`,
+  },
+  model: {
+    table: 'model_access',
+    thing: 'connection_id',
+    ownedBy: (owner: string) =>
+      sql`select id from model_connections where owner_person_id = ${owner}`,
+  },
+  folder: {
+    table: 'shelf_folder_access',
+    thing: 'folder_id',
+    ownedBy: (owner: string) =>
+      sql`select id from shelf_folders where room_id in (${rooms(owner)})`,
+  },
+} as const satisfies Readonly<
+  Record<
+    string,
+    { readonly table: string; readonly thing: string; readonly ownedBy: (owner: string) => SQL }
+  >
+>
 export type SharedKind = keyof typeof ACCESS_TABLES
 /** The kinds a link opens, whose accesses name the link they came by. */
 export const LINKED_KINDS = ['agent', 'channel'] as const satisfies readonly SharedKind[]
@@ -113,12 +146,16 @@ const givenBy = (personId: string | null): SQL =>
 
 /** The rows of one kind of thing in `db`, of either dialect. */
 export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKind) {
-  const { table: name, thing: column } = ACCESS_TABLES[kind]
+  const { table: name, thing: column, ownedBy } = ACCESS_TABLES[kind]
   const table = sql.identifier(name)
   const thing = sql.identifier(column)
   const linked = isLinked(kind)
   const lite = 'run' in db
   const read = <R>(query: SQL) => rowsFrom<R>(db, query)
+  /** Whether whoever shared the room of a row, or its owner, blocked the person. */
+  const keptFrom = (personId: string): SQL =>
+    sql`exists (select 1 from blocks where blocks.blocked_id = ${personId} and (blocks.person_id = ${table}.given_by
+      or blocks.person_id = (select rooms.person_id from rooms where rooms.id = ${table}.${thing})))`
   /** The rows that reach the audience: theirs, their organizations' and everyone's. */
   const reaches = ({ personId, organizationIds }: Audience): SQL => {
     const theirs =
@@ -129,10 +166,7 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
             sql`, `,
           )})`
     // A room opens to nobody whom its owner or whoever shared it blocked, however it is shared (ADR 0085).
-    const apart = linked
-      ? sql` and not exists (select 1 from blocks where blocks.blocked_id = ${personId} and (blocks.person_id = ${table}.given_by
-          or blocks.person_id = (select rooms.person_id from rooms where rooms.id = ${table}.${thing})))`
-      : sql``
+    const apart = linked ? sql` and not ${keptFrom(personId)}` : sql``
     return sql`(${table}.person_id = ${personId}${theirs} or (${table}.person_id is null and ${table}.organization_id is null))${apart}`
   }
   const write = async (id: string, access: Access): Promise<void> => {
@@ -237,13 +271,18 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
       return rows.map((row) => row.person)
     },
 
-    /** Gives a person what someone else got by links, whom it leaves with none of it. */
+    /**
+     * Gives a person what someone else got by links, whom it leaves with none of it. What a link no
+     * longer opens for them stays closed, and so do the rooms of whoever blocked them.
+     */
     async handOver(from: string, to: string): Promise<void> {
       if (!linked) return
       await read(
         sql`insert into ${table} (${thing}, person_id, organization_id, level, given_by, given_at, from_access, link_id)
           select ${thing}, cast(${to} as text), organization_id, level, given_by, given_at, from_access, link_id
-          from ${table} where person_id = ${from} and link_id is not null
+          from ${table} where person_id = ${from} and link_id is not null and not ${keptFrom(to)}
+            and not exists (select 1 from link_removals
+              where link_removals.link_id = ${table}.link_id and link_removals.person_id = ${to})
           on conflict do nothing returning level`,
       )
       await read(
@@ -257,6 +296,18 @@ export function accessRows(db: PostgresDatabase | SqliteDatabase, kind: SharedKi
         sql`delete from ${table} where given_by = ${giver} and person_id = ${personId} returning ${thing} as thing`,
       )
       return rows.map((row) => row.thing)
+    },
+
+    /**
+     * Takes back what the person has of the things `owner` owns, whoever gave it, and what they gave
+     * of them; which things those were.
+     */
+    async part(owner: string, personId: string): Promise<readonly string[]> {
+      const rows = await read<{ readonly thing: string }>(
+        sql`delete from ${table} where ${thing} in (${ownedBy(owner)})
+          and (person_id = ${personId} or given_by = ${personId}) returning ${thing} as thing`,
+      )
+      return [...new Set(rows.map((row) => row.thing))]
     },
 
     /** Shares a thing just made with those it is made for: nobody but its owner when private. */

@@ -77,6 +77,15 @@ export interface AccessStore {
     givenBy: string,
     personId: string,
   ): Promise<Result<readonly { readonly kind: SharedKind; readonly id: string }[], AccessFailure>>
+  /**
+   * Takes back what the person has of the things `owner` owns, whoever gave it, and what they gave
+   * of them to others; which things those were. What an organization or everyone was given by
+   * someone else stays.
+   */
+  part(
+    owner: string,
+    personId: string,
+  ): Promise<Result<readonly { readonly kind: SharedKind; readonly id: string }[], AccessFailure>>
   /** Forgets the folders of shelves that are gone, and who they were shared with. */
   forgetFolders(ids: readonly string[]): Promise<Result<void, AccessFailure>>
 }

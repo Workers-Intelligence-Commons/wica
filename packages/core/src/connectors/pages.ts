@@ -248,6 +248,7 @@ export function pageServices(options: PageServicesOptions): readonly Service[] {
     {
       name: 'send_from_page',
       kind: 'answer',
+      modelAnswers: true,
       right: async (call, input) => {
         const found = await conversationOf(call, input.conversation, 'conversation.talk')
         return found instanceof Refusal ? found : null

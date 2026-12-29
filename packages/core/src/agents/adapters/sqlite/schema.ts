@@ -290,6 +290,23 @@ export const links = sqliteTable(
   (t) => [index('links_room').on(t.roomId), index('links_made_by').on(t.madeBy)],
 )
 
+/** Those a link no longer opens for, since someone took them out of its room (ADR 0087). */
+export const linkRemovals = sqliteTable(
+  'link_removals',
+  {
+    linkId: text('link_id')
+      .notNull()
+      .references(() => links.id, { onDelete: 'cascade' }),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.linkId, t.personId] }),
+    index('link_removals_person').on(t.personId),
+  ],
+)
+
 /** The link an access came by; none when it was given to someone by name. */
 const linkId = () => text('link_id').references(() => links.id, { onDelete: 'cascade' })
 

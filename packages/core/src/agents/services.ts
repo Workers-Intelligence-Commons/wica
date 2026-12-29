@@ -139,16 +139,6 @@ export type AgentServicesOptions = {
     personId: string,
   ) => Promise<Result<AgentResourcesView, { readonly _tag: string }>>
   /**
-   * Counts one message of the person today, sent by `request` when one brought it, under a daily
-   * count of `limit` the rules give them, such as a guest's: `false` when the person, or their
-   * browser, reached it. Absent, nobody with such a limit sends anything.
-   */
-  readonly countMessage?: (
-    personId: string,
-    limit: number,
-    request: Request | undefined,
-  ) => Promise<Result<boolean, { readonly _tag: string }>>
-  /**
    * Keeps the person's answer to a call of one of Wica's own tools that waits for it, or returns
    * why it refuses; `null` for a call of another tool.
    */
@@ -501,21 +491,6 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   }
 
   /**
-   * A message counts toward the daily count the rules give its sender, such as a guest's (ADR
-   * 0040); `null` when they may send it.
-   */
-  const counted = async ({ principal, person, request }: ServiceCall) => {
-    const limits = await authorization.limits(principal)
-    if (!limits.ok) return unavailable()
-    const { dailyMessages } = limits.value
-    if (dailyMessages === null) return null
-    if (!options.countMessage) return new Refusal('DailyLimitReached')
-    const room = await options.countMessage(person, dailyMessages, request)
-    if (!room.ok) return unavailable()
-    return room.value ? null : new Refusal('DailyLimitReached', 'Come back tomorrow, or sign in.')
-  }
-
-  /**
    * Why the person cannot answer an agent from their editor: it shows only the conversation they
    * write in there (ADR 0056). `null` when they can, and for everyone who is not in an editor.
    */
@@ -564,10 +539,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     message: SendBody,
     { makes = false } = {},
   ) => {
-    const refused =
-      (await (makes
-        ? unreachable(conversation, message.model)
-        : refusedChoice(call, conversation, message))) ?? (await counted(call))
+    const refused = await (makes
+      ? unreachable(conversation, message.model)
+      : refusedChoice(call, conversation, message))
     if (refused) return refused
     const { parts, reasoning, id, model, answers } = message
     // The interface reads the conversation's stream, so only the others need the place to read from.
@@ -1150,6 +1124,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'start_conversation',
       kind: 'change',
+      modelAnswers: true,
       inEditor: true,
       right: 'conversation.start',
       description:
@@ -1283,6 +1258,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'send_to_conversation',
       kind: 'change',
+      modelAnswers: true,
       inEditor: true,
       right: on('conversation.talk'),
       own: madeByCaller('conversation'),
@@ -1308,6 +1284,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'rewrite_conversation',
       kind: 'change',
+      modelAnswers: true,
       personal: true,
       right: on('conversation.talk'),
       description:
@@ -1326,7 +1303,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           typeof said === 'string' ? { ...rest, parts: [{ type: 'text', text: said }] } : rest,
         )
         if (edit === null) return invalid()
-        const refused = (await refusedChoice(call, conversation, edit)) ?? (await counted(call))
+        const refused = await refusedChoice(call, conversation, edit)
         if (refused) return refused
         const { itemId, parts, reasoning, id, model } = edit
         const sender = await senderOf(call, conversation)
@@ -1387,6 +1364,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'resume_conversation',
       kind: 'change',
+      modelAnswers: true,
       inEditor: true,
       right: on('conversation.talk'),
       own: madeByCaller('conversation'),
@@ -1511,6 +1489,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'let_agents_go_on',
       kind: 'change',
+      modelAnswers: true,
       // No agent answers this question for the person (ADR 0057), whatever the rules allow.
       right: async (call, input) =>
         call.principal.kind === 'agent'
@@ -1597,6 +1576,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'answer_question',
       kind: 'change',
+      modelAnswers: true,
       inEditor: true,
       right: on('conversation.talk'),
       description: 'Answer a question an agent asked the person in its conversation.',
@@ -1624,6 +1604,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'answer_tool_question',
       kind: 'change',
+      modelAnswers: true,
       inEditor: true,
       right: on('conversation.talk'),
       description:
@@ -1652,6 +1633,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'decide_call',
       kind: 'answer',
+      modelAnswers: true,
       inEditor: true,
       right: on('conversation.approve'),
       description:
@@ -1665,6 +1647,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (read === null) return invalid()
         const closed = (await elsewhere(call, it)) ?? (await blind(call, it, read))
         if (closed) return closed
+        const asked = await agents.stillAsked(it.owner, it.id, read.callId)
+        if (!asked.ok) return agentRefusal(asked.failure)
+        if (!asked.value)
+          return new Refusal(
+            'UnknownRequest',
+            'Nobody asks for this any more, so nothing was done.',
+          )
         const { answer, ...said } = read.decision
         const accepts = answer === 'allow' && isNewcomer(it)
         const shown = 'shown' in said ? said.shown : undefined

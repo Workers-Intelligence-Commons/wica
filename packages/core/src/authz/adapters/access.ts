@@ -68,6 +68,13 @@ export function accessStore(db: PostgresDatabase | SqliteDatabase): AccessStore 
           for (const id of await rows(kind).takeAll(givenBy, personId)) taken.push({ kind, id })
         return taken
       }),
+    part: (owner, personId) =>
+      attempt(async () => {
+        const taken: { kind: SharedKind; id: string }[] = []
+        for (const kind of SHARED_KINDS)
+          for (const id of await rows(kind).part(owner, personId)) taken.push({ kind, id })
+        return taken
+      }),
     forgetFolders: (ids) =>
       attempt(async () => {
         for (const some of chunks(ids))

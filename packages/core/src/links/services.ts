@@ -38,6 +38,8 @@ export type LinkServicesOptions = {
   readonly fromAccess: (call: ServiceCall, shared: Shared) => Promise<boolean | Refusal>
   /** What a Wicamarade can reach; `null` for a channel. */
   readonly reachOf: (id: string) => Promise<Result<ReachView | null, { readonly _tag: string }>>
+  /** Closes what whoever made it may no longer share. */
+  readonly settle: (shared: Shared) => Promise<Refusal | null>
   /** Called once who a room is shared with changed, so that it holds at once. */
   readonly changed: (kind: SharedKind, id: string) => Promise<void>
   readonly now: () => Date
@@ -134,6 +136,11 @@ export function linkServices(options: LinkServicesOptions): readonly Service[] {
         const kept = await links.make(link)
         if (!kept.ok)
           return kept.failure._tag === 'NotFound' ? new Refusal('NotFound') : unavailable()
+        // The right to share it may have ended since it was asked.
+        const left = await options.settle(made)
+        const still = await links.get(link.id)
+        if (left || !still.ok) return left ?? unavailable()
+        if (still.value === null) return new Refusal('Forbidden')
         return linkView(link, 0)
       },
     },

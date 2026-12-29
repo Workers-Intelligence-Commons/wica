@@ -60,6 +60,7 @@ import m0054 from '@workers-intelligence-commons/wica-core/migrations/sqlite/005
 import m0055 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0055_who_is_in_a_channel.sql'
 import m0056 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0056_whose_words.sql'
 import m0057 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0057_people_find_each_other.sql'
+import m0058 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0058_what_ends_for_good.sql'
 
 export const migrations = {
   journal,
@@ -122,5 +123,6 @@ export const migrations = {
     m0055,
     m0056,
     m0057,
+    m0058,
   },
 }

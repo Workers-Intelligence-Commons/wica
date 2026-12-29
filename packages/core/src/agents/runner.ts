@@ -15,8 +15,7 @@ import {
   type SendFailure,
 } from '@workers-intelligence-commons/harness'
 import { union, UNKNOWN_ASKER } from '../authz/port.ts'
-import { askedNext, askersOf, isUnderWay, refusedCall } from './asked.ts'
-import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
+import { askedNext, askersOf, isQuestion, isUnderWay, refusedCall } from './asked.ts'
 import {
   MODEL_CALL_META,
   type ModelCallMeta,
@@ -130,6 +129,13 @@ export type RunnerDeps = {
   readonly scheduled?: () => void
   /** Counts wake-ups against each agent's daily limit; without it, there is no limit. */
   readonly quotas?: Pick<Quotas, 'takeWake'>
+  /**
+   * Counts one answer for each of these people who has a daily count, such as a guest (ADR 0087);
+   * `false` when one has none left today. Without it, nobody has one.
+   */
+  readonly countAnswer?: (
+    people: readonly string[],
+  ) => Promise<Result<boolean, { readonly _tag: string }>>
   readonly live?: LiveText
   /** The sync stream of a journal. */
   readonly streamOf: (journal: string) => string
@@ -161,18 +167,21 @@ export type Runner = {
   accessChanged(agentId: string): Promise<void>
 }
 
-/** Wake-ups an agent's daily limit counts: those it did not get from the person or its own work. */
 /** Whether it is a message of a person, or of a program the owner connected. */
 const isOutsideMessage = ({ source, input }: Wake) =>
   (source.kind === 'person' && (input.type === 'message' || input.type === 'agent_message')) ||
   (source.kind === 'program' && input.type === 'agent_message')
 
+/** Wake-ups an agent's daily limit counts: those it did not get from the person or its own work. */
 const countsAsWake = (wake: Wake) =>
   wake.source.kind === 'timer' ||
   wake.source.kind === 'check' ||
   wake.source.kind === 'webhook' ||
   wake.source.kind === 'mcp' ||
   wake.source.kind === 'agent'
+
+/** Whether it comes from what someone had asked for, a timer or a check, rather than from them. */
+const goesOnAlone = ({ source }: Wake) => source.kind === 'timer' || source.kind === 'check'
 
 /**
  * The node of the tree of caps an agent's spending and wake-ups count at. It fails when a maker
@@ -726,10 +735,7 @@ export function createRunner(deps: RunnerDeps): Runner {
           )
           // A question of `ask_user`, or one a tool asked while it ran, such as an MCP server's.
           const questions = state.calls.filter(
-            (c) =>
-              final.callIds.includes(c.callId) &&
-              c.permission === 'allow' &&
-              (reachedTool(c, toolMode).tool === ASK_USER_TOOL || c.asking !== undefined),
+            (c) => final.callIds.includes(c.callId) && isQuestion(c, toolMode),
           )
           if (questions.length > 0) {
             const callIds = questions.map(({ callId }) => callId)
@@ -824,6 +830,13 @@ export function createRunner(deps: RunnerDeps): Runner {
    * because the harness or the storage failed, so the queue waits for the next tick.
    */
   async function work(agentId: string): Promise<'idle' | 'blocked'> {
+    /** Takes a wake-up out of the queue, a timer to come back at `until`; false when it could not. */
+    const putOff = async ({ source, seq }: QueuedWake, until: Date) => {
+      if (source.kind === 'timer' && !(await waitUntil(agentId, source, until))) return false
+      await deps.store.dequeue(agentId, seq)
+      if (source.kind === 'timer') deps.scheduled?.()
+      return true
+    }
     for (;;) {
       const found = await deps.store.conversation(agentId)
       if (!found.ok) return 'blocked'
@@ -849,19 +862,24 @@ export function createRunner(deps: RunnerDeps): Runner {
       if (next === undefined) return 'idle'
       // A wake-up whose turn failed stays queued and runs again: it is counted once.
       const counted = `${agentId}:${next.seq}`
-      if (countsAsWake(next) && deps.quotas !== undefined && !charged.has(counted)) {
+      const tomorrow = new Date((Math.floor(deps.now().getTime() / DAY_MS) + 1) * DAY_MS)
+      if (countsAsWake(next) && !charged.has(counted)) {
+        // What someone asked for, and wakes the agent later, counts in their day as they do.
+        const left = goesOnAlone(next)
+          ? await deps.countAnswer?.(askersOf(next.source, agent.owner))
+          : undefined
+        if (left?.ok === false) return 'blocked'
+        if (left?.value === false) {
+          if (!(await putOff(next, tomorrow))) return 'blocked'
+          continue
+        }
         const path = await budgetPath(deps.store, agent)
         if (!path.ok) return 'blocked'
-        const taken = await deps.quotas.takeWake(path.value, deps.now())
+        const taken = (await deps.quotas?.takeWake(path.value, deps.now())) ?? ok(undefined)
         if (!taken.ok) {
           if (taken.failure._tag !== 'WakeLimitReached') return 'blocked'
-          const until = new Date((Math.floor(deps.now().getTime() / DAY_MS) + 1) * DAY_MS)
-          const { source } = next
-          if (source.kind === 'timer' && !(await waitUntil(agentId, source, until)))
-            return 'blocked'
-          await deps.store.dequeue(agentId, next.seq)
-          await tellLimit(agent, taken.failure.limit, until)
-          if (source.kind === 'timer') deps.scheduled?.()
+          if (!(await putOff(next, tomorrow))) return 'blocked'
+          await tellLimit(agent, taken.failure.limit, tomorrow)
           continue
         }
         charged.add(counted)

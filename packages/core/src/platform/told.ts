@@ -59,6 +59,8 @@ export function toldPorts<P extends Told>(ports: P, tell: TellRights): P {
       give: then(access.give, (_kind, _id, { to }) => those(to)),
       take: then(access.take, (_kind, _id, to) => those(to)),
       takeAll: then(access.takeAll, (_by, personId) => tell([personId])),
+      // What they gave reaches others, whom only what is left names.
+      part: then(access.part, all),
       handOver: then(access.handOver, (from, to) => tell([from, to])),
     },
     contacts: {
@@ -67,6 +69,7 @@ export function toldPorts<P extends Told>(ports: P, tell: TellRights): P {
     },
     links: {
       ...links,
+      part: then(links.part, all),
       async close(id) {
         // Once the link is gone, nothing says who had come by it.
         const came = await access.through(id)

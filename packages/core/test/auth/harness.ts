@@ -149,6 +149,7 @@ export async function testWica(
     rights,
     callerOf: async () => null,
     approves: async () => false,
+    countAnswer: async () => ok(true),
     manage: async () => false,
     placementOf: async () => ok(null),
     permissions: deciding({ store: permissions }),

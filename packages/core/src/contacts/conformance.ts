@@ -56,6 +56,31 @@ export function contactStoreConformance(bare: ConformanceDatabases): void {
         await close()
       })
 
+      test('keeps each username someone had, even when they look alike', async () => {
+        const { store, close } = await open()
+        for (const [i, username] of ['sam-petit', 'sampetit', 'sam-pet-it', 'sampetit'].entries())
+          expect(value(await store.take('ada', username, day(i + 1)))).toBe(true)
+        expect(value(await store.usernames(['ada']))).toEqual(new Map([['ada', 'sampetit']]))
+        for (const username of ['sam-petit', 'sampetit', 'sam-pet-it'])
+          expect(value(await store.whose(username))).toBe('ada')
+        expect(value(await store.whose('s-ampetit'))).toBeNull()
+        expect(value(await store.take('bob', 'sam-petit', day(9)))).toBe(false)
+        expect(value(await store.whose('sam-petit'))).toBe('ada')
+        await close()
+      })
+
+      test('forgets what others promised someone of whoever blocks them', async () => {
+        const { store, close } = await open()
+        value(await store.ask('cy', 'bob', day(1), day(0), { roomId: 'a1', level: 'use' }))
+        value(await store.ask('cy', 'bob', day(1), day(0), { roomId: 'b1', level: 'use' }))
+        value(await store.block('ada', 'bob', day(2)))
+        value(await store.unblock('ada', 'bob'))
+        expect(value(await store.accept('bob', 'cy', day(3)))).toEqual([
+          { roomId: 'b1', level: 'use' },
+        ])
+        await close()
+      })
+
       test('refuses a username that looks like one of someone else', async () => {
         const { store, close } = await open()
         value(await store.take('ada', 'louis-10', day(1)))

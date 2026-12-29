@@ -862,6 +862,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
     {
       name: 'send_from_kept_page',
       kind: 'answer',
+      modelAnswers: true,
       right: reaching(ofThing(talk)).right,
       description:
         'Send the Wicamarade what a page kept on the shelf says, once for each time the person acted in the page.',

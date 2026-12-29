@@ -76,6 +76,7 @@ beforeEach(async () => {
     newId: () => crypto.randomUUID(),
     rights: { denyOwn: async () => null },
     approves: async () => false,
+    countAnswer: async () => ok(true),
     manage: async () => false,
     placementOf: async () => ({ ok: true, value: null }),
     callerOf: async ({ caller: from, callId }) => (from === 'agent:a1' ? caller(callId) : null),
