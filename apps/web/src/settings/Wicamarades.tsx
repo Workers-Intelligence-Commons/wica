@@ -5,6 +5,7 @@
 import { useAgents } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
 import { View } from 'react-native'
+import { useWords } from '../language/i18n.ts'
 import { LinkButton } from '../Link.tsx'
 import { AgentResources } from '../rooms/Grants.tsx'
 import { LiveCrab } from '../rooms/Avatar.tsx'
@@ -14,27 +15,22 @@ import { Description, Fold } from './frame.tsx'
 
 /** `opened` is the Wicamarade the person came from, which stands first with its settings open. */
 export function Wicamarades(props: { readonly opened: string | null }) {
+  const t = useWords()
   const { agents: all, isLoading } = useAgents()
   const agents = all.toSorted(
     (a, b) => Number(b.id === props.opened) - Number(a.id === props.opened),
   )
   return (
     <Stack>
-      <Description>
-        Each Wicamarade uses everything you may use, until you choose for it here, and asks you as
-        you choose. You give it a tool in its own room.
-      </Description>
-      <P>
-        The crab that sets Wica up makes Wicamarades with you. Open your conversation with it to
-        read it again, or to ask for more.
-      </P>
+      <Description>{t('settings:matesExplained')}</Description>
+      <P>{t('settings:matesCrab')}</P>
       <Row>
-        <LinkButton look="ink" to={{ page: 'house' }} label="Talk to the crab" />
+        <LinkButton look="ink" to={{ page: 'house' }} label={t('settings:talkToCrab')} />
       </Row>
       {isLoading ? (
-        <Skeleton lines={3} label="Loading your Wicamarades" />
+        <Skeleton lines={3} label={t('settings:matesLoading')} />
       ) : agents.length === 0 ? (
-        <Empty>No Wicamarade yet. You make one from Home.</Empty>
+        <Empty>{t('settings:noMate')}</Empty>
       ) : (
         agents.map((agent) => (
           <Fold

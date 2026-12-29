@@ -28,6 +28,7 @@ import {
 } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { Image, StyleSheet, View } from 'react-native'
+import { say, useWords } from '../language/i18n.ts'
 import { Menu, type MenuItem } from '../ui/Menu.tsx'
 import { OutLink } from '../Link.tsx'
 import {
@@ -65,41 +66,40 @@ import { slugOf } from '../ui/slug.ts'
 
 /** A Connector's name or an account's label, as Wica takes them. */
 const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/u
-const WRONG_NAME = 'Write a name with letters or digits.'
-const taken = (name: string) => `You already use “${name}”. Pick another one.`
+const wrongName = () => say('settings:wrongName')
+const taken = (name: string) => say('connectors:taken', { name })
 
 /** What Wica said when the person came back from a sign-in, read from the page's address. */
 export function signInOutcome(search: string): string | null {
   const query = new URLSearchParams(search)
-  if (query.has('connected')) return 'Signed in.'
+  if (query.has('connected')) return say('connectors:signedIn')
   const error = query.get('error')
   if (error === null) return null
-  if (error === 'UnknownSignIn') return 'This sign-in expired or was already used. Sign in again.'
-  if (error === 'SecretWithheld')
-    return 'The person whose machine this service goes through may not use this sign-in. Choose another machine, or reach the service directly.'
+  if (error === 'UnknownSignIn') return say('connectors:signInExpired')
+  if (error === 'SecretWithheld') return say('connectors:signInWithheld')
   return error === 'MachineUnreachable'
-    ? 'The machine this service goes through could not reach it. Check that the machine is online, then sign in again.'
-    : 'The service refused the sign-in. Try again, or check the account on its side.'
+    ? say('connectors:machineUnreachable')
+    : say('connectors:signInRefused')
 }
 
 /** Where a shared Connector or skill comes from, as "From <organization>" or "From this Wica". */
 export function fromText(owner: ConnectorView['owner'], account: AccountView): string | null {
   if (owner.kind === 'person') return null
-  if (owner.kind === 'instance') return 'From this Wica'
+  if (owner.kind === 'instance') return say('connectors:fromWica')
   const name = account.organizations.find((o) => o.id === owner.id)?.name ?? owner.id
-  return `From ${name}`
+  return say('connectors:fromNamed', { name })
 }
 
 /** Whom the person shares their own Connector with, or `null` while it stays theirs alone. */
 export function sharedText(connector: ConnectorView, account: AccountView): string | null {
   if (connector.owner.kind !== 'person') return null
   const { visibility } = connector
-  if (visibility.level === 'instance') return 'Shared with everyone on this Wica'
+  if (visibility.level === 'instance') return say('connectors:sharedWithAll')
   if (visibility.level === 'private') return null
   const name =
     account.organizations.find((o) => o.id === visibility.organizationId)?.name ??
     visibility.organizationId
-  return `Shared with the members of ${name}`
+  return say('connectors:sharedWith', { name })
 }
 
 /**
@@ -107,12 +107,12 @@ export function sharedText(connector: ConnectorView, account: AccountView): stri
  * named when the person sees it, and said offline when it is.
  */
 export function pathText(connector: ConnectorView, machines: readonly MachineView[]): string {
-  if (connector.machine === null) return 'Reached directly.'
+  if (connector.machine === null) return say('connectors:direct')
   const machine = machines.find((m) => m.id === connector.machine)
-  if (machine === undefined) return 'Reached through a machine you cannot use.'
+  if (machine === undefined) return say('connectors:throughUnknown')
   return machine.online
-    ? `Reached through ${machine.name}.`
-    : `Reached through ${machine.name}, which is offline: its tools wait until it is back.`
+    ? say('connectors:through', { name: machine.name })
+    : say('connectors:throughOffline', { name: machine.name })
 }
 
 /** The value of the choice "Wica reaches it" that means no machine. */
@@ -124,13 +124,17 @@ function PathChoice(props: {
   readonly value: string
   readonly onChange: (value: string) => void
 }) {
+  const t = useWords()
   return (
     <Choice
-      label="Wica reaches it"
-      hint="Through a machine when the server is on a network only that machine reaches."
+      label={t('connectors:reaches')}
+      hint={t('connectors:reachesHint')}
       options={[
-        { value: DIRECT, label: 'Directly' },
-        ...props.machines.map((m) => ({ value: m.id, label: `Through ${m.name}` })),
+        { value: DIRECT, label: t('connectors:directly') },
+        ...props.machines.map((m) => ({
+          value: m.id,
+          label: t('connectors:throughMachine', { name: m.name }),
+        })),
       ]}
       value={props.value}
       onChange={props.onChange}
@@ -140,9 +144,7 @@ function PathChoice(props: {
 
 /** Why Wica did not take an address, for the way the person chose. */
 const addressRefused = (throughMachine: boolean) =>
-  throughMachine
-    ? 'Wica cannot use this address. It starts with http:// or https://.'
-    : 'Wica cannot connect to this address. Use a public address that starts with https://.'
+  throughMachine ? say('connectors:addressRefusedThrough') : say('connectors:addressRefused')
 
 /** A choice of the window "Who can use it", one value for each visibility it offers. */
 const ONLY_YOU = 'private'
@@ -164,6 +166,7 @@ export function Connectors(props: {
   /** On a Wica for one person, there is nobody to share a Connector with. */
   readonly singlePerson?: boolean
 }) {
+  const t = useWords()
   const { scope, account } = props
   const client = useWicaClient()
   const connectors = useResource((c) => c.connectors())
@@ -191,7 +194,7 @@ export function Connectors(props: {
     organization,
     (failure, target) =>
       failure._tag === 'LastAccount'
-        ? `This is the last account of ${serviceName(target.connector)}. Remove ${serviceName(target.connector)} instead.`
+        ? t('connectors:lastAccount', { service: serviceName(target.connector) })
         : null,
   )
 
@@ -206,12 +209,12 @@ export function Connectors(props: {
 
   const description =
     scope.kind === 'person'
-      ? 'Connect the services your Wicamarades can work in, such as your notes or your tasks.'
+      ? t('connectors:yours')
       : scope.kind === 'instance'
-        ? 'Services every Wicamarade on this Wica can work in.'
+        ? t('connectors:everyones')
         : canManage
-          ? `Services the Wicamarades of ${scope.name}'s members can work in. The accounts you add here belong to ${scope.name}, not to you.`
-          : `Services ${scope.name} connected for its members' Wicamarades. Ask an admin to add one.`
+          ? t('connectors:managed', { name: scope.name })
+          : t('connectors:members', { name: scope.name })
 
   return (
     <Stack>
@@ -248,7 +251,7 @@ export function Connectors(props: {
                       props.singlePerson !== true
                         ? [
                             {
-                              label: 'Who can use it',
+                              label: t('settings:whoCanUse'),
                               onPress: () => setWindow({ kind: 'share', connector }),
                             },
                           ]
@@ -258,7 +261,7 @@ export function Connectors(props: {
                       connector.machine !== null
                         ? [
                             {
-                              label: 'Change how Wica reaches it',
+                              label: t('connectors:changePath'),
                               onPress: () => setWindow({ kind: 'address', connector }),
                             },
                           ]
@@ -266,7 +269,9 @@ export function Connectors(props: {
                       ...(connector.erase === true
                         ? [
                             {
-                              label: `Remove ${entryOf(connector)?.name ?? connector.name}`,
+                              label: t('connectors:removeNamed', {
+                                name: entryOf(connector)?.name ?? connector.name,
+                              }),
                               onPress: () => removeConnector.ask(connector),
                             },
                           ]
@@ -283,18 +288,20 @@ export function Connectors(props: {
           )
           return (
             <>
-              {scope.kind === 'person' ? <Heading level={3}>Your Connectors</Heading> : null}
+              {scope.kind === 'person' ? (
+                <Heading level={3}>{t('connectors:yourConnectors')}</Heading>
+              ) : null}
               {own.length === 0 ? (
                 <Empty>
                   {canManage
-                    ? 'No Connector yet. Pick a service below to start.'
-                    : `${organization} shares no Connector yet.`}
+                    ? t('connectors:none')
+                    : t('connectors:noneShared', { organization: organization ?? '' })}
                 </Empty>
               ) : null}
               {own.map((connector) => card(connector, true))}
               {shared.length > 0 ? (
                 <>
-                  <Heading level={3}>Shared with you</Heading>
+                  <Heading level={3}>{t('connectors:sharedWithYou')}</Heading>
                   {shared.map((connector) => card(connector, false))}
                 </>
               ) : null}
@@ -305,8 +312,8 @@ export function Connectors(props: {
       <Failure>{changes.failure}</Failure>
       {canManage ? (
         <>
-          <Heading level={3}>Add a service</Heading>
-          <Loaded resource={catalog} label="Loading the services">
+          <Heading level={3}>{t('connectors:addService')}</Heading>
+          <Loaded resource={catalog} label={t('connectors:servicesLoading')}>
             {({ entries: list, suites }) => (
               <WebView role="list" style={classes('wica-services')}>
                 {suites.map((suite) => (
@@ -320,7 +327,7 @@ export function Connectors(props: {
                       busy={changes.on(suite.id)}
                       disabled={changes.busy}
                       onClick={() => void connectSuite(suite)}
-                      label="Connect all"
+                      label={t('connectors:connectAll')}
                     />
                   </WebView>
                 ))}
@@ -335,7 +342,7 @@ export function Connectors(props: {
                       busy={changes.on(entry.id)}
                       disabled={changes.busy}
                       onClick={() => void connect(entry)}
-                      label="Connect"
+                      label={t('connectors:connect')}
                     />
                   </WebView>
                 ))}
@@ -345,7 +352,7 @@ export function Connectors(props: {
         </>
       ) : null}
       {canManage ? (
-        <Fold title="Advanced">
+        <Fold title={t('settings:advanced')}>
           <ByAddress
             scope={scope}
             machines={machineList}
@@ -356,13 +363,17 @@ export function Connectors(props: {
       ) : null}
       <Confirm
         {...removeConnector.props}
-        title="Remove a Connector"
-        question={`Remove ${removeConnector.asked ? serviceName(removeConnector.asked) : ''}? Your Wicamarades lose its tools for every account on it.`}
+        title={t('connectors:removeTitle')}
+        question={t('connectors:removeAsk', {
+          name: removeConnector.asked ? serviceName(removeConnector.asked) : '',
+        })}
       />
       <Confirm
         {...removeAccount.props}
-        title="Remove an account"
-        question={`Remove the account “${removeAccount.asked?.account.label ?? ''}”? Your Wicamarades lose its tools.`}
+        title={t('connectors:removeAccountTitle')}
+        question={t('connectors:removeAccountAsk', {
+          name: removeAccount.asked?.account.label ?? '',
+        })}
       />
       {window ? (
         <ConnectorWindow
@@ -420,7 +431,7 @@ export function useServiceSignIn(given: {
       () => client.signInConnector(connector.id, connectorAccount.id, suite),
       (failure) =>
         failure._tag === 'SignInFailed'
-          ? `${serviceName(connector)} refused the sign-in. Try again, or check the account on ${serviceName(connector)}'s side.`
+          ? say('connectors:refusedBy', { service: serviceName(connector) })
           : null,
       connectorAccount.id,
     )
@@ -502,14 +513,15 @@ export function useServiceSignIn(given: {
 
 const loading = (scope: Scope) =>
   scope.kind === 'person'
-    ? 'Loading your Connectors'
+    ? say('connectors:loading')
     : scope.kind === 'organization'
-      ? `Loading the Connectors of ${scope.name}`
-      : 'Loading the Connectors of this Wica'
+      ? say('connectors:loadingOf', { name: scope.name })
+      : say('connectors:loadingHere')
 
 /** A Simple Icons path, 24 units wide, as an image drawn in white. */
 const logoImage = (path: string) =>
   `data:image/svg+xml,${encodeURIComponent(
+    // no translation: this is an image.
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#ffffff" d="${path}"/></svg>`,
   )}`
 
@@ -544,8 +556,8 @@ export function accountStatus(
   status: ConnectorAccountView['status'],
   signsIn: boolean,
 ): { readonly word: string; readonly ready: boolean } | null {
-  if (status !== 'ready') return { word: 'Needs sign-in', ready: false }
-  return signsIn ? { word: 'Signed in', ready: true } : null
+  if (status !== 'ready') return { word: say('connectors:needsSignIn'), ready: false }
+  return signsIn ? { word: say('connectors:isSignedIn'), ready: true } : null
 }
 
 /**
@@ -570,6 +582,7 @@ function ConnectorCard(props: {
   readonly onRemove: (account: ConnectorAccountView) => void
   readonly onAddAccount: () => void
 }) {
+  const t = useWords()
   const { connector, entry } = props
   const name = entry?.name ?? connector.name
   const single = connector.accounts.length === 1
@@ -577,22 +590,27 @@ function ConnectorCard(props: {
     props.manage
       ? [
           ...(entry === undefined
-            ? [{ label: 'Use a key', onPress: () => props.onKey(account) }]
+            ? [{ label: t('connectors:useKey'), onPress: () => props.onKey(account) }]
             : []),
           {
-            label: single ? 'Rename the account' : 'Rename',
+            label: single ? t('connectors:renameAccount') : t('settings:rename'),
             onPress: () => props.onRename(account),
           },
           // The last account goes with its service, which the card's menu removes.
           ...(single
             ? []
-            : [{ label: 'Remove this account', onPress: () => props.onRemove(account) }]),
+            : [
+                {
+                  label: t('connectors:removeThisAccount'),
+                  onPress: () => props.onRemove(account),
+                },
+              ]),
         ]
       : []
   const only = single ? connector.accounts[0] : undefined
   const cardItems: MenuItem[] = [
     ...(only ? accountItems(only) : []),
-    ...(props.manage ? [{ label: 'Add another account', onPress: props.onAddAccount }] : []),
+    ...(props.manage ? [{ label: t('connectors:addAnother'), onPress: props.onAddAccount }] : []),
     ...props.menu,
   ]
   const signsIn = entry !== undefined && entry.signIn.length > 0
@@ -611,10 +629,15 @@ function ConnectorCard(props: {
             busy={props.signingIn(account.id)}
             disabled={props.busy}
             onClick={() => props.onSignIn(account)}
-            label="Sign in"
+            label={t('connectors:signIn')}
           />
         ) : null}
-        {menu ? <Menu label={`More for ${account.label}`} items={accountItems(account)} /> : null}
+        {menu ? (
+          <Menu
+            label={t('connectors:more', { name: account.label })}
+            items={accountItems(account)}
+          />
+        ) : null}
       </View>
     )
   }
@@ -627,7 +650,7 @@ function ConnectorCard(props: {
           {props.from ? <Aside>{props.from}</Aside> : null}
         </View>
         {only ? accountLine(only, false) : null}
-        <Menu label={`More for ${name}`} items={cardItems} />
+        <Menu label={t('connectors:more', { name })} items={cardItems} />
       </Row>
       {entry === undefined ? <Ledger style={styles.address}>{connector.url}</Ledger> : null}
       <Help>{props.path}</Help>
@@ -658,6 +681,7 @@ export function ConnectorWindow(props: {
   readonly onDone: (next: ConnectorWindowState | null) => Promise<void>
   readonly onSignIn: (connector: ConnectorView, account: ConnectorAccountView) => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { window, service } = props
   const { connector } = window
@@ -682,7 +706,7 @@ export function ConnectorWindow(props: {
     failure._tag === 'NameTaken'
       ? taken(value.trim())
       : failure._tag === 'InvalidRequest'
-        ? WRONG_NAME
+        ? wrongName()
         : null
 
   const save = async () => {
@@ -691,7 +715,7 @@ export function ConnectorWindow(props: {
     if (named) setValue(trimmed)
     switch (window.kind) {
       case 'account': {
-        if (!NAME.test(trimmed)) return setWrong(WRONG_NAME)
+        if (!NAME.test(trimmed)) return setWrong(wrongName())
         const added = await changes.run(
           () => client.addConnectorAccount(connector.id, { label: trimmed }),
           nameFailure,
@@ -703,7 +727,7 @@ export function ConnectorWindow(props: {
         return
       }
       case 'rename': {
-        if (!NAME.test(trimmed)) return setWrong(WRONG_NAME)
+        if (!NAME.test(trimmed)) return setWrong(wrongName())
         const renamed = await changes.run(
           () => client.updateConnectorAccount(connector.id, window.account.id, { label: trimmed }),
           nameFailure,
@@ -712,7 +736,7 @@ export function ConnectorWindow(props: {
         return
       }
       case 'key': {
-        if (!trimmed) return changes.setFailure('Paste a key before you save.')
+        if (!trimmed) return changes.setFailure(t('connectors:pasteFirst'))
         const saved = await changes.run(() =>
           client.setConnectorKey(connector.id, window.account.id, { value: trimmed }),
         )
@@ -743,18 +767,18 @@ export function ConnectorWindow(props: {
 
   const title =
     window.kind === 'account'
-      ? `Add an account to ${service}`
+      ? t('connectors:addAccountTo', { service })
       : window.kind === 'key'
-        ? `Paste a key for ${service}`
+        ? t('connectors:pasteKeyFor', { service })
         : window.kind === 'rename'
-          ? `Rename “${window.account.label}”`
+          ? t('settings:renameNamed', { name: window.account.label })
           : window.kind === 'address'
-            ? `How Wica reaches ${service}`
-            : 'Who can use it'
+            ? t('connectors:howReaches', { service })
+            : t('settings:whoCanUse')
   const field = named ? (
     <TextInput
-      label="Label"
-      hint="A short name for this account, such as work or personal. Lowercase letters, digits and dashes, 32 at most."
+      label={t('connectors:label')}
+      hint={t('connectors:labelHint')}
       error={wrong}
       value={value}
       maxLength={32}
@@ -768,15 +792,15 @@ export function ConnectorWindow(props: {
   ) : window.kind === 'key' ? (
     <>
       <SecretField
-        label="Key"
-        hint={`Create a token on ${service}'s site, then paste it here. Wica sends it only to ${service} and never shows it again.`}
+        label={t('connectors:key')}
+        hint={t('connectors:keyHint', { service })}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         {...submitOnEnter(() => void save())}
       />
       {props.entry ? (
         <OutLink href={props.entry.documentation} newTab alone>
-          How to create a token
+          {t('connectors:howToKey')}
         </OutLink>
       ) : null}
     </>
@@ -784,9 +808,9 @@ export function ConnectorWindow(props: {
     <>
       {byAddress ? (
         <TextInput
-          label="Address"
+          label={t('connectors:address')}
           type="url"
-          hint="The server's address. A new address signs every account out."
+          hint={t('connectors:newAddressHint')}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           {...submitOnEnter(() => void save())}
@@ -797,7 +821,10 @@ export function ConnectorWindow(props: {
           machines={
             connector.machine === null || machines.some((m) => m.id === connector.machine)
               ? machines
-              : [...machines, { id: connector.machine, name: 'its machine' } as MachineView]
+              : [
+                  ...machines,
+                  { id: connector.machine, name: t('connectors:itsMachine') } as MachineView,
+                ]
           }
           value={machine}
           onChange={setMachine}
@@ -806,26 +833,28 @@ export function ConnectorWindow(props: {
     </>
   ) : (
     <Choice
-      label="Who can use it"
+      label={t('settings:whoCanUse')}
       labelHidden
       options={[
-        { value: ONLY_YOU, label: 'Only you' },
+        { value: ONLY_YOU, label: t('settings:onlyYou') },
         ...props.account.organizations
           .filter((o) => manages(o.role))
-          .map((o) => ({ value: `organization:${o.id}`, label: `Members of ${o.name}` })),
+          .map((o) => ({
+            value: `organization:${o.id}`,
+            label: t('settings:membersOf', { name: o.name }),
+          })),
         // Only an administrator shares with everyone on this Wica (ADR 0024).
         ...(props.account.administrator
-          ? [{ value: EVERYONE, label: 'Everyone on this Wica' }]
+          ? [{ value: EVERYONE, label: t('connectors:everyoneHere') }]
           : []),
       ]}
       value={visibility}
       onChange={setVisibility}
     />
   )
-  const button =
-    window.kind === 'account' ? 'Add and sign in' : window.kind === 'share' ? 'Save' : 'Save'
+  const button = window.kind === 'account' ? t('connectors:addAndSignIn') : t('settings:save')
   return (
-    <Dialog open onClose={props.onClose} title={title} closeLabel="Cancel">
+    <Dialog open onClose={props.onClose} title={title} closeLabel={t('common:cancel')}>
       <View ref={box as never} style={styles.window}>
         {field}
         <Failure>{changes.failure}</Failure>
@@ -849,6 +878,7 @@ function ByAddress(props: {
   readonly reload: () => Promise<void>
   readonly organization: string | undefined
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
@@ -862,7 +892,7 @@ function ByAddress(props: {
     if (changes.busy) return
     const named = slugOf(name, 32)
     setName(named)
-    if (!NAME.test(named)) return setWrong(WRONG_NAME)
+    if (!NAME.test(named)) return setWrong(wrongName())
     const added = await changes.run(
       () =>
         client.addConnector({
@@ -886,15 +916,20 @@ function ByAddress(props: {
   if (!open)
     return (
       <Row>
-        <Button ref={opener} variant="quiet" onClick={() => setOpen(true)} label="Add by address" />
+        <Button
+          ref={opener}
+          variant="quiet"
+          onClick={() => setOpen(true)}
+          label={t('connectors:addByAddress')}
+        />
       </Row>
     )
   return (
-    <Panel label="Add a server by its address" box={box}>
-      <Heading level={3}>Add a server by its address</Heading>
+    <Panel label={t('connectors:addServer')} box={box}>
+      <Heading level={3}>{t('connectors:addServer')}</Heading>
       <TextInput
-        label="Name"
-        hint="Lowercase letters, digits and dashes, such as notes. Your Wicamarades see its tools under this name."
+        label={t('settings:name')}
+        hint={t('connectors:serverNameHint')}
         error={wrong}
         value={name}
         maxLength={32}
@@ -905,13 +940,9 @@ function ByAddress(props: {
         onBlur={() => setName(slugOf(name, 32))}
       />
       <TextInput
-        label="Address"
+        label={t('connectors:address')}
         type="url"
-        hint={
-          machine === DIRECT
-            ? "The server's address, starting with https://."
-            : "The server's address as the machine reaches it, such as http://127.0.0.1:8000/mcp."
-        }
+        hint={machine === DIRECT ? t('connectors:addressHint') : t('connectors:addressHintThrough')}
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         {...submitOnEnter(() => void add())}
@@ -921,8 +952,13 @@ function ByAddress(props: {
       )}
       <Failure>{changes.failure}</Failure>
       <Row gap={space[2]}>
-        <Button variant="primary" busy={changes.busy} onClick={() => void add()} label="Add" />
-        <Button variant="quiet" onClick={() => setOpen(false)} label="Cancel" />
+        <Button
+          variant="primary"
+          busy={changes.busy}
+          onClick={() => void add()}
+          label={t('settings:add')}
+        />
+        <Button variant="quiet" onClick={() => setOpen(false)} label={t('common:cancel')} />
       </Row>
     </Panel>
   )

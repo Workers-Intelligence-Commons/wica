@@ -9,6 +9,7 @@ import {
 } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { OutButton } from '../Link.tsx'
 import { Aside, Heading, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
@@ -23,21 +24,19 @@ export function YourData(props: {
   /** When the person signed in to this session, from their account. */
   readonly signedInAt: string | null
 }) {
+  const t = useWords()
   const client = useWicaClient()
   // Each part stands apart from the next, so that a button never touches the next heading.
   return (
     <Stack gap={space[8]}>
       <Stack>
-        <Heading level={3}>Download</Heading>
-        <P>Everything in your account, in one ZIP file. No key or password is in it.</P>
-        <Fold more title="What is in it">
-          <P>
-            Your account, your conversations with their messages and their files, your skills,
-            Connectors, permissions and settings.
-          </P>
+        <Heading level={3}>{t('settings:download')}</Heading>
+        <P>{t('settings:downloadWhat')}</P>
+        <Fold more title={t('settings:whatIsIn')}>
+          <P>{t('settings:whatIsInIt')}</P>
         </Fold>
         <Row>
-          <OutButton href={client.exportAddress()} look="ink" label="Download my data" />
+          <OutButton href={client.exportAddress()} look="ink" label={t('settings:downloadMine')} />
         </Row>
       </Stack>
       <Accepted />
@@ -48,22 +47,23 @@ export function YourData(props: {
 
 /** The texts of the association the person accepted, at their version; nothing when there are none. */
 function Accepted() {
+  const t = useWords()
   const answers = useResource((c) => c.consentAnswers())
   // Nothing shows while it loads: on most Wicas there is no text, and a title would come and go.
   if (answers.state === 'loading') return null
   if (answers.state === 'ready' && answers.value.answers.length === 0) return null
   return (
     <Stack>
-      <Heading level={3}>Texts you accepted</Heading>
-      <Loaded resource={answers} label="Loading the texts you accepted">
+      <Heading level={3}>{t('settings:accepted')}</Heading>
+      <Loaded resource={answers} label={t('settings:acceptedLoading')}>
         {({ answers: list }) => (
           <Rows>
             {list.map((answer) => (
               <RowItem key={`${answer.consentId}/${answer.version}`}>
                 <WebText style={text.cue}>{answer.consentId}</WebText>
-                <Aside>Version {answer.version}</Aside>
+                <Aside>{t('settings:textVersion', { version: answer.version })}</Aside>
                 <Spacer />
-                <Aside>Accepted on {dateText(answer.acceptedAt)}</Aside>
+                <Aside>{t('settings:acceptedOn', { date: dateText(answer.acceptedAt) })}</Aside>
               </RowItem>
             ))}
           </Rows>
@@ -80,6 +80,7 @@ function DeleteAccount(props: {
   readonly singlePerson: boolean
   readonly signedInAt: string | null
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { signedInAt } = props
   const fresh = () => signedInAt !== null && Date.now() - Date.parse(signedInAt) < FRESH_SIGN_IN_MS
@@ -100,9 +101,7 @@ function DeleteAccount(props: {
           setSignInFirst(true)
           return ''
         }
-        return failure._tag === 'LastOwner'
-          ? null
-          : 'Your account was not deleted, and nothing was erased. Try again.'
+        return failure._tag === 'LastOwner' ? null : t('settings:notDeleted')
       },
     )
     if (done === null) return
@@ -115,26 +114,23 @@ function DeleteAccount(props: {
       .then(() => location.assign(`${basePath()}/settings/data`))
   return (
     <Stack>
-      <Heading level={3}>Delete your account</Heading>
-      <P>This erases everything in your account, and cannot be undone.</P>
-      <Fold more title="What is erased">
-        <P>Your conversations, Wicamarades, skills, Connectors and keys.</P>
+      <Heading level={3}>{t('settings:deleteAccount')}</Heading>
+      <P>{t('settings:deleteWhat')}</P>
+      <Fold more title={t('settings:whatIsErased')}>
+        <P>{t('settings:whatIsErasedIt')}</P>
       </Fold>
       {signInFirst && props.singlePerson ? (
         <>
-          <P>First open Wica again the way you started it, then come back here within 5 minutes.</P>
-          <Fold more title="Why, and how">
-            <P>
-              It keeps anyone else at this computer from deleting your account. Close this window,
-              then open Wica from its icon near the clock, or as you open any application.
-            </P>
+          <P>{t('settings:openAgain')}</P>
+          <Fold more title={t('settings:whyAndHow')}>
+            <P>{t('settings:whyOpenAgain')}</P>
           </Fold>
         </>
       ) : signInFirst ? (
         <>
-          <P>Sign in again first, then delete your account within 5 minutes.</P>
+          <P>{t('settings:signInFirst')}</P>
           <Row>
-            <Button onClick={signInAgain} label="Sign in again" />
+            <Button onClick={signInAgain} label={t('settings:signInAgain')} />
           </Row>
         </>
       ) : null}
@@ -142,15 +138,15 @@ function DeleteAccount(props: {
         <Row>
           <DangerButton
             onClick={() => (fresh() ? setAsking(true) : setSignInFirst(true))}
-            label="Delete my account"
+            label={t('settings:deleteMine')}
           />
         </Row>
       )}
       <Confirm
         open={asking}
-        title="Delete your account"
-        action="Delete my account"
-        question={`Delete your account and erase ${count} conversations? This cannot be undone.`}
+        title={t('settings:deleteAccount')}
+        action={t('settings:deleteMine')}
+        question={t('settings:deleteAsk', { count })}
         busy={changes.busy}
         failure={changes.failure}
         onConfirm={() => void run()}

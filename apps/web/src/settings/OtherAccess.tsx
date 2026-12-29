@@ -5,6 +5,7 @@ import type { OtherAccessView } from '@workers-intelligence-commons/wica-client'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Dialog } from '@workers-intelligence-commons/components'
 import { StyleSheet, View } from 'react-native'
+import { say, useWords } from '../language/i18n.ts'
 import { useNotice } from '../notices.tsx'
 import { endpointHere } from '../notifications/device.ts'
 import { Aside, Failure, Help, P, Row, RowItem, Rows, RowWords } from '../ui/kit.tsx'
@@ -16,23 +17,29 @@ import { dateText, momentText } from './tree.ts'
 /** One line for each thing that has access, with what it is. */
 const lines = (others: OtherAccessView): readonly (readonly [name: string, what: string])[] => [
   ...others.browsers.map(
-    (it) => ['Another browser', `Signed in on ${momentText(it.signedInAt)}`] as const,
+    (it) =>
+      [
+        say('settings:anotherBrowser'),
+        say('settings:signedInOn', { date: momentText(it.signedInAt) }),
+      ] as const,
   ),
   ...others.passkeys.map(
     (it) =>
       [
         it.name,
-        `Passkey saved on ${dateText(it.createdAt)}${others.passkeysStay ? ', which stays' : ''}`,
+        others.passkeysStay
+          ? say('settings:accessPasskeyStays', { date: dateText(it.createdAt) })
+          : say('settings:accessPasskey', { date: dateText(it.createdAt) }),
       ] as const,
   ),
   ...others.programs.map(
     (it) =>
       [
         it.name,
-        it.way === 'key' ? 'Program with one of your API keys' : 'Program you signed in',
+        it.way === 'key' ? say('settings:accessKey') : say('settings:accessProgram'),
       ] as const,
   ),
-  ...others.notified.map((name) => [name, 'Receives your notifications'] as const),
+  ...others.notified.map((name) => [name, say('settings:accessNotified')] as const),
 ]
 
 export function OtherAccess(props: {
@@ -41,6 +48,7 @@ export function OtherAccess(props: {
   readonly onClose: () => void
   readonly onDone: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const notice = useNotice()
   const others = useResource(async (c) => {
@@ -64,34 +72,32 @@ export function OtherAccess(props: {
     if (changes.busy) return
     const here = await endpointHere()
     if ((await changes.run(() => client.disconnectOthers(here))) === null) return
-    notice({ text: 'Everything else is disconnected.' })
+    notice({ text: t('settings:othersEnded') })
     props.onClose()
   }
   return (
     <Dialog
       open
       onClose={props.onClose}
-      title={props.changed ? 'What still has access' : 'What has access to your account'}
-      closeLabel="Close"
+      title={props.changed ? t('settings:stillAccess') : t('settings:hasAccess')}
+      closeLabel={t('common:close')}
     >
       <View style={styles.window}>
-        <Loaded resource={others} label="Loading what has access to your account">
+        <Loaded resource={others} label={t('settings:accessLoading')}>
           {(value) => {
             const all = lines(value)
             const goes = all.length - (value.passkeysStay ? value.passkeys.length : 0)
             return all.length === 0 ? (
               <>
-                <P>Nothing else has access to your account: only this browser.</P>
+                <P>{t('settings:accessNone')}</P>
                 <Row>
-                  <Button variant="primary" onClick={props.onClose} label="Close" />
+                  <Button variant="primary" onClick={props.onClose} label={t('common:close')} />
                 </Row>
               </>
             ) : (
               <>
                 <P>
-                  {props.changed
-                    ? 'A change of password stops none of these: they still reach your account. If you know them all, keep them.'
-                    : 'Besides this browser, these reach your account.'}
+                  {props.changed ? t('settings:accessAfterChange') : t('settings:accessBesides')}
                 </P>
                 <Rows>
                   {all.map(([name, what], i) => (
@@ -103,12 +109,7 @@ export function OtherAccess(props: {
                     </RowItem>
                   ))}
                 </Rows>
-                {value.passkeysStay ? (
-                  <Help>
-                    Your passkeys stay, because nothing else lets you in. Remove the ones you do not
-                    know in the list of your passkeys.
-                  </Help>
-                ) : null}
+                {value.passkeysStay ? <Help>{t('settings:passkeysStay')}</Help> : null}
                 <Failure>{changes.failure}</Failure>
                 <Row>
                   {goes === 0 ? null : (
@@ -116,10 +117,10 @@ export function OtherAccess(props: {
                       variant="primary"
                       busy={changes.busy}
                       onClick={() => void end()}
-                      label="Disconnect everything else"
+                      label={t('settings:disconnectOthers')}
                     />
                   )}
-                  <Button variant="quiet" onClick={props.onClose} label="Keep them" />
+                  <Button variant="quiet" onClick={props.onClose} label={t('settings:keepThem')} />
                 </Row>
               </>
             )

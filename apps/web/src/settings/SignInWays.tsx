@@ -10,6 +10,7 @@ import type {
 import { useResource, useWayIn, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, NewPasswordField, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { useNotice } from '../notices.tsx'
 import {
   emailWrong,
@@ -44,15 +45,13 @@ import { saidOf, useProof } from './proof.tsx'
 import { dateText } from './tree.ts'
 
 export function SignInWays(props: { readonly account: AccountView }) {
+  const t = useWords()
   const way = useWayIn()
   return (
-    <Loaded resource={way} label="Loading how you sign in">
+    <Loaded resource={way} label={t('settings:waysLoading')}>
       {(value) =>
         value.mode === 'single-person' ? null : value.way === 'sso' ? (
-          <Description>
-            You sign in through {value.name}. Your password and your devices are changed there, not
-            here.
-          </Description>
+          <Description>{t('settings:waysSso', { name: value.name })}</Description>
         ) : (
           <ByWica
             personId={props.account.id}
@@ -70,6 +69,7 @@ function ByWica(props: {
   readonly emailLinks: boolean
   readonly passkeysHere: boolean
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const ways = useResource((c) => c.myWaysIn())
   const proof = useProof(props.personId, ways.state === 'ready' ? ways.value : null)
@@ -83,22 +83,17 @@ function ByWica(props: {
   const part = (value: MyWaysInView) => ({ ways: value, reload: ways.reload, prove: proof.run })
   return (
     <Stack>
-      <Description>
-        What lets you in to this Wica. Keep two of them, so that you can still come in if you lose
-        one.
-      </Description>
-      <Loaded resource={ways} label="Loading what lets you in">
+      <Description>{t('settings:waysExplained')}</Description>
+      <Loaded resource={ways} label={t('settings:lettingInLoading')}>
         {(value) => (
           <>
             <Passkeys {...part(value)} here={props.passkeysHere} />
             {props.emailLinks ? <Address {...part(value)} /> : null}
             <Password {...part(value)} onChanged={() => void changed()} />
-            <Heading level={3}>Something you do not know</Heading>
-            <P>
-              If someone else may have been in your account, see what has access to it and end it.
-            </P>
+            <Heading level={3}>{t('settings:unknownAccess')}</Heading>
+            <P>{t('settings:unknownAccessWhy')}</P>
             <Row>
-              <Button onClick={() => setOthers('asked')} label="See what has access" />
+              <Button onClick={() => setOthers('asked')} label={t('settings:seeAccess')} />
             </Row>
           </>
         )}
@@ -122,6 +117,7 @@ type Part = {
 }
 
 function Passkeys(props: Part & { readonly here: boolean }) {
+  const t = useWords()
   const client = useWicaClient()
   const notice = useNotice()
   const changes = useChanges(props.reload)
@@ -147,15 +143,12 @@ function Passkeys(props: Part & { readonly here: boolean }) {
       saidOf,
     )
     setLeft(gaveUp)
-    if (saved !== null && !gaveUp) notice({ text: 'Your passkey is saved.' })
+    if (saved !== null && !gaveUp) notice({ text: t('settings:passkeySaved') })
   }
   return (
     <>
-      <Heading level={3}>Passkeys</Heading>
-      <P>
-        A passkey lets a device in with your finger, your face or the code that unlocks it, in one
-        press and with nothing to remember.
-      </P>
+      <Heading level={3}>{t('settings:passkeys')}</Heading>
+      <P>{t('settings:passkeysExplained')}</P>
       {passkeys.length === 0 ? null : (
         <Rows>
           {passkeys.map((passkey) => (
@@ -163,12 +156,20 @@ function Passkeys(props: Part & { readonly here: boolean }) {
               <RowWords>
                 <WebText style={text.cue}>{passkey.name}</WebText>
                 <Aside>
-                  Saved on {dateText(passkey.createdAt)}
-                  {passkey.usedAt ? `, last used on ${dateText(passkey.usedAt)}` : ''}
+                  {passkey.usedAt
+                    ? t('settings:passkeyUsed', {
+                        date: dateText(passkey.createdAt),
+                        used: dateText(passkey.usedAt),
+                      })
+                    : t('settings:passkeyOn', { date: dateText(passkey.createdAt) })}
                 </Aside>
               </RowWords>
               <Spacer />
-              <Button variant="quiet" onClick={() => removal.ask(passkey)} label="Remove" />
+              <Button
+                variant="quiet"
+                onClick={() => removal.ask(passkey)}
+                label={t('settings:remove')}
+              />
             </RowItem>
           ))}
         </Rows>
@@ -179,29 +180,26 @@ function Passkeys(props: Part & { readonly here: boolean }) {
             variant={passkeys.length === 0 ? 'primary' : 'ink'}
             busy={changes.busy}
             onClick={() => void add()}
-            label={passkeys.length === 0 ? 'Save a passkey' : 'Save another passkey'}
+            label={
+              passkeys.length === 0 ? t('settings:savePasskey') : t('settings:saveAnotherPasskey')
+            }
           />
         </Row>
       ) : (
-        <Help>
-          {props.here
-            ? 'This browser takes no passkeys. Open Wica in another one to save one.'
-            : 'Browsers take passkeys only from a Wica with a name and a secure address, one that starts with https.'}
-        </Help>
+        <Help>{props.here ? t('settings:passkeysNotHere') : t('settings:passkeysNoAddress')}</Help>
       )}
-      <Failure>
-        {left ? 'No passkey was saved. Try again when you are ready.' : changes.failure}
-      </Failure>
+      <Failure>{left ? t('settings:passkeyLeft') : changes.failure}</Failure>
       <Confirm
         {...removal.props}
-        title="Remove a passkey"
-        question={`Remove ${removal.asked?.name ?? ''}? It no longer lets you in. Remove it from your device too.`}
+        title={t('settings:removePasskey')}
+        question={t('settings:removePasskeyAsk', { name: removal.asked?.name ?? '' })}
       />
     </>
   )
 }
 
 function Address(props: Part) {
+  const t = useWords()
   const client = useWicaClient()
   const { email } = props.ways
   const changes = useChanges()
@@ -222,12 +220,8 @@ function Address(props: Part) {
   }
   return (
     <>
-      <Heading level={3}>Email address</Heading>
-      <P>
-        {email === null
-          ? 'Confirm an address, and Wica can email you a link that brings you in whenever you lose the rest.'
-          : 'Wica can email a link there that brings you in, on any device.'}
-      </P>
+      <Heading level={3}>{t('settings:emailAddress')}</Heading>
+      <P>{email === null ? t('settings:addressNone') : t('settings:addressKnown')}</P>
       {email === null ? null : (
         <Rows>
           <RowItem>
@@ -241,7 +235,7 @@ function Address(props: Part) {
                 setSentTo(null)
                 setChanging(true)
               }}
-              label="Change"
+              label={t('settings:change')}
             />
           </RowItem>
         </Rows>
@@ -251,7 +245,7 @@ function Address(props: Part) {
           <TextInput
             type="email"
             autoComplete="email"
-            label={email === null ? 'Your email address' : 'New email address'}
+            label={email === null ? t('settings:yourAddress') : t('settings:newAddress')}
             value={address}
             error={fields.wrong.email}
             onChange={(e) => {
@@ -260,21 +254,20 @@ function Address(props: Part) {
             }}
             {...submitOnEnter(() => void send())}
           />
-          {sentTo === null ? null : (
-            <Help>
-              Wica sent a link to {sentTo}. Open it in this browser to confirm the address. It works
-              once, for 30 minutes.
-            </Help>
-          )}
+          {sentTo === null ? null : <Help>{t('settings:addressSent', { address: sentTo })}</Help>}
           <Failure>{changes.failure}</Failure>
           <Row>
             <Button
               busy={changes.busy}
               onClick={() => void send()}
-              label={sentTo === null ? 'Confirm this address' : 'Send it again'}
+              label={sentTo === null ? t('settings:confirmAddress') : t('settings:sendAgain')}
             />
             {email === null ? null : (
-              <Button variant="quiet" onClick={() => setChanging(false)} label="Cancel" />
+              <Button
+                variant="quiet"
+                onClick={() => setChanging(false)}
+                label={t('common:cancel')}
+              />
             )}
           </Row>
         </Form>
@@ -284,6 +277,7 @@ function Address(props: Part) {
 }
 
 function Password(props: Part & { readonly onChanged: () => void }) {
+  const t = useWords()
   const client = useWicaClient()
   const notice = useNotice()
   const { password: kept, email } = props.ways
@@ -321,16 +315,16 @@ function Password(props: Part & { readonly onChanged: () => void }) {
     if (set === null) return
     setPassword('')
     setChanging(false)
-    notice({ text: 'Your password is set. Your other browsers are signed out.' })
+    notice({ text: t('settings:passwordSet') })
     props.onChanged()
   }
   return (
     <>
-      <Heading level={3}>Password</Heading>
+      <Heading level={3}>{t('settings:password')}</Heading>
       <P>
         {kept === null
-          ? 'You have no password, and you need none as long as something else here lets you in.'
-          : `You type it with ${kept.address}.`}
+          ? t('settings:passwordNone')
+          : t('settings:passwordWith', { address: kept.address })}
       </P>
       {changing ? (
         <Form box={fields.box}>
@@ -338,7 +332,7 @@ function Password(props: Part & { readonly onChanged: () => void }) {
             <TextInput
               type="email"
               autoComplete="username"
-              label="Email address you will type with it"
+              label={t('settings:passwordAddress')}
               value={address}
               error={fields.wrong.email}
               onChange={(e) => {
@@ -348,7 +342,7 @@ function Password(props: Part & { readonly onChanged: () => void }) {
             />
           ) : null}
           <NewPasswordField
-            label="New password"
+            label={t('settings:newPassword')}
             hint={PASSWORD_HINT}
             minLength={PASSWORD_MIN}
             maxLength={PASSWORD_MAX}
@@ -362,12 +356,16 @@ function Password(props: Part & { readonly onChanged: () => void }) {
           />
           <Failure>{changes.failure}</Failure>
           <Row>
-            <Button busy={changes.busy} onClick={() => void save()} label="Save the password" />
+            <Button
+              busy={changes.busy}
+              onClick={() => void save()}
+              label={t('settings:savePassword')}
+            />
             <Button
               variant="quiet"
               disabled={changes.busy}
               onClick={() => setChanging(false)}
-              label="Cancel"
+              label={t('common:cancel')}
             />
           </Row>
         </Form>
@@ -376,17 +374,21 @@ function Password(props: Part & { readonly onChanged: () => void }) {
           <Button
             ref={button}
             onClick={() => setChanging(true)}
-            label={kept === null ? 'Choose a password' : 'Change the password'}
+            label={kept === null ? t('settings:choosePassword') : t('settings:changePassword')}
           />
           {kept === null ? null : (
-            <Button variant="quiet" onClick={() => removal.ask(true)} label="Remove" />
+            <Button
+              variant="quiet"
+              onClick={() => removal.ask(true)}
+              label={t('settings:remove')}
+            />
           )}
         </Row>
       )}
       <Confirm
         {...removal.props}
-        title="Remove your password"
-        question="Remove your password? It no longer lets you in."
+        title={t('settings:removePassword')}
+        question={t('settings:removePasswordAsk')}
       />
     </>
   )

@@ -5,6 +5,7 @@ import type { SignUpView } from '@workers-intelligence-commons/wica-client'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Switch, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import {
   Aside,
   Failure,
@@ -23,9 +24,10 @@ import { Loaded, useChanges } from './frame.tsx'
 import { dateText } from './tree.ts'
 
 export function SignUp(props: { readonly bySso: boolean }) {
+  const t = useWords()
   const rule = useResource((c) => c.signUp())
   return (
-    <Loaded resource={rule} label="Loading who may create an account">
+    <Loaded resource={rule} label={t('settings:signUpLoading')}>
       {(value) => <SignUpRule {...props} rule={value} reload={rule.reload} />}
     </Loaded>
   )
@@ -37,6 +39,7 @@ function SignUpRule(props: {
   readonly rule: SignUpView
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const changes = useChanges(props.reload)
   const [email, setEmail] = useState('')
@@ -48,19 +51,15 @@ function SignUpRule(props: {
   }
   return (
     <Stack>
-      <Heading level={3}>Who may create an account</Heading>
+      <Heading level={3}>{t('settings:whoMayJoin')}</Heading>
       <Switch
-        label={
-          props.bySso
-            ? 'Everyone your SSO signs in can have an account'
-            : 'Anyone who reaches this Wica can create an account'
-        }
+        label={props.bySso ? t('settings:ssoJoins') : t('settings:anyoneJoins')}
         hint={
           mode === 'open'
             ? props.bySso
-              ? 'Fit for the SSO of your company. Turn it off if anyone can make an account there.'
-              : 'Anyone who finds the address of this Wica can join and use its models.'
-            : 'Only the addresses you invite below, and the guests you accept, can create an account, once each.'
+              ? t('settings:ssoJoinsHint')
+              : t('settings:anyoneJoinsHint')
+            : t('settings:invitedJoin')
         }
         // It turns at once, and turns back if Wica could not do it.
         checked={(mode === 'open') !== changes.on('mode')}
@@ -74,7 +73,7 @@ function SignUpRule(props: {
         <>
           <Row gap={space[2]}>
             <TextInput
-              label="Invite an email address"
+              label={t('settings:inviteAddress')}
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -84,7 +83,7 @@ function SignUpRule(props: {
               busy={changes.on('')}
               disabled={changes.busy || !email.trim()}
               onClick={() => void invite()}
-              label="Invite"
+              label={t('settings:invite')}
             />
           </Row>
           {invitations.length > 0 ? (
@@ -93,7 +92,9 @@ function SignUpRule(props: {
                 <RowItem key={invitation.email}>
                   <RowWords>
                     <WebText style={text.cue}>{invitation.email}</WebText>
-                    <Aside>Invited on {dateText(invitation.invitedAt)}</Aside>
+                    <Aside>
+                      {t('settings:invitedOn', { date: dateText(invitation.invitedAt) })}
+                    </Aside>
                   </RowWords>
                   <Button
                     variant="quiet"
@@ -106,13 +107,13 @@ function SignUpRule(props: {
                         invitation.email,
                       )
                     }
-                    label="Withdraw"
+                    label={t('settings:withdraw')}
                   />
                 </RowItem>
               ))}
             </Rows>
           ) : (
-            <Help>Nobody is invited and waiting to create an account.</Help>
+            <Help>{t('settings:nobodyInvited')}</Help>
           )}
         </>
       ) : null}

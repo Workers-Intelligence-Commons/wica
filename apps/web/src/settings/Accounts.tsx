@@ -12,6 +12,8 @@ import {
 import { Badge, Button, Dialog } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useWords } from '../language/i18n.ts'
+import { listed } from '../language/format.ts'
 import { useAccountRequests } from '../people/account-requests.ts'
 import { useAccountAnswer } from '../people/AccountRequestSheet.tsx'
 import {
@@ -41,6 +43,7 @@ export function Accounts(props: {
   /** Called once the person removed their own administration. */
   readonly onLeft: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const accounts = useResource((c) => c.accounts())
   // Which administrations end by themselves, and when.
@@ -65,12 +68,12 @@ export function Accounts(props: {
   const temporary = admins.state === 'ready' ? admins.value.temporary : []
   return (
     <Stack>
-      <Description>Every account on this Wica, and who may create one.</Description>
+      <Description>{t('settings:accountsExplained')}</Description>
       <TurnedAway />
       <Asking />
       <SignUp bySso={bySso} />
-      <Heading level={3}>Accounts</Heading>
-      <Loaded resource={accounts} label="Loading the accounts of this Wica">
+      <Heading level={3}>{t('settings:accounts')}</Heading>
+      <Loaded resource={accounts} label={t('settings:accountsLoading')}>
         {({ accounts: list }) => (
           <>
             {bySso ? (
@@ -86,23 +89,26 @@ export function Accounts(props: {
                     <View style={styles.account}>
                       <WebText style={text.cue}>{account.name}</WebText>
                       {account.email === null ? null : <Aside>{account.email}</Aside>}
-                      <Aside>Created on {dateText(account.createdAt)}</Aside>
+                      <Aside>
+                        {t('settings:createdOn', { date: dateText(account.createdAt) })}
+                      </Aside>
                       {account.move === null ? null : (
-                        <Aside>Not signed in through {ssoName} yet</Aside>
+                        <Aside>{t('settings:notThrough', { sso: ssoName })}</Aside>
                       )}
                       {ends === undefined ? null : (
                         <Aside>
-                          {ends.administrator ? 'Administrator' : 'Not an administrator'} until{' '}
-                          {momentText(ends.until)}
+                          {ends.administrator
+                            ? t('settings:adminUntil', { date: momentText(ends.until) })
+                            : t('settings:notAdminUntil', { date: momentText(ends.until) })}
                         </Aside>
                       )}
                       <Row gap={space[2]}>
                         {account.administrator ? (
-                          <Badge status="admitted">Administrator</Badge>
+                          <Badge status="admitted">{t('settings:administrator')}</Badge>
                         ) : null}
                         {account.deactivatedAt ? (
                           <Badge status="refused">
-                            No longer has access, since {dateText(account.deactivatedAt)}
+                            {t('settings:noAccessSince', { date: dateText(account.deactivatedAt) })}
                           </Badge>
                         ) : null}
                       </Row>
@@ -114,21 +120,23 @@ export function Accounts(props: {
                         disabled={changes.busy}
                         onClick={() => adminChange.ask({ account, make: !account.administrator })}
                         label={
-                          account.administrator ? 'Remove administrator' : 'Make administrator'
+                          account.administrator
+                            ? t('settings:removeAdmin')
+                            : t('settings:makeAdmin')
                         }
                       />
                       {wicaSignsIn && account.deactivatedAt ? (
                         <Button
                           variant="quiet"
                           onClick={() => back.ask(account)}
-                          label="Give access back"
+                          label={t('settings:giveBack')}
                         />
                       ) : null}
                       {account.linkOffered ? (
                         <Button
                           variant="quiet"
                           onClick={() => setLetIn(account)}
-                          label={bySso ? 'Link to the SSO' : 'Let them in'}
+                          label={bySso ? t('settings:linkToSso') : t('settings:letThemIn')}
                         />
                       ) : null}
                     </Row>
@@ -142,23 +150,25 @@ export function Accounts(props: {
       <Failure>{changes.failure}</Failure>
       <Confirm
         {...adminChange.props}
-        title={asked?.make === false ? 'Remove an administrator' : 'Make an administrator'}
-        action={asked?.make === false ? 'Remove' : 'Make administrator'}
+        title={
+          asked?.make === false ? t('settings:removeAdminTitle') : t('settings:makeAdminTitle')
+        }
+        action={asked?.make === false ? t('settings:remove') : t('settings:makeAdmin')}
         question={
           asked === null
             ? ''
             : asked.make
-              ? `Make ${asked.account.name} an administrator? They can then manage every account, organization and setting of this Wica.`
+              ? t('settings:makeAdminAsk', { name: asked.account.name })
               : asked.account.id === props.self
-                ? 'Stop being an administrator of this Wica? You lose access to these settings.'
-                : `Remove ${asked.account.name} as an administrator? They lose access to the settings of this Wica.`
+                ? t('settings:stopAdminAsk')
+                : t('settings:removeAdminAsk', { name: asked.account.name })
         }
       />
       <Confirm
         {...back.props}
-        title="Give access back"
-        action="Give access back"
-        question={`Give ${back.asked?.name ?? ''} access to this Wica again? They find everything they had. If they have no way to sign in, make them a link with “Let them in”.`}
+        title={t('settings:giveBack')}
+        action={t('settings:giveBack')}
+        question={t('settings:giveBackAsk', { name: back.asked?.name ?? '' })}
       />
       {letIn ? (
         <LetIn
@@ -174,18 +184,19 @@ export function Accounts(props: {
 
 /** The guests who ask for an account (ADR 0097), each answered in one press. */
 function Asking() {
+  const t = useWords()
   const { requests } = useAccountRequests()
   const { answer, busy } = useAccountAnswer()
   if (requests.length === 0) return null
   return (
     <>
-      <Heading level={3}>Asking for an account</Heading>
+      <Heading level={3}>{t('settings:asking')}</Heading>
       <Rows>
         {requests.map((request) => (
           <RowItem key={request.email}>
             <View style={styles.account}>
               <WebText style={text.cue}>{request.email}</WebText>
-              <Aside>Asked on {dateText(request.askedAt)}</Aside>
+              <Aside>{t('settings:askedOn', { date: dateText(request.askedAt) })}</Aside>
             </View>
             <Spacer />
             <Row gap={space[1]}>
@@ -194,14 +205,14 @@ function Asking() {
                 busy={busy.on(`accept ${request.email}`)}
                 disabled={busy.any}
                 onClick={() => answer(request, 'accept')}
-                label="Accept"
+                label={t('settings:accept')}
               />
               <Button
                 variant="quiet"
                 busy={busy.on(`refuse ${request.email}`)}
                 disabled={busy.any}
                 onClick={() => answer(request, 'refuse')}
-                label="Refuse"
+                label={t('settings:refuse')}
               />
             </Row>
           </RowItem>
@@ -213,16 +224,10 @@ function Asking() {
 
 /** What an administrator can do while strangers use up the emails that let new people in. */
 function TurnedAway() {
+  const t = useWords()
   const account = useAccount()
   if (account.state !== 'ready' || !account.value.turnedAwaySince) return null
-  return (
-    <P>
-      Wica sends new people a limited number of emails an hour, and on{' '}
-      {momentText(account.value.turnedAwaySince)} more were asked for. If you do not expect so many
-      people, turn off the creation of accounts by anyone below, and invite those you want: their
-      emails always leave. Otherwise it settles by itself.
-    </P>
-  )
+  return <P>{t('settings:turnedAway', { date: momentText(account.value.turnedAwaySince) })}</P>
 }
 
 /** Who has not come in through the SSO since this Wica moved to it, and what then happens. */
@@ -230,6 +235,7 @@ function StillToCome(props: {
   readonly accounts: readonly AdminAccountView[]
   readonly sso: string
 }) {
+  const t = useWords()
   const late = props.accounts.filter((account) => account.move !== null)
   const { until } = late[0]?.move ?? {}
   if (until === undefined) return null
@@ -237,18 +243,30 @@ function StillToCome(props: {
   return (
     <>
       <P>
-        {late.length === 1
-          ? `${late[0]?.name} has not signed in through ${props.sso} yet`
-          : `${late.length} people have not signed in through ${props.sso} yet`}
         {until === null
-          ? '. Nobody loses their access before an administrator came in that way: do it first, to see that it works.'
-          : `, and ${late.length === 1 ? 'has' : 'have'} until ${dateText(until)}. After that day, their browsers, keys, programs and timers stop until they do. Nothing is erased.`}
+          ? late.length === 1
+            ? t('settings:late', { name: late[0]?.name ?? '', sso: props.sso })
+            : t('settings:latePeople', { people: late.length, sso: props.sso })
+          : late.length === 1
+            ? t('settings:lateUntil', {
+                name: late[0]?.name ?? '',
+                sso: props.sso,
+                date: dateText(until),
+              })
+            : t('settings:latePeopleUntil', {
+                people: late.length,
+                sso: props.sso,
+                date: dateText(until),
+              })}{' '}
+        {until === null ? t('settings:nobodyLoses') : t('settings:afterThatDay')}
       </P>
       {lost.length === 0 ? null : (
         <P>
-          {props.sso} cannot find the account of {listed(lost.map((it) => it.name))} by an address
-          confirmed on both sides. Give {lost.length === 1 ? 'them' : 'each of them'} a link: opened
-          once, it ties their account to {props.sso}.
+          {t('settings:lost', {
+            count: lost.length,
+            sso: props.sso,
+            names: listed(lost.map((it) => it.name)),
+          })}
         </P>
       )}
     </>
@@ -260,27 +278,26 @@ function Unconfirmed(props: {
   readonly accounts: readonly AdminAccountView[]
   readonly self: string
 }) {
+  const t = useWords()
   const found = props.accounts.filter((it) => it.email === null && it.deactivatedAt === null)
   if (found.length === 0) return null
   const own = found.some((it) => it.id === props.self)
-  const names = [
-    ...(own ? ['You'] : []),
-    ...found.filter((it) => it.id !== props.self).map((it) => it.name),
-  ]
+  const others = found.filter((it) => it.id !== props.self).map((it) => it.name)
   return (
-    <Fold title={`Before this Wica moves to the accounts of a company: ${names.length} to prepare`}>
+    <Fold title={t('settings:beforeMove', { people: found.length })}>
       <P>
-        {listed(names)} {names.length === 1 && !own ? 'has' : 'have'} no confirmed address. An SSO
-        finds the account of someone by that address, so confirm it first, in Settings under
-        Profile, once this Wica sends emails. After the move, a link you make here also ties an
-        account to the SSO.
+        {!own
+          ? t('settings:noAddress', { count: others.length, names: listed(others) })
+          : others.length === 0
+            ? t('settings:noAddressYou')
+            : t('settings:noAddressYouAnd', {
+                names: listed([t('settings:you'), ...others]),
+              })}{' '}
+        {t('settings:noAddressWhy')}
       </P>
     </Fold>
   )
 }
-
-const listed = (names: readonly string[]) =>
-  new Intl.ListFormat('en', { type: 'conjunction' }).format(names)
 
 /** A link for someone who lost what lets them in, which the administrator gives them by hand. */
 function LetIn(props: {
@@ -291,9 +308,9 @@ function LetIn(props: {
   readonly sso: string | null
   readonly onClose: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { account, own, sso } = props
-  const name = own ? 'you' : account.name
   const [link, setLink] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const changes = useChanges()
@@ -306,24 +323,23 @@ function LetIn(props: {
     <Dialog
       open
       onClose={props.onClose}
-      title={sso === null ? `Let ${account.name} in again` : `Tie an account to ${sso}`}
-      closeLabel="Close"
+      title={
+        sso === null
+          ? t('settings:letInAgain', { name: account.name })
+          : t('settings:tieTo', { sso })
+      }
+      closeLabel={t('common:close')}
     >
       <View style={styles.window}>
         {link === null ? (
           <>
             {sso === null ? (
-              <P>
-                For someone who lost their password or their device: a link that brings them in,
-                once, within a day. Whoever opens it comes in as {account.name}, so give it to them
-                alone.
-              </P>
+              <P>{t('settings:letInWhy', { name: account.name })}</P>
             ) : (
               <P>
-                For {name}, when {sso} does not find {own ? 'your' : 'their'} account: a link that
-                leads to {sso}, once, within a day. Whoever opens it and signs in there has the
-                account of {account.name} from then on, so{' '}
-                {own ? 'keep it to yourself' : 'give it to them alone'}.
+                {own
+                  ? t('settings:tieOwnWhy', { sso, name: account.name })
+                  : t('settings:tieWhy', { sso, name: account.name })}
               </P>
             )}
             <Failure>{changes.failure}</Failure>
@@ -332,7 +348,7 @@ function LetIn(props: {
                 variant="primary"
                 busy={changes.busy}
                 onClick={() => void make()}
-                label="Make the link"
+                label={t('settings:makeLink')}
               />
             </Row>
           </>
@@ -341,9 +357,8 @@ function LetIn(props: {
             <WebView role="status">
               <P>
                 {own
-                  ? 'Copy this link now and open it in this browser.'
-                  : `Copy this link now and give it to ${account.name}.`}{' '}
-                Wica will not show it again.
+                  ? t('settings:copyLinkOwn')
+                  : t('settings:copyLinkFor', { name: account.name })}
               </P>
             </WebView>
             <Ledger style={styles.link}>{link}</Ledger>
@@ -356,7 +371,7 @@ function LetIn(props: {
                     () => undefined,
                   )
                 }
-                label={copied ? 'Copied' : 'Copy the link'}
+                label={copied ? t('settings:copied') : t('settings:copyLink')}
               />
             </Row>
           </>

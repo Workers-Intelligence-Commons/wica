@@ -17,6 +17,7 @@ import {
 import { type ReactNode, type RefObject, useCallback, useState } from 'react'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable, StyleSheet, View } from 'react-native'
+import { say, useWords } from '../language/i18n.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { describe } from '../failures.ts'
 import { Failure, P, Row, Unread } from '../ui/kit.tsx'
@@ -57,13 +58,13 @@ export function failureText(failure: ClientFailure, organization?: string): stri
     case 'Unauthenticated':
       if (typeof location !== 'undefined')
         location.assign(`${basePath()}/sign-in?error=${SESSION_ENDED}`)
-      return 'Your session ended. Sign in again to continue.'
+      return say('settings:sessionEnded')
     case 'StorageUnavailable':
-      return 'Wica could not do this right now. Try again in a moment.'
+      return say('settings:notNow')
     case 'Forbidden':
       return organization === undefined
         ? describe(failure)
-        : `You can no longer change this. Ask an admin of ${organization} if you need it.`
+        : say('settings:noLonger', { organization })
     default:
       return describe(failure)
   }
@@ -183,8 +184,14 @@ export function Confirm(props: {
   readonly onConfirm: () => void
   readonly onCancel: () => void
 }) {
+  const t = useWords()
   return (
-    <Dialog open={props.open} onClose={props.onCancel} title={props.title} closeLabel="Close">
+    <Dialog
+      open={props.open}
+      onClose={props.onCancel}
+      title={props.title}
+      closeLabel={t('common:close')}
+    >
       <View style={styles.dialog}>
         <P>{props.question}</P>
         <Failure>{props.failure ?? null}</Failure>
@@ -192,9 +199,9 @@ export function Confirm(props: {
           <DangerButton
             busy={props.busy}
             onClick={props.onConfirm}
-            label={props.action ?? 'Remove'}
+            label={props.action ?? t('settings:remove')}
           />
-          <Button variant="quiet" onClick={props.onCancel} label="Cancel" />
+          <Button variant="quiet" onClick={props.onCancel} label={t('common:cancel')} />
         </Row>
       </View>
     </Dialog>
