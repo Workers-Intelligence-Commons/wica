@@ -5,6 +5,7 @@ import type { PersonView } from '@workers-intelligence-commons/wica-client/api'
 import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { LinkButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import { useBusy } from '../ui/busy.ts'
@@ -21,6 +22,7 @@ export function ContactSheet(props: {
   /** What else shows it, to read again. */
   readonly onDone?: () => Promise<void> | void
 }) {
+  const t = useWords()
   const { person } = props
   const client = useWicaClient()
   const { reload } = useAround()
@@ -35,38 +37,36 @@ export function ContactSheet(props: {
     })
   return (
     <WebView style={classes('wica-result')}>
-      <WebText style={classes('wica-tape')}>Contact request</WebText>
+      <WebText style={classes('wica-tape')}>{t('people:contactRequest')}</WebText>
       <WebText style={classes('wica-result-text')}>
-        {`${person.name}, @${person.username ?? ''}, would like to be in your contacts.`}
+        {t('people:contactAsked', { name: person.name, username: person.username ?? '' })}
       </WebText>
-      <Help>
-        {`If you accept, you can share a Wicamarade or a channel with each other in one click. Nothing is shared now, and ${name} does not see your email.`}
-      </Help>
+      <Help>{t('people:contactGives', { name })}</Help>
       <WebView style={classes('wica-result-actions')}>
         <Button
           variant={props.second === true ? 'ink' : 'primary'}
           busy={busy.on('acceptContact')}
           disabled={busy.any}
-          onClick={() => act('acceptContact', `${name} is in your contacts.`)}
-          label="Accept"
+          onClick={() => act('acceptContact', t('people:contactAccepted', { name }))}
+          label={t('people:accept')}
         />
         <Button
           variant={props.second === true ? 'quiet' : 'ink'}
           busy={busy.on('refuseContact')}
           disabled={busy.any}
-          onClick={() => act('refuseContact', `Refused. ${name} is not told.`)}
-          label="Refuse"
+          onClick={() => act('refuseContact', t('people:contactRefused', { name }))}
+          label={t('people:refuse')}
         />
         <Button
           variant="quiet"
           busy={busy.on('block')}
           disabled={busy.any}
-          onClick={() => act('block', `${name} is blocked, and is not told.`)}
-          label="Block"
+          onClick={() => act('block', t('people:contactBlocked', { name }))}
+          label={t('people:block')}
         />
       </WebView>
       {props.others === undefined || props.others < 1 ? null : (
-        <LinkButton look="quiet" to={{ page: 'contacts' }} label="See who else asks" />
+        <LinkButton look="quiet" to={{ page: 'contacts' }} label={t('people:seeWhoElse')} />
       )}
     </WebView>
   )

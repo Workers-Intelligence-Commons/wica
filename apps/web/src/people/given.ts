@@ -5,8 +5,10 @@ import {
   givenMark,
   type PersonView,
   type SharedRoomView,
+  type ShareLevel,
 } from '@workers-intelligence-commons/wica-client/api'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { say } from '../language/i18n.ts'
 import { useSeen } from '../rooms/use-seen.ts'
 import { usePeople } from './people.ts'
 
@@ -44,18 +46,18 @@ export function useGiven(): readonly Given[] {
   )
 }
 
-const CAN: Readonly<Record<'agent' | 'channel', Readonly<Record<string, string>>>> = {
+const CAN: Readonly<Record<'agent' | 'channel', Readonly<Record<ShareLevel, () => string>>>> = {
   agent: {
-    see: 'You can read its conversations.',
-    use: 'You can talk to it, and read its conversations.',
-    manage: 'You can talk to it, change it and share it.',
+    see: () => say('people:givenAgentSee'),
+    use: () => say('people:givenAgentUse'),
+    manage: () => say('people:givenAgentManage'),
   },
   channel: {
-    see: 'You can read what is said there.',
-    use: 'You can read it and write there.',
-    manage: 'You can write there, change who is in it and share it.',
+    see: () => say('people:givenChannelSee'),
+    use: () => say('people:givenChannelUse'),
+    manage: () => say('people:givenChannelManage'),
   },
 }
 
 /** What the person may do with what was shared with them. */
-export const givenWords = ({ room }: Given) => CAN[room.kind][room.level ?? 'see'] ?? ''
+export const givenWords = ({ room }: Given) => CAN[room.kind][room.level ?? 'see']()

@@ -8,6 +8,7 @@ import { Crab } from '@workers-intelligence-commons/wica-crab'
 import { useMemo } from 'react'
 import { Pressable, useWindowDimensions } from 'react-native'
 import { Link } from '../Link.tsx'
+import { useWords } from '../language/i18n.ts'
 import type { Route } from '../navigation.ts'
 import { useRoomStates } from '../rooms/watch.tsx'
 import { TABLET, UNFOLDED } from '../ui/layout.ts'
@@ -81,6 +82,8 @@ export function Mates(props: {
   readonly size?: number
   readonly tip?: 'up' | 'down' | 'right'
 }) {
+  // The words of its tooltip follow the language.
+  useWords()
   const { mates } = props
   const size = props.size ?? 22
   const folded = useFolded()
@@ -125,11 +128,18 @@ export const pageOf = ({ username }: PersonView): Route | null =>
 
 /** A person whose face leads to their page. */
 export function FaceLink(props: { readonly person: PersonView; readonly size: number }) {
+  const t = useWords()
   const { person } = props
   // A guest has the conversation they came for, and no other page.
   const guest = useIsGuest()
   const to = guest ? null : pageOf(person)
-  const says = `${person.name}${person.username === null ? '' : `, @${person.username}`}${person.here ? ', is here' : ''}`
+  const says = [
+    person.name,
+    person.username === null ? null : `@${person.username}`,
+    person.here ? t('people:isHere') : null,
+  ]
+    .filter(Boolean)
+    .join(', ')
   const inside = (
     <>
       <Face person={person} size={props.size} />
@@ -144,7 +154,7 @@ export function FaceLink(props: { readonly person: PersonView; readonly size: nu
       {inside}
     </WebView>
   ) : (
-    <Link to={to} label={`${says}: open their page`} classNames={`${look} wic-focus`}>
+    <Link to={to} label={t('people:openPage', { who: says })} classNames={`${look} wic-focus`}>
       {inside}
     </Link>
   )
@@ -156,6 +166,7 @@ export function OnTheWall(props: {
   /** What opens when the count of the others is pressed. */
   readonly onMore?: () => void
 }) {
+  const t = useWords()
   const named = props.mates.filter((mate) => mate.kind !== 'link')
   const shown = shownOf(named)
   const more = named.length - shown.length
@@ -184,7 +195,7 @@ export function OnTheWall(props: {
       ) : (
         <Pressable
           role="button"
-          aria-label={`See the ${more} others`}
+          aria-label={t('people:seeOthers', { number: more })}
           onPress={props.onMore}
           style={classes('wica-face-place wic-focus')}
         >
