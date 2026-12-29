@@ -3,6 +3,7 @@
 
 import type { SharedRoomView } from '@workers-intelligence-commons/wica-client/api'
 import { Pressable } from 'react-native'
+import { say, useWords } from '../language/i18n.ts'
 import { navigate } from '../navigation.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { MateCrab } from './Face.tsx'
@@ -30,21 +31,24 @@ export function visitOf(id: string, people: People): Visit | null {
 
 export const useVisit = (id: string): Visit | null => visitOf(id, usePeople())
 
-export const visitWords = ({ words }: Visit) => `${words} is visiting`
+export const visitWords = ({ words }: Visit) => say('people:visiting', { name: words })
 
-export const VisitorAtDoor = ({ visit }: { readonly visit: Visit }) => (
-  <Pressable
-    role="link"
-    aria-label={`${visitWords(visit)}: go into their channel`}
-    onPress={() => navigate({ page: 'conversation', conversationId: visit.channel.id })}
-    style={classes('wica-visitor wic-focus wic-tipped wic-tip-up')}
-  >
-    <MateCrab id={visit.id} size={46} working />
-    <WebText style={classes('wic-tip')} aria-hidden>
-      {visitWords(visit)}
-    </WebText>
-  </Pressable>
-)
+export function VisitorAtDoor({ visit }: { readonly visit: Visit }) {
+  const t = useWords()
+  return (
+    <Pressable
+      role="link"
+      aria-label={t('people:visitingGo', { name: visit.words })}
+      onPress={() => navigate({ page: 'conversation', conversationId: visit.channel.id })}
+      style={classes('wica-visitor wic-focus wic-tipped wic-tip-up')}
+    >
+      <MateCrab id={visit.id} size={46} working />
+      <WebText style={classes('wic-tip')} aria-hidden>
+        {visitWords(visit)}
+      </WebText>
+    </Pressable>
+  )
+}
 
 /** The same visitor in the list of a phone, where the whole row leads to the room. */
 export const VisitorInRow = ({ visit }: { readonly visit: Visit }) => (

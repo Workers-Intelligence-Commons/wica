@@ -13,6 +13,7 @@ import { Button, Dialog, Select, Skeleton } from '@workers-intelligence-commons/
 import { Icon } from '@workers-intelligence-commons/icons'
 import { type ReactNode, useState } from 'react'
 import { describe } from '../failures.ts'
+import { say, useWords } from '../language/i18n.ts'
 import { Link, LinkButton } from '../Link.tsx'
 import type { Route } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
@@ -25,11 +26,7 @@ import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { ContactSheet } from './ContactSheet.tsx'
 import { Face, MateCrab, Mates, useMates } from './Face.tsx'
 import { firstNameOf, mayShare, usePeople, useRooms } from './people.ts'
-import { LEVEL_OPTIONS, nobodyWords, type Shareable, ShareWindow } from './ShareWindow.tsx'
-
-/** What unblocking someone gives back. */
-const COMES_BACK =
-  'what was shared is then to share again. Only what a whole organization or everyone here has comes back by itself.'
+import { levelOptions, LEVELS, nobodyWords, type Shareable, ShareWindow } from './ShareWindow.tsx'
 
 export const Title = (props: { readonly children: string }) => (
   <WebText role="heading" aria-level={2} style={classes('wica-people-title')}>
@@ -45,8 +42,9 @@ export const Column = (props: { readonly children: ReactNode }) => (
 )
 
 export function PersonScreen(props: { readonly username: string }) {
+  const t = useWords()
   const read = useResource((client) => client.someone(props.username), props.username)
-  if (read.state === 'loading') return <Skeleton lines={6} label="Loading this page" />
+  if (read.state === 'loading') return <Skeleton lines={6} label={t('people:pageLoading')} />
   if (read.state === 'failed')
     return read.failure._tag === 'NetworkFailed' ? (
       <Unread onRetry={read.reload}>{describe(read.failure)}</Unread>
@@ -54,9 +52,9 @@ export function PersonScreen(props: { readonly username: string }) {
       <Room title={`@${props.username}`} crab={null} icon="user-circle" find={false} views={[]}>
         <Column>
           <Blocking
-            title="Nobody to show"
+            title={t('people:nobodyToShow')}
             action={
-              <LinkButton look="primary" to={{ page: 'contacts' }} label="Go to your contacts" />
+              <LinkButton look="primary" to={{ page: 'contacts' }} label={t('people:toContacts')} />
             }
           >
             {nobodyWords(read.failure, props.username)}
@@ -71,6 +69,7 @@ function Someone(props: {
   readonly person: PersonPageView
   readonly reload: () => Promise<void> | void
 }) {
+  const t = useWords()
   const { person } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -123,24 +122,28 @@ function Someone(props: {
       about={
         <WebView style={classes('wica-in')}>
           <WebText style={classes('wica-handle')}>
-            {`@${username}${mine ? ', you' : person.here && !person.blocked ? ', is here now' : ''}`}
+            {mine
+              ? t('people:handleYou', { handle: `@${username}` })
+              : person.here && !person.blocked
+                ? t('people:handleHere', { handle: `@${username}` })
+                : `@${username}`}
           </WebText>
         </WebView>
       }
       actions={
         mine || person.blocked ? null : (
-          <Menu label={`Actions for ${name}`} tip="down">
+          <Menu label={t('people:actionsFor', { name })} tip="down">
             {(close) => (
               <>
                 {person.contact ? (
                   <>
                     <MenuRow
                       icon="x"
-                      label="Remove from my contacts"
+                      label={t('people:contactRemove')}
                       onPress={() => {
                         close()
                         void act('remove', () => client.removeContact(username), {
-                          text: `${name} is no longer in your contacts. What you share stays shared.`,
+                          text: t('people:contactRemoved', { name }),
                         })
                       }}
                     />
@@ -150,7 +153,7 @@ function Someone(props: {
                 <MenuRow
                   icon="hand-palm"
                   danger
-                  label={`Block ${name}`}
+                  label={t('people:blockNamed', { name })}
                   onPress={() => {
                     close()
                     setBlocking(true)
@@ -165,24 +168,24 @@ function Someone(props: {
       <Column>
         {mine ? (
           <>
-            <P>{`This is your page. People find you by writing @${username}, and see here only what you share with them.`}</P>
+            <P>{t('people:yourPage', { username })}</P>
             <Row>
               <LinkButton
                 look="ink"
                 to={{ page: 'settings', place: { group: 'you', section: 'profile' } }}
-                label="Change my username"
+                label={t('people:changeUsername')}
               />
             </Row>
           </>
         ) : person.blocked ? (
           <>
-            <P>{`You blocked ${name}. Neither of you can open the Wicamarades and the channels of the other, and their messages are hidden in the channels you are both in. If you unblock them, ${COMES_BACK}`}</P>
+            <P>{t('people:youBlocked', { name })}</P>
             <Row>
               <Button
                 variant="ink"
                 busy={busy.any}
                 onClick={() => void act('unblock', () => client.unblock(username))}
-                label="Unblock"
+                label={t('people:unblock')}
               />
             </Row>
           </>
@@ -192,29 +195,33 @@ function Someone(props: {
           </WebView>
         ) : person.asked ? (
           <>
-            <P>{`Your request was sent. ${name} can accept it or not.`}</P>
+            <P>{t('people:requestSent', { name })}</P>
             <Row>
               <Button
                 variant="ink"
                 busy={busy.any}
                 onClick={() => void act('withdraw', () => client.withdrawContact(username))}
-                label="Take it back"
+                label={t('people:takeBack')}
               />
             </Row>
           </>
         ) : person.contact ? (
           <Row>
-            <Button variant="primary" onClick={() => setPicking(true)} label="Share a Wicamarade" />
+            <Button
+              variant="primary"
+              onClick={() => setPicking(true)}
+              label={t('people:shareWicamarade')}
+            />
           </Row>
         ) : (
           <>
-            <P>{`${name} is not in your contacts. Once they accept, sharing takes one click.`}</P>
+            <P>{t('people:notContact', { name })}</P>
             <Row>
               <Button
                 variant="primary"
                 busy={busy.any}
                 onClick={() => void act('ask', () => client.askContact(username))}
-                label="Ask to be contacts"
+                label={t('people:askToBeContacts')}
               />
             </Row>
           </>
@@ -223,9 +230,9 @@ function Someone(props: {
           <>
             <WebView style={classes('wica-both')}>
               <WebView style={classes('wica-one-way')}>
-                <Title>{`${name} shares with you`}</Title>
+                <Title>{t('people:sharesWithYou', { name })}</Title>
                 {theirs.length === 0 ? (
-                  <Help>Nothing for now.</Help>
+                  <Help>{t('people:nothingNow')}</Help>
                 ) : (
                   <WebView role="list" style={classes('wica-cards')}>
                     {theirs.map((agent, i) => (
@@ -245,9 +252,9 @@ function Someone(props: {
                 )}
               </WebView>
               <WebView style={classes('wica-one-way')}>
-                <Title>{`You share with ${name}`}</Title>
+                <Title>{t('people:youShareWith', { name })}</Title>
                 {given.length === 0 ? (
-                  <Help>Nothing for now.</Help>
+                  <Help>{t('people:nothingNow')}</Help>
                 ) : (
                   <WebView role="list" style={classes('wica-cards')}>
                     {given.map((agent, i) => (
@@ -267,9 +274,9 @@ function Someone(props: {
                 )}
               </WebView>
             </WebView>
-            <Title>Channels you are both in</Title>
+            <Title>{t('people:channelsBoth')}</Title>
             {common.length === 0 ? (
-              <Help>None for now.</Help>
+              <Help>{t('people:noneNow')}</Help>
             ) : (
               <WebView role="list">
                 {common.map((channel) => (
@@ -280,21 +287,25 @@ function Someone(props: {
           </>
         )}
       </Column>
-      <Dialog title={`Share with ${name}`} open={picking} onClose={() => setPicking(false)}>
+      <Dialog
+        title={t('people:shareWith', { name })}
+        open={picking}
+        onClose={() => setPicking(false)}
+      >
         <WebView style={classes('wica-share')}>
           {free.length === 0 ? (
-            <P>
-              {agents.length === 0
-                ? 'You have no Wicamarade yet.'
-                : `${name} already has every Wicamarade of yours.`}
-            </P>
+            <P>{agents.length === 0 ? t('people:noWicamarade') : t('people:hasEvery', { name })}</P>
           ) : null}
-          <WebView role="group" aria-label="Your Wicamarades" style={classes('wica-chips')}>
+          <WebView
+            role="group"
+            aria-label={t('people:yourWicamarades')}
+            style={classes('wica-chips')}
+          >
             {free.map((agent) => (
               <WebPressable
                 key={agent.id}
                 role="button"
-                aria-label={`Share ${agent.name}`}
+                aria-label={t('people:shareNamed', { name: agent.name })}
                 onPress={() => {
                   setPicking(false)
                   setSharing({
@@ -317,11 +328,13 @@ function Someone(props: {
       {sharing === null ? null : (
         <ShareWindow shared={sharing} open person={person} onClose={() => setSharing(null)} />
       )}
-      <Dialog title={`Block ${name}`} open={blocking} onClose={() => setBlocking(false)}>
+      <Dialog
+        title={t('people:blockNamed', { name })}
+        open={blocking}
+        onClose={() => setBlocking(false)}
+      >
         <WebView style={classes('wica-share')}>
-          <P>
-            {`${name} can no longer write to you, ask to be your contact or open anything of yours, whoever gave it to them, and you lose what is theirs. The links they made to it are deleted, and what they gave others of it ends. Nobody is told. You can unblock them whenever you want: ${COMES_BACK}`}
-          </P>
+          <P>{t('people:blockExplained', { name })}</P>
           <Row>
             <Button
               variant="primary"
@@ -329,9 +342,9 @@ function Someone(props: {
               onClick={() =>
                 void act('block', () => client.block(username)).then(() => setBlocking(false))
               }
-              label={`Block ${name}` as 'Block'}
+              label={t('people:blockNamed', { name })}
             />
-            <Button variant="quiet" onClick={() => setBlocking(false)} label="Cancel" />
+            <Button variant="quiet" onClick={() => setBlocking(false)} label={t('common:cancel')} />
           </Row>
         </WebView>
       </Dialog>
@@ -341,10 +354,10 @@ function Someone(props: {
 
 const canWords = (room: SharedRoomView | undefined) =>
   room?.level === 'see'
-    ? 'You can read it'
+    ? say('people:canRead')
     : room?.level === 'manage'
-      ? 'You can manage it'
-      : 'You can talk to it'
+      ? say('people:canManage')
+      : say('people:canTalk')
 
 /** A Wicamarade as a card of paper. */
 function Card(props: {
@@ -354,9 +367,14 @@ function Card(props: {
   readonly tilt: boolean
   readonly children: ReactNode
 }) {
+  const t = useWords()
   return (
     <WebView role="listitem" style={classes(`wica-card${props.tilt ? ' wica-card-tilt' : ''}`)}>
-      <Link to={props.to} label={`Open ${props.name}`} classNames="wica-card-open wic-focus">
+      <Link
+        to={props.to}
+        label={t('people:openNamed', { name: props.name })}
+        classNames="wica-card-open wic-focus"
+      >
         <MateCrab id={props.id} size={64} />
         <WebText style={classes('wica-strong')}>{props.name}</WebText>
       </Link>
@@ -370,6 +388,7 @@ function TheirLevel(props: {
   readonly agent: { readonly id: string; readonly name: string }
   readonly person: PersonView
 }) {
+  const t = useWords()
   const { agent, person } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -387,9 +406,7 @@ function TheirLevel(props: {
   const set = (next: ShareLevel | null) =>
     busy.run('level', async () => {
       const taken =
-        next === null ||
-        LEVEL_OPTIONS.findIndex((o) => o.value === next) <
-          LEVEL_OPTIONS.findIndex((o) => o.value === level)
+        next === null || LEVELS.indexOf(next) < LEVELS.indexOf(level)
           ? await client.takeAccess('agent', agent.id, { with: named })
           : null
       const done =
@@ -399,14 +416,14 @@ function TheirLevel(props: {
       if (done?.ok === false) notice({ text: describe(done.failure), warn: true })
       else if (next === null)
         notice({
-          text: `${firstNameOf(person)} can no longer open ${agent.name}.`,
-          action: { label: 'Undo', run: () => set(level) },
+          text: t('people:canNoLonger', { name: firstNameOf(person), room: agent.name }),
+          action: { label: t('common:undo'), run: () => set(level) },
         })
       await Promise.all([access.reload(), changed()])
     })
   return (
     <Select
-      label={`What ${firstNameOf(person)} can do with ${agent.name}`}
+      label={t('people:whatCanWith', { name: firstNameOf(person), room: agent.name })}
       className="wica-bare-field"
       value={level}
       disabled={busy.any}
@@ -414,7 +431,7 @@ function TheirLevel(props: {
         const next = event.target.value as ShareLevel | 'none'
         void set(next === 'none' ? null : next)
       }}
-      options={[...LEVEL_OPTIONS, { value: 'none', label: 'Remove' }]}
+      options={[...levelOptions(), { value: 'none', label: t('people:remove') }]}
     />
   )
 }

@@ -3,6 +3,7 @@
 
 import type { SharedRoomView } from '@workers-intelligence-commons/wica-client/api'
 import type { PersonView } from '@workers-intelligence-commons/wica-client/api'
+import { say } from '../language/i18n.ts'
 import { firstNameOf, usePeople } from './people.ts'
 
 export type Standing = {
@@ -30,10 +31,8 @@ export function useStanding(roomId: string): Standing {
 }
 
 /** Why there is no field in a room the person may only read, and whom to ask. */
-export const letsReadWords = (owner: PersonView, name: string, channel: boolean) => {
-  const who = firstNameOf(owner)
-  return `${who} lets you read ${name}, not ${channel ? 'write there' : 'talk to it'}. Ask ${who} to open it further.`
-}
+export const letsReadWords = (owner: PersonView, name: string, channel: boolean) =>
+  say(channel ? 'people:readsNotWrite' : 'people:readsNotTalk', { who: firstNameOf(owner), name })
 
 /**
  * What the room of someone else lets the person do in the conversation. What waits in a channel is

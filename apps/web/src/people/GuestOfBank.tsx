@@ -6,6 +6,7 @@ import { useResource } from '@workers-intelligence-commons/wica-react'
 import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useRef, useState } from 'react'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { PageTitle } from '../shell/title.tsx'
 import { SignIn } from '../screens/SignIn.tsx'
 import { useBanks } from '../spending/banks.ts'
@@ -21,6 +22,7 @@ import { handleOf } from './people.ts'
  * Wicamarades of their own; `only`, the conversation they came for, for any other.
  */
 export function GuestEntry(props: { readonly whole: ReactNode; readonly only: ReactNode }) {
+  const t = useWords()
   const banks = useBanks()
   const own = useResource((client) => client.listAgents())
   // A bank that closes under them ends what they spend, not the page they are on.
@@ -29,7 +31,7 @@ export function GuestEntry(props: { readonly whole: ReactNode; readonly only: Re
   if (own.state === 'ready' && own.value.agents.length > 0) had.current = true
   if (had.current) return props.whole
   if (banks.state === 'loading' || own.state === 'loading')
-    return <Skeleton lines={6} label="Loading" />
+    return <Skeleton lines={6} label={t('people:loading')} />
   const failed = banks.state === 'failed' ? banks : own.state === 'failed' ? own : null
   if (failed !== null)
     return (
@@ -45,20 +47,21 @@ export function GuestEntry(props: { readonly whole: ReactNode; readonly only: Re
 export function PaidLine(props: {
   readonly onSign: (how: 'new' | 'known', email?: string) => void
 }) {
+  const t = useWords()
   const banks = useBanks()
   const own = useOwnAccountRequest()
   if (banks.state !== 'ready') return null
   const [bank] = banks.value.lent
   const owner = bank && banks.value.people.find(({ id }) => id === bank.owner)
-  const who = owner === undefined ? 'Someone' : handleOf(owner)
+  const who = owner === undefined ? t('people:someone') : handleOf(owner)
   return (
     <WebView style={classes('wica-keep wica-paid')}>
       <WebText role="status" style={classes('wica-keep-words')}>
         {bank === undefined
-          ? 'Nobody pays for your Wicamarades any more. With an account you keep them, and your own key can pay.'
+          ? t('people:paidNobody')
           : bank.left <= 0
-            ? `${who} pays for you, and nothing is left${bank.asked ? '. They were asked for more.' : '.'}`
-            : `${who} pays for you: ${amount(bank.left)} left. An account keeps what you make here.`}
+            ? t(bank.asked ? 'people:paidEmptyAsked' : 'people:paidEmpty', { who })
+            : t('people:paidLeft', { who, amount: amount(bank.left) })}
       </WebText>
       <WebView style={classes('wica-paid-ways')}>
         {own.state === 'ready' ? (
@@ -68,7 +71,11 @@ export function PaidLine(props: {
             onCreate={(email) => props.onSign('new', email)}
           />
         ) : null}
-        <Button variant="quiet" onClick={() => props.onSign('known')} label="I have an account" />
+        <Button
+          variant="quiet"
+          onClick={() => props.onSign('known')}
+          label={t('people:haveAccount')}
+        />
       </WebView>
     </WebView>
   )

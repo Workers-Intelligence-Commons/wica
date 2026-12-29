@@ -10,7 +10,6 @@ import {
   type RoomLinkView,
   type SharedAccessView,
   type ShareLevel,
-  sharingWords,
 } from '@workers-intelligence-commons/wica-client/api'
 import {
   useAround,
@@ -31,6 +30,7 @@ import { Pressable } from 'react-native'
 import { modelOf } from '../composer/choice.ts'
 import { dayWords } from '../conversation/shore-words.ts'
 import { describe } from '../failures.ts'
+import { say, useWords } from '../language/i18n.ts'
 import { pathOf } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
 import { useBusy } from '../ui/busy.ts'
@@ -39,6 +39,7 @@ import { classes, WebText, WebView } from '../ui/web.ts'
 import { Face, NameOf } from './Face.tsx'
 import { useBanks } from '../spending/banks.ts'
 import { PaysForOthers } from '../spending/Payer.tsx'
+import { sharingWords } from './sharing.ts'
 import { useStanding } from './standing.ts'
 import { firstNameOf, useAlone, usePeople } from './people.ts'
 
@@ -51,23 +52,30 @@ export type Shareable = {
   readonly model?: string | null
 }
 
-export const LEVELS: Readonly<
-  Record<ShareLevel, { readonly name: string; readonly agent: string; readonly channel: string }>
-> = {
-  see: { name: 'See', agent: 'Reads it, all of it.', channel: 'Reads it, all of it.' },
-  use: {
-    name: 'Use',
-    agent: 'Reads it and talks to it.',
-    channel: 'Reads it and writes there.',
-  },
-  manage: {
-    name: 'Manage',
-    agent: 'Changes it and shares it too.',
-    channel: 'Changes it and shares it too.',
-  },
-}
-const ORDER = ['see', 'use', 'manage'] as const
-export const LEVEL_OPTIONS = ORDER.map((level) => ({ value: level, label: LEVELS[level].name }))
+/** How far something is shared, the narrowest first. */
+export const LEVELS = ['see', 'use', 'manage'] as const
+
+/** A level in words: its name, and what it lets someone do. */
+const levelWords = (level: ShareLevel) =>
+  ({
+    see: {
+      name: say('people:levelSee'),
+      agent: say('people:seeAgent'),
+      channel: say('people:seeChannel'),
+    },
+    use: {
+      name: say('people:levelUse'),
+      agent: say('people:useAgent'),
+      channel: say('people:useChannel'),
+    },
+    manage: {
+      name: say('people:levelManage'),
+      agent: say('people:manageAgent'),
+      channel: say('people:manageChannel'),
+    },
+  })[level]
+export const levelOptions = () =>
+  LEVELS.map((level) => ({ value: level, label: levelWords(level).name }))
 
 /** The username in what someone typed, with or without its `@`. */
 export const usernameIn = (typed: string) => typed.trim().replace(/^@+/u, '').toLocaleLowerCase()
@@ -75,9 +83,9 @@ export const usernameIn = (typed: string) => typed.trim().replace(/^@+/u, '').to
 /** Why an action on someone named by their username failed. */
 export const nobodyWords = (failure: ClientFailure, username: string) =>
   failure._tag === 'UnknownPerson' || failure._tag === 'NotFound'
-    ? `Nobody you can reach is called @${username}. Check how it is written.`
+    ? say('people:nobodyCalled', { username })
     : failure._tag === 'TooManyTries'
-      ? (failure.reason ?? 'That is a lot of names in a short time. Try again later.')
+      ? (failure.reason ?? say('people:manyNames'))
       : failure._tag === 'InvalidRequest'
         ? (failure.reason ?? describe(failure))
         : describe(failure)
@@ -89,6 +97,7 @@ function Levels(props: {
   readonly value: ShareLevel
   readonly onChange: (level: ShareLevel) => void
 }) {
+  const t = useWords()
   const move = (event: { key: string; preventDefault(): void; currentTarget: unknown }) => {
     const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
     if (by === undefined) return
@@ -104,7 +113,7 @@ function Levels(props: {
   return (
     <WebView
       role="radiogroup"
-      aria-label="What you allow"
+      aria-label={t('people:whatYouAllow')}
       style={classes(`wica-levels wica-levels-${props.levels.length}`)}
       onKeyDown={(event) => move(event as unknown as Parameters<typeof move>[0])}
     >
@@ -121,9 +130,9 @@ function Levels(props: {
           >
             <WebText style={classes('wica-level-name')}>
               {on ? <WebText aria-hidden>■ </WebText> : null}
-              {LEVELS[level].name}
+              {levelWords(level).name}
             </WebText>
-            <WebText style={classes('wica-level-what')}>{LEVELS[level][props.kind]}</WebText>
+            <WebText style={classes('wica-level-what')}>{levelWords(level)[props.kind]}</WebText>
           </Pressable>
         )
       })}
@@ -188,12 +197,13 @@ function Pays(props: {
   readonly bank: string | null
   readonly onBank: (bank: string | null) => void
 }) {
+  const t = useWords()
   const { shared } = props
   const pays = usePays(shared)
   const { owner } = useStanding(shared.id)
   if (pays === null) return null
   return (
-    <Part title="What pays when they talk to it">
+    <Part title={t('people:whatPays')}>
       {owner !== null || shared.organizationId !== null ? (
         <P>{pays.words}</P>
       ) : (
@@ -209,10 +219,10 @@ function Pays(props: {
 }
 
 function usePays(shared: Shareable): { readonly words: string; readonly provider?: string } | null {
+  const t = useWords()
   const models = useModels(shared.organizationId ?? undefined)
   const access = useModelAccess()
-  if (shared.kind === 'channel')
-    return { words: 'Each Wicamarade is paid for by whoever brought it here.' }
+  if (shared.kind === 'channel') return { words: t('people:paysChannel') }
   if (models.state !== 'ready') return null
   const model = modelOf(models.value, shared.model ?? null)
   if (model === undefined || model.access === null) return null
@@ -222,21 +232,20 @@ function usePays(shared: Shareable): { readonly words: string; readonly provider
       : undefined
   const subscription =
     provider?.connection?.kind === 'sign-in' && provider.signIn?.subscription === true
+  const named = { provider: model.provider.name }
   const words =
     model.access === 'organization'
-      ? 'The organization’s access'
+      ? t('people:paysOrganization', named)
       : model.access === 'instance'
-        ? 'This Wica’s access'
+        ? t('people:paysInstance', named)
         : model.access === 'shared'
-          ? 'The access shared with you'
+          ? t('people:paysShared', named)
           : access.state !== 'ready'
             ? null
             : subscription
-              ? 'My subscription'
-              : 'My key'
-  return words === null
-    ? null
-    : { words: `${words}, ${model.provider.name}.`, provider: model.provider.id }
+              ? t('people:paysSubscription', named)
+              : t('people:paysKey', named)
+  return words === null ? null : { words, provider: model.provider.id }
 }
 
 export function ShareWindow(props: {
@@ -246,27 +255,26 @@ export function ShareWindow(props: {
   readonly person?: PersonView
   readonly onClose: () => void
 }) {
+  const t = useWords()
   const alone = useAlone()
   return (
-    <Dialog title={`Share ${props.shared.name}`} open={props.open} onClose={props.onClose}>
-      {!props.open ? null : alone ? (
-        <P>
-          This Wica runs for you alone, on this computer, so nobody else can come in. To share a
-          Wicamarade, use a Wica that several people reach.
-        </P>
-      ) : (
-        <Sharing {...props} />
-      )}
+    <Dialog
+      title={t('people:shareNamed', { name: props.shared.name })}
+      open={props.open}
+      onClose={props.onClose}
+    >
+      {!props.open ? null : alone ? <P>{t('people:shareAlone')}</P> : <Sharing {...props} />}
     </Dialog>
   )
 }
 
 function Sharing(props: Parameters<typeof ShareWindow>[0]) {
+  const t = useWords()
   const { shared } = props
   const access = useResource((client) => client.access(shared.kind, shared.id), shared.id)
   const [way, setWay] = useState<'person' | 'link'>('person')
   const changed = useAround().reload
-  if (access.state === 'loading') return <Skeleton lines={6} label="Reading who has it" />
+  if (access.state === 'loading') return <Skeleton lines={6} label={t('people:accessLoading')} />
   if (access.state === 'failed')
     return <Unread onRetry={access.reload}>{describe(access.failure)}</Unread>
   const reload = async () => {
@@ -276,11 +284,11 @@ function Sharing(props: Parameters<typeof ShareWindow>[0]) {
   return (
     <WebView style={classes('wica-share')}>
       <Choice
-        label="With whom"
+        label={t('people:withWhom')}
         labelHidden
         options={[
-          { value: 'person', label: 'A person' },
-          { value: 'link', label: 'A link' },
+          { value: 'person', label: t('people:aPerson') },
+          { value: 'link', label: t('people:aLink') },
         ]}
         value={way}
         onChange={setWay}
@@ -288,9 +296,7 @@ function Sharing(props: Parameters<typeof ShareWindow>[0]) {
       {way === 'person' ? <WithPerson {...pass} /> : <ByLink {...pass} />}
       <AlreadyIn {...pass} />
       <Help>
-        {shared.kind === 'agent'
-          ? 'All of it is shared, with what it already knows. To share less, make another Wicamarade.'
-          : 'All of it is shared, with everything said before.'}
+        {shared.kind === 'agent' ? t('people:allSharedAgent') : t('people:allSharedChannel')}
       </Help>
     </WebView>
   )
@@ -311,7 +317,7 @@ const namedIn = ({ access }: SharedAccessView): readonly AccessView[] => {
     if (it.link !== undefined) continue
     const key = JSON.stringify(it.with)
     const kept = found.get(key)
-    if (kept === undefined || ORDER.indexOf(kept.level) < ORDER.indexOf(it.level))
+    if (kept === undefined || LEVELS.indexOf(kept.level) < LEVELS.indexOf(it.level))
       found.set(key, it)
   }
   return [...found.values()]
@@ -336,6 +342,7 @@ const Says = (props: { readonly children: string }) => (
 )
 
 function WithPerson(props: Shown) {
+  const t = useWords()
   const { shared, access } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -359,7 +366,7 @@ function WithPerson(props: Shown) {
   const direct =
     who !== null && (people.contacts.some(({ id }) => id === who.id) || members.includes(who))
   const called =
-    who === null ? (username === '' ? 'This person' : `@${username}`) : firstNameOf(who)
+    who === null ? (username === '' ? t('people:thisPerson') : `@${username}`) : firstNameOf(who)
   const nobody = who === null && username === ''
   const share = () =>
     busy.run('share', async () => {
@@ -375,13 +382,13 @@ function WithPerson(props: Shown) {
       const asked = given.value !== undefined
       notice({
         text: asked
-          ? `${called} was asked. ${shared.name} opens for them once they accept.`
-          : `${called} is now in ${shared.name}.`,
+          ? t('people:askedOpens', { name: called, room: shared.name })
+          : t('people:nowIn', { name: called, room: shared.name }),
         ...(asked
           ? {}
           : {
               action: {
-                label: 'Undo',
+                label: t('common:undo'),
                 run: async () => {
                   const taken = await client.takeAccess(shared.kind, shared.id, { with: to })
                   if (!taken.ok) notice({ text: describe(taken.failure), warn: true })
@@ -400,7 +407,7 @@ function WithPerson(props: Shown) {
           <Faces
             people={[...known.values()].toSorted((a, b) => a.name.localeCompare(b.name))}
             chosen={new Set(who === null ? [] : [who.id])}
-            label="People you know"
+            label={t('people:peopleYouKnow')}
             onChoose={(person) => {
               const off = who?.id === person.id
               setFailure(null)
@@ -410,8 +417,8 @@ function WithPerson(props: Shown) {
           />
         )}
         <TextInput
-          label={known.size === 0 ? 'Their username' : 'Or their username'}
-          placeholder="@sam"
+          label={known.size === 0 ? t('people:theirUsername') : t('people:orTheirUsername')}
+          placeholder={t('people:exampleUsername')}
           value={typed}
           autoComplete="off"
           autoCapitalize="none"
@@ -421,17 +428,17 @@ function WithPerson(props: Shown) {
             setChosen(null)
             setFailure(null)
           }}
-          error={already ? `${called} is already in ${shared.name}.` : (failure ?? undefined)}
+          error={
+            already
+              ? t('people:alreadyIn', { name: called, room: shared.name })
+              : (failure ?? undefined)
+          }
           {...submitOnEnter(() => void share())}
         />
-        {nobody || direct ? null : (
-          <Help>
-            {`${called} is not one of your contacts: a request goes first, and nothing is shared until they accept.`}
-          </Help>
-        )}
+        {nobody || direct ? null : <Help>{t('people:notYourContact', { name: called })}</Help>}
       </WebView>
-      <Part title="What you allow">
-        <Levels kind={shared.kind} levels={ORDER} value={level} onChange={setLevel} />
+      <Part title={t('people:whatYouAllow')}>
+        <Levels kind={shared.kind} levels={LEVELS} value={level} onChange={setLevel} />
       </Part>
       {level === 'see' ? null : <Pays shared={shared} bank={bank} onBank={setBank} />}
       <WebView style={classes('wica-share-act')}>
@@ -443,7 +450,11 @@ function WithPerson(props: Shown) {
             disabled={nobody || already}
             onClick={() => void share()}
             label={
-              nobody ? 'Share' : direct ? (`Share with ${called}` as 'Share') : 'Send the request'
+              nobody
+                ? t('people:share')
+                : direct
+                  ? t('people:shareWith', { name: called })
+                  : t('people:sendRequest')
             }
           />
         </WebView>
@@ -470,6 +481,7 @@ export const addressOf = (link: RoomLinkView) =>
   `${typeof location === 'undefined' ? '' : location.origin}${pathOf({ page: 'link' })}#${link.token}`
 
 function ByLink(props: Shown) {
+  const t = useWords()
   const { shared, access } = props
   const client = useWicaClient()
   const busy = useBusy()
@@ -502,13 +514,17 @@ function ByLink(props: Shown) {
         <>
           <Failure>{failure}</Failure>
           <Row>
-            <Button variant="quiet" onClick={() => setMaking(true)} label="Make another link" />
+            <Button
+              variant="quiet"
+              onClick={() => setMaking(true)}
+              label={t('people:anotherLink')}
+            />
           </Row>
         </>
       ) : (
         <>
-          <P>Whoever opens it needs no account, and is there at once.</P>
-          <Part title="What you allow">
+          <P>{t('people:linkExplained')}</P>
+          <Part title={t('people:whatYouAllow')}>
             <Levels
               kind={shared.kind}
               levels={['see', 'use']}
@@ -519,12 +535,12 @@ function ByLink(props: Shown) {
           {level === 'see' ? null : (
             <>
               <Pays shared={shared} bank={bank} onBank={setBank} />
-              <Help>This Wica limits how many messages each of them sends in a day.</Help>
+              <Help>{t('people:linkLimits')}</Help>
             </>
           )}
           <Failure>{failure}</Failure>
           <WebView style={classes('wica-share-act')}>
-            <Says>{sharingWords('Anyone with the link', shared.name, level, access.reach)}</Says>
+            <Says>{sharingWords(t('people:anyone'), shared.name, level, access.reach)}</Says>
             <WebView style={classes('wica-share-button')}>
               <Button
                 variant="primary"
@@ -540,7 +556,7 @@ function ByLink(props: Shown) {
                     return made.ok ? { ok: true, value: undefined } : made
                   })
                 }
-                label="Make the link"
+                label={t('people:makeLink')}
               />
             </WebView>
           </WebView>
@@ -557,21 +573,19 @@ function OpenLink(props: {
   readonly busy: boolean
   readonly onClose: () => void
 }) {
+  const t = useWords()
   const { link, shared } = props
   const [copied, setCopied] = useState(false)
   const address = addressOf(link)
   const paid = useBankWords(link.bank)
-  const came =
-    link.people === 0
-      ? 'Nobody came by it yet.'
-      : `${link.people} ${link.people === 1 ? 'person' : 'people'} came by it.`
+  const came = link.people === 0 ? t('people:nobodyCame') : t('people:came', { count: link.people })
   return (
-    <Part title={link.level === 'see' ? 'A link to read it is open' : 'The link is open'}>
+    <Part title={link.level === 'see' ? t('people:linkReadOpen') : t('people:linkOpen')}>
       <WebText style={classes('wica-address')} selectable>
         {address}
       </WebText>
       <Help>
-        {`${sharingWords('Anyone with the link', shared.name, link.level, props.access.reach)}${paid} ${came} Closing it ends their access at once, except for those you shared it with otherwise.`}
+        {`${sharingWords(t('people:anyone'), shared.name, link.level, props.access.reach)}${paid} ${came} ${t('people:closingEnds')}`}
       </Help>
       <Row>
         <Button
@@ -582,9 +596,14 @@ function OpenLink(props: {
               () => setCopied(false),
             )
           }
-          label={copied ? 'Copied' : 'Copy the link'}
+          label={copied ? t('people:copied') : t('people:copyLink')}
         />
-        <Button variant="ink" busy={props.busy} onClick={props.onClose} label="Close the link" />
+        <Button
+          variant="ink"
+          busy={props.busy}
+          onClick={props.onClose}
+          label={t('people:closeLink')}
+        />
       </Row>
     </Part>
   )
@@ -592,12 +611,13 @@ function OpenLink(props: {
 
 /** Which bank pays for what someone asks, as a sentence after the others; nothing for a key. */
 function useBankWords(bank: string | null | undefined): string {
+  const t = useWords()
   const name = useBankNames()(bank)
   return bank === undefined
     ? ''
     : name === null
-      ? ' The bank that paid for them is gone, so they get no answer.'
-      : ` The bank ${name} pays for what they ask.`
+      ? ` ${t('people:bankGonePaid')}`
+      : ` ${t('people:bankPays', { bank: name })}`
 }
 /** The name of a bank of the person, `null` for one that is gone. */
 function useBankNames() {
@@ -608,6 +628,7 @@ function useBankNames() {
 
 /** Who has it, by name and by a link: how much they may do, and the way to take it back. */
 export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
+  const t = useWords()
   const { shared, access } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -623,7 +644,7 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
           ? await client.takeAccess(shared.kind, shared.id, { with: it.with })
           : // What another one gave does not narrow by a second access beside it.
             await (async () => {
-              if (ORDER.indexOf(level) < ORDER.indexOf(it.level)) {
+              if (LEVELS.indexOf(level) < LEVELS.indexOf(it.level)) {
                 const taken = await client.takeAccess(shared.kind, shared.id, { with: it.with })
                 if (!taken.ok) return taken
               }
@@ -636,8 +657,8 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
       if (!done.ok) notice({ text: describe(done.failure), warn: true })
       else if (level === null)
         notice({
-          text: `${nameOf(it)} can no longer open ${shared.name}.`,
-          action: { label: 'Undo', run: () => set(it, it.level) },
+          text: t('people:canNoLonger', { name: nameOf(it), room: shared.name }),
+          action: { label: t('common:undo'), run: () => set(it, it.level) },
         })
       await props.reload()
     })
@@ -651,22 +672,24 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
     return person !== null
       ? person.name
       : it.with.kind === 'everyone'
-        ? 'Everyone here'
-        : 'The organization'
+        ? t('people:everyoneHere')
+        : t('people:theOrganization')
   }
+  const paidBy = (bank: string | null) =>
+    bank === null ? t('people:paidByGone') : t('people:paidBy', { bank })
   const remove = (it: AccessView) =>
     busy.run(JSON.stringify(it.with), async () => {
       const done = await client.takeAccess(shared.kind, shared.id, { with: it.with })
       notice(
         done.ok
-          ? { text: `${nameOf(it)} can no longer open ${shared.name}.` }
+          ? { text: t('people:canNoLonger', { name: nameOf(it), room: shared.name }) }
           : { text: describe(done.failure), warn: true },
       )
       await props.reload()
     })
   const byName =
     named.length === 0 ? null : (
-      <Part title="Already in it">
+      <Part title={t('people:alreadyInIt')}>
         <WebView role="list" style={classes('wica-members')}>
           {named.map((it) => {
             const person = personIn(it)
@@ -680,20 +703,22 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
                 ) : (
                   <NameOf
                     person={person}
-                    {...(it.bank === undefined
-                      ? {}
-                      : { says: `paid by ${bankName(it.bank) ?? 'a bank that is gone'}` })}
+                    {...(it.bank === undefined ? {} : { says: paidBy(bankName(it.bank)) })}
                   />
                 )}
                 <Select
-                  label={`What ${nameOf(it)} can do`}
+                  label={t('people:whatCan', { name: nameOf(it) })}
                   className="wica-bare-field"
                   value={it.level}
                   disabled={busy.on(JSON.stringify(it.with))}
                   onChange={(event) => void set(it, event.target.value as ShareLevel)}
-                  options={LEVEL_OPTIONS}
+                  options={levelOptions()}
                 />
-                <Button variant="quiet" onClick={() => void set(it, null)} label="Remove" />
+                <Button
+                  variant="quiet"
+                  onClick={() => void set(it, null)}
+                  label={t('people:remove')}
+                />
               </WebView>
             )
           })}
@@ -702,10 +727,7 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
     )
   const noReturn =
     access.links.length === 0 || named.length + came.length === 0 ? null : (
-      <Help>
-        Someone you remove cannot come back by a link that is open now, but could with another
-        browser. Closing the link is the only sure way to keep them out.
-      </Help>
+      <Help>{t('people:noReturn')}</Help>
     )
   if (came.length === 0)
     return (
@@ -717,7 +739,7 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
   return (
     <>
       {byName}
-      <Part title="Came by a link">
+      <Part title={t('people:cameByLink')}>
         <WebView role="list" style={classes('wica-members')}>
           {came.map((it) => {
             const person = personIn(it)
@@ -727,14 +749,19 @@ export function AlreadyIn(props: Pick<Shown, 'shared' | 'access' | 'reload'>) {
                 <WebView style={classes('wica-member-name')}>
                   <WebText style={classes('wica-strong')}>{person.name}</WebText>
                   <WebText style={classes('wica-handle')}>
-                    {`${person.username === null ? '' : `@${person.username}, `}came ${dayWords(new Date(it.since))}`}
+                    {person.username === null
+                      ? t('people:cameOn', { date: dayWords(new Date(it.since)) })
+                      : t('people:cameOnNamed', {
+                          handle: `@${person.username}`,
+                          date: dayWords(new Date(it.since)),
+                        })}
                   </WebText>
                 </WebView>
                 <Button
                   variant="quiet"
                   busy={busy.on(JSON.stringify(it.with))}
                   onClick={() => void remove(it)}
-                  label="Remove"
+                  label={t('people:remove')}
                 />
               </WebView>
             )

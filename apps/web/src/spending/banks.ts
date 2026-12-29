@@ -10,6 +10,8 @@ import type {
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Resource, useResource } from '@workers-intelligence-commons/wica-react'
 import { createContext, createElement, type ReactNode, useContext, useEffect } from 'react'
+import { dollars } from '../language/format.ts'
+import { say } from '../language/i18n.ts'
 import { useAlone } from '../people/people.ts'
 
 const NONE: BanksView = { banks: [], lent: [], keys: [], people: [] }
@@ -61,21 +63,16 @@ export const creditAsks = (view: BanksView): readonly CreditAsk[] =>
       ask,
       person: view.people.find(({ id }) => id === ask.person) ?? {
         id: ask.person,
-        name: 'Someone',
+        name: say('people:someone'),
         username: null,
       },
     })),
   )
 
-const written = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-})
+const round = dollars({ maximumFractionDigits: 0 })
+const exact = dollars({ useGrouping: false })
 /** A round amount without its cents, such as "$5". */
-export const money = (value: number) =>
-  Number.isInteger(value) ? written.format(value) : `$${value.toFixed(2)}`
+export const money = (value: number) => (Number.isInteger(value) ? round(value) : exact(value))
 
 /** An amount someone typed, in dollars; `null` for what is none. */
 export function moneyIn(typed: string): number | null {
@@ -85,7 +82,7 @@ export function moneyIn(typed: string): number | null {
     ? null
     : Math.round(value * 100) / 100
 }
-export const WRONG_AMOUNT = 'Give an amount in dollars, from $0.01 to $10,000.'
+export const wrongAmount = () => say('spending:wrongAmount')
 
 /** Why they wait, and what one press does about it. */
 export function askWords({ bank, ask, person }: CreditAsk): {
@@ -95,8 +92,8 @@ export function askWords({ bank, ask, person }: CreditAsk): {
   const own = ask.more > 0
   return {
     why: own
-      ? `${person.name} spent all that ${bank.name} lets each person spend. Their Wicamarade stopped, and waits.`
-      : `The bank ${bank.name} is empty. The Wicamarade that ${person.name} was talking with stopped, and waits.`,
+      ? say('spending:askOwn', { person: person.name, bank: bank.name })
+      : say('spending:askEmpty', { person: person.name, bank: bank.name }),
     gives: own ? Math.max(ask.more, ask.credit) : ask.credit,
   }
 }

@@ -10,6 +10,7 @@ import type {
 import { Button, Select, Skeleton } from '@workers-intelligence-commons/components'
 import { useRef, useState } from 'react'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { LinkButton } from '../Link.tsx'
 import { navigate } from '../navigation.ts'
 import { useAlone, useIsGuest } from '../people/people.ts'
@@ -24,6 +25,7 @@ import { Chart } from './Chart.tsx'
 import { Keys, type Of } from './Keys.tsx'
 import {
   amount,
+  counted,
   dayIn,
   fullness,
   limitWords,
@@ -31,7 +33,7 @@ import {
   monthOf,
   periodDays,
   type PeriodName,
-  PERIODS,
+  periods,
   type Unit,
   zoneHere,
 } from './words.ts'
@@ -43,8 +45,16 @@ export function SpendingScreen(props: {
   readonly of: string | null
   readonly bank: string | null
 }) {
+  const t = useWords()
   return props.bank === null ? (
-    <Room title="Spending" crab={null} icon="coins" find={false} views={[]} explain="spending">
+    <Room
+      title={t('spending:title')}
+      crab={null}
+      icon="coins"
+      find={false}
+      views={[]}
+      explain="spending"
+    >
       <Column>
         <Whose of={props.of ?? MINE} />
       </Column>
@@ -56,17 +66,20 @@ export function SpendingScreen(props: {
 
 /** Whose keys: the person's, those of an organization they are in, or this Wica's. */
 function Whose(props: { readonly of: string }) {
+  const t = useWords()
   const account = useAccount()
   const alone = useAlone()
   const guest = useIsGuest()
   if (account.state === 'loading' && !guest)
-    return <Skeleton lines={6} label="Reading what was spent" />
+    return <Skeleton lines={6} label={t('spending:loading')} />
   const known = account.state === 'ready' ? account.value : null
   const organizations = known?.organizations ?? []
   const options = [
-    { value: MINE, label: 'My own keys' },
+    { value: MINE, label: t('spending:myKeys') },
     ...organizations.map(({ id, name }) => ({ value: id, label: name })),
-    ...(known?.administrator === true && !alone ? [{ value: INSTANCE, label: 'This Wica' }] : []),
+    ...(known?.administrator === true && !alone
+      ? [{ value: INSTANCE, label: t('spending:thisWica') }]
+      : []),
   ]
   const of = options.some(({ value }) => value === props.of) ? props.of : MINE
   const role = organizations.find(({ id }) => id === of)?.role
@@ -74,7 +87,7 @@ function Whose(props: { readonly of: string }) {
     <>
       {options.length === 1 ? null : (
         <Select
-          label="Whose keys"
+          label={t('spending:whoseKeys')}
           value={of}
           onChange={(event) =>
             navigate(
@@ -110,6 +123,7 @@ function Spent(props: {
   readonly alone: boolean
   readonly guest: boolean
 }) {
+  const t = useWords()
   const { of, mine, settles } = props
   const [zone] = useState(zoneHere)
   const [period, setPeriod] = useState<PeriodName>('month')
@@ -127,11 +141,14 @@ function Spent(props: {
   const view = last.current
   if (read.state === 'failed')
     return <Unread onRetry={read.reload}>{describe(read.failure)}</Unread>
-  if (view === null) return <Skeleton lines={6} label="Reading what was spent" />
+  if (view === null) return <Skeleton lines={6} label={t('spending:loading')} />
   const key = view.keys.find(({ id }) => id === chosen)
   // A subscription and an unknown price are no money: their days have only tokens to show.
   const shown: Unit = key?.subscription === true ? 'tokens' : unit
-  const name = key && `${key.provider.name}${key.subscription ? ', subscription' : ''}`
+  const name =
+    key?.subscription === true
+      ? t('spending:withSubscription', { name: key.provider.name })
+      : key?.provider.name
   return (
     <>
       <Total view={view} {...props} />
@@ -144,19 +161,19 @@ function Spent(props: {
       <WebView style={classes('wica-spent-days')}>
         <WebView style={classes('wica-spent-filters')}>
           <Choice
-            label="Which days"
+            label={t('spending:whichDays')}
             labelHidden
-            options={PERIODS}
+            options={periods()}
             value={period}
             onChange={setPeriod}
           />
           {key?.subscription === true ? null : (
             <Choice
-              label="Counted in"
+              label={t('spending:countedIn')}
               labelHidden
               options={[
-                { value: 'dollars', label: 'Dollars' },
-                { value: 'tokens', label: 'Tokens' },
+                { value: 'dollars', label: t('spending:dollars') },
+                { value: 'tokens', label: t('spending:tokensUnit') },
               ]}
               value={unit}
               onChange={setUnit}
@@ -166,41 +183,45 @@ function Spent(props: {
         {key === undefined ? null : (
           <WebView style={classes('wica-spent-only')}>
             <WebText role="status" style={classes('wica-strong')}>
-              {`Only ${name}`}
+              {t('spending:only', { name: name ?? '' })}
             </WebText>
-            <Button variant="quiet" onClick={() => setChosen(null)} label="Show every key" />
+            <Button
+              variant="quiet"
+              onClick={() => setChosen(null)}
+              label={t('spending:everyKeyShow')}
+            />
           </WebView>
         )}
-        {key?.subscription === true ? (
-          <Help>A subscription costs nothing more, so its days are counted in tokens.</Help>
-        ) : null}
+        {key?.subscription === true ? <Help>{t('spending:subscriptionDays')}</Help> : null}
         <Chart
           keys={key === undefined ? view.keys : [key]}
           from={view.from}
           to={view.to}
           unit={shown}
-          label={`${name ?? 'Every key'}, by day, in ${shown}`}
+          label={t(shown === 'dollars' ? 'spending:chartDollars' : 'spending:chartTokens', {
+            name: name ?? t('spending:everyKey'),
+          })}
         />
       </WebView>
-      <Title>{mine ? 'Your keys' : 'Keys'}</Title>
+      <Title>{mine ? t('spending:yourKeys') : t('spending:keys')}</Title>
       {view.keys.length === 0 ? (
         props.guest ? (
-          <Help>You have no key of your own here: the bank below pays for you.</Help>
+          <Help>{t('spending:guestNoKey')}</Help>
         ) : settles ? (
           <>
-            <Help>No key is connected, and none was used in these days.</Help>
+            <Help>{t('spending:noKey')}</Help>
             {mine ? (
               <WebView style={classes('wica-start')}>
                 <LinkButton
                   look="ink"
                   to={{ page: 'settings', place: { group: 'you', section: 'models' } }}
-                  label="Connect a key"
+                  label={t('spending:connectKey')}
                 />
               </WebView>
             ) : null}
           </>
         ) : (
-          <Help>{`None of the keys of ${props.whose} was used for you in these days.`}</Help>
+          <Help>{t('spending:noneForYou', { whose: props.whose })}</Help>
         )
       ) : (
         <Keys
@@ -213,9 +234,7 @@ function Spent(props: {
         />
       )}
       {view.earlier === null || view.earlier <= 0 ? null : (
-        <Help>
-          {`${amount(view.earlier)} more was counted before the detail was kept. Subscriptions were counted in it as if they were paid, and no limit counts it.`}
-        </Help>
+        <Help>{t('spending:earlier', { amount: amount(view.earlier) })}</Help>
       )}
       {mine && !props.alone ? <Banks guest={props.guest} anyKey={view.keys.length > 0} /> : null}
     </>
@@ -229,6 +248,7 @@ function Total(props: {
   readonly settles: boolean
   readonly mine: boolean
 }) {
+  const t = useWords()
   const { view, mine } = props
   const month = monthOf(view.since)
   const subscription = view.keys.some(({ subscription: it }) => it)
@@ -240,21 +260,17 @@ function Total(props: {
         aria-label={meterWords(view)}
         style={classes('wica-spent-amount')}
       >
-        {view.spent === 0 && view.unknown > 0 ? 'Price unknown' : amount(view.spent)}
+        {view.spent === 0 && view.unknown > 0 ? t('spending:priceUnknown') : amount(view.spent)}
       </WebText>
       <WebText style={classes('wica-spent-what')}>
         {mine
-          ? `really spent in ${month}`
+          ? t('spending:reallySpent', { month })
           : props.settles
-            ? `really spent by ${props.whose} in ${month}`
-            : `spent for you by ${props.whose} in ${month}`}
+            ? t('spending:reallySpentBy', { whose: props.whose, month })
+            : t('spending:spentForYou', { whose: props.whose, month })}
       </WebText>
-      {view.unknown === 0 ? null : (
-        <Help>
-          {`${view.unknown === 1 ? '1 reply' : `${view.unknown.toLocaleString('en-US')} replies`} of this month ${view.unknown === 1 ? 'is' : 'are'} not in this amount, because nobody said what the model costs.`}
-        </Help>
-      )}
-      {subscription ? <Help>Your subscription is apart: using it costs nothing more.</Help> : null}
+      {view.unknown === 0 ? null : <Help>{t('spending:notInAmount', counted(view.unknown))}</Help>}
+      {subscription ? <Help>{t('spending:subscriptionApart')}</Help> : null}
     </WebView>
   )
 }
