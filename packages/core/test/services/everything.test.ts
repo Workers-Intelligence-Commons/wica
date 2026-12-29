@@ -41,6 +41,12 @@ const WITHOUT_SERVICE: Readonly<Record<string, string>> = {
   'POST /api/conversations/:conversation/files': 'the bytes of a file pass as a stream',
   'GET /api/files/:file': 'the bytes of a file pass as a stream',
   'DELETE /api/files/:file': 'the files of a conversation, no tool of an agent',
+  'GET /api/voice': 'the parts of the voice a field shows, whose words an agent already has',
+  'POST /api/voice/dictation': 'the bytes of a recording pass as a stream',
+  'GET /api/conversations/:conversation/voice': 'the parts of the voice a room shows',
+  'POST /api/conversations/:conversation/voice/dictation':
+    'the bytes of a recording pass as a stream',
+  'POST /api/conversations/:conversation/voice/reading': 'the bytes of a sound pass as a stream',
   'ALL /mcp': 'the Wica MCP, whose tools reach the services',
   'GET /auth/way': 'signing in',
   'GET /auth/session': 'signing in',

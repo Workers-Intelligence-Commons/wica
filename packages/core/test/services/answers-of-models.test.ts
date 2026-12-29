@@ -8,10 +8,12 @@ import { whole } from '../fixtures/whole-wica.ts'
 // by which it counts in the guest's day (ADR 0087).
 // Only an agent writes to another one or proposes a change.
 const NO_ANSWER = [
+  'ask_for_account',
   'interrupt_conversation',
   'mark_seen',
   'pass_page_request',
   'propose_change',
+  'read_my_account_request',
   'read_page',
   'show_branch',
   'write_to_agent',
