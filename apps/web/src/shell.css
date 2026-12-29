@@ -1412,6 +1412,7 @@
 }
 #root .wica-room-body .wic-messages,
 #root .wica-room-body > * > .wic-composer,
+#root .wica-room-body .wica-explain-zone > .wica-attached,
 #root .wica-room-body .wica-explain-zone > .wic-composer {
   padding-inline: var(--talk-edge);
 }
