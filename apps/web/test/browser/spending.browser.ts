@@ -196,7 +196,7 @@ test('a bank shared by name pays, runs out, and one press has the work go on', a
   }
   await sam.getByText(/@ada was asked for more, and this goes on by itself/u).waitFor()
   // Resuming adds no credit, so it does not lead; what else could pay does.
-  const leads = () => sam.locator('.wica-result .wic-btn-primary').allInnerTexts()
+  const leads = () => sam.locator('.wica-result .wic-btn-primary:visible').allInnerTexts()
   expect(await leads()).toEqual(['Choose what pays'])
   expect(await problems(sam)).toEqual([])
 
@@ -256,7 +256,9 @@ test('a stranger opens the link of a bank, makes a Wicamarade by talking, and it
     // Signing in says what stays behind, and offers the account that keeps it first.
     await press(button(guest, 'I have an account'))
     await guest.getByText(/The Wicamarades you made here do not/u).waitFor()
-    expect(await guest.locator('.wic-btn-primary').allInnerTexts()).toEqual(['Create an account'])
+    expect(await guest.locator('.wic-btn-primary:visible').allInnerTexts()).toEqual([
+      'Create an account',
+    ])
     expect(await problems(guest)).toEqual([])
     await press(button(guest, 'Back to the conversation'))
     await press(button(guest, /New Wicamarade/u).first())

@@ -36,9 +36,13 @@ const AROUND = 1_000
 const EACH_PICTURE = 20_000
 /** What a reply may hold beyond what came of it: the last words were on their way. */
 const ON_THEIR_WAY = 500
-/** How many times a call looks again while only the places of other calls leave it no room. */
-const LOOKS = 24
-const LOOK_AGAIN_MS = 500
+/**
+ * How many times a call looks again while only the places of other calls leave it no room, after a
+ * wait that doubles from the first to the longest: about twelve seconds in all.
+ */
+const LOOKS = 16
+const LOOK_AGAIN_MS = 100
+const LOOK_AGAIN_MOST_MS = 1_000
 /** The first wait before a call the provider refused for now is made again, doubled at each next one. */
 const RETRY_MS = 500
 /** Of how many conversations the size of the last request is kept, the last ones used. */
@@ -246,7 +250,7 @@ export function createLedger(deps: MeterDeps) {
   ): Promise<Result<Place, ModelFailed>> {
     const { payer, bankId, provider, model } = call
     for (let looks = 0; looks < LOOKS && options.signal?.aborted !== true; looks++) {
-      if (looks > 0) await sleep(LOOK_AGAIN_MS)
+      if (looks > 0) await sleep(Math.min(LOOK_AGAIN_MOST_MS, LOOK_AGAIN_MS * 2 ** (looks - 1)))
       const at = now()
       const guards =
         kind === 'subscription'

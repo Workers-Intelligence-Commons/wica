@@ -144,3 +144,13 @@ export const peopled: ConformanceDatabases = withCast(databases, {
   organizations: [],
   rooms: {},
 })
+
+/**
+ * Starts D1 and prepares Postgres before the tests of a file, in a `beforeAll` with a limit of its own:
+ * either takes longer than Bun's five seconds on a busy computer, and no test should.
+ */
+export const START_MS = 60_000
+export async function started(): Promise<void> {
+  await (await databases.d1()).close()
+  await (await databases.postgres()).close()
+}

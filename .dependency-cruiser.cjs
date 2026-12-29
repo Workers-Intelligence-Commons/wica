@@ -94,7 +94,8 @@ module.exports = {
     },
     {
       name: 'search-counted-where-it-is-made',
-      comment: 'ADR 0088: platform/search.ts alone calls what gives texts their vectors, and counts it.',
+      comment:
+        'ADR 0088: platform/search.ts alone calls what gives texts their vectors, and counts it.',
       severity: 'error',
       from: {
         pathNot: [

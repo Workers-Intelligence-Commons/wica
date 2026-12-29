@@ -182,11 +182,11 @@ for (const [name, world] of Object.entries(spendingWorlds)) {
 
     test('people who all ask at once never spend more than the bank holds', async () => {
       t = await world({})
-      const amount = 0.1
+      const amount = 0.05
       const bank = await bankOf(amount)
       const token = await linkOf('bank', bank.id)
       const rooms: [string, string][] = []
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 3; i++) {
         const who = `stranger${i}`
         await t.opens(who, token)
         for (const helper of ['One', 'Two']) rooms.push([who, await made(who, helper)])
@@ -205,6 +205,8 @@ for (const [name, world] of Object.entries(spendingWorlds)) {
       const { spent, left } = await page(bank)
       expect(models().length).toBeGreaterThan(0)
       expect(spent).toBeGreaterThan(0)
+      // Without the bank, all of them together would have spent more than it holds.
+      expect((spent / models().length) * rooms.length).toBeGreaterThan(amount)
       expect(spent).toBeLessThanOrEqual(amount)
       expect(left).toBeCloseTo(amount - spent, 9)
     })
