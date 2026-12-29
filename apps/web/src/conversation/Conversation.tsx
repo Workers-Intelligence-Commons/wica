@@ -535,6 +535,7 @@ export function Conversation(props: {
       return (
         <WebView key={entry.key} style={classes('wica-stopped-here')}>
           <FailureSheet
+            room={id}
             who={props.replier}
             failure={failed.text}
             models={models}

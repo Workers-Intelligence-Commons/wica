@@ -3,16 +3,16 @@
 // and offers the account that keeps all of it. What needs an account is not shown to them.
 
 import { useResource } from '@workers-intelligence-commons/wica-react'
-import { Button, Dialog, Skeleton } from '@workers-intelligence-commons/components'
+import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useRef, useState } from 'react'
 import { describe } from '../failures.ts'
 import { PageTitle } from '../shell/title.tsx'
 import { SignIn } from '../screens/SignIn.tsx'
 import { useBanks } from '../spending/banks.ts'
 import { amount } from '../spending/words.ts'
-import { P, Row, Standalone, Unread } from '../ui/kit.tsx'
+import { Standalone, Unread } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { handleOf, useRooms } from './people.ts'
+import { handleOf } from './people.ts'
 
 /**
  * The pages of a guest: `whole`, those of a person, for one a bank pays for or paid for, who has
@@ -42,8 +42,6 @@ export function GuestEntry(props: { readonly whole: ReactNode; readonly only: Re
 /** Who pays for the guest, how much is left, and the account that keeps what they made. */
 export function PaidLine(props: { readonly onSign: (how: 'new' | 'known') => void }) {
   const banks = useBanks()
-  const { agents } = useRooms()
-  const [warned, setWarned] = useState(false)
   if (banks.state !== 'ready') return null
   const [bank] = banks.value.lent
   const owner = bank && banks.value.people.find(({ id }) => id === bank.owner)
@@ -59,28 +57,8 @@ export function PaidLine(props: { readonly onSign: (how: 'new' | 'known') => voi
       </WebText>
       <WebView style={classes('wica-paid-ways')}>
         <Button variant="ink" onClick={() => props.onSign('new')} label="Create an account" />
-        <Button
-          variant="quiet"
-          onClick={() => (agents.length === 0 ? props.onSign('known') : setWarned(true))}
-          label="I have an account"
-        />
+        <Button variant="quiet" onClick={() => props.onSign('known')} label="I have an account" />
       </WebView>
-      <Dialog open={warned} title="Your Wicamarades stay here" onClose={() => setWarned(false)}>
-        <WebView style={classes('wica-share')}>
-          <P>
-            What you made here does not follow you to an account you already have. The bank does, so
-            you can go on there. To keep these Wicamarades, create an account instead.
-          </P>
-          <Row>
-            <Button
-              variant="primary"
-              onClick={() => props.onSign('new')}
-              label="Create an account"
-            />
-            <Button variant="ink" onClick={() => props.onSign('known')} label="Sign in anyway" />
-          </Row>
-        </WebView>
-      </Dialog>
     </WebView>
   )
 }
@@ -96,7 +74,7 @@ export function useSigning() {
           <PageTitle route={{ page: 'sign-in', error: null }} />
           <SignIn
             error={null}
-            joining={{ isNew: signing === 'new', onBack: () => setSigning(null) }}
+            joining={{ isNew: signing === 'new', made: true, onBack: () => setSigning(null) }}
             onSignedIn={() => location.reload()}
           />
         </>

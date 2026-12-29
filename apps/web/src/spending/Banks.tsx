@@ -317,7 +317,7 @@ function Bank(props: {
           {amount(bank.left)}
         </WebText>
         <WebText style={classes('wica-spent-what')}>
-          {`left of ${amount(bank.amount)}, on your ${bank.provider.name} key`}
+          {`left of ${amount(bank.amount)}, on your ${bank.provider.name} key${bank.held > 0 ? `. Replies under way hold up to ${amount(bank.held)} of it` : ''}`}
         </WebText>
         <WebView style={classes('wica-meter')} aria-hidden>
           <WebView

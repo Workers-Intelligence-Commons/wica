@@ -81,7 +81,22 @@ type Wica = Extract<WayInView, { readonly way: 'wica' }>
 export type Joining = {
   /** They want an account, rather than to use the one they have. */
   readonly isNew: boolean
+  /** They made Wicamarades of their own, which only a new account keeps (ADR 0089). */
+  readonly made?: boolean
   readonly onBack: () => void
+}
+
+/** What of a guest comes with them, on the way they are looking at. */
+function comesAlong({ made }: Joining, creating: boolean, eitherWay: boolean): string {
+  if (made !== true)
+    return creating && !eitherWay
+      ? 'The conversation stays yours: you find it in your account, with everything said in it.'
+      : 'The conversation comes with you: you find it in your account.'
+  if (eitherWay)
+    return 'A new account keeps everything you have here. In an account you already have, you find the conversations shared with you, but not the Wicamarades you made here.'
+  return creating
+    ? 'A new account keeps everything you have here, your Wicamarades included.'
+    : 'The conversations shared with you come with you. The Wicamarades you made here do not: only a new account keeps them.'
 }
 
 export function SignIn(props: {
@@ -95,6 +110,12 @@ export function SignIn(props: {
   const way = read.state === 'ready' ? read.value : null
   const failure = read.state === 'failed' ? describe(read.failure) : null
   const [creating, setCreating] = useState(joining?.isNew === true)
+  // One link by email, or the sign-in of an SSO, serves for a new account and for one of before.
+  const eitherWay =
+    way !== null && way.mode !== 'single-person' && (way.way === 'sso' || way.emailLinks)
+  /** They would leave what they made, so the account that keeps it is offered first. */
+  const [offering, setOffering] = useState(joining?.made === true && !joining.isNew)
+  const offers = offering && way !== null && way.mode !== 'single-person' && !eitherWay
 
   return (
     <Standalone>
@@ -113,13 +134,7 @@ export function SignIn(props: {
           {SIGN_IN_ERRORS[props.error] ?? 'The sign-in did not finish. Start it again.'}
         </Notice>
       ) : null}
-      {joining === undefined ? null : (
-        <P>
-          {joining.isNew
-            ? 'The conversation stays yours: you find it in your account, with everything said in it.'
-            : 'The conversation comes with you: you find it in your account.'}
-        </P>
-      )}
+      {joining === undefined ? null : <P>{comesAlong(joining, creating, eitherWay)}</P>}
       {failure ? <Unread onRetry={read.reload}>{failure}</Unread> : null}
       {way === null ? (
         failure ? null : (
@@ -144,12 +159,24 @@ export function SignIn(props: {
           </Row>
           {props.error ? <StillIn failed /> : null}
         </>
+      ) : offers ? (
+        <Row>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setCreating(true)
+              setOffering(false)
+            }}
+            label="Create an account"
+          />
+          <Button variant="ink" onClick={() => setOffering(false)} label="Sign in anyway" />
+        </Row>
       ) : (
         <ByWica
           way={way}
           onSignedIn={props.onSignedIn}
           onCreating={(next) => setCreating(next || (way.emailLinks && joining?.isNew === true))}
-          joining={joining}
+          joining={joining && { ...joining, isNew: creating }}
         />
       )}
       {joining === undefined ? null : (

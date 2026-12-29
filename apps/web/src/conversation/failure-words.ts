@@ -7,10 +7,11 @@
 import { SPENDING_STOPS } from '@workers-intelligence-commons/wica-client/api'
 
 /**
- * The one action that fixes a failure: fixing the key in Settings, giving a model its price, resuming once the provider is
- * back, or nothing Wica can offer, such as a conversation too long for its model.
+ * The one action that fixes a failure: fixing the key in Settings, giving a model its price, credit
+ * someone adds, choosing what else pays, resuming once the provider is back, or nothing Wica can
+ * offer, such as a conversation too long for its model.
  */
-export type FailureFix = 'settings' | 'price' | 'resume' | 'none'
+export type FailureFix = 'settings' | 'price' | 'credit' | 'payer' | 'resume' | 'none'
 
 export type FailureWords = {
   /** One sentence in daily words: what happened. */
@@ -96,25 +97,31 @@ const nextMonth = (now = new Date()) =>
   })
 
 /** A call Wica refused before it left, because of what it may spend (ADR 0088, 0089). */
-function spendingWords(raw: string): Omit<FailureWords, 'detail'> | null {
-  const goesOn =
-    'Whoever keeps it was asked for more, and this goes on by itself once they add some.'
+function spendingWords(raw: string, payer?: string): Omit<FailureWords, 'detail'> | null {
   switch (raw) {
     case SPENDING_STOPS.quota:
       return {
         text: raw,
-        todo: `It starts again on ${nextMonth()}. Whoever set it can raise it before, then resume.`,
-        fix: 'resume',
+        todo: `It starts again on ${nextMonth()}. ${payer ?? 'Whoever set it'} can raise it before, then resume.`,
+        fix: 'credit',
       }
     case SPENDING_STOPS.bankEmpty:
+    case SPENDING_STOPS.bankLow:
     case SPENDING_STOPS.bankLimit:
-      return { text: raw, todo: goesOn, fix: 'resume' }
+      return {
+        text: raw,
+        todo: `${payer ?? 'Whoever keeps it'} was asked for more, and this goes on by itself once they add some.`,
+        fix: 'credit',
+      }
+    case SPENDING_STOPS.bankBusy:
+    case SPENDING_STOPS.quotaBusy:
+      return { text: raw, todo: 'Resume in a moment.', fix: 'resume' }
     case SPENDING_STOPS.bankClosed:
     case SPENDING_STOPS.takenAway:
       return {
         text: raw,
-        todo: 'Ask whoever kept it, or have something else pay for it in its settings.',
-        fix: 'none',
+        todo: `Choose what pays now, or ask ${payer ?? 'whoever kept it'}.`,
+        fix: 'payer',
       }
   }
   // These already say what happened and who can act on it.
@@ -132,11 +139,12 @@ function spendingWords(raw: string): Omit<FailureWords, 'detail'> | null {
 
 /**
  * What the conversation says about the model failure `error`, as the journal keeps it.
- * `provider` is the name of the model's provider, such as "Anthropic", when the page knows it.
+ * `provider` is the name of the model's provider, such as "Anthropic", when the page knows it, and
+ * `payer` whoever can add credit or raise the limit, such as "@ada".
  */
-export function failureWords(error: string, provider?: string): FailureWords {
+export function failureWords(error: string, provider?: string, payer?: string): FailureWords {
   const raw = error.trim()
-  const stopped = spendingWords(raw)
+  const stopped = spendingWords(raw, payer)
   if (stopped !== null) return { ...stopped, detail: null }
   const kind = KINDS.find((k) => k.match.test(raw))
   const detail = raw === '' ? null : raw

@@ -4,6 +4,7 @@
 import type {
   KeySpendingView,
   OwnSpendingView,
+  PricesView,
   SpendingLimitView,
   SpentDayView,
   SpentUse,
@@ -228,6 +229,48 @@ export function meterWords(view: OwnSpendingView): string {
   return `${monthOf(view.since)}: ${spent}`
 }
 
-/** The few letters of the meter: an unknown price is never shown as nothing. */
-export const meterShort = ({ spent, unknown }: OwnSpendingView) =>
-  spent === 0 && unknown > 0 ? '$?' : shortAmount(spent)
+/**
+ * Whether a price may be the dollar Wica once wrote for a model whose price nobody gave: nothing
+ * tells it from a dollar someone chose.
+ */
+export const maybeInvented = (prices: PricesView | null | undefined): boolean =>
+  prices != null &&
+  [prices.input, prices.output, prices.cacheRead, prices.cacheWrite].every((it) => it === 1)
+
+export type Meter = {
+  readonly title: string
+  readonly amount: string
+  /** The few letters of the rail. */
+  readonly short: string
+  /** How full its bar is, and whether that is nearly the end; `null` without a bar. */
+  readonly bar: { readonly full: number; readonly high: boolean } | null
+}
+
+/**
+ * What the meter shows. A bar never stands beside an amount it does not measure: a bank, or the key
+ * of this Wica, pays apart from what the person's own keys spend. Someone who spent nothing of their
+ * own reads what is left for them instead, on a bar that empties.
+ */
+export function meterOf(view: OwnSpendingView): Meter {
+  const { spent, unknown } = view
+  const limit = tightest(view.limits)
+  if (limit !== null && limit.kind !== 'organization' && spent === 0 && unknown === 0) {
+    const left = Math.max(0, limit.limit - limit.spent)
+    return {
+      title: `Left in ${limit.name}`,
+      amount: amount(left),
+      short: `${shortAmount(left)} left`,
+      bar: { full: 1 - fullness(limit), high: false },
+    }
+  }
+  const own = tightest(view.limits.filter(({ kind }) => kind === 'organization'))
+  const full = own === null ? 0 : fullness(own)
+  // An unknown price is never shown as nothing.
+  const nameless = spent === 0 && unknown > 0
+  return {
+    title: `Spent in ${monthOf(view.since)}`,
+    amount: nameless ? 'Price unknown' : amount(spent),
+    short: nameless ? '$?' : shortAmount(spent),
+    bar: own === null ? null : { full, high: full >= 0.9 },
+  }
+}

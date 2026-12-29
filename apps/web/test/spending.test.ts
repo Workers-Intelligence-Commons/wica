@@ -10,7 +10,7 @@ import {
   costWords,
   dayIn,
   limitWords,
-  meterShort,
+  meterOf,
   meterWords,
   periodDays,
   stepsOf,
@@ -53,9 +53,9 @@ describe('what something cost', () => {
       earlier: null,
       limits: [],
     }
-    expect(meterShort(view)).toBe('$?')
+    expect(meterOf(view)).toMatchObject({ amount: 'Price unknown', short: '$?', bar: null })
     expect(meterWords(view)).toBe('December: 2 replies at an unknown price')
-    expect(meterShort({ ...view, spent: 18.4 })).toBe('$18')
+    expect(meterOf({ ...view, spent: 18.4 }).short).toBe('$18')
     expect(meterWords({ ...view, spent: 18.4, unknown: 0 })).toBe('December: $18.40 spent')
   })
 })
@@ -150,6 +150,25 @@ test('the limit nearest its end shows first, and says when it starts again', () 
     'You spent $9.00 of the $10.00 Acme gives you each month. It starts again on 1 January.',
   )
   expect(limitWords(bank)).toBe('The bank Shared credit has $0.50 left for you.')
+})
+
+test('the meter of someone a bank pays for says what is left, never a full bar beside $0.00', () => {
+  const bank = { kind: 'bank', id: 'b', name: 'Friends', own: true, limit: 1, again: null } as const
+  const view = (own: number, taken: number) =>
+    ({
+      since: '2026-12-01T00:00:00.000Z',
+      spent: own,
+      unknown: 0,
+      limits: [{ ...bank, spent: taken }],
+    }) as never
+  expect(meterOf(view(0, 0.98))).toEqual({
+    title: 'Left in Friends',
+    amount: '$0.02',
+    short: '$0.02 left',
+    bar: { full: expect.closeTo(0.02), high: false },
+  })
+  // What they pay themselves is not measured by the bank.
+  expect(meterOf(view(3, 0.98))).toMatchObject({ amount: '$3.00', bar: null })
 })
 
 describe('a bank', () => {

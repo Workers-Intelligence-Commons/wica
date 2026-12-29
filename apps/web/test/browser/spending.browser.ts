@@ -76,6 +76,8 @@ const say = async (page: Page, text: string) => {
   await field(page, 'Message').fill(text)
   await page.keyboard.press('Enter')
 }
+/** Why the work stopped once what is left pays for no useful reply. */
+const SPENT = /The bank that pays for this (?:is empty|has too little left to go on)\./u
 const message = (page: Page, text: string | RegExp) =>
   page.locator('.wic-message', { hasText: text }).last()
 
@@ -162,7 +164,7 @@ test('both meters open the page, which says what each key spent and reads by key
 
 test('a bank shared by name pays, runs out, and one press has the work go on', async () => {
   const ada = await as('ada')
-  await makesBank(ada, 'Vacances', '0.05')
+  const id = await makesBank(ada, 'Vacances', '0.05')
   expect(await problems(ada)).toEqual([])
   await press(button(ada, 'Share this bank'))
   const share = ada.getByRole('dialog', { name: 'Share Vacances' })
@@ -183,16 +185,19 @@ test('a bank shared by name pays, runs out, and one press has the work go on', a
     // oxlint-disable-next-line no-await-in-loop -- As above.
     await sam.waitForFunction(
       (replies) =>
-        document.body.innerText.includes('The bank that pays for this is empty.') ||
+        document.body.innerText.includes('The bank that pays for this ') ||
         document.querySelectorAll('.wica-main [data-copy], .wica-main .wic-message').length >=
           replies,
       turn * 2,
     )
     // oxlint-disable-next-line no-await-in-loop -- As above.
-    if (await sam.getByText('The bank that pays for this is empty.').isVisible()) break
+    if (await sam.getByText(SPENT).isVisible()) break
     if (turn > 20) throw new Error('the bank never ran out')
   }
-  await sam.getByText(/goes on by itself once they add some/u).waitFor()
+  await sam.getByText(/@ada was asked for more, and this goes on by itself/u).waitFor()
+  // Resuming adds no credit, so it does not lead; what else could pay does.
+  const leads = () => sam.locator('.wica-result .wic-btn-primary').allInnerTexts()
+  expect(await leads()).toEqual(['Choose what pays'])
   expect(await problems(sam)).toEqual([])
 
   // It waits on Ada's Home, as a story, and one press adds the credit.
@@ -200,7 +205,7 @@ test('a bank shared by name pays, runs out, and one press has the work go on', a
   await press(button(ada, /^Open/u))
   await ada.getByText('The bank Vacances is empty.').waitFor()
   await press(button(ada, 'Add $0.05'))
-  await sam.getByText('The bank that pays for this is empty.').waitFor({ state: 'detached' })
+  await sam.getByText(SPENT).waitFor({ state: 'detached' })
   await message(sam, 'J’ai bien lu ton message').waitFor()
 
   // She reads who spent, and nothing of what was said.
@@ -209,6 +214,20 @@ test('a bank shared by name pays, runs out, and one press has the work go on', a
   await ada.getByRole('heading', { name: 'Who spent what' }).waitFor()
   await ada.locator('.wica-member', { hasText: 'Sam Rivière' }).last().waitFor()
   expect(await ada.locator('body').innerText()).not.toContain('Trajets')
+
+  // Once she removed the bank, one press leads Sam to what else pays, and one more has the work go on.
+  await wica.key('sam', 'openai')
+  await wica.people.ada.call('DELETE', `/api/banks/${id}`)
+  await say(sam, 'Encore là ?')
+  await sam.getByText('The bank that paid for this is closed.').waitFor()
+  expect(await leads()).toEqual(['Choose what pays'])
+  await press(button(sam, 'Choose what pays'))
+  const choice = sam.getByRole('dialog', { name: 'What pays for Trajets' })
+  await press(choice.getByRole('radio', { name: 'My own key' }))
+  await choice.getByText('Your own access to models pays for Trajets.').waitFor()
+  expect(await problems(sam)).toEqual([])
+  await press(choice.getByRole('button', { name: 'Resume' }))
+  await sam.getByText('The bank that paid for this is closed.').waitFor({ state: 'detached' })
 })
 
 test('a stranger opens the link of a bank, makes a Wicamarade by talking, and it stops when the link closes', async () => {
@@ -232,6 +251,14 @@ test('a stranger opens the link of a bank, makes a Wicamarade by talking, and it
     await guest.goto(address)
     await guest.getByText('@ada pays for you: $1.00 left.').waitFor()
     expect(await problems(guest)).toEqual([])
+    // The meter says what is left for them, never a full bar beside $0.00.
+    await guest.locator('.wica-cost-rail', { hasText: '$1.00 left' }).waitFor()
+    // Signing in says what stays behind, and offers the account that keeps it first.
+    await press(button(guest, 'I have an account'))
+    await guest.getByText(/The Wicamarades you made here do not/u).waitFor()
+    expect(await guest.locator('.wic-btn-primary').allInnerTexts()).toEqual(['Create an account'])
+    expect(await problems(guest)).toEqual([])
+    await press(button(guest, 'Back to the conversation'))
     await press(button(guest, /New Wicamarade/u).first())
     await say(guest, 'Je voudrais de l’aide pour mes papiers.')
     await press(button(guest, 'Un peu tout'))

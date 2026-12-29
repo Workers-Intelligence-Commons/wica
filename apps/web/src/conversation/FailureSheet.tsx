@@ -2,14 +2,19 @@
 // words, with the buttons that do it, in one sheet, the same in the hall and in the room.
 
 import type { ModelsView } from '@workers-intelligence-commons/wica-client'
-import { useAccount } from '@workers-intelligence-commons/wica-react'
-import { Button } from '@workers-intelligence-commons/components'
+import type { PayerView } from '@workers-intelligence-commons/wica-client/api'
+import { useAccount, useResource } from '@workers-intelligence-commons/wica-react'
+import { Button, Dialog } from '@workers-intelligence-commons/components'
 import { type ReactNode, useState } from 'react'
 import { explains } from '../explain/explanations.ts'
 import { navigate, type SettingsPlace } from '../navigation.ts'
 import { LinkButton } from '../Link.tsx'
+import { handleOf, useIsGuest, usePeople, useSharedRoom } from '../people/people.ts'
+import { useBanks } from '../spending/banks.ts'
+import { Payer } from '../spending/Payer.tsx'
 import { manages, roleIn } from '../settings/tree.ts'
 import { IconButton } from '../ui/IconButton.tsx'
+import { Row } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { failureWords } from './failure-words.ts'
 
@@ -17,7 +22,41 @@ import { failureWords } from './failure-words.ts'
 export const providerOf = (models: ModelsView | null, model: string | null): string | undefined =>
   models?.models.find((m) => m.id === (model ?? models.default))?.provider.name
 
+/**
+ * Who can put credit in what pays for a room, or raise its limit: `bank` when it is the person
+ * themselves, who adds it on its page.
+ */
+function useCredit(room: string, organization: string | undefined, asks: boolean) {
+  const { personOf } = usePeople()
+  const shared = useSharedRoom(room)
+  const banks = useBanks()
+  const mine = shared === undefined || shared.level === null
+  const guest = useIsGuest()
+  const reads = asks && mine && organization === undefined
+  const paid = useResource<PayerView | null>(
+    async (c) => (reads ? c.payer(room) : ({ ok: true, value: null } as const)),
+    `${room} ${reads}`,
+  )
+  if (organization !== undefined)
+    return { chooses: false, bank: null, who: `An admin of ${organization}` }
+  // What others ask of a shared Wicamarade is paid by a bank of whoever it belongs to.
+  if (!mine) return { chooses: false, bank: null, who: handleOf(personOf(shared.owner)) }
+  const id = paid.state === 'ready' ? paid.value?.bank?.id : undefined
+  // Without an account they have no key, so only another bank could pay.
+  const chooses = !guest || (banks.state === 'ready' && banks.value.lent.some((it) => it.id !== id))
+  if (id === undefined || banks.state !== 'ready') return { chooses, bank: null, who: undefined }
+  const lent = banks.value.lent.find((it) => it.id === id)
+  const owner = lent && banks.value.people.find((it) => it.id === lent.owner)
+  return {
+    chooses,
+    bank: banks.value.banks.some((it) => it.id === id) ? id : null,
+    who: owner && handleOf(owner),
+  }
+}
+
 export function FailureSheet(props: {
+  /** The room or the question that stopped. */
+  readonly room: string
   /** Who stopped: a Wicamarade's name, or Wica for a quick question. */
   readonly who: string
   readonly failure: string
@@ -32,13 +71,23 @@ export function FailureSheet(props: {
 }) {
   const account = useAccount()
   const [showing, setShowing] = useState(false)
-  const words = failureWords(props.failure, providerOf(props.models, props.model))
-  const settings = words.fix === 'settings'
+  const [choosing, setChoosing] = useState(false)
+  const provider = providerOf(props.models, props.model)
+  const { fix } = failureWords(props.failure)
+  const settings = fix === 'settings'
   // The key of an organization is fixed in its own settings, by those who manage it.
   const organization =
     account.state === 'ready'
       ? account.value.organizations.find((o) => o.id === props.organizationId)
       : undefined
+  const credit = useCredit(
+    props.room,
+    props.organizationId === null ? undefined : (organization?.name ?? 'the organization'),
+    fix === 'credit' || fix === 'payer',
+  )
+  const words = failureWords(props.failure, provider, credit.who)
+  const chooses =
+    credit.chooses && (fix === 'payer' || (fix === 'credit' && credit.who !== undefined))
   const role =
     account.state === 'ready' && props.organizationId !== null
       ? roleIn({ account: account.value, singlePerson: false, several: true }, props.organizationId)
@@ -57,7 +106,13 @@ export function FailureSheet(props: {
         ? { group: 'you', section: 'models' }
         : { group: 'organization', organizationId: props.organizationId, section: 'models' }
   const todo = !settings
-    ? words.todo
+    ? credit.bank !== null && fix === 'credit'
+      ? 'It is your bank: add credit, and this goes on by itself.'
+      : fix === 'payer' && !chooses
+        ? credit.who === undefined
+          ? 'Ask whoever kept it. With an account, a key of your own can pay.'
+          : `Ask ${credit.who}, who chooses what pays.`
+        : words.todo
     : shared
       ? administrator
         ? 'It is the key this Wica gives to everyone: fix it in Settings, then resume.'
@@ -84,9 +139,19 @@ export function FailureSheet(props: {
             label="Go to Spending"
           />
         ) : null}
-        {words.fix === 'none' ? null : (
+        {words.fix === 'credit' && credit.bank !== null ? (
+          <LinkButton
+            look="primary"
+            to={{ page: 'spending', of: null, bank: credit.bank }}
+            label="Add credit"
+          />
+        ) : null}
+        {chooses ? (
+          <Button variant="primary" onClick={() => setChoosing(true)} label="Choose what pays" />
+        ) : null}
+        {words.fix === 'none' || words.fix === 'payer' ? null : (
           <Button
-            variant={(settings && fixable) || words.fix === 'price' ? 'ink' : 'primary'}
+            variant={(settings && fixable) || words.fix !== 'resume' ? 'ink' : 'primary'}
             busy={props.busy}
             onClick={props.onResume}
             label="Resume"
@@ -102,6 +167,26 @@ export function FailureSheet(props: {
           />
         )}
       </WebView>
+      <Dialog
+        open={choosing}
+        title={`What pays for ${props.who}`}
+        onClose={() => setChoosing(false)}
+      >
+        <WebView style={classes('wica-share')}>
+          {choosing ? <Payer room={props.room} name={props.who} always /> : null}
+          <Row>
+            <Button
+              variant="primary"
+              busy={props.busy}
+              onClick={() => {
+                setChoosing(false)
+                props.onResume()
+              }}
+              label="Resume"
+            />
+          </Row>
+        </WebView>
+      </Dialog>
       {showing && words.detail !== null ? (
         <WebText style={classes('wica-details')}>{words.detail}</WebText>
       ) : null}

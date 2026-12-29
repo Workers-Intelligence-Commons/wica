@@ -10,12 +10,10 @@ import { classes, WebText, WebView } from '../ui/web.ts'
 import { pathOf, navigate } from '../navigation.ts'
 import { explains } from '../explain/explanations.ts'
 import {
-  amount,
-  fullness,
   limitWords,
-  meterShort,
+  type Meter,
+  meterOf,
   meterWords,
-  monthOf,
   tightest,
   zoneHere,
 } from '../spending/words.ts'
@@ -52,17 +50,16 @@ export function useMonthCost(organizationId: string | null): MonthCost | null {
   return read.state === 'ready' ? { of: organizationId, view: read.value } : null
 }
 
-/** How full the limit that ends first is; nothing without a limit. */
-function Bar(props: { readonly view: OwnSpendingView; readonly vertical?: boolean }) {
-  const limit = tightest(props.view.limits)
-  if (limit === null) return null
-  const full = fullness(limit)
+/** How full what the meter measures is; nothing without a limit. */
+function Bar(props: { readonly bar: Meter['bar']; readonly vertical?: boolean }) {
+  if (props.bar === null) return null
+  const { full, high } = props.bar
   const length = `${Math.round(full * 100)}%` as const
   return (
     <WebView style={classes(props.vertical ? 'wica-meter wica-meter-v' : 'wica-meter')} aria-hidden>
       <WebView
         style={[
-          classes(full >= 0.9 ? 'wica-meter-fill wica-meter-high' : 'wica-meter-fill'),
+          classes(high ? 'wica-meter-fill wica-meter-high' : 'wica-meter-fill'),
           props.vertical ? { height: length } : { width: length },
         ]}
       />
@@ -77,6 +74,7 @@ export function CostMeter(props: {
   readonly current?: boolean
 }) {
   const { view, of } = props.cost
+  const meter = meterOf(view)
   // On a phone the rail is the top bar, and a tooltip beside it would run off the screen.
   const phone = useLayout() === 'phone'
   const tip = props.look === 'rail' && !phone ? 'right' : 'down'
@@ -108,16 +106,14 @@ export function CostMeter(props: {
     >
       {props.look === 'rail' ? (
         <>
-          {limit === null ? <Icon name="coins" size={20} /> : <Bar view={view} vertical />}
-          <WebText style={classes('wica-cost-short')}>{meterShort(view)}</WebText>
+          {meter.bar === null ? <Icon name="coins" size={20} /> : <Bar bar={meter.bar} vertical />}
+          <WebText style={classes('wica-cost-short')}>{meter.short}</WebText>
         </>
       ) : (
         <>
-          <WebText style={classes('wica-cost-month')}>{`Spent in ${monthOf(view.since)}`}</WebText>
-          <WebText style={classes('wica-cost-amount')}>
-            {view.spent === 0 && view.unknown > 0 ? 'Price unknown' : amount(view.spent)}
-          </WebText>
-          <Bar view={view} />
+          <WebText style={classes('wica-cost-month')}>{meter.title}</WebText>
+          <WebText style={classes('wica-cost-amount')}>{meter.amount}</WebText>
+          <Bar bar={meter.bar} />
         </>
       )}
       <WebText style={classes('wic-tip')} aria-hidden>

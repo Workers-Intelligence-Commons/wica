@@ -7,6 +7,7 @@ import { Button, SecretField, Switch, TextInput } from '@workers-intelligence-co
 import { useState } from 'react'
 import { Failure, Heading, Help, P, Row, Stack } from '../../ui/kit.tsx'
 import { useFocusBack } from '../../ui/focus.ts'
+import { maybeInvented } from '../../spending/words.ts'
 import { Confirm, Description, Fold, useChanges, useConfirm } from '../frame.tsx'
 import {
   clean,
@@ -157,6 +158,12 @@ function OwnModelForm(props: {
           count with these. Leave all four empty if you do not know: what is spent then shows as an
           unknown price, and nobody held to a limit can use this model. 0 is for what costs nothing.
         </Help>
+        {maybeInvented(model?.prices) ? (
+          <Help>
+            Wica once wrote $1 everywhere when nobody gave a price. If that is not what this model
+            costs, change it, or empty all four.
+          </Help>
+        ) : null}
         {PRICES.map(([kind, label]) => (
           <TextInput
             key={kind}

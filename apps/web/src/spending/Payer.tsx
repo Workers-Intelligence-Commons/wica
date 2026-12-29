@@ -32,8 +32,15 @@ const leftWords = (paid: PayerView, name: string): string =>
       ? `Your own access to models pays for ${name}.`
       : `${amount(paid.bank.left)} left for you there. ${name} answers with the models of that bank.`
 
-/** What pays for a Wicamarade of the person; nothing where they have no bank to choose. */
-export function Payer(props: { readonly room: string; readonly name: string }) {
+/**
+ * What pays for a Wicamarade of the person; nothing where they have no bank to choose, unless they
+ * came for it: `always`.
+ */
+export function Payer(props: {
+  readonly room: string
+  readonly name: string
+  readonly always?: boolean
+}) {
   const { room, name } = props
   const client = useWicaClient()
   const notice = useNotice()
@@ -42,7 +49,8 @@ export function Payer(props: { readonly room: string; readonly name: string }) {
   const paid = useResource((c) => c.payer(room), room)
   if (paid.state !== 'ready' || banks.state !== 'ready') return null
   const options = optionsOf(banks.value)
-  if (options.length === 1 && !paid.value.gone && paid.value.bank === null) return null
+  if (props.always !== true && options.length === 1 && !paid.value.gone && paid.value.bank === null)
+    return null
   const choose = (bank: string) =>
     void busy.run(bank, async () => {
       const chosen = await client.choosePayer(room, bank === KEY ? null : bank)

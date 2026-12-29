@@ -71,6 +71,7 @@ function StoppedAgent(props: { readonly agent: AgentRow; readonly failure: strin
   const { agent } = props
   return (
     <FailureSheet
+      room={agent.id}
       who={agent.name}
       failure={props.failure}
       models={models.state === 'ready' ? models.value : null}

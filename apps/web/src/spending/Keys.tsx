@@ -10,10 +10,11 @@ import { useState } from 'react'
 import { Pressable } from 'react-native'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
 import { describe } from '../failures.ts'
+import { Link } from '../Link.tsx'
 import { useBusy } from '../ui/busy.ts'
 import { Failure, Help, P, Row, submitOnEnter } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { amount, costWords, units, useWords } from './words.ts'
+import { amount, costWords, maybeInvented, units, useWords } from './words.ts'
 
 /** Whose keys the page is about, as the API takes it. */
 export type Of = { readonly organization?: string; readonly instance?: true }
@@ -164,6 +165,7 @@ function Details(props: {
           }))}
         />
       )}
+      {prices && props.of.instance && view.provider.id === 'wica' ? <MaybeInvented /> : null}
       {prices ? (
         <WebView style={classes('wica-start')}>
           <Button variant="quiet" onClick={() => setPricing('')} label="Give a price" />
@@ -179,6 +181,21 @@ function Details(props: {
         />
       )}
     </WebView>
+  )
+}
+
+/** Says that the price of this Wica's own model may be one nobody chose (ADR 0088). */
+function MaybeInvented() {
+  const read = useResource((client) => client.instanceSettings(), '', 'instance-settings')
+  if (read.state !== 'ready' || !maybeInvented(read.value.model?.prices)) return null
+  return (
+    <Help>
+      {`Wica once wrote a price of $1 for ${read.value.model?.model ?? 'its own model'} when nobody gave one. If it is not the right one, `}
+      <Link to={{ page: 'settings', place: { group: 'wica', section: 'models' } }}>
+        change it in Settings
+      </Link>
+      .
+    </Help>
   )
 }
 
