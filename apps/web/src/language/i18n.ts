@@ -33,6 +33,11 @@ void i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
   react: { useSuspense: false },
 })
+// `{{doing, inside}}` sets words that begin a sentence elsewhere inside one.
+i18n.services.formatter?.add(
+  'inside',
+  (words: string) => words.charAt(0).toLowerCase() + words.slice(1),
+)
 
 /** Writes a text in the language shown now, for a function that is no component. */
 export const say = i18n.t

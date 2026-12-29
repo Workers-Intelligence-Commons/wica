@@ -2,6 +2,7 @@
 // 0056): the Wicamarade never reads it. The window stands over every page, because the sheet whose
 // answer made it goes away as soon as it is answered.
 
+import { useWords } from '../language/i18n.ts'
 import { Button, Dialog } from '@workers-intelligence-commons/components'
 import { createContext, type ReactNode, useContext, useState } from 'react'
 import { Ledger, P, Row, Stack } from '../ui/kit.tsx'
@@ -21,6 +22,8 @@ export function secretText(secret: unknown): string | null {
 }
 
 export function OnceProvider(props: { readonly children: ReactNode }) {
+  const t = useWords()
+
   const [shown, setShown] = useState<string | null>(null)
   return (
     <OnceContext value={(secret) => setShown((now) => secretText(secret) ?? now)}>
@@ -28,15 +31,22 @@ export function OnceProvider(props: { readonly children: ReactNode }) {
       <Dialog
         open={shown !== null}
         onClose={() => setShown(null)}
-        title="Copy it now"
-        closeLabel="Close"
+        title={t('conversation:copyItNow')}
+        closeLabel={t('common:close')}
       >
         <Stack gap={space[4]}>
-          <P>Only you see this. Wica will not show it again.</P>
+          <P>{t('conversation:onlyYouSeeThisWicaWill')}</P>
           <Ledger>{shown}</Ledger>
           <Row gap={space[2]}>
-            <Button onClick={() => void navigator.clipboard?.writeText(shown ?? '')} label="Copy" />
-            <Button variant="primary" onClick={() => setShown(null)} label="I copied it" />
+            <Button
+              onClick={() => void navigator.clipboard?.writeText(shown ?? '')}
+              label={t('conversation:copy')}
+            />
+            <Button
+              variant="primary"
+              onClick={() => setShown(null)}
+              label={t('conversation:iCopiedIt')}
+            />
           </Row>
         </Stack>
       </Dialog>

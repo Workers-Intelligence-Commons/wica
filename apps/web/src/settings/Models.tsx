@@ -28,7 +28,7 @@ import {
 } from '@workers-intelligence-commons/components'
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { describe, SIGN_IN_GONE, signInReason } from '../failures.ts'
+import { describe, signInGone, signInReason } from '../failures.ts'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
 import { OutLink, OutButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
@@ -605,7 +605,7 @@ export function SignInWindow(props: {
           <>
             <Failure>
               {failed?.code === 'expired' || signIn.failure?._tag === 'UnknownSignIn'
-                ? SIGN_IN_GONE
+                ? signInGone()
                 : failed
                   ? signInReason(failed.reason)
                   : signIn.failure
@@ -623,7 +623,7 @@ export function SignInWindow(props: {
         ) : null}
         {signIn.status === 'running' && signIn.failure ? (
           <Failure>
-            {signIn.failure._tag === 'UnknownSignIn' ? SIGN_IN_GONE : describe(signIn.failure)}
+            {signIn.failure._tag === 'UnknownSignIn' ? signInGone() : describe(signIn.failure)}
           </Failure>
         ) : null}
       </View>

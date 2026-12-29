@@ -5,6 +5,8 @@
 // away, for whoever wants them.
 
 import { SPENDING_STOPS } from '@workers-intelligence-commons/wica-client/api'
+import { dates } from '../language/format.ts'
+import { say } from '../language/i18n.ts'
 
 /**
  * The one action that fixes a failure: fixing the key in Settings, giving a model its price, credit
@@ -25,8 +27,16 @@ export type FailureWords = {
 
 type Kind = {
   readonly match: RegExp
-  readonly text: (provider: string) => string
-  readonly todo: string
+  /** What the texts name it: `failures:model_…` says what happened, `failures:todo_…` what to do. */
+  readonly says:
+    | 'keyRefused'
+    | 'tooLong'
+    | 'slowDown'
+    | 'unreached'
+    | 'busy'
+    | 'modelGone'
+    | 'blocked'
+    | 'crashed'
   readonly fix: FailureFix
 }
 
@@ -35,106 +45,132 @@ const KINDS: readonly Kind[] = [
   {
     match:
       /\b40[13]\b|authentication|unauthori[sz]ed|invalid[ _-]?(?:x-)?api[ _-]?key|incorrect api key|api key not valid|permission[ _-]denied/iu,
-    text: (provider) => `${provider} refused the key.`,
-    todo: 'Fix the key in Settings, then resume.',
+    says: 'keyRefused',
     fix: 'settings',
   },
   {
     match:
       /context[ _-]?length|context window|maximum context|prompt is too long|too many tokens/iu,
-    text: () => 'The conversation is now too long for this model.',
-    todo: 'Start a new conversation, or pick a model that reads more.',
+    says: 'tooLong',
     fix: 'none',
   },
   {
     match:
       /\b429\b|rate[ _-]?limit|too many requests|quota|insufficient[ _-]credit|credit balance/iu,
-    text: (provider) => `${provider} asks to slow down, or the credit ran out.`,
-    todo: 'Wait a moment, then resume.',
+    says: 'slowDown',
     fix: 'resume',
   },
   {
     match:
       /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|connection error|network error|timed? ?out|socket hang up/iu,
-    text: (provider) =>
-      `Wica could not reach ${provider === THE_PROVIDER ? 'the provider' : provider}.`,
-    todo: 'Check the connection, then resume.',
+    says: 'unreached',
     fix: 'resume',
   },
   {
     match: /\b5\d\d\b|overloaded|unavailable|internal server error|bad gateway/iu,
-    text: (provider) => `${provider} is busy or down for now.`,
-    todo: 'Resume in a moment.',
+    says: 'busy',
     fix: 'resume',
   },
   {
     match: /\b404\b|model[ _-]not[ _-]found|does not exist|unknown model/iu,
-    text: (provider) => `${provider} does not offer this model any more.`,
-    todo: 'Pick another model in the composer.',
+    says: 'modelGone',
     fix: 'none',
   },
   {
     match: /content[ _-]?filter|safety|blocked|refus/iu,
-    text: (provider) => `${provider} refused to answer this message.`,
-    todo: 'Write it another way.',
+    says: 'blocked',
     fix: 'none',
   },
   {
     match: /adapter crashed/iu,
-    text: () => 'Something went wrong inside Wica.',
-    todo: 'Resume to try again.',
+    says: 'crashed',
     fix: 'resume',
   },
 ]
 
-const THE_PROVIDER = 'The provider'
-
 /** The day the limits of a month start again, which they do for everyone at once. */
 const nextMonth = (now = new Date()) =>
-  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'long',
-  })
+  dayOfMonth(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)))
+const dayOfMonth = dates({ day: 'numeric', month: 'long' })
 
 /** A call Wica refused before it left, because of what it may spend (ADR 0088, 0089). */
 function spendingWords(raw: string, payer?: string): Omit<FailureWords, 'detail'> | null {
   switch (raw) {
     case SPENDING_STOPS.quota:
       return {
-        text: raw,
-        todo: `It starts again on ${nextMonth()}. ${payer ?? 'Whoever set it'} can raise it before, then resume.`,
+        text: say('failures:stop_quota'),
+        todo: say('failures:startsAgain', {
+          day: nextMonth(),
+          who: payer ?? say('failures:whoeverSetIt'),
+        }),
         fix: 'credit',
       }
     case SPENDING_STOPS.bankEmpty:
     case SPENDING_STOPS.bankLow:
     case SPENDING_STOPS.bankLimit:
       return {
-        text: raw,
-        todo: `${payer ?? 'Whoever keeps it'} was asked for more, and this goes on by itself once they add some.`,
+        text: stopWords(raw),
+        todo: say('failures:wasAsked', { who: payer ?? say('failures:whoeverKeepsIt') }),
         fix: 'credit',
       }
     case SPENDING_STOPS.bankBusy:
     case SPENDING_STOPS.quotaBusy:
-      return { text: raw, todo: 'Resume in a moment.', fix: 'resume' }
+      return { text: stopWords(raw), todo: say('failures:todo_busy'), fix: 'resume' }
     case SPENDING_STOPS.bankClosed:
     case SPENDING_STOPS.takenAway:
       return {
-        text: raw,
-        todo: `Choose what pays now, or ask ${payer ?? 'whoever kept it'}.`,
+        text: stopWords(raw),
+        todo:
+          payer === undefined
+            ? say('failures:chooseOrAskKeeper')
+            : say('failures:chooseOrAsk', { who: payer }),
         fix: 'payer',
       }
   }
   // These already say what happened and who can act on it.
-  if (raw.startsWith('Nobody told Wica what ')) return { text: raw, todo: '', fix: 'price' }
-  if (/^The bank .* pays only for models of /u.test(raw))
-    return { text: raw, todo: '', fix: 'resume' }
-  if (/ key behind the bank .* is gone\.$/u.test(raw))
+  const unpriced =
+    /^Nobody told Wica what (.*) costs, so it cannot be held to a limit\. ?(.*)$/su.exec(raw)
+  if (unpriced !== null)
     return {
-      text: raw,
-      todo: 'It pays again once whoever keeps it connects the key, then resume.',
+      text: say('failures:unpriced', {
+        model: unpriced[1]!,
+        who: pricedBy(unpriced[2]!),
+      }).trimEnd(),
+      todo: '',
+      fix: 'price',
+    }
+  const only = /^The bank (.*) pays only for models of (.*)\. Choose one of them\.$/su.exec(raw)
+  if (only !== null)
+    return {
+      text: say('failures:bankOnlyFor', { bank: only[1]!, provider: only[2]! }),
+      todo: '',
+      fix: 'resume',
+    }
+  const gone = /^The (.*) key behind the bank (.*) is gone\.$/su.exec(raw)
+  if (gone !== null)
+    return {
+      text: say('failures:bankKeyGone', { provider: gone[1]!, bank: gone[2]! }),
+      todo: say('failures:paysAgain'),
       fix: 'resume',
     }
   return null
+}
+
+type Stop = keyof typeof SPENDING_STOPS
+/** What a call Wica refused says, in the language shown. */
+const stopWords = (raw: (typeof SPENDING_STOPS)[Stop]): string => {
+  const stop = (Object.keys(SPENDING_STOPS) as Stop[]).find((name) => SPENDING_STOPS[name] === raw)
+  return stop === undefined ? raw : say(`failures:stop_${stop}`)
+}
+
+/** Who can give the price of a model, as the refusal of its call says it. */
+function pricedBy(said: string): string {
+  // no translation: the words the refusal is written with.
+  if (said.startsWith('Whoever it belongs to')) return say('failures:pricedByOwner')
+  // no translation: the words the refusal is written with.
+  if (said.startsWith('Whoever runs')) return say('failures:pricedByOrganization')
+  // no translation: the words the refusal is written with.
+  return said.startsWith('An administrator') ? say('failures:pricedByWica') : said
 }
 
 /**
@@ -150,10 +186,18 @@ export function failureWords(error: string, provider?: string, payer?: string): 
   const detail = raw === '' ? null : raw
   if (kind === undefined)
     return {
-      text: 'The model could not answer.',
-      todo: 'Resume to try again.',
+      text: say('failures:model_none'),
+      todo: say('failures:todo_crashed'),
       fix: 'resume',
       detail,
     }
-  return { text: kind.text(provider ?? THE_PROVIDER), todo: kind.todo, fix: kind.fix, detail }
+  return {
+    text: say(`failures:model_${kind.says}`, {
+      provider: provider ?? say('failures:theProvider'),
+      within: provider ?? say('failures:theProviderWithin'),
+    }),
+    todo: say(`failures:todo_${kind.says}`),
+    fix: kind.fix,
+    detail,
+  }
 }

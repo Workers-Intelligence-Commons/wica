@@ -22,11 +22,13 @@ const TECHNICAL = new Set(['className', 'style', 'd', 'viewBox', 'transform', 'k
 const UNREAD = /^(?:t|say|classes|console\.\w+|Error|TypeError|RegExp|URL|require|import)$/u
 
 const hasWord = (text: string) => /\p{L}{2,}/u.test(text)
+/** The names no language changes. */
+const NAMES = new Set(['Wica', 'Wicamarade'])
 /** Two words apart, or one that opens as a sentence does. */
 const looksRead = (text: string) =>
   // The classes of the stylesheets hold spaces too.
   !/^ ?wica?-/u.test(text) &&
-  text !== 'Wica' &&
+  !NAMES.has(text) &&
   (/\p{Ll} \p{L}/u.test(text.trim()) || /^[“"]?\p{Lu}\p{Ll}+(?:[ .,:;?!…’”]|$)/u.test(text.trim()))
 
 type Found = { readonly line: number; readonly text: string }
@@ -76,7 +78,7 @@ function textsIn(path: string, source: string): Found[] {
       const attribute = ts.isJsxAttribute(node.parent) ? node.parent.name.getText() : ''
       const read = READ.has(attribute) || attribute.startsWith('aria-label')
       if (
-        read ? hasWord(node.text) && node.text !== 'Wica' : looksRead(node.text) && !isUnread(node)
+        read ? hasWord(node.text) && !NAMES.has(node.text) : looksRead(node.text) && !isUnread(node)
       )
         add(node, node.text)
     } else if (ts.isTemplateExpression(node)) {
@@ -107,7 +109,9 @@ for (const path of paths) {
 for (const path of waiting) problems.push(`untranslated.json names ${path}, which is not there.`)
 
 const valuesIn = (text: string) =>
-  [...new Set([...text.matchAll(/\{\{(\w+)\}\}/gu)].map(([, name]) => name))].toSorted().join()
+  [...new Set([...text.matchAll(/\{\{(\w+)(?:, \w+)?\}\}/gu)].map(([, name]) => name))]
+    .toSorted()
+    .join()
 const tagsIn = (text: string) =>
   [...new Set([...text.matchAll(/<\/?(\w+)>/gu)].map(([, name]) => name))].toSorted().join()
 for (const [area, texts] of Object.entries(fr))

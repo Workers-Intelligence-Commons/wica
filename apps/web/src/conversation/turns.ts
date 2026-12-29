@@ -12,6 +12,7 @@ import {
 import type { Stopper } from '@workers-intelligence-commons/wica-client/api'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import { awaitingWords } from './another.ts'
+import { say } from '../language/i18n.ts'
 import { didWords, durationWords, stoppedWords } from './step-words.ts'
 import { ownTool, readsOnly } from './tool-label.ts'
 import { type ConversationView, type Entry, isRequest, type Request } from './view.ts'
@@ -166,9 +167,9 @@ export function workLine(
     title: titleOf(turn, view, times, calls.length + answered > 0, nameOf, several),
     summary:
       turn.running && turn.requests.length > 0
-        ? `${nowWords(view)} meanwhile`
+        ? say('steps:meanwhile', { doing: nowWords(view) })
         : didWords(tools, answered, refused) || undefined,
-    alert: wrong === 0 ? undefined : wrong === 1 ? '1 step failed' : `${wrong} steps failed`,
+    alert: wrong === 0 ? undefined : say('steps:failed', { count: wrong }),
   }
 }
 
@@ -189,7 +190,7 @@ function titleOf(
   nameOf: (conversationId: string) => string | null,
   several: boolean,
 ): string {
-  if (turn.requests.length > 0) return 'Waits for you'
+  if (turn.requests.length > 0) return say('steps:waitsForYou')
   if (turn.running) return nowWords(view)
   const stopper = stopperOf(turn)
   if (stopper !== undefined) return stoppedWords(stopper, nameOf, several)
@@ -201,10 +202,12 @@ function titleOf(
     const each = turn.steps.map((s) => times.steps.get(s.key))
     const known = each.every((t) => t !== undefined)
     return known
-      ? `Thought for ${durationWords(each.reduce((sum, t) => sum + t, 0))}`
-      : 'Thought first'
+      ? say('steps:thoughtFor', { time: durationWords(each.reduce((sum, t) => sum + t, 0)) })
+      : say('steps:thoughtFirst')
   }
-  return ms === undefined ? 'Worked' : `Worked for ${durationWords(ms)}`
+  return ms === undefined
+    ? say('steps:worked')
+    : say('steps:workedFor', { time: durationWords(ms) })
 }
 
 /** The durations the journal holds; one that was not measured is absent. */

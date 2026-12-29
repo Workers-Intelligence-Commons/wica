@@ -20,7 +20,7 @@ import {
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { useBusy } from '../ui/busy.ts'
-import { describe, SIGN_UP_CLOSED } from '../failures.ts'
+import { describe, signUpClosed } from '../failures.ts'
 import { LinkButton, OutButton } from '../Link.tsx'
 import {
   emailWrong,
@@ -65,7 +65,7 @@ const SIGN_IN_ERRORS: Record<string, string> = {
   StorageUnavailable: 'Wica could not do this right now. Try again in a moment.',
   PersonDeactivated:
     'This account has no access to this Wica any more. Ask an administrator of this Wica.',
-  SignUpClosed: `${SIGN_UP_CLOSED} If you already used this Wica, your account is still there: ask for the link that ties it to you.`,
+  SignUpClosed: `${signUpClosed()} If you already used this Wica, your account is still there: ask for the link that ties it to you.`,
   NotInDirectory:
     'Your company did not tell this Wica who you are, so it cannot let you in. Ask an administrator of this Wica.',
   LinkEnded:

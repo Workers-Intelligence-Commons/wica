@@ -1,6 +1,7 @@
 // A Wicamarade, or a quick question, stopped on a failure: what happened and what to do in daily
 // words, with the buttons that do it, in one sheet, the same in the hall and in the room.
 
+import { useWords } from '../language/i18n.ts'
 import type { ModelsView } from '@workers-intelligence-commons/wica-client'
 import type { PayerView } from '@workers-intelligence-commons/wica-client/api'
 import { useAccount, useResource } from '@workers-intelligence-commons/wica-react'
@@ -27,6 +28,8 @@ export const providerOf = (models: ModelsView | null, model: string | null): str
  * themselves, who adds it on its page.
  */
 function useCredit(room: string, organization: string | undefined, asks: boolean) {
+  const t = useWords()
+
   const { personOf } = usePeople()
   const shared = useSharedRoom(room)
   const banks = useBanks()
@@ -38,7 +41,7 @@ function useCredit(room: string, organization: string | undefined, asks: boolean
     `${room} ${reads}`,
   )
   if (organization !== undefined)
-    return { chooses: false, bank: null, who: `An admin of ${organization}` }
+    return { chooses: false, bank: null, who: t('failures:anAdminOf', { organization }) }
   // What others ask of a shared Wicamarade is paid by a bank of whoever it belongs to.
   if (!mine) return { chooses: false, bank: null, who: handleOf(personOf(shared.owner)) }
   const id = paid.state === 'ready' ? paid.value?.bank?.id : undefined
@@ -69,6 +72,8 @@ export function FailureSheet(props: {
   /** Another way on, such as into the room. */
   readonly children?: ReactNode
 }) {
+  const t = useWords()
+
   const account = useAccount()
   const [showing, setShowing] = useState(false)
   const [choosing, setChoosing] = useState(false)
@@ -82,7 +87,9 @@ export function FailureSheet(props: {
       : undefined
   const credit = useCredit(
     props.room,
-    props.organizationId === null ? undefined : (organization?.name ?? 'the organization'),
+    props.organizationId === null
+      ? undefined
+      : (organization?.name ?? t('failures:theOrganization')),
     fix === 'credit' || fix === 'payer',
   )
   const words = failureWords(props.failure, provider, credit.who)
@@ -107,61 +114,69 @@ export function FailureSheet(props: {
         : { group: 'organization', organizationId: props.organizationId, section: 'models' }
   const todo = !settings
     ? credit.bank !== null && fix === 'credit'
-      ? 'It is your bank: add credit, and this goes on by itself.'
+      ? t('failures:itIsYourBankAddCredit')
       : fix === 'payer' && !chooses
         ? credit.who === undefined
-          ? 'Ask whoever kept it. With an account, a key of your own can pay.'
-          : `Ask ${credit.who}, who chooses what pays.`
+          ? t('failures:askWhoeverKeptItWithAn')
+          : t('failures:askWhoChoosesWhatPays', { who: credit.who })
         : words.todo
     : shared
       ? administrator
-        ? 'It is the key this Wica gives to everyone: fix it in Settings, then resume.'
-        : 'It is the key this Wica gives to everyone: ask its administrator to fix it, or connect a model of your own.'
+        ? t('failures:itIsTheKeyThisWica')
+        : t('failures:itIsTheKeyThisWica2')
       : fixable
         ? words.todo
-        : `Ask an admin of ${organization?.name ?? 'the organization'} to fix the key, then resume.`
+        : organization === undefined
+          ? t('failures:askAnAdminOfTheOrganization')
+          : t('failures:askAnAdminOfToFix', { organization: organization.name })
   return (
     <WebView role="status" {...explains('stopped')} style={classes('wica-result')}>
-      <WebText style={classes('wica-tape')}>{`${props.who} stopped`}</WebText>
+      <WebText style={classes('wica-tape')}>
+        {t('conversation:stopped', { who: props.who })}
+      </WebText>
       <WebText style={classes('wica-result-text')}>{`${words.text} ${todo}`.trimEnd()}</WebText>
       <WebView style={classes('wica-result-actions')}>
         {settings && fixable ? (
           <Button
             variant="primary"
             onClick={() => navigate({ page: 'settings', place })}
-            label="Open Settings"
+            label={t('failures:openSettings')}
           />
         ) : null}
         {words.fix === 'price' ? (
           <LinkButton
             look="primary"
             to={{ page: 'spending', of: props.organizationId, bank: null }}
-            label="Go to Spending"
+            label={t('failures:goToSpending')}
           />
         ) : null}
         {words.fix === 'credit' && credit.bank !== null ? (
           <LinkButton
             look="primary"
             to={{ page: 'spending', of: null, bank: credit.bank }}
-            label="Add credit"
+            label={t('failures:addCredit')}
           />
         ) : null}
         {chooses ? (
-          <Button variant="primary" onClick={() => setChoosing(true)} label="Choose what pays" />
+          <Button
+            variant="primary"
+            onClick={() => setChoosing(true)}
+            label={t('failures:chooseWhatPays')}
+          />
         ) : null}
         {words.fix === 'none' || words.fix === 'payer' ? null : (
           <Button
             variant={(settings && fixable) || words.fix !== 'resume' ? 'ink' : 'primary'}
             busy={props.busy}
             onClick={props.onResume}
-            label="Resume"
+            label={t('failures:resume')}
           />
         )}
         {props.children}
         {words.detail === null ? null : (
           <IconButton
             icon="info"
-            label="What the provider said"
+            label={t('failures:whatTheProviderSaid')}
             expanded={showing}
             onPress={() => setShowing(!showing)}
           />
@@ -169,7 +184,7 @@ export function FailureSheet(props: {
       </WebView>
       <Dialog
         open={choosing}
-        title={`What pays for ${props.who}`}
+        title={t('failures:whatPaysFor', { who: props.who })}
         onClose={() => setChoosing(false)}
       >
         <WebView style={classes('wica-share')}>
@@ -182,7 +197,7 @@ export function FailureSheet(props: {
                 setChoosing(false)
                 props.onResume()
               }}
-              label="Resume"
+              label={t('failures:resume')}
             />
           </Row>
         </WebView>
