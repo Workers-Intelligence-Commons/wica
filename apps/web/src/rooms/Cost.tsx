@@ -5,6 +5,7 @@ import type { OwnSpendingView } from '@workers-intelligence-commons/wica-client/
 import { useResource } from '@workers-intelligence-commons/wica-react'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { useEffect, useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { pathOf, navigate } from '../navigation.ts'
@@ -73,6 +74,7 @@ export function CostMeter(props: {
   readonly look: 'rail' | 'hall'
   readonly current?: boolean
 }) {
+  const t = useWords()
   const { view, of } = props.cost
   const meter = meterOf(view)
   // On a phone the rail is the top bar, and a tooltip beside it would run off the screen.
@@ -87,7 +89,7 @@ export function CostMeter(props: {
     <WebText
       role="link"
       href={pathOf(to)}
-      aria-label={`${sentence.replace(/\.$/u, '')}. See what was spent.`}
+      aria-label={t('hall:seeSpent', { spent: sentence.replace(/\.$/u, '') })}
       {...(props.current === true ? { 'aria-current': 'page' as const } : {})}
       {...explains('cost')}
       onPress={(event) => {

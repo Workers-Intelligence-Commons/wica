@@ -9,6 +9,7 @@ import {
   useConversations,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
+import { useWords } from '../language/i18n.ts'
 import { describe } from '../failures.ts'
 import { useNotice } from '../notices.tsx'
 import { foldersOf } from '../shell/arranged.ts'
@@ -21,6 +22,7 @@ export function ArrangeRows(props: {
   readonly arranged: Arranged & { readonly organizationId?: string | null }
   readonly close: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const notice = useNotice()
   const { agents } = useAgents()
@@ -42,7 +44,7 @@ export function ArrangeRows(props: {
     <>
       <MenuRow
         icon="sparkle"
-        label={favorite === true ? 'Take it out of your favorites' : 'Keep it in your favorites'}
+        label={favorite === true ? t('rooms:unfavorite') : t('rooms:favorite')}
         onPress={() => {
           void arrange({ favorite: favorite !== true })
           props.close()
@@ -52,7 +54,7 @@ export function ArrangeRows(props: {
         <MenuRow
           key={name}
           icon="list"
-          label={`Put it in ${name}`}
+          label={t('rooms:putIn', { folder: name })}
           onPress={() => {
             void arrange({ folder: name })
             props.close()
@@ -62,15 +64,15 @@ export function ArrangeRows(props: {
       <Rename
         row
         glyph="plus"
-        label="Folder"
-        icon="Put it in a new folder"
+        label={t('rooms:folder')}
+        icon={t('rooms:putInNew')}
         value=""
         save={(value) => arrange({ folder: value })}
       />
       {folder ? (
         <MenuRow
           icon="list"
-          label={`Take it out of ${folder}`}
+          label={t('rooms:takeOut', { folder })}
           onPress={() => {
             void arrange({ folder: '' })
             props.close()
@@ -79,7 +81,7 @@ export function ArrangeRows(props: {
       ) : null}
       <MenuRow
         icon={hidden === true ? 'eye' : 'eye-slash'}
-        label={hidden === true ? 'Show it in your list' : 'Hide it from your list'}
+        label={hidden === true ? t('rooms:showInList') : t('rooms:hideFromList')}
         onPress={() => {
           void arrange({ hidden: hidden !== true })
           props.close()

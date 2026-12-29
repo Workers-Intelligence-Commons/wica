@@ -17,6 +17,8 @@ import {
 } from '@workers-intelligence-commons/wica-client'
 import { fileOfUri } from '@workers-intelligence-commons/wica-client/api'
 import { quotedMessage } from '@workers-intelligence-commons/wica-client/passage'
+import { count, dates } from '../language/format.ts'
+import { say } from '../language/i18n.ts'
 
 type Of<K extends Item['kind']> = Extract<Item, { kind: K }>
 type Usage = NonNullable<Of<'text'>['usage']>
@@ -24,14 +26,12 @@ type Usage = NonNullable<Of<'text'>['usage']>
 /** What one item says: its heading, then its paragraphs. */
 type Section = { readonly heading: string; readonly body: readonly string[] }
 
-const count = new Intl.NumberFormat('en')
-
-const timeFormat = new Intl.DateTimeFormat('en-GB', {
+const timeWords = dates({
   hour: '2-digit',
   minute: '2-digit',
   second: '2-digit',
 })
-const dayFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full' })
+const dayWords = dates({ dateStyle: 'full' })
 
 /** A text kept as it is, in a fence longer than any run of backticks it holds. */
 function fenced(text: string, language = ''): string {
@@ -44,11 +44,11 @@ const json = (value: unknown) => fenced(JSON.stringify(value, null, 2) ?? 'undef
 
 const fileLine = (file: Extract<Part, { type: 'file' }>) => {
   const where = file.uri.startsWith('data:')
-    ? `kept in the conversation, ${count.format(file.uri.length)} characters not written here`
+    ? say('rooms:fileInside', { characters: count(file.uri.length) })
     : fileOfUri(file.uri) !== null
-      ? "kept with the conversation's files"
+      ? say('rooms:fileKept')
       : file.uri
-  return `File: ${file.mediaType}, ${where} (SHA-256 ${file.sha256})`
+  return say('rooms:file', { type: file.mediaType, where, sum: file.sha256 })
 }
 
 /** The parts of a message, whose texts are written by a person or a model and read as Markdown. */
@@ -58,20 +58,25 @@ const prose = (parts: readonly Part[]) =>
 /** The parts a tool gave back, whose texts are kept as they came. */
 const output = (parts: readonly Part[]) =>
   parts.length === 0
-    ? ['It gave nothing back.']
+    ? [say('rooms:gaveNothing')]
     : parts.map((part) => (part.type === 'text' ? fenced(part.text) : fileLine(part)))
 
 /** What a response used, in the units the reply's details count in. */
 const usageLine = (usage: Usage) =>
-  `Read ${count.format(usage.input)} new units, ${count.format(usage.cacheRead)} reused and ${count.format(usage.cacheWrite)} stored for reuse. Wrote ${count.format(usage.output)} units.`
+  say('rooms:used', {
+    fresh: count(usage.input),
+    reused: count(usage.cacheRead),
+    stored: count(usage.cacheWrite),
+    wrote: count(usage.output),
+  })
 
 const callLine = (call: ModelCallMeta) =>
   [
-    `Model: ${call.model ?? 'the default one'}`,
+    call.model == null ? say('rooms:modelDefault') : say('rooms:modelNamed', { model: call.model }),
     ...(call.firstTextMs === undefined
       ? []
-      : [`first words after ${count.format(call.firstTextMs)} ms`]),
-    `whole reply in ${count.format(call.durationMs)} ms`,
+      : [say('rooms:firstWords', { ms: count(call.firstTextMs) })]),
+    say('rooms:wholeReply', { ms: count(call.durationMs) }),
   ].join(', ')
 
 /** What was measured and noted on an item, whatever its kind. */
@@ -81,7 +86,9 @@ function notes(item: Item): string[] {
   return [
     ...(call === undefined ? [] : [callLine(call as ModelCallMeta)]),
     ...(usage === undefined ? [] : [usageLine(usage)]),
-    ...(Object.keys(others).length === 0 ? [] : [`Notes: ${JSON.stringify(others)}`]),
+    ...(Object.keys(others).length === 0
+      ? []
+      : [say('rooms:metaNotes', { notes: JSON.stringify(others) })]),
   ]
 }
 
@@ -94,32 +101,43 @@ function toolsOf(opened: Of<'opened'>): string[] {
     return [
       `### ${tool.name}`,
       tool.description,
-      `Runs: ${tool.modes.join(' or ')}`,
-      'What it takes:',
+      say('rooms:runs', {
+        modes: tool.modes.reduce<string>(
+          (first, second) => (first === '' ? second : say('rooms:or', { first, second })),
+          '',
+        ),
+      }),
+      say('rooms:takes'),
       json(tool.inputSchema),
       ...(Object.values(declared).some((value) => value !== undefined)
-        ? ['How it was declared:', json(declared)]
+        ? [say('rooms:declared'), json(declared)]
         : []),
     ]
   })
 }
 
 /** Who decided on a permission, as the person reads it. */
-const decider = (by: string) => (by === 'person' ? 'you' : by)
+const decider = (by: string) => (by === 'person' ? say('rooms:deciderYou') : by)
 
 function permissionOf(item: Of<'permission'>, tool: string): Section {
   switch (item.answer) {
     case 'allow':
-      return { heading: `${tool} was allowed`, body: [`Decided by: ${decider(item.decidedBy)}`] }
+      return {
+        heading: say('rooms:wasAllowed', { tool }),
+        body: [say('rooms:decidedBy', { who: decider(item.decidedBy) })],
+      }
     case 'deny':
       return {
-        heading: `${tool} was refused`,
-        body: [`Decided by: ${decider(item.decidedBy)}`, item.reason],
+        heading: say('rooms:wasRefused', { tool }),
+        body: [say('rooms:decidedBy', { who: decider(item.decidedBy) }), item.reason],
       }
     case 'pending':
       return {
-        heading: `${tool} waits for a decision`,
-        body: item.decidedBy === undefined ? [] : [`Asked by: ${decider(item.decidedBy)}`],
+        heading: say('rooms:waitsDecision', { tool }),
+        body:
+          item.decidedBy === undefined
+            ? []
+            : [say('rooms:decisionAskedBy', { who: decider(item.decidedBy) })],
       }
   }
 }
@@ -129,104 +147,129 @@ function sectionOf(item: Item, replier: string, toolOf: (callId: string) => stri
   switch (item.kind) {
     case 'opened':
       return {
-        heading: 'Instructions',
+        heading: say('rooms:instructions'),
         body: [
-          item.instructions.trim() === '' ? 'None.' : item.instructions,
-          `Conversation: ${item.conversationId}. Free text: ${item.freeText}. Tools: ${item.toolMode}.`,
+          item.instructions.trim() === '' ? say('rooms:none') : item.instructions,
+          say('rooms:opened', {
+            id: item.conversationId,
+            freeText: item.freeText,
+            tools: item.toolMode,
+          }),
           ...(item.tools.length === 0
             ? []
             : [
-                `Tools it was given, written in full at the end: ${item.tools.map((tool) => tool.name).join(', ')}.`,
+                say('rooms:toolsListed', { tools: item.tools.map((tool) => tool.name).join(', ') }),
               ]),
         ],
       }
     case 'message':
       return {
-        heading: 'You',
+        heading: say('rooms:you'),
         body: [
           ...prose(item.parts),
-          ...(item.reasoning === undefined ? [] : [`Reasoning asked for: ${item.reasoning}`]),
+          ...(item.reasoning === undefined
+            ? []
+            : [say('rooms:reasoningAsked', { reasoning: item.reasoning })]),
         ],
       }
     case 'context':
       return {
-        heading: `Added by Wica, as ${item.role}`,
+        heading: say('rooms:addedByWica', { role: item.role }),
         body: [
           ...prose(item.parts),
-          `Trust: ${item.trust}${item.defer === true ? '. Waits for the next message.' : ''}`,
+          item.defer === true
+            ? say('rooms:trustDeferred', { trust: item.trust })
+            : say('rooms:trust', { trust: item.trust }),
         ],
       }
     case 'agent_message':
       return {
-        heading: `From ${item.agent}`,
-        body: [...prose(item.parts), `Trust: ${item.trust}`],
+        heading: say('rooms:from', { name: item.agent }),
+        body: [...prose(item.parts), say('rooms:trust', { trust: item.trust })],
       }
     case 'text':
-      return { heading: item.stopped === true ? `${replier}, stopped` : replier, body: [item.text] }
+      return {
+        heading: item.stopped === true ? say('rooms:replyStopped', { name: replier }) : replier,
+        body: [item.text],
+      }
     case 'reasoning':
       return {
-        heading: `${replier}, reasoning${item.stopped === true ? ', stopped' : ''}`,
+        heading:
+          item.stopped === true
+            ? say('rooms:reasoningStopped', { name: replier })
+            : say('rooms:reasoning', { name: replier }),
         body: [
           ...(item.text === undefined ? [] : [item.text]),
           ...(item.opaque === undefined
             ? []
-            : [`${item.opaque.provider} also sent reasoning that only it can read.`]),
+            : [say('rooms:opaqueReasoning', { provider: item.opaque.provider })]),
         ],
       }
     case 'tool_call':
       return {
-        heading: `${replier} used ${item.tool}`,
-        body: [`Call: ${item.callId}, ${item.mode}`, 'Input:', json(item.input)],
+        heading: say('rooms:usedTool', { name: replier, tool: item.tool }),
+        body: [
+          say('rooms:callMode', { id: item.callId, mode: item.mode }),
+          say('rooms:input'),
+          json(item.input),
+        ],
       }
     case 'permission':
       return permissionOf(item, toolOf(item.callId))
     case 'tool_running':
       return {
-        heading: `${toolOf(item.callId)} is running`,
+        heading: say('rooms:isRunning', { tool: toolOf(item.callId) }),
         body: [
-          `Call: ${item.callId}`,
-          ...(item.deadline === undefined ? [] : [`Until: ${item.deadline}`]),
+          say('rooms:call', { id: item.callId }),
+          ...(item.deadline === undefined ? [] : [say('rooms:until', { when: item.deadline })]),
         ],
       }
     case 'tool_question':
       return {
-        heading: `${toolOf(item.callId)} asked`,
+        heading: say('rooms:toolAsked', { tool: toolOf(item.callId) }),
         body: [
-          `Call: ${item.callId}`,
+          say('rooms:call', { id: item.callId }),
           json(item.question),
-          ...(item.state === undefined ? [] : ['Kept for the tool:', json(item.state)]),
+          ...(item.state === undefined ? [] : [say('rooms:keptForTool'), json(item.state)]),
         ],
       }
     case 'tool_answer':
       return {
-        heading: `Answer to ${toolOf(item.callId)}`,
-        body: [`Call: ${item.callId}`, json(item.answer)],
+        heading: say('rooms:answerTo', { tool: toolOf(item.callId) }),
+        body: [say('rooms:call', { id: item.callId }), json(item.answer)],
       }
     case 'tool_result':
     case 'tool_outcome': {
       const started = item.kind === 'tool_result' && item.receipt === true
-      const word = item.isError === true ? 'Failure' : started ? 'Receipt' : 'Result'
+      const tool = toolOf(item.callId)
       return {
-        heading: `${word} of ${toolOf(item.callId)}`,
+        heading:
+          item.isError === true
+            ? say('rooms:failureOf', { tool })
+            : started
+              ? say('rooms:receiptOf', { tool })
+              : say('rooms:resultOf', { tool }),
         body: [
-          `Call: ${item.callId}${item.trust === undefined ? '' : `. Trust: ${item.trust}`}`,
+          item.trust === undefined
+            ? say('rooms:call', { id: item.callId })
+            : say('rooms:callTrust', { id: item.callId, trust: item.trust }),
           ...output(item.output),
         ],
       }
     }
     case 'interrupted':
-      return { heading: 'Stopped', body: [] }
+      return { heading: say('rooms:stopped'), body: [] }
     case 'resumed':
-      return { heading: 'Started again', body: [] }
+      return { heading: say('rooms:startedAgain'), body: [] }
     case 'model_failed':
       return {
-        heading: 'The model failed',
+        heading: say('rooms:modelFailed'),
         body: [fenced(item.error), ...(item.failure === undefined ? [] : [json(item.failure)])],
       }
     case 'compacted':
       return {
-        heading: 'Earlier messages summed up',
-        body: [`From ${item.from} to ${item.to}, the model now reads this:`, item.summary],
+        heading: say('rooms:summedUp'),
+        body: [say('rooms:nowReads', { from: item.from, to: item.to }), item.summary],
       }
   }
 }
@@ -246,7 +289,11 @@ export function usedInAll(items: readonly Item[]): string | null {
     wrote += usage.output
   }
   if (read + wrote === 0) return null
-  return `${count.format(read + wrote)} units used in all: ${count.format(read)} read and ${count.format(wrote)} written.`
+  return say('rooms:usedInAll', {
+    all: count(read + wrote),
+    read: count(read),
+    wrote: count(wrote),
+  })
 }
 
 /** The whole conversation, from everything its journal holds. */
@@ -266,14 +313,14 @@ export function wholeConversation(conversation: {
   let day = ''
   for (const item of conversation.items) {
     const at = new Date(item.at)
-    const itsDay = dayFormat.format(at)
+    const itsDay = dayWords(at)
     if (itsDay !== day) parts.push(`**${itsDay}**`)
     day = itsDay
     const { heading, body } = sectionOf(item, conversation.replier, toolOf)
-    parts.push(`## ${heading} · ${timeFormat.format(at)}`, ...body, ...notes(item))
+    parts.push(`## ${heading} · ${timeWords(at)}`, ...body, ...notes(item))
   }
   for (const item of conversation.items)
     if (item.kind === 'opened' && item.tools.length > 0)
-      parts.push(`## Tools it was given (${item.tools.length})`, ...toolsOf(item))
+      parts.push(`## ${say('rooms:toolsGiven', { number: item.tools.length })}`, ...toolsOf(item))
   return `${parts.join('\n\n')}\n`
 }

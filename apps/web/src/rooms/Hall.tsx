@@ -26,6 +26,7 @@ import {
 import { Button } from '@workers-intelligence-commons/components'
 import { Pressable } from 'react-native'
 import { useEffect, useRef, useState } from 'react'
+import { say, useWords } from '../language/i18n.ts'
 import { HallButtons } from '../buttons/OwnButtons.tsx'
 import { MessageComposer, useChoice } from '../composer/MessageComposer.tsx'
 import { NEW_DRAFT } from '../conversation/kept.ts'
@@ -88,7 +89,7 @@ import { explains } from '../explain/explanations.ts'
 const QUESTIONS_SHOWN = 6
 
 /** What the house crab holds up in a hall with no Wicamarade yet. */
-export const EMPTY_HALL = 'No Wicamarade here yet.'
+export const emptyHall = (): string => say('hall:empty')
 
 /** How many of the other things that wait the hall lists before the person asks for all. */
 const OTHERS_SHOWN = 4
@@ -115,13 +116,14 @@ const asksOf = (banks: ReturnType<typeof useBanks>) =>
 
 /** The button that opens the tray of tools in the hall, and closes it. */
 function ToolsButton(props: { readonly open: boolean; readonly onPress: () => void }) {
+  const t = useWords()
   return (
     <IconButton
       icon={props.open ? 'x' : 'plug'}
-      word={props.open ? 'Close' : 'Give a tool'}
+      word={props.open ? t('common:close') : t('hall:giveTool')}
       explain="give-tool"
       tip="left"
-      label={props.open ? 'Close your tools' : 'Give a tool to a Wicamarade'}
+      label={props.open ? t('hall:closeTools') : t('hall:giveToolTo')}
       expanded={props.open}
       onPress={props.onPress}
     />
@@ -138,6 +140,7 @@ export function Hall(props: {
   /** Whether the person may start something for this organization; a viewer only reads. */
   readonly mayStart?: boolean
 }) {
+  const t = useWords()
   const mayStart = props.mayStart !== false
   const phone = useLayout() === 'phone'
   const [tools, setTools] = useState(false)
@@ -227,7 +230,7 @@ export function Hall(props: {
   const othersWaiting =
     others.length + otherPrograms.length === 0 ? null : (
       <WebView style={classes('wica-hall-others')}>
-        <WebText style={classes('wica-side-label')}>Also waiting for you</WebText>
+        <WebText style={classes('wica-side-label')}>{t('hall:alsoWaiting')}</WebText>
         {(everyOther ? others : others.slice(0, OTHERS_SHOWN)).map((w) => (
           <OtherWaiting key={keyOf(w)} waiting={w} />
         ))}
@@ -241,7 +244,7 @@ export function Hall(props: {
         ))}
         {others.length > OTHERS_SHOWN && !everyOther ? (
           <WebView style={classes('wica-hall-more')}>
-            <Button variant="quiet" onClick={() => setEveryOther(true)} label="Show them all" />
+            <Button variant="quiet" onClick={() => setEveryOther(true)} label={t('hall:showAll')} />
           </WebView>
         ) : null}
       </WebView>
@@ -290,11 +293,11 @@ export function Hall(props: {
       {mayStart ? null : <OnlyReads organizationName={props.organizationName} />}
       {here.length === 0 && !isLoading && mayStart ? (
         <WebView style={classes('wica-hall-first')}>
-          <HouseCrab look="wica-hall-crab">{EMPTY_HALL}</HouseCrab>
+          <HouseCrab look="wica-hall-crab">{emptyHall()}</HouseCrab>
           <Button
             variant="primary"
             onClick={() => navigate(NEW_WICAMARADE)}
-            label="Make your first Wicamarade"
+            label={t('hall:makeFirst')}
           />
         </WebView>
       ) : null}
@@ -323,9 +326,9 @@ export function Hall(props: {
                 asksOf(banks) +
                 requests.length >
                 0
-                ? 'Something waits for you. It shows once you leave this field.'
+                ? t('hall:waitsBehind')
                 : contacts.length > 0
-                  ? 'Someone would like to be in your contacts.'
+                  ? t('hall:contactAsks')
                   : calmWords(!isLoading && all.every((a) => states.has(a.id)), connection)
             }
             onAsking={setAsking}
@@ -338,7 +341,7 @@ export function Hall(props: {
       {accountsWaiting}
       <WebView style={classes('wica-hall-doors-head')}>
         <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
-          Your Wicamarades
+          {t('hall:yours')}
         </WebText>
         {toolsButton}
       </WebView>
@@ -347,7 +350,7 @@ export function Hall(props: {
         {/* An empty hall: the house crab stands where the doors would be. */}
         {here.length === 0 && !isLoading ? (
           <WebView role="listitem" style={classes('wica-hall-empty')}>
-            <HouseCrab look="wica-hall-crab">{EMPTY_HALL}</HouseCrab>
+            <HouseCrab look="wica-hall-crab">{emptyHall()}</HouseCrab>
           </WebView>
         ) : null}
         {/* A hall too narrow for the waiting door beside its request shows that door here. */}
@@ -369,7 +372,7 @@ export function Hall(props: {
               style={classes('wica-door wica-door-new wic-focus')}
             >
               <Icon name="plus" size={24} />
-              <WebText style={classes('wica-door-doing')}>New Wicamarade</WebText>
+              <WebText style={classes('wica-door-doing')}>{t('hall:new')}</WebText>
             </Pressable>
           </WebView>
         ) : null}
@@ -377,7 +380,7 @@ export function Hall(props: {
       {questions.length === 0 ? null : (
         <>
           <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
-            Quick questions
+            {t('hall:quickQuestions')}
           </WebText>
           <WebView role="list" style={classes('wica-hall-questions')}>
             {questions.map((c) => (
@@ -387,7 +390,9 @@ export function Hall(props: {
                   classNames="wica-row wic-focus"
                 >
                   <Icon name="chat-circle-dots" size={20} />
-                  <WebText style={classes('wica-row-title')}>{c.title || 'Untitled'}</WebText>
+                  <WebText style={classes('wica-row-title')}>
+                    {c.title || t('common:untitled')}
+                  </WebText>
                 </Link>
               </WebView>
             ))}
@@ -402,7 +407,7 @@ export function Hall(props: {
     <WebView {...explains('hall')} ref={frame} style={classes('wica-hall-frame')}>
       {phone ? (
         <WebText role="heading" aria-level={1} style={classes('wica-hidden')}>
-          Home
+          {t('hall:home')}
         </WebText>
       ) : null}
       {phone ? (
@@ -410,7 +415,7 @@ export function Hall(props: {
       ) : (
         <WebView style={classes('wica-hall-head')}>
           <WebText role="heading" aria-level={1} style={classes('wica-hall-title')}>
-            Home
+            {t('hall:home')}
           </WebText>
           <WebView style={classes('wica-hall-slot')}>{slot}</WebView>
           {cost === null ? null : <CostMeter cost={cost} look="hall" />}
@@ -442,6 +447,7 @@ function Door(props: {
   /** The waiting door again, shown only where the hall hides it beside its request. */
   readonly twin?: boolean
 }) {
+  const t = useWords()
   const { agent, state } = props
   const presence = state?.presence ?? (agent.stopped ? 'stopped' : 'idle')
   const unread = state?.unread ?? 0
@@ -461,7 +467,12 @@ function Door(props: {
       <WebText
         role="link"
         href={pathOf(to)}
-        aria-label={[agent.name, matesWords(mates), doing, unread > 0 ? `${unread} unread` : '']
+        aria-label={[
+          agent.name,
+          matesWords(mates),
+          doing,
+          unread > 0 ? t('hall:unread', { count: unread }) : '',
+        ]
           .filter(Boolean)
           .join(', ')}
         {...{ dataSet: { explain: 'wicamarade', ...giftPlace(agent).dataSet } }}
@@ -509,7 +520,7 @@ export function doorWords(
   if (presence !== 'idle') return PRESENCE_WORDS[presence]
   // Two lines fit under the crab; the rest of the reply is in the room.
   if (lastReply !== null && lastReply.trim() !== '') return plainText(lastReply).slice(0, 120)
-  return unread > 0 ? 'Answered' : 'Nothing said yet'
+  return unread > 0 ? say('hall:answered') : say('hall:nothingSaid')
 }
 
 /**
@@ -517,13 +528,13 @@ export function doorWords(
  * or while Wica is out of reach, it says only what it knows.
  */
 export function calmWords(known: boolean, connection: ConnectionStatus): string {
-  if (connection === 'lost')
-    return known ? 'Nothing waited for you when Wica last answered.' : 'Wica cannot say what waits.'
-  return known ? 'Nothing waits for you.' : 'Looking at what waits for you…'
+  if (connection === 'lost') return known ? say('hall:nothingWaited') : say('hall:cannotSay')
+  return known ? say('hall:nothingWaits') : say('hall:looking')
 }
 
 /** The first thing that waits: the Wicamarade's door, big, with its request or its reply beside it. */
 function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomState | undefined }) {
+  const t = useWords()
   const { waiting } = props
   if (waiting.kind === 'held')
     return (
@@ -533,7 +544,7 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
           <LinkButton
             look="quiet"
             to={roomOf(waiting)}
-            label={`Go into ${waiting.channel.title}`}
+            label={t('hall:goInto', { place: waiting.channel.title })}
           />
         </WebView>
       </WebView>
@@ -547,10 +558,10 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
         classNames={`wica-door wica-door-big wica-door-${inkOf(agent.id)} wic-focus`}
         label={
           seatOf(waiting) === undefined
-            ? `Go into the room of ${agent.name}`
+            ? t('hall:goIntoRoom', { name: agent.name })
             : seatOf(waiting)!.channel === null
-              ? `Go into the room of ${agent.name}`
-              : `Go into ${seatOf(waiting)!.channel!.title}`
+              ? t('hall:goIntoRoom', { name: agent.name })
+              : t('hall:goInto', { place: seatOf(waiting)!.channel!.title })
         }
       >
         <WebText style={classes('wica-door-plate')} aria-hidden>
@@ -579,13 +590,14 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
 
 /** What a Wicamarade says by itself and the person did not read, with the way to where it says it. */
 function ResultSheet({ waiting }: { readonly waiting: Extract<Waiting, { kind: 'result' }> }) {
+  const t = useWords()
   return (
     <WebView style={classes('wica-result')}>
       <WebText style={classes('wica-tape')}>{tellsWords(waiting)}</WebText>
       <WebText style={classes('wica-result-text')}>
         {excerpt(waiting.news.map(({ text }) => text).join('\n\n'))}
       </WebText>
-      <LinkButton look="primary" to={roomOf(waiting)} label="Read it" />
+      <LinkButton look="primary" to={roomOf(waiting)} label={t('hall:readIt')} />
     </WebView>
   )
 }
@@ -594,6 +606,7 @@ const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slic
 
 /** Another thing that waits, folded to one line until the person answers it here. */
 function OtherWaiting(props: { readonly waiting: Waits }) {
+  const t = useWords()
   const { waiting } = props
   const [open, setOpen] = useState(false)
   if (waiting.kind === 'held')
@@ -602,13 +615,13 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
         <WebView style={classes('wica-other-line')}>
           <Link to={roomOf(waiting)} classNames="wica-other-link wic-focus">
             <Icon name="users" size={24} />
-            <WebText>{`${waiting.channel.title} waits for you`}</WebText>
+            <WebText>{t('hall:channelWaits', { channel: waiting.channel.title })}</WebText>
           </Link>
           <IconButton
             explain="answer-here"
             icon={open ? 'caret-down' : 'caret-right'}
-            word={open ? 'Fold' : 'Answer here'}
-            label={open ? 'Fold it' : 'Answer here'}
+            word={open ? t('hall:fold') : t('hall:answerHere')}
+            label={open ? t('hall:foldIt') : t('hall:answerHere')}
             expanded={open}
             onPress={() => setOpen(!open)}
           />
@@ -616,15 +629,18 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
         {open ? <WaitingSheet waiting={waiting} /> : null}
       </WebView>
     )
-  const way = waiting.kind === 'failure' ? 'Start it again' : 'Answer here'
+  const way = waiting.kind === 'failure' ? t('hall:startAgain') : t('hall:answerHere')
   const line =
     waiting.kind === 'request'
       ? asksWords(waiting)
       : waiting.kind === 'step'
-        ? `${waiting.title}: ${waiting.step.name}`
+        ? t('hall:stepOf', { title: waiting.title, step: waiting.step.name })
         : waiting.kind === 'failure'
-          ? `${waiting.agent.name} stopped: ${lowerFirst(failureWords(waiting.failure).text)}`
-          : `${waiting.agent.name} answered`
+          ? t('hall:stoppedOn', {
+              name: waiting.agent.name,
+              why: lowerFirst(failureWords(waiting.failure).text),
+            })
+          : t('hall:hasAnswered', { name: waiting.agent.name })
   return (
     <WebView style={classes('wica-other')} {...giftPlace(waiting.agent)}>
       <WebView style={classes('wica-other-line')}>
@@ -636,8 +652,8 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
           <IconButton
             explain="answer-here"
             icon={open ? 'caret-down' : 'caret-right'}
-            word={open ? 'Fold' : way}
-            label={open ? 'Fold it' : way}
+            word={open ? t('hall:fold') : way}
+            label={open ? t('hall:foldIt') : way}
             expanded={open}
             onPress={() => setOpen(!open)}
           />
@@ -653,13 +669,14 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
  * would refuse: why, who can change it, and the place where they may start something.
  */
 function OnlyReads(props: { readonly organizationName: string }) {
+  const t = useWords()
   const place = useOrganizationPlace()
   return (
     <WebView style={classes('wica-hall-reads')}>
       <WebText style={classes('wica-hall-calm')}>
-        {`Your role in ${props.organizationName} lets you read, not start anything. One of its admins can change that.`}
+        {t('hall:onlyReads', { organization: props.organizationName })}
       </WebText>
-      <Button variant="primary" onClick={() => place.set(null)} label="Go to Just me" />
+      <Button variant="primary" onClick={() => place.set(null)} label={t('hall:goToJustMe')} />
     </WebView>
   )
 }
@@ -671,6 +688,7 @@ function OtherProgram(props: {
   readonly agent: AgentRow | undefined
   readonly onAnswered: () => void
 }) {
+  const t = useWords()
   const [open, setOpen] = useState(false)
   return (
     <WebView style={classes('wica-other')}>
@@ -685,8 +703,8 @@ function OtherProgram(props: {
         </WebView>
         <IconButton
           icon={open ? 'caret-down' : 'caret-right'}
-          word={open ? 'Fold' : 'Answer here'}
-          label={open ? 'Fold it' : 'Answer here'}
+          word={open ? t('hall:fold') : t('hall:answerHere')}
+          label={open ? t('hall:foldIt') : t('hall:answerHere')}
           expanded={open}
           onPress={() => setOpen(!open)}
         />
@@ -709,6 +727,7 @@ function QuickQuestion(props: {
    */
   readonly onAsking: (asking: boolean) => void
 }) {
+  const t = useWords()
   const { onAsking } = props
   const sheet = useRef<unknown>(null)
   useEffect(() => {
@@ -772,8 +791,8 @@ function QuickQuestion(props: {
     <WebView ref={sheet} style={classes('wica-focal wica-hall-ask')}>
       <WebText style={classes('wica-hall-calm')}>{props.calm}</WebText>
       <MessageComposer
-        label="A quick question"
-        placeholder="Ask a quick question"
+        label={t('hall:quickQuestion')}
+        placeholder={t('hall:askQuickQuestion')}
         models={models}
         choice={choice}
         draft={NEW_DRAFT}
