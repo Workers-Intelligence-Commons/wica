@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { sql } from 'drizzle-orm'
+import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { NANO } from '../../src/spending/port.ts'
 import { rowsFrom } from '../../src/storage.ts'
 import { spendingWorlds, type SpendingWorld } from '../fixtures/spending-world.ts'
@@ -36,12 +37,13 @@ const voiced = () => t.net.calls.filter(({ url }) => url.includes('/audio/'))
 async function answered(): Promise<string> {
   await ok('ada', 'POST', `/api/conversations/${t.agent}/messages`, { text: 'Hello.' })
   await t.settle()
-  const { items } = await ok<{ items: { id: string; kind: string }[] }>(
+  // As the interface knows it: by its item in the conversation's stream.
+  const { entries } = await ok<{ entries: { value: { item: { id: string; kind: string } } }[] }>(
     'ada',
     'GET',
-    `/api/conversations/${t.agent}/messages`,
+    `/api/streams/${encodeURIComponent(conversationStream(t.agent))}`,
   )
-  return items.find(({ kind }) => kind === 'text')!.id
+  return entries.map(({ value }) => value.item).find(({ kind }) => kind === 'text')!.id
 }
 
 for (const [name, world] of Object.entries(spendingWorlds))
@@ -172,7 +174,7 @@ for (const [name, world] of Object.entries(spendingWorlds))
       const bank = await ok<{ id: string }>('ada', 'POST', '/api/banks', {
         name: 'Friends',
         provider: 'mistral',
-        amount: 0.008,
+        amount: 0.01,
         perPerson: null,
       })
       const { token } = await ok<{ token: string }>(

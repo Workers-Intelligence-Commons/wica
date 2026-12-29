@@ -253,6 +253,10 @@ const oneServer = (on: 'sqlite' | 'postgres') => (options: WorldOptions) =>
       modelFetch,
       noModel: true,
       ...(options.local ? { alone: true } : {}),
+      // As the server reads it from the settings.
+      ...(options.settings?.limits === undefined
+        ? {}
+        : { guestDailyMessages: options.settings.limits.guestDailyMessages }),
       before: (ports) => set(ports, options.settings ?? {}),
     })
     return { ...t, fetch: (request) => t.wica.app.fetch(request) }

@@ -95,8 +95,8 @@ export function voiceRoutes(options: VoiceRoutesOptions): Hono<AuthorizedEnv> {
 
   app.get('/voice', person, async (c) => {
     const of = await draft(c)
-    const has = of instanceof Refusal ? { dictates: false, reads: false } : await voice.of(of)
-    return c.json(has satisfies VoiceView)
+    if (of instanceof Refusal) return refused(c, of)
+    return c.json((await voice.of(of)) satisfies VoiceView)
   })
   app.post('/voice/dictation', person, async (c) => dictated(c, await draft(c)))
 
