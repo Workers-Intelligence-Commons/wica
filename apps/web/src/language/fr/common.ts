@@ -24,7 +24,7 @@ export const common: Translated<typeof english> = {
   gotIt: 'Compris',
   you: 'Toi',
   loading: 'Chargement',
-  houseCrab: 'Le crabe de la maison',
+  houseCrab: 'Le crabe de Wica',
   unread_one: '{{count}} non lu',
   unread_other: '{{count}} non lus',
   more: 'encore {{number}}',

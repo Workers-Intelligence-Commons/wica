@@ -65,8 +65,6 @@ export const nameWrong = (name: string) => (name.trim() === '' ? say('signing:gi
 export const PASSWORD_MIN = 15
 export const PASSWORD_MAX = 128
 export const passwordHint = () => say('signing:passwordHint', { min: PASSWORD_MIN })
-/** The hint in the first language, until the settings of sign-in read `passwordHint` too. */
-export const PASSWORD_HINT = passwordHint()
 
 export const newPasswordWrong = (password: string) =>
   password === ''

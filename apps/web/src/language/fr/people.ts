@@ -60,7 +60,7 @@ export const people: Translated<typeof english> = {
   contactBlocked: 'Tu as bloqué {{name}}, qui n’en saura rien.',
   contactsAsk: 'D’autres aimeraient être dans tes contacts',
   contactAsk: 'Demander à quelqu’un d’être ton contact',
-  contactAskHint: 'Écris son identifiant exact : Wica n’a pas d’annuaire.',
+  contactAskHint: 'Écris son nom d’utilisateur exact : Wica n’a pas d’annuaire.',
   exampleUsername: '@sam',
   ask: 'Demander',
   wasAsked: '{{name}} a reçu ta demande.',
@@ -82,7 +82,7 @@ export const people: Translated<typeof english> = {
   blockNamed: 'Bloquer {{name}}',
   yourPage:
     'C’est ta page. On te trouve en écrivant @{{username}}, et les autres ne voient ici que ce que tu partages avec eux.',
-  changeUsername: 'Changer mon identifiant',
+  changeUsername: 'Changer mon nom d’utilisateur',
   youBlocked:
     'Tu as bloqué {{name}}. Vous ne pouvez plus ouvrir les Wicamarades et les salons l’un de l’autre, et ses messages sont cachés dans vos salons en commun. Si tu débloques cette personne, il faudra partager de nouveau ce qui l’était. Seul ce qu’a toute une organisation, ou tout le monde ici, revient de lui-même.',
   requestSent: 'Ta demande est partie. {{name}} peut l’accepter ou non.',
@@ -150,8 +150,8 @@ export const people: Translated<typeof english> = {
   askedOpens: '{{name}} a reçu ta demande. {{room}} s’ouvrira quand elle sera acceptée.',
   nowIn: '{{name}} est maintenant dans {{room}}.',
   peopleYouKnow: 'Les personnes que tu connais',
-  theirUsername: 'Son identifiant',
-  orTheirUsername: 'Ou son identifiant',
+  theirUsername: 'Son nom d’utilisateur',
+  orTheirUsername: 'Ou son nom d’utilisateur',
   alreadyIn: '{{name}} est déjà dans {{room}}.',
   notYourContact:
     '{{name}} n’est pas dans tes contacts : une demande part d’abord, et rien n’est partagé tant qu’elle n’est pas acceptée.',
@@ -226,7 +226,7 @@ export const people: Translated<typeof english> = {
   addPerson: 'Ajouter une personne',
   addPersonReads:
     'La personne que tu ajoutes peut lire tout ce qui s’est dit ici, même avant son arrivée.',
-  byNameOrLink: 'Par identifiant ou lien',
+  byNameOrLink: 'Par nom d’utilisateur ou lien',
   bring: 'Amener un Wicamarade',
   canBring: 'Les Wicamarades que tu peux amener',
   bringNamed: 'Amener {{name}}',

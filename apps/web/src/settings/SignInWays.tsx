@@ -16,7 +16,7 @@ import {
   emailWrong,
   Form,
   newPasswordWrong,
-  PASSWORD_HINT,
+  passwordHint,
   PASSWORD_MAX,
   PASSWORD_MIN,
   useFields,
@@ -343,7 +343,7 @@ function Password(props: Part & { readonly onChanged: () => void }) {
           ) : null}
           <NewPasswordField
             label={t('settings:newPassword')}
-            hint={PASSWORD_HINT}
+            hint={passwordHint()}
             minLength={PASSWORD_MIN}
             maxLength={PASSWORD_MAX}
             value={password}
