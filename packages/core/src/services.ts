@@ -33,6 +33,7 @@ import {
 import {
   asAgent,
   countAnswers,
+  giveBackAnswers,
   askersIn,
   asPerson,
   endWhatNoLongerHolds,
@@ -511,15 +512,20 @@ export function wicaServices(options: WicaOptions): Services {
         if (!taken.ok) return taken
         lost.push(...taken.value)
       }
-      // The one blocked keeps nothing of what is the other's, by whomever it came, and nor does
-      // anyone they shared it with.
-      const closed = await ports.links.part(one, other)
-      if (!closed.ok) return closed
-      const taken = await ports.access.part(one, other)
-      if (!taken.ok) return taken
-      const all = new Map(
-        [...lost, ...closed.value, ...taken.value].map((it) => [`${it.kind}/${it.id}`, it]),
-      )
+      // Neither keeps anything of what is the other's, by whomever it came, and nor does anyone they
+      // shared it with. What is shared with many changes for the two as well: their Wicamarades leave
+      // each other's channels.
+      for (const [owner, person] of [
+        [one, other],
+        [other, one],
+      ] as const) {
+        const closed = await ports.links.part(owner, person)
+        if (!closed.ok) return closed
+        const taken = await ports.access.part(owner, person)
+        if (!taken.ok) return taken
+        lost.push(...closed.value, ...taken.value)
+      }
+      const all = new Map(lost.map((it) => [`${it.kind}/${it.id}`, it]))
       for (const { kind, id } of all.values()) {
         const ended = await endWhatNoLongerHolds({ ...ports, orgs }, kind, id)
         if (!ended.ok) return ended
@@ -872,6 +878,7 @@ export function wicaServices(options: WicaOptions): Services {
   const services = createServices({
     services: all,
     countAnswer: countAnswers({ authorization, guests: ports.auth.guests, now }),
+    giveBackAnswer: giveBackAnswers(ports.auth.guests, now),
     calls: ports.calls,
     rights,
     callerOf,

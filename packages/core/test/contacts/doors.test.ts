@@ -85,6 +85,11 @@ for (const [composition, compose] of Object.entries(everywhere))
         id: string
         token: string
       }
+    const change = (person: Person, id: string, body: unknown) =>
+      as(person, 'PATCH', `/api/channels/${id}`, body)
+    /** Who is in the channel. */
+    const there = async (owner: Person, id: string) =>
+      (await change(owner, id, { name: 'Garden' })).body.members
     /** What opening the link answers, to a stranger or to someone signed in. */
     const comes = async (token: string, person?: Person) => {
       const opened = await t.fetch(openLink(BASE, token, person ? headers[person] : {}))
@@ -139,12 +144,93 @@ for (const [composition, compose] of Object.entries(everywhere))
           level: 'use',
         })
         expect(given.status).toBe(403)
+        expect(given.body.reason).toBe("You can't share this with them. Ask its owner.")
         // Nor does a link of someone else, which leaves nothing for after.
         const { token } = await linkBy('dora')
         expect(await comes(token, 'bob')).toBe(404)
         await does('ada', 'DELETE', '/api/blocks/bob')
         expect(await opens('bob')).toBe(404)
         expect(await comes(token, 'bob')).toBe(200)
+      })
+
+      for (const blocker of ['ada', 'bob'] as const)
+        test(`by ${blocker} takes the Wicamarades of each out of the channels of the other, and keeps them out`, async () => {
+          value(await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' }))
+          const made = await does('bob', 'POST', '/api/agents', { name: 'Gardener' })
+          const agents = [t.agent, made.id as string]
+          for (const [person, id] of [
+            ['ada', t.agent],
+            ['bob', made.id],
+          ] as const)
+            await does(person, 'PUT', `/api/access/agent/${id}`, {
+              with: { kind: 'organization', id: 'acme' },
+              level: 'use',
+            })
+          const channels = await Promise.all(
+            (['ada', 'bob'] as const).map(async (owner) => {
+              const { id } = await does(owner, 'POST', '/api/channels', { name: 'Garden', agents })
+              await does(owner, 'PUT', `/api/access/channel/${id}`, {
+                with: { kind: 'person', id: 'dora' },
+                level: 'manage',
+              })
+              return { owner, id: id as string, other: agents[owner === 'ada' ? 1 : 0]! }
+            }),
+          )
+
+          await does(blocker, 'PUT', `/api/blocks/${blocker === 'ada' ? 'bob' : 'ada'}`, {})
+          for (const { owner, id, other } of channels) {
+            expect(await there(owner, id)).toEqual(agents.filter((it) => it !== other))
+            await does('dora', 'POST', `/api/conversations/${id}/messages`, {
+              text: '@Gardener @Vie-perso the code is pelican.',
+            })
+            // What is said there reaches nobody through the one that left.
+            const reader = owner === 'ada' ? 'bob' : 'ada'
+            const seat = await as(reader, 'GET', `/api/conversations/${id}:${other}/messages`)
+            expect(JSON.stringify(seat.body)).not.toContain('pelican')
+            for (const person of [owner, 'dora'] as const)
+              expect((await change(person, id, { add: [other] })).status).toBe(404)
+            expect(await there(owner, id)).toHaveLength(1)
+          }
+          // Nor does one write to the other.
+          for (const [person, from, to] of [
+            ['ada', agents[0], agents[1]],
+            ['bob', agents[1], agents[0]],
+          ] as const) {
+            await does(person, 'POST', `/api/conversations/${from}/messages`, {
+              text: `CALL write_to_agent ${JSON.stringify({ agent: to, text: 'Pelican?' })}`,
+            })
+            const read = await as(person === 'ada' ? 'bob' : 'ada', 'GET', '/api/around')
+            expect(read.body.rooms).not.toContainEqual(expect.objectContaining({ id: from }))
+            const answers = await does(person, 'GET', `/api/conversations/${from}/messages`)
+            expect(JSON.stringify(answers)).toContain('UnknownConversation')
+          }
+
+          await does(blocker, 'DELETE', `/api/blocks/${blocker === 'ada' ? 'bob' : 'ada'}`)
+          for (const { owner, id, other } of channels)
+            expect((await change(owner, id, { add: [other] })).status).toBeLessThan(300)
+        })
+
+      test('ends what each asked the Wicamarade of the other to do later', async () => {
+        value(await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' }))
+        const made = await does('bob', 'POST', '/api/agents', { name: 'Gardener' })
+        const pairs = [
+          { owner: 'ada', other: 'bob', id: t.agent },
+          { owner: 'bob', other: 'ada', id: made.id as string },
+        ] as const
+        const timers = async ({ owner, id }: (typeof pairs)[number]) =>
+          (await does(owner, 'GET', `/api/agents/${id}/timers`)).timers
+        for (const pair of pairs) {
+          await does(pair.owner, 'PUT', `/api/access/agent/${pair.id}`, {
+            with: { kind: 'organization', id: 'acme' },
+            level: 'use',
+          })
+          await does(pair.other, 'POST', `/api/conversations/${pair.id}/messages`, {
+            text: `CALL set_timer ${JSON.stringify({ note: 'Say hello.', in_minutes: 5 })}`,
+          })
+          expect(await timers(pair)).toHaveLength(1)
+        }
+        await does('ada', 'PUT', '/api/blocks/bob', {})
+        for (const pair of pairs) expect(await timers(pair)).toEqual([])
       })
     })
 
@@ -184,6 +270,18 @@ for (const [composition, compose] of Object.entries(everywhere))
           value(await state(person, false))
           expect(await comes(links[i]!.token)).toBe(200)
         }
+      })
+
+      test('opens to nobody taken out of the room, whatever way they had come', async () => {
+        const [first, second] = [await linkBy('ada'), await linkBy('ada')]
+        await share('ada', 'bob', 'use')
+        expect(await comes(first.token, 'dora')).toBe(200)
+        for (const id of ['bob', 'dora'])
+          await does('ada', 'DELETE', access(), { with: { kind: 'person', id } })
+        for (const { token } of [first, second])
+          for (const person of ['bob', 'dora'] as const)
+            expect(await comes(token, person)).toBe(404)
+        expect(await comes(second.token)).toBe(200)
       })
 
       test('does not bring back someone who was taken out of the room', async () => {
@@ -234,6 +332,26 @@ for (const [composition, compose] of Object.entries(everywhere))
       // Whoever has an account is not counted.
       expect((await as('ada', 'POST', `${room}/resume`, {})).status).toBeLessThan(300)
       expect(calls).toBeGreaterThan(before)
+    })
+
+    test('what is refused before a model is called takes nothing from the day of a guest', async () => {
+      const { token } = await linkTo(t.ports, t.agent, 'ada')
+      const cookie = await guestThrough(t.fetch, BASE, token)
+      const room = `/api/conversations/${t.agent}`
+      const guest = (path: string, body: unknown) =>
+        send({ cookie }, 'POST', `${room}${path}`, body)
+      const before = calls
+      for (let i = 0; i < 8; i++) {
+        expect((await guest('/rewrite', { itemId: 'none' })).status).toBeGreaterThanOrEqual(400)
+        const unknown = { text: 'Hello.', model: 'nobody/nothing' }
+        expect((await guest('/messages', unknown)).status).toBeGreaterThanOrEqual(400)
+        expect((await guest('/resume', {})).status).toBeLessThan(300)
+      }
+      expect(calls).toBe(before)
+      // A call that left counts, also when it fails.
+      let sent = 0
+      while (sent < 30 && (await guest('/messages', { text: FAILS })).status < 300) sent += 1
+      expect(sent).toBe(20)
     })
 
     test('what a guest had asked for later counts in their day too', async () => {

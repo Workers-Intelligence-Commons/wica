@@ -34,7 +34,11 @@ The requests a person may send are counted, and one that was refused cannot be s
 
 ### Blocking takes everything back, and says nothing
 
-Blocking someone ends the contact, keeps what they send away, and ends every access each of the two has to what the other owns, whoever gave it. The links one made to what the other owns are deleted, and what one gave others of it ends too. Otherwise the person who is blocked would come back by a door of their own or by someone else's. Neither can share with the other any more, by name, by a link or through someone else. Nobody else can share with them what belongs to the one who blocked, whose links open nothing for them and leave no access behind. The Wicamarades of one no longer read or wake those of the other. The one who is blocked is not told. In a channel where both remain, each stays, and the interface hides from the one who blocked what the other writes.
+Blocking someone ends the contact, keeps what they send away, and ends every access each of the two has to what the other owns, whoever gave it. The links one made to what the other owns are deleted, and what one gave others of it ends too. Otherwise the person who is blocked would come back by a door of their own or by someone else's. Neither can share with the other any more, by name, by a link or through someone else. Nobody else can share with one of them what belongs to the other, whose links open nothing for them and leave no access behind. Whoever tries is told to ask the owner, not that there is a block. The Wicamarades of one no longer read or wake those of the other.
+
+While the block lasts, neither opens a room of the other, even one shared with a whole organization or with everyone. The Wicamarades of each therefore leave the channels of the other and cannot be put back there, because one that stayed would read for its person. What one asked a Wicamarade of the other to do later ends.
+
+The one who is blocked is not told. In a channel where both remain, each stays, and the interface hides from the one who blocked what the other writes.
 
 Unblocking gives nothing of this back: what was shared is to share again. What a whole organization or everyone on the instance has is not shared with that person in particular, so it comes back by itself, and the person who blocks is told so.
 

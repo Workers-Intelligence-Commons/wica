@@ -158,6 +158,10 @@ export function linkStoreConformance(
         ])
         value(await contacts.unblock('ada', 'cy'))
         expect(await opens('cy')).toBe(true)
+        // Nor to whoever blocked the owner, who finds nothing of it once the two are no longer apart.
+        value(await contacts.block('cy', 'ada', at))
+        expect(await opens('cy')).toBe(false)
+        value(await contacts.unblock('cy', 'ada'))
         value(await store.remove(['l1', 'gone'], 'cy'))
         value(await store.remove(['l1'], 'cy'))
         expect(await opens('cy')).toBe(false)

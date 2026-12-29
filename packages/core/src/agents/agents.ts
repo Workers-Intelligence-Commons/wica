@@ -1670,6 +1670,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
         : fail({ _tag: 'Forbidden', conversationId: channelId })
     },
     unanswered: channels.unanswered,
+    async accessChanged(id) {
+      await whole.accessChanged(id)
+      return ok(undefined)
+    },
     async leave(channelId, agentId) {
       const channel = await store.conversation(channelId)
       if (!channel.ok) return channel
@@ -2277,6 +2281,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const waits = call?.permission === 'pending' && call.result !== 'final' && !call.outcome
       return ok(waits ? { input: call.input, tool: call.tool } : null)
     },
+    async goesOn(conversationId, callId) {
+      const found = await store.conversation(conversationId)
+      if (!found.ok || found.value === null) return true
+      const items = await journalOf(conversationId)
+      if (!items.ok) return true
+      const state = replay(items.value)
+      if (callId === undefined) return state.failed || state.needsAnswer
+      const call = state.calls.findLast((it) => it.callId === callId)
+      return call !== undefined && call.result !== 'final' && !call.outcome
+    },
     async stillAsked(personId, conversationId, callId) {
       const found = await live(personId, conversationId)
       if (!found.ok) return found
@@ -2336,7 +2350,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
     mayAsk: (conversationId, askers) => mayAsk(conversationId, whoIsKnown(askers)),
     async accessChanged(conversationId) {
       const found = await store.conversation(conversationId)
-      if (!found.ok || found.value === null) return
+      if (!found.ok) return
+      if (found.value === null) {
+        const keeper = await channels.keeperOf(conversationId)
+        if (keeper.ok) await keeper.value?.accessChanged(conversationId)
+        return
+      }
       const seats = await store.seatsOf(conversationId)
       await Promise.all(
         [conversationId, ...(seats.ok ? seats.value.map(({ id }) => id) : [])].map((id) =>

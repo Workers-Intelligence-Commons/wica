@@ -77,6 +77,8 @@ export type Neighbour = {
   say(channelId: string, said: SaidByAgent): Promise<Result<void, AgentFailure>>
   /** Says in the channel that the agent does not answer the message, whose author lost the right. */
   unanswered(channelId: string, said: string, agentId: string): Promise<Result<void, AgentFailure>>
+  /** Who a conversation kept there is shared with changed for someone of another place. */
+  accessChanged(conversationId: string): Promise<Result<void, AgentFailure>>
   /** Takes the agent out of the channel. */
   leave(channelId: string, agentId: string): Promise<Result<void, AgentFailure>>
 }

@@ -149,7 +149,9 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
   const accessChanged = async (conversationId: string): Promise<void> => {
     const { rightsChanged } = syncWriter(log, wake)
     const found = await agents.find(conversationId)
-    if (!found.ok || found.value === null) return
+    if (!found.ok) return
+    // Another place keeps it, which hears of it from here.
+    if (found.value === null) return agents.accessChanged(conversationId)
     const seats = await store.seatsOf(conversationId)
     const rooms = [found.value, ...(seats.ok ? seats.value : [])]
     const streams = rooms.flatMap((room) => [

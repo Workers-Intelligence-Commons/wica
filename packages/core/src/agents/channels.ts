@@ -580,6 +580,8 @@ export function createChannels(deps: ChannelsDeps) {
       const { seat } = reader.value
       const { owner } = seat
       if (writes !== undefined && writes !== owner && (await deps.apart(writes, owner))) continue
+      // Its place in the channel may end a moment after the block of the two (ADR 0085).
+      if (channel.owner !== owner && (await deps.apart(channel.owner, owner))) continue
       const someone = author.kind === 'person' ? await writerFor(channel, author, owner) : undefined
       const authorName =
         author.kind === 'agent' ? (agent?.title ?? author.agentId) : (someone?.name ?? 'The person')

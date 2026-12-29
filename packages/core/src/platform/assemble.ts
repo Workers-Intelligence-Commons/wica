@@ -854,7 +854,14 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   return {
     app,
     sharedThing: sharedThings(here),
-    neighbour: { ...runtime.agents.neighbour, answer: answerInWords },
+    neighbour: {
+      ...runtime.agents.neighbour,
+      answer: answerInWords,
+      async accessChanged(id) {
+        await wica.agents?.accessChanged(id)
+        return { ok: true, value: undefined }
+      },
+    },
     services,
     agents: {
       ...runtime.agents,

@@ -92,8 +92,8 @@ const LEVEL_WORDS: Readonly<Record<AccessLevel, string>> = {
 const unavailable = () => new Refusal('StorageUnavailable')
 const NOBODY = 'Nobody here has this username. Check it with them: it must be exact.'
 
-/** Said of someone the owner blocked, which it does not say. */
-const NOT_WITH_THEM = 'Only its owner can share it with them.'
+/** Said of someone apart from the owner, which it does not say. */
+const NOT_WITH_THEM = "You can't share this with them. Ask its owner."
 
 const THING = {
   type: 'object',
@@ -168,12 +168,12 @@ const byUsername = (value: unknown): value is { readonly kind: 'person'; readonl
 export function sharing(options: AccessServicesOptions) {
   const { rights, access, links, orgs, people } = options
 
-  /** Whether the owner of the thing blocked the person, who then has it from nobody (ADR 0085). */
+  /** Whether the owner of the thing and the person are apart: they then have it from nobody (ADR 0085). */
   async function keptFrom({ thing }: Named, to: AccessTo): Promise<boolean | null> {
     const { owner } = thing.resource.placement
     if (owner.kind !== 'person' || to.kind !== 'person') return false
     const between = await options.knows.between(owner.personId, to.personId)
-    return between.ok ? between.value.blocked : null
+    return between.ok ? between.value.blocked || between.value.blocks : null
   }
 
   /** With whom, by the identifiers Wica keeps, once the person of the call may find them. */
@@ -567,7 +567,7 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         return found instanceof Refusal ? found : null
       },
       description:
-        'Stop sharing a thing with a person, an organization or everyone, at once, and with those they shared it with. Several people may have shared it with the same ones: give `by`, the id of one of them from read_access, to take back what that one gave and leave the rest. Someone who came by a link does not come back by it, though another browser would let them in: only close_link keeps everyone out. The person also uses it to leave what someone shares with them.',
+        'Stop sharing a thing with a person, an organization or everyone, at once, and with those they shared it with. Several people may have shared it with the same ones: give `by`, the id of one of them from read_access, to take back what that one gave and leave the rest. Someone taken out does not come back by a link that is open now, though another browser would let them in: only close_link keeps everyone out. The person also uses it to leave what someone shares with them.',
       input: object(
         {
           thing: THING,
@@ -593,16 +593,12 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         const change = await taking(call, input)
         if (change instanceof Refusal) return change
         const { kind, id, to, by } = change
-        // Whoever leaves may come back by the link they came by; whoever is taken out may not.
-        if (to.kind === 'person' && !leaves(call, to)) {
-          const given = await access.of(kind, id)
-          if (!given.ok) return unavailable()
-          const came = given.value.flatMap((it) =>
-            same(it.to, to) && it.link !== undefined && (by === undefined || it.givenBy === by)
-              ? [it.link]
-              : [],
-          )
-          if (!(await options.links.remove(came, to.personId)).ok) return unavailable()
+        // Whoever leaves may come back by a link; whoever is taken out may by none that is open now.
+        if (to.kind === 'person' && by === undefined && isLinked(kind) && !leaves(call, to)) {
+          const open = await options.links.of([id])
+          if (!open.ok) return unavailable()
+          const ids = open.value.map((link) => link.id)
+          if (!(await options.links.remove(ids, to.personId)).ok) return unavailable()
         }
         const taken = await access.take(kind, id, to, by)
         if (!taken.ok) return unavailable()

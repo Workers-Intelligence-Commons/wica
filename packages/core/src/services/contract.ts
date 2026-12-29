@@ -142,9 +142,12 @@ export type Service = {
     | ((call: ServiceCall, input: Readonly<Record<string, unknown>>) => Promise<Refusal | null>)
   /**
    * It makes a model answer in a conversation, which its owner pays: whoever has a daily count, such
-   * as a guest, has one less each time they call it (ADR 0087).
+   * as a guest, has one less each time they call it (ADR 0087). A function says whether this call
+   * leaves a model something to answer: with nothing left to go on with, none is called.
    */
-  readonly modelAnswers?: true
+  readonly modelAnswers?:
+    | true
+    | ((call: ServiceCall, input: Readonly<Record<string, unknown>>) => Promise<boolean>)
   /**
    * Whether this call of an agent acts only on what is its own, its conversation, its notes, its
    * timers or an agent it made, so that it passes as one of kind `own` does.

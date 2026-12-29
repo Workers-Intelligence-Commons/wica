@@ -11,6 +11,17 @@ export type CountAnswer = (
   principal: Principal,
 ) => Promise<Result<boolean, { readonly _tag: string }>>
 
+/** Gives back one answer counted for the principal, for an action refused before any model was called. */
+export type GiveBackAnswer = (principal: Principal) => Promise<unknown>
+
+const keyOf = ({ personId }: Principal) => `person:${personId}`
+const dayOf = (at: Date) => at.toISOString().slice(0, 10)
+
+export const giveBackAnswers =
+  (guests: Pick<AuthStores['guests'], 'giveBack'>, now: () => Date): GiveBackAnswer =>
+  (principal) =>
+    guests.giveBack(keyOf(principal), dayOf(now()))
+
 export function countAnswers({
   authorization,
   guests,
@@ -26,11 +37,11 @@ export function countAnswers({
     const { dailyMessages } = limits.value
     if (dailyMessages === null) return ok(true)
     const { personId } = principal
-    const day = now().toISOString().slice(0, 10)
+    const day = dayOf(now())
     // The counts of earlier days are of no use any more. Forgetting them can fail and be done the
     // next time: the count of today does not depend on it.
     await guests.forgetCountsBefore(day)
-    const counted = await guests.count([`person:${personId}`], day, dailyMessages)
+    const counted = await guests.count([keyOf(principal)], day, dailyMessages)
     if (!counted.ok || !counted.value) return counted
     const guest = await authorization.isGuest(personId)
     if (!guest.ok) return guest
