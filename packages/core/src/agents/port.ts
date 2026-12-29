@@ -1479,11 +1479,13 @@ export interface Agents {
    * first time (`house.ts`), and says whether a model talks there now. The person's own model
    * comes first; without one, the conversation works for the first of `organizationIds` where the
    * person may make agents and that pays for a model they may use, and so do the agents made in it.
-   * The instance's model never talks there.
+   * The instance's model never talks there. What the crab says before a model answers is in
+   * `language`.
    */
   openHouse(
     personId: string,
     organizationIds?: readonly string[],
+    language?: Language,
   ): Promise<Result<LedOpened, AgentFailure>>
   /**
    * Opens the conversation in which the person makes a new agent by talking with it (ADR 0074): the

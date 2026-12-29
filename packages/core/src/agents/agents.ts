@@ -23,6 +23,7 @@ import {
   sameConversation,
   roomGivenIn,
   type Language,
+  SOURCE_LANGUAGE,
 } from '@workers-intelligence-commons/wica-client/api'
 import {
   asPerson,
@@ -1935,7 +1936,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const asked = { name: title, organizationId: organizationId ?? null }
       return make(newConversation(personId, asked, null, limits, madeBy), handed)
     },
-    async openHouse(personId, organizationIds = []) {
+    async openHouse(personId, organizationIds = [], language = SOURCE_LANGUAGE) {
       const id = await houseId(personId)
       const placeable: string[] = []
       for (const organizationId of organizationIds) {
@@ -1951,6 +1952,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
           place: { kind: 'house' },
         },
         organizationIds: placeable,
+        language,
       })
     },
     async openNewcomer(personId, { organizationId, chosen = false, language, of }) {

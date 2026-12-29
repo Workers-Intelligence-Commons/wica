@@ -11,15 +11,17 @@ import { createInstance } from 'i18next'
 import { agreements } from './en/agreements.ts'
 import { desktop } from './en/desktop.ts'
 import { emails } from './en/emails.ts'
+import { house } from './en/house.ts'
 import { notices } from './en/notices.ts'
 import { agreements as agreementsFr } from './fr/agreements.ts'
 import { desktop as desktopFr } from './fr/desktop.ts'
 import { emails as emailsFr } from './fr/emails.ts'
+import { house as houseFr } from './fr/house.ts'
 import { labels } from './fr/labels.ts'
 import { notices as noticesFr } from './fr/notices.ts'
 import { reasons } from './fr/reasons.ts'
 
-const en = { agreements, desktop, emails, notices } as const
+const en = { agreements, desktop, emails, house, notices } as const
 type Texts = typeof en
 
 const texts = createInstance()
@@ -27,7 +29,13 @@ const texts = createInstance()
 void texts.init({
   resources: {
     en,
-    fr: { agreements: agreementsFr, desktop: desktopFr, emails: emailsFr, notices: noticesFr },
+    fr: {
+      agreements: agreementsFr,
+      desktop: desktopFr,
+      emails: emailsFr,
+      house: houseFr,
+      notices: noticesFr,
+    },
   },
   fallbackLng: SOURCE_LANGUAGE,
   ns: Object.keys(en),

@@ -1,14 +1,16 @@
 // The conversation in which Wica's house crab sets Wica up with its person (the wica-interface
 // skill, "The house crab"): one per person, without agent, its place `house`. Until a model that
-// the person or one of their organizations pays for answers, the crab speaks with the texts written
-// here; once one does, that model goes on in the same conversation, reads what was said before, and
+// the person or one of their organizations pays for answers, the crab speaks with texts written
+// in advance (`texts/en/house.ts`); once one does, that model goes on in the same conversation, reads what was said before, and
 // follows the crab's instructions. The person's own model comes first; with an organization's, the
 // conversation works for that organization, and so do the Wicamarades made in it. Wica never lends
 // the instance's model for it, which the models module holds when it chooses the conversation's
 // model.
 
 import type { Item } from '@workers-intelligence-commons/harness'
+import type { Language } from '@workers-intelligence-commons/wica-client/api'
 import { ok, type Result } from '../result.ts'
+import { sayIn } from '../texts/port.ts'
 import { type LedDeps, ledConversations } from './led.ts'
 import type { AgentFailure, Conversation, LedOpened } from './port.ts'
 
@@ -17,14 +19,6 @@ export const HOUSE_TITLE = 'Setting up Wica'
 
 /** The meta of a text the crab says before a model answers, naming which one it is. */
 export const HOUSE_META = 'house'
-
-/** What the crab says first, above the providers of models the person may connect. */
-export const WELCOME =
-  "Welcome to Wica! Let's set everything up so you get the best experience. To begin, we need a provider of artificial intelligence models."
-
-/** What the crab asks once a model answers, above a button for each language. */
-export const LANGUAGE =
-  'Which language would you like us to speak? This is only for our conversation: the buttons and menus of Wica stay in English.'
 
 /** The note that opens the conversation, for the model alone. */
 const OPENING =
@@ -118,6 +112,8 @@ export type HouseDeps = LedDeps & {
    * are asked: only those where the person may make agents.
    */
   readonly organizationIds: readonly string[]
+  /** The language of what the crab says before a model answers (ADR 0098). */
+  readonly language: Language
 }
 
 /**
@@ -145,19 +141,20 @@ export async function openHouse(deps: HouseDeps): Promise<Result<LedOpened, Agen
   }
   let items = await led.opened(conversation, OPENING)
   if (!items.ok) return items
-  const say = (which: Said, text: string, before: readonly Item[]) =>
+  const texts = sayIn(deps.language)
+  const say = (which: Said, before: readonly Item[]) =>
     led.say(
       conversation,
       before,
-      { text, meta: { [HOUSE_META]: which } },
+      { text: texts('house', which), meta: { [HOUSE_META]: which } },
       (item) => item.meta?.[HOUSE_META] === which,
     )
-  if (!talks) items = await say('welcome', WELCOME, items.value)
+  if (!talks) items = await say('welcome', items.value)
   // A conversation where a model spoke already has its language.
   else if (
     !items.value.some((item) => item.kind === 'text' && item.meta?.[HOUSE_META] === undefined)
   )
-    items = await say('language', LANGUAGE, items.value)
+    items = await say('language', items.value)
   if (!items.ok) return items
   return ok({ conversation, talks })
 }

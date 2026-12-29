@@ -3237,6 +3237,7 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   min-width: 0;
+  max-width: 100%;
 }
 #root .wica-attached-one {
   display: flex;

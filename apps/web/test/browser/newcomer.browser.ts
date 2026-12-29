@@ -54,7 +54,7 @@ async function arrive(wica: Wica, width: number, reducedMotion: 'reduce' | 'no-p
   const phone = width < 768
   const context = await browser.newContext({
     viewport: { width, height: 740 },
-    locale: 'fr-FR',
+    locale: 'en-GB',
     reducedMotion,
     ...(phone ? { hasTouch: true, isMobile: true } : {}),
   })

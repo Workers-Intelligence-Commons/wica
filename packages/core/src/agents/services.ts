@@ -2,7 +2,7 @@
 // 0040, 0056). A conversation, with an agent or none, takes the same calls. What an agent is given is
 // a permission, so another agent only proposes to change it.
 
-import { type Say, sayIn } from '../texts/port.ts'
+import { languageAsked, type Say, sayIn } from '../texts/port.ts'
 import { type Item, type Part, REASONING_LEVELS } from '@workers-intelligence-commons/harness'
 import {
   type AgentResourcesView,
@@ -1090,7 +1090,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           'The organization the person is in, asked first when they have no model of their own.',
         ),
       }),
-      async run({ person }, input) {
+      async run({ person, request }, input) {
         const guest = await refusedToGuests(person)
         if (guest !== null) return guest
         const viewer = await options.orgs.viewer(person)
@@ -1098,10 +1098,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const theirs = [...viewer.value.organizations.keys()]
         const { organizationId: first } = input
         const organizationIds = theirs.toSorted((a, b) => Number(b === first) - Number(a === first))
-        return given(agents.openHouse(person, organizationIds), ({ conversation, talks }) => ({
-          conversation: conversationView(conversation),
-          talks,
-        }))
+        return given(
+          agents.openHouse(
+            person,
+            organizationIds,
+            languageAsked(request?.headers.get('accept-language')),
+          ),
+          ({ conversation, talks }) => ({
+            conversation: conversationView(conversation),
+            talks,
+          }),
+        )
       },
     },
     {

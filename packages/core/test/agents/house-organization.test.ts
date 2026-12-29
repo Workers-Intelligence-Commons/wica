@@ -6,13 +6,15 @@ import { afterEach, expect, test } from 'bun:test'
 import type { ConversationView } from '@workers-intelligence-commons/wica-client'
 import { conversationStream, indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
-import { LANGUAGE, WELCOME } from '../../src/agents/house.ts'
+import { house } from '../../src/texts/en/house.ts'
 import { asPerson } from '../../src/authz/port.ts'
 import type { Owner } from '../../src/orgs/port.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 import { recordingOpenAi } from '../models/fake-net.ts'
+
+const { welcome: WELCOME, language: LANGUAGE } = house
 
 let t: Whole
 let openAi: ReturnType<typeof recordingOpenAi>

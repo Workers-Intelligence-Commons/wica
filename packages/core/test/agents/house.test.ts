@@ -8,7 +8,8 @@ import type { Item } from '@workers-intelligence-commons/harness'
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket } from 'hono/bun'
 import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
-import { HOUSE_INSTRUCTIONS, LANGUAGE, WELCOME } from '../../src/agents/house.ts'
+import { HOUSE_INSTRUCTIONS } from '../../src/agents/house.ts'
+import { house } from '../../src/texts/en/house.ts'
 import { NOT_LENT } from '../../src/models/port.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
@@ -18,6 +19,8 @@ import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { recordingOpenAi } from '../models/fake-net.ts'
 import { peopled } from '../storage.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
+
+const { welcome: WELCOME, language: LANGUAGE } = house
 
 async function assembled() {
   const { db, close } = await peopled.sqlite()

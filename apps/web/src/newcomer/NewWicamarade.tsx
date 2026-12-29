@@ -18,7 +18,7 @@ import { Conversation } from '../conversation/Conversation.tsx'
 import type { Answers, Led } from '../conversation/led.ts'
 import { CRAB } from '../conversation/TurnView.tsx'
 import { describe } from '../failures.ts'
-import { say, useWords } from '../language/i18n.ts'
+import { say, shownLanguage, useWords } from '../language/i18n.ts'
 import { LinkButton } from '../Link.tsx'
 import { navigate } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
@@ -96,7 +96,7 @@ export function NewWicamarade(props: {
   const open = useCallback(
     async (of: string | null, works: string | null, chosen: boolean) => {
       const answer = await client.openNewAgent({
-        language: navigator.language,
+        language: shownLanguage(),
         ...(of === null ? {} : { of }),
         ...(works === null ? {} : { organizationId: works }),
         ...(chosen ? { chosen } : {}),
