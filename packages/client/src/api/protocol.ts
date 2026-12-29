@@ -867,6 +867,9 @@ export type LedConversationView = {
   readonly returned?: { readonly organizationId: string; readonly name: string | null }
 }
 
+/** The sizes of the text of the whole interface. */
+export type TextSize = 'usual' | 'large' | 'larger' | 'largest'
+
 /**
  * The person's account as they see it: who they are, whether they administer the instance, and
  * their role in each organization they belong to (ADR 0020).
@@ -904,6 +907,8 @@ export type AccountView = {
    * chose one, which looks as the system does.
    */
   readonly theme: 'light' | 'dark' | 'system' | null
+  /** The size of the text the person chose for every device; `null` while they never chose. */
+  readonly textSize: TextSize | null
   readonly organizations: readonly {
     readonly id: string
     readonly name: string
@@ -2729,6 +2734,7 @@ export const apiPaths = {
   /** The person's account: their name, their roles, and its deletion. */
   me: () => `${API_PREFIX}/me`,
   theme: () => `${API_PREFIX}/me/theme`,
+  textSize: () => `${API_PREFIX}/me/text-size`,
   /** The person's answers to the association's texts. */
   myConsents: () => `${API_PREFIX}/me/consents`,
   /** Ends the setup of the person's first visit, finished or skipped. */

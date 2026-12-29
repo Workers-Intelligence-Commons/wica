@@ -25,7 +25,7 @@ export type AccountOptions = {
   readonly signIn: Pick<SignIn, 'awaited' | 'turnedAway'> | null
   /** Decides every call before it acts. */
   readonly authorization: Authorization
-  readonly people: Pick<PeopleStore, 'get' | 'endSetup' | 'setTheme'>
+  readonly people: Pick<PeopleStore, 'get' | 'endSetup' | 'show'>
   readonly orgs: Pick<OrgStore, 'viewer' | 'organization' | 'instanceAdmins'>
   readonly agents: Pick<Agents, 'everything' | 'notificationSettings'>
   /** The username each person is found by. */

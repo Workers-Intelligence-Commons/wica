@@ -323,6 +323,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'set_proxy',
     'set_server_limits',
     'set_spending_limit',
+    'set_text_size',
     'set_theme',
     'sign_in_connector_account',
     'sign_in_to_model',

@@ -49,7 +49,7 @@ import { WordsLeft } from './rooms/WordsLeft.tsx'
 import { JUST_ME, Rail } from './shell/Rail.tsx'
 import { RoomList } from './shell/RoomList.tsx'
 import { OrganizationProvider, useOrganizationPlace } from './shell/organization.tsx'
-import { applyTheme, readTheme } from './shell/theme.ts'
+import { applyDisplay, readDisplay } from './shell/display.ts'
 import { OnceProvider } from './conversation/Once.tsx'
 import { Caught } from './ui/Caught.tsx'
 import { Row, Standalone, Unread, WicaMark } from './ui/kit.tsx'
@@ -79,8 +79,8 @@ import './spending/spending.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './pages/page.css'
 
-// The theme this browser kept applies before the first page is drawn, then the one Wica keeps.
-applyTheme()
+// The look this browser kept applies before the first page is drawn, then the one Wica keeps.
+applyDisplay()
 
 // Outside the components, which a change of address may draw anew: what held the focus before counts.
 if (typeof document !== 'undefined') keepFocus(document)
@@ -269,7 +269,7 @@ function Session(props: { readonly page: ReactNode }) {
                 <RoomsProvider currentRoom={roomOf(route)}>
                   <YoloProvider>
                     <WordsLeft />
-                    <FollowTheme client={client} />
+                    <FollowDisplay client={client} />
                     <FollowNotifications person={session.session.personId} />
                     <ExplainProvider>
                       <OnceProvider>
@@ -357,12 +357,12 @@ function SetupFirst(props: { readonly route: Route; readonly children: ReactNode
   )
 }
 
-/** Takes the person's theme from Wica as they arrive, and as they come back to the page. */
-function FollowTheme(props: { readonly client: WicaClient }) {
+/** Takes how Wica looks for the person as they arrive, and as they come back to the page. */
+function FollowDisplay(props: { readonly client: WicaClient }) {
   const { client } = props
   useEffect(() => {
     const read = () => {
-      if (document.visibilityState === 'visible') void readTheme(client)
+      if (document.visibilityState === 'visible') void readDisplay(client)
     }
     read()
     document.addEventListener('visibilitychange', read)

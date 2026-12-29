@@ -24,6 +24,8 @@ export const people = sqliteTable('people', {
   setupEndedAt: at('setup_ended_at'),
   /** The theme the person chose, `system` for their system's; `null` while they never chose. */
   theme: text('theme'),
+  /** The size of the text the person chose; `null` while they never chose. */
+  textSize: text('text_size'),
 })
 
 /**

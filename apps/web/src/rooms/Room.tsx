@@ -7,6 +7,7 @@
 // edge, one view open at a time, closed whenever the person enters the room; the dock opens on the
 // view they used last.
 
+import { keepView, lastView } from '../shell/display.ts'
 import { cutWidth, widestWord } from '@workers-intelligence-commons/components'
 import type { IconName } from '@workers-intelligence-commons/icons'
 import { Icon } from '@workers-intelligence-commons/icons'
@@ -33,16 +34,6 @@ export type DockView = {
   /** The one word under its icon, which says what it is without a hover. */
   readonly word: string
   readonly render: () => ReactNode
-}
-
-const LAST_VIEW = 'wica:dock'
-
-/** The view the person used last, in any room, kept by this browser. */
-export const lastView = (): string | null =>
-  typeof localStorage === 'undefined' ? null : localStorage.getItem(LAST_VIEW)
-
-const keepView = (id: string) => {
-  if (typeof localStorage !== 'undefined') localStorage.setItem(LAST_VIEW, id)
 }
 
 /** The view the dock opens on: the last one used, when this room has it, otherwise the first. */

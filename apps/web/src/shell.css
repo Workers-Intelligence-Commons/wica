@@ -6,7 +6,7 @@
 /* ---------- The frame: rail, sidebar, place. One layout per width, vertical scrolling only. */
 #root .wica-app {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
+  grid-template-columns: calc(40px + 32px * var(--text-size, 1)) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   width: 100%;
   height: 100dvh;
@@ -14,7 +14,9 @@
   background: var(--paper);
 }
 #root .wica-app-side {
-  grid-template-columns: 72px 264px minmax(0, 1fr);
+  grid-template-columns: calc(40px + 32px * var(--text-size, 1)) calc(
+      200px + 64px * var(--text-size, 1)
+    ) minmax(0, 1fr);
 }
 #root .wica-app-norail {
   grid-template-columns: minmax(0, 1fr);
@@ -1522,13 +1524,13 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-1);
-  width: 76px;
+  width: calc(76px * var(--text-size, 1));
   padding: var(--space-2) 0;
 }
 #root .wica-dock-tabs .wic-ib {
   flex-direction: column;
   gap: 2px;
-  width: 72px;
+  width: calc(72px * var(--text-size, 1));
   height: 56px;
   padding: 0;
 }
@@ -2984,8 +2986,9 @@
   justify-content: flex-end;
   align-items: center;
   gap: var(--space-1);
-  width: 150px;
-  height: 200px;
+  /* Wide and high enough for its words at every size of the text. */
+  width: calc(150px * var(--text-size, 1));
+  height: calc(150px + 50px * var(--text-size, 1));
   padding: 0 var(--space-3) var(--space-3);
   box-sizing: border-box;
   background: var(--paper-raised);
@@ -3022,15 +3025,15 @@
   color: var(--ink-muted);
 }
 #root .wica-door-big {
-  width: 210px;
-  height: 290px;
+  width: calc(150px + 60px * var(--text-size, 1));
+  height: calc(230px + 60px * var(--text-size, 1));
   flex-shrink: 0;
 }
 #root .wica-door-plate {
   position: absolute;
   top: 22px;
   left: 50%;
-  max-width: 120px;
+  max-width: calc(120px * var(--text-size, 1));
   transform: translateX(-50%) rotate(var(--tilt-1));
   padding: 1px var(--space-2);
   background: var(--paper);
@@ -3239,6 +3242,8 @@
   color: var(--paper);
   font-family: var(--font-gothic);
   font-weight: 700;
+  font-size: 15px;
+  line-height: 24px;
 }
 #root .wica-skip > * {
   font: inherit;
@@ -4053,7 +4058,9 @@
    says besides is in the hall and in the room. */
 @media (min-width: 768px) and (max-width: 1023px) {
   #root .wica-app-side:not(.wica-app-norail) {
-    grid-template-columns: 72px 92px minmax(0, 1fr);
+    grid-template-columns: calc(40px + 32px * var(--text-size, 1)) calc(
+        92px * var(--text-size, 1)
+      ) minmax(0, 1fr);
   }
   #root .wica-app:not(.wica-app-norail) .wica-side-top {
     padding-inline: 0;

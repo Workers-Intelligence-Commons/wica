@@ -23,6 +23,7 @@ import {
   DEFAULT_SIGN_UP_MODE,
   SIGN_UP_MODES,
   type SignUpMode,
+  TEXT_SIZES,
   THEMES,
   GUEST_PROVIDER,
 } from '../../port.ts'
@@ -180,6 +181,7 @@ const rights = (text: string) => text.split(' ').filter((right) => right.length 
 const personOf = (row: typeof people.$inferSelect): Person => ({
   ...row,
   theme: THEMES.find((theme) => theme === row.theme) ?? null,
+  textSize: TEXT_SIZES.find((size) => size === row.textSize) ?? null,
   deactivatedBy: row.deactivatedBy === 'sso' ? 'sso' : row.deactivatedAt === null ? null : 'scim',
 })
 const identityIs = ({ provider, subject }: Identity) =>
@@ -267,11 +269,11 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
           .returning({ id: people.id })
         return ok(updated.length > 0)
       }),
-    setTheme: (personId, theme) =>
+    show: (personId, display) =>
       attempt(async () => {
         const updated = await db
           .update(people)
-          .set({ theme })
+          .set(display)
           .where(eq(people.id, personId))
           .returning({ id: people.id })
         return ok(updated.length > 0)

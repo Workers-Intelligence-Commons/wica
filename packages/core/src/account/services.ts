@@ -11,7 +11,7 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import type { ChannelTarget, Conversation } from '../agents/port.ts'
-import { isInterface, type Principal, THEMES } from '../auth/port.ts'
+import { isInterface, type Principal, TEXT_SIZES, THEMES } from '../auth/port.ts'
 import { rightsOf } from '../authz/port.ts'
 import {
   NOTHING,
@@ -123,6 +123,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
         principal.kind === 'person' ? (principal.signedInAt?.toISOString() ?? null) : null,
       setupEndedAt: found.value?.setupEndedAt?.toISOString() ?? null,
       theme: found.value?.theme ?? null,
+      textSize: found.value?.textSize ?? null,
       organizations: organizations.toSorted((a, b) => a.name.localeCompare(b.name)),
     }
   }
@@ -179,7 +180,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       kind: 'read',
       right: 'settings.manage',
       description:
-        'Read who the person is in Wica: their name, the username others find them by, their theme, their organizations with their role in each, and whether they administer this Wica.',
+        'Read who the person is in Wica: their name, the username others find them by, their theme, the size of their text, their organizations with their role in each, and whether they administer this Wica.',
       input: NOTHING,
       async run(call) {
         return (await account(call)) ?? unavailable()
@@ -195,7 +196,22 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       async run({ person }, { theme }) {
         if (theme !== 'light' && theme !== 'dark' && theme !== 'system')
           return new Refusal('InvalidRequest')
-        const set = await people.setTheme(person, theme)
+        const set = await people.show(person, { theme })
+        if (!set.ok) return unavailable()
+        return set.value ? null : new Refusal('UnknownPerson')
+      },
+    },
+    {
+      name: 'set_text_size',
+      kind: 'change',
+      right: 'settings.manage',
+      description:
+        'Choose how big the text of Wica is for the person on every device, from `usual` to `largest`. When they say that they read with difficulty or that the text is small, take the size after the one read_account gives, then ask whether it suits them.',
+      input: object({ size: oneOf(TEXT_SIZES, 'The size of the text.') }, ['size']),
+      async run({ person }, input) {
+        const textSize = TEXT_SIZES.find((size) => size === input.size)
+        if (textSize === undefined) return new Refusal('InvalidRequest')
+        const set = await people.show(person, { textSize })
         if (!set.ok) return unavailable()
         return set.value ? null : new Refusal('UnknownPerson')
       },

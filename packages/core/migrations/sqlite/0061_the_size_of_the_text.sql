@@ -1,0 +1,1 @@
+ALTER TABLE `people` ADD `text_size` text;

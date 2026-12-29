@@ -343,6 +343,11 @@ The theme follows the system, with a manual choice in Settings (Appearance) only
 Tests: (1) With no choice made, switching the system's theme switches Wica's. (2) Grep Wica's styles for hexadecimal colours, and any hit fails.
 From: "theme follows the system, with a manual choice in settings."
 
+**The size of the text** is chosen in the same place, in one press, and holds for the whole interface on every device of the person. It makes letters and lines bigger, not the rest: what is read grows by the same share everywhere, a title by no more than what is read, and boxes make room for it. So a size of letters or of lines is never written where the build does not see it: in a stylesheet it follows by itself, and in a style of React Native it goes through `letters` (`apps/web/src/ui/letters.ts`).
+
+Test: at the largest size, at 360 and 1280 pixels, no word is cut, nothing scrolls sideways, and every text that is read is half as big again (`apps/web/test/browser/text-size.browser.ts`).
+From: "ok", of the size of the text among the ideas proposed; then "a global variable".
+
 ## Where a component lives
 
 - A component any app of the association could use goes into the design system, in its own commit in the design system's repository, with its rules in the design system's README, its usage on its props, and tests. Wica receives it through an update of the submodule. Examples: a tooltip, an icon button, a toast slot, an avatar with presence, an unread count, a turn with its work and its steps, a dock with vertical tabs, a focal sheet.

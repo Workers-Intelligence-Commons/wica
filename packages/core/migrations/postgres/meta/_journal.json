@@ -428,6 +428,13 @@
       "when": 1798564639850,
       "tag": "0060_what_was_said",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798568590420,
+      "tag": "0061_the_size_of_the_text",
+      "breakpoints": true
     }
   ]
 }

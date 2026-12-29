@@ -17,6 +17,7 @@ export function accountRoutes(options: {
   app.get('/', serve('read_account'))
   app.delete('/', serve('delete_my_account'))
   app.put('/theme', serve('set_theme'))
+  app.put('/text-size', serve('set_text_size'))
   app.post('/setup', serve('finish_setup'))
   app.put('/username', serve('change_username'))
   app.get('/consents', serve('list_accepted_texts'))

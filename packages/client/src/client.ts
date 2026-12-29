@@ -53,6 +53,7 @@ import {
   type DecisionBody,
   type LedConversationView,
   type MessagesFoundView,
+  type TextSize,
   type NewAgentConversationBody,
   type WaitingCallView,
   type EditBody,
@@ -1069,9 +1070,12 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Opens the conversation in which the person makes a new agent by talking with it. */
     openNewAgent: (body: NewAgentConversationBody) =>
       call<LedConversationView>('POST', apiPaths.newAgentConversation(), body),
-    /** Renames the person; only from a browser session. */
+    /** Keeps the theme the person chose, for every device. */
     setTheme: (theme: 'light' | 'dark' | 'system') =>
       call('PUT', apiPaths.theme(), { theme }, none),
+    /** Keeps the size of the text the person chose, for every device. */
+    setTextSize: (size: TextSize) => call('PUT', apiPaths.textSize(), { size }, none),
+    /** Renames the person; only from a browser session. */
     rename: (name: string) => call('PATCH', apiPaths.person(), { name }, none),
     /** The person's answers to the association's texts, on the official instance. */
     consentAnswers: () => call<{ answers: ConsentAnswerView[] }>('GET', apiPaths.myConsents()),
