@@ -7,8 +7,11 @@ import { join } from 'node:path'
 
 const root = join(import.meta.dir, '..')
 
-/** The applications: the interface, the server, the command line, and the site the official instance adds. */
-const APPLICATIONS = ['cli', 'server', 'site', 'web']
+/**
+ * The applications: the interface, the server, the application for computers, the command line, and
+ * the site the official instance adds.
+ */
+const APPLICATIONS = ['cli', 'desktop', 'server', 'site', 'web']
 
 /** Every file of the repository, submodules aside, which git lists. */
 function tracked(): string[] {

@@ -1,11 +1,134 @@
 #!/usr/bin/env bun
-// The `wica` command, which is also the program that runs one script of an agent in a process of its
-// own (ADR 0076): that process loads the engine and nothing else of Wica.
+// The `wica` command, which connects this computer to a Wica that runs elsewhere (ADR 0090). What a
+// script reads goes to standard output, and everything else to standard error, because `wica acp`
+// speaks ACP on standard output.
 
-import { SCRIPT_PROCESS } from './scripts.ts'
+import { readState, systemKeychain } from '@workers-intelligence-commons/wica-machine'
+import {
+  editor,
+  login,
+  type Reached,
+  reachSignedIn,
+} from '@workers-intelligence-commons/wica-machine/programs'
+import {
+  type Computer,
+  folders,
+  homeOf,
+  machine,
+  pair,
+  placeAt,
+  startup,
+  status,
+} from './commands.ts'
+import {
+  type Command,
+  COMMAND_HELP,
+  readCommand,
+  USAGE,
+  UsageError,
+  usageLine,
+  VERSION,
+} from './config.ts'
+import { cliPaths } from './paths.ts'
+import { systemStartup } from './startup/index.ts'
 
-if (process.argv[2] === SCRIPT_PROCESS) {
-  const { runScriptProcess } =
-    await import('@workers-intelligence-commons/wica-core/scripts/process/child')
-  await runScriptProcess()
-} else await import('./program.ts')
+const log = (line: string) => console.error(line)
+const print = (line: string) => console.log(line)
+const { env } = process
+const home = homeOf(env)
+const computer: Computer = {
+  paths: cliPaths(env, home),
+  env,
+  home,
+  // `WICA_KEYCHAIN=file` keeps keys in files only, so that a trial writes nothing to the system
+  // keychain.
+  keychain: env['WICA_KEYCHAIN'] === 'file' ? null : systemKeychain(),
+  startup: systemStartup(env, home),
+}
+const stopped = new Promise<void>((resolve) => {
+  process.once('SIGINT', () => resolve())
+  process.once('SIGTERM', () => resolve())
+  process.once('SIGHUP', () => resolve())
+})
+
+/** Runs `what` with the Wica at `address`, or says why there is none. */
+async function at(address: string, what: (server: string) => Promise<number>): Promise<number> {
+  const place = await placeAt(address)
+  if (place.ok) return what(place.value.server)
+  log(place.why)
+  return 1
+}
+
+/** The Wica an editor reaches: the one it names, or the one this computer is paired with. */
+async function reach(address: string | null): Promise<Reached | string> {
+  let wica: string
+  if (address !== null) {
+    const place = await placeAt(address)
+    if (!place.ok) return place.why
+    wica = place.value.server
+  } else {
+    const state = await readState(computer.paths.machine.state)
+    if (!state.ok || state.value === null)
+      return 'This computer is not connected to a Wica: run wica, or give one with --server.'
+    ;({ wica } = state.value)
+  }
+  return reachSignedIn(computer.paths, wica, {
+    start: 'Connect it with: wica startup on',
+    pair: `Pair it with: wica pair ${wica}`,
+  })
+}
+
+async function run(command: Command): Promise<number> {
+  switch (command.name) {
+    case 'screens': {
+      if (!process.stdin.isTTY || !process.stdout.isTTY) {
+        log('The screens of wica need a terminal. In a script, use the commands of: wica help')
+        return status(computer, { json: false, print })
+      }
+      const { openScreens } = await import('./screens/index.ts')
+      return openScreens(computer, stopped)
+    }
+    case 'pair':
+      return at(command.address, (wica) => pair(computer, { ...command, wica, log, stopped }))
+    case 'machine':
+      return machine(computer, { log, stopped })
+    case 'status':
+      return status(computer, { json: command.json, print })
+    case 'folders':
+      return folders(computer, { change: command.change, log, print })
+    case 'startup':
+      return startup(computer, { on: command.on, log })
+    case 'login':
+      return at(command.address, (wica) =>
+        login({
+          wica,
+          credentials: computer.paths.credentials,
+          browser: command.browser,
+          env,
+          log,
+          stopped,
+        }),
+      )
+    case 'acp':
+      return editor({
+        reach: () => reach(command.address),
+        sessions: computer.paths.sessions,
+        version: VERSION,
+        log,
+      })
+    case 'help':
+      print(command.of === null ? USAGE : COMMAND_HELP[command.of])
+      return 0
+    case 'version':
+      print(`wica ${VERSION}`)
+      return 0
+  }
+}
+
+try {
+  process.exit(await run(readCommand(process.argv.slice(2))))
+} catch (error) {
+  if (!(error instanceof UsageError)) throw error
+  log(usageLine(error))
+  process.exit(2)
+}

@@ -1,0 +1,37 @@
+{
+  "name": "@workers-intelligence-commons/wica-desktop",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.pages.json && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "@workers-intelligence-commons/components": "workspace:*",
+    "@workers-intelligence-commons/tokens": "workspace:*",
+    "@workers-intelligence-commons/wica-client": "workspace:*",
+    "@workers-intelligence-commons/wica-core": "workspace:*",
+    "@workers-intelligence-commons/wica-machine": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
+    "quickjs-wasi": "3.11.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@agentclientprotocol/sdk": "2.2.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@workers-intelligence-commons/acp": "workspace:*",
+    "@workers-intelligence-commons/harness": "workspace:*",
+    "@workers-intelligence-commons/testing": "workspace:*",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.65.2"
+  }
+}

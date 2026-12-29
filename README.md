@@ -2,25 +2,40 @@
 
 # wica
 
-## Install the command line
+## Try the application
 
-The command line `wica` is a single program for each system, and it needs nothing else installed. It runs Wica on your computer, connects the computer to a server as a machine, and lets editors reach Wica. The systems are Linux and macOS on x64 and arm64, and Windows on x64.
-
-You build the programs from this repository, because each one carries the web interface of Wica. So build the web interface first, then the programs:
+Wica has an application for computers. It keeps a Wica on the computer, or joins the computer to a Wica elsewhere, and stays near the clock. This command starts it from the sources, with everything it keeps in `.dev/`, beside a Wica you already use:
 
 ```sh
 bun install
-bun run --filter @workers-intelligence-commons/wica-web build
-bun run --filter @workers-intelligence-commons/wica-cli build
+bun run dev
 ```
 
-The build writes a program for each system to `packaging/binaries/wica-<system>`, such as `packaging/binaries/wica-linux-x64`, with `.exe` added on Windows.
+`bun run dev:reset` erases what it kept.
 
-To install a program, copy it under the name `wica` into a folder of your `PATH`. For example, on Linux x64:
+## Build the application
+
+Each system builds its own installers, in `packaging/binaries`:
+
+```sh
+bun run --filter @workers-intelligence-commons/wica-web build
+bun run --filter @workers-intelligence-commons/wica-desktop package
+```
+
+On Linux they are an AppImage, which runs from where it is, and a package for pacman.
+
+## Install the command line
+
+The command line `wica` connects a computer without a screen, such as a server, to a Wica that runs elsewhere, and lets editors reach that Wica. It is one program that needs nothing else installed, for Linux and macOS on x64 and arm64, and for Windows on x64. This command builds the one of your system, in `packaging/binaries`:
+
+```sh
+bun apps/cli/scripts/build.ts --target host
+```
+
+To install it, copy it under the name `wica` into a folder of your `PATH`. For example, on Linux x64:
 
 ```sh
 install -m 755 packaging/binaries/wica-linux-x64 ~/.local/bin/wica
-wica --version
 ```
 
-Then `wica help` lists the commands, and `wica <command> --help` prints the help of one of them.
+Then `wica` opens the screens that connect the computer step by step, and `wica help` lists the commands for a script.

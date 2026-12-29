@@ -1,0 +1,14 @@
+{
+  // The build and the tests, which run on Bun.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["bun"]
+  },
+  "include": [
+    "scripts",
+    "test",
+    "src/engine/ws.d.ts",
+    "../../packages/core/src/scripts/adapters/process/node/wasm.d.ts"
+  ]
+}

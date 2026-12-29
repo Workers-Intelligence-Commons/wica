@@ -670,15 +670,12 @@ async function suite() {
         throw new Failure(`${argv.join(' ')} printed a stack:\n${out.stderr}`)
       return out.stderr.trim().split('\n').at(-1) ?? ''
     }
-    const notWica = (what: string) =>
-      `${WICA} answered ${what} with status 502, which is not an answer of Wica: the server may be down, a proxy in front of it may not reach it, or the address may be wrong.`
+    const notWica = `${WICA} answers, but not as Wica: Wica may be down, a proxy in front of it may not reach it, or the address may be wrong.`
     const loggedIn = await said(['wica', 'login', WICA, '--no-browser'])
-    if (loggedIn !== notWica('the registration of the command line'))
-      throw new Failure(`wica login said: ${loggedIn}`)
+    if (loggedIn !== notWica) throw new Failure(`wica login said: ${loggedIn}`)
     detail(`wica login: ${loggedIn}`)
     const paired = await said(['wica', 'pair', WICA, '--no-browser'])
-    if (paired !== notWica('the pairing request to /machines/suites'))
-      throw new Failure(`wica pair said: ${paired}`)
+    if (paired !== notWica) throw new Failure(`wica pair said: ${paired}`)
     detail(`wica pair: ${paired}`)
   })
 }
