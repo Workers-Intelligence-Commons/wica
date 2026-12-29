@@ -1,4 +1,4 @@
-// The messages that can be searched, whatever the database (ADR 0090).
+// The messages that can be searched, whatever the database (ADR 0099).
 
 import { fold } from '@workers-intelligence-commons/wica-client/said'
 import { sql } from 'drizzle-orm'

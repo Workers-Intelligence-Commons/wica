@@ -1,4 +1,4 @@
-// The sheet of a long errand (ADR 0093): a paper on the wall beside the calendar, which says how
+// The sheet of a long errand (ADR 0102): a paper on the wall beside the calendar, which says how
 // far the errand is, and its window, where the person ticks the steps, adds some and corrects them.
 
 import { Button, Dialog, TextArea, TextInput } from '@workers-intelligence-commons/components'

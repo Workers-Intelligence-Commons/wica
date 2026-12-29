@@ -1,6 +1,6 @@
 // A demonstration of the everyday subjects, with invented French content: the search that opens a
 // message, the size of the text, one's own buttons, a photo or a file with a message, the sheet of a
-// long errand and the voice (ADR 0090 to 0094). A Wica in memory, whose model and voice are
+// long errand and the voice (ADR 0099 to 0103). A Wica in memory, whose model and voice are
 // invented: no provider is called, and nothing leaves the computer.
 //
 //   bun run build && PORT=4236 bun scripts/everyday-demo.ts     # in apps/web

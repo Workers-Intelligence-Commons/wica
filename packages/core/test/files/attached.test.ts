@@ -1,4 +1,4 @@
-// A file a person adds to a message (ADR 0092), over each way Wica is deployed: its words reach the
+// A file a person adds to a message (ADR 0101), over each way Wica is deployed: its words reach the
 // model of its own conversation, and nothing of it reaches someone who may not read it.
 
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'

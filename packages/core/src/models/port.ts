@@ -397,7 +397,7 @@ export interface ModelAccess {
   ): Promise<Result<ChosenModel, ModelAccessFailure>>
   /**
    * The API key that pays for the voice of a conversation, or of a question not begun yet, at
-   * `provider` (ADR 0094): the one that would pay for a model of it. A subscription gives none.
+   * `provider` (ADR 0103): the one that would pay for a model of it. A subscription gives none.
    */
   keyOf(of: VoiceOf, provider: string): Promise<Result<VoiceKey, ModelFailed>>
   /** The credit left behind the key of `owner`, where its provider tells it to such a key. */

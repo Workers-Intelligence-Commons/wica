@@ -66,7 +66,7 @@ export type Waiting =
       readonly seat?: Seat
     }
 
-/** A step of the sheet on a room's wall that nobody but the person can do (ADR 0093). */
+/** A step of the sheet on a room's wall that nobody but the person can do (ADR 0102). */
 export type StepWaits = {
   readonly kind: 'step'
   /** The Wicamarade that keeps the sheet; in a channel, the one that added the step. */

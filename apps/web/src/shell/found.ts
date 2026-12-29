@@ -1,4 +1,4 @@
-// The messages that hold the words a person looks for (ADR 0090), in every conversation of theirs
+// The messages that hold the words a person looks for (ADR 0099), in every conversation of theirs
 // and in each room someone shares with them, whose own Wica may answer for it.
 
 import type { FoundMessageView } from '@workers-intelligence-commons/wica-client/api'

@@ -1,4 +1,4 @@
-// The behavior every provider of voices promises (ADR 0094), against a server that answers as the
+// The behavior every provider of voices promises (ADR 0103), against a server that answers as the
 // provider's documentation says. What no such test shows is whether the real one still answers so.
 
 import { describe, expect, test } from 'bun:test'

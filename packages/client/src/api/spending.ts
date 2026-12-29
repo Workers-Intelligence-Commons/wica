@@ -13,7 +13,7 @@ export type SpentView = {
   readonly unknown: number
   /** Calls counted at an estimate, because nobody said what they used. */
   readonly estimates: number
-  /** Of the voice, which has no token (ADR 0094); left out for none. */
+  /** Of the voice, which has no token (ADR 0103); left out for none. */
   readonly seconds?: number
   readonly characters?: number
 }

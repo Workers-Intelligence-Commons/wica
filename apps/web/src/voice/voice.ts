@@ -1,4 +1,4 @@
-// What the voice can do where the person is (ADR 0094), and an answer read aloud one part at a time:
+// What the voice can do where the person is (ADR 0103), and an answer read aloud one part at a time:
 // a new one silences the one before.
 
 import type { WicaClient } from '@workers-intelligence-commons/wica-client'

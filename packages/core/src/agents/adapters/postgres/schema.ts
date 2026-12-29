@@ -87,7 +87,7 @@ export const conversations = pgTable(
     folder: text('folder'),
     favorite: boolean('favorite').notNull().default(false),
     hidden: boolean('hidden').notNull().default(false),
-    /** The sheet of a long errand on the room's wall (ADR 0093), as JSON text; `null` for none. */
+    /** The sheet of a long errand on the room's wall (ADR 0102), as JSON text; `null` for none. */
     sheet: text('sheet'),
     createdAt: at('created_at').notNull(),
 

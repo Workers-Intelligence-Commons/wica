@@ -163,7 +163,7 @@ export function useRooms(): Rooms {
   }, [agents, channels, rooms, met, organizations, isLoading])
 }
 
-/** The sheet on the wall of a room (ADR 0093), the person's own or one shared with them. */
+/** The sheet on the wall of a room (ADR 0102), the person's own or one shared with them. */
 export function useSheet(room: string): SheetView | null {
   const own = useSheets().find(({ conversationId }) => conversationId === room)
   const { rooms } = usePeople()

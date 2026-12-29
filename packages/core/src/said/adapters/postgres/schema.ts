@@ -1,7 +1,7 @@
 import { index, integer, pgTable, primaryKey, text } from 'drizzle-orm/pg-core'
 import { rooms } from '../../../agents/adapters/postgres/schema.ts'
 
-/** The messages of conversations as a search reads them (ADR 0090), which go with their room. */
+/** The messages of conversations as a search reads them (ADR 0099), which go with their room. */
 export const saidMessages = pgTable(
   'said_messages',
   {

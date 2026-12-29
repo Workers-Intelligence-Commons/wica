@@ -1,6 +1,6 @@
 // The search across every room, from the rail: the Wicamarades and the channels by their names, and
 // the quick questions by the words of their titles (ADR 0023), whatever organization they are in;
-// then the messages that hold the words (ADR 0090), each of which opens its room where it was said.
+// then the messages that hold the words (ADR 0099), each of which opens its room where it was said.
 
 import { useConversations } from '@workers-intelligence-commons/wica-react'
 import { Icon } from '@workers-intelligence-commons/icons'

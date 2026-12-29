@@ -1,4 +1,4 @@
-// Listening to an answer (ADR 0094), under it: one press starts, one press stops, and the room
+// Listening to an answer (ADR 0103), under it: one press starts, one press stops, and the room
 // stops it when the person leaves.
 
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'

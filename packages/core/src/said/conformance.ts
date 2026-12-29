@@ -44,7 +44,7 @@ const on =
 const texts = async (store: SaidStore, journals: string[], words: string[], limit = 10) =>
   value(await store.find(journals, words, limit)).map(({ text }) => text)
 
-/** Runs the behavior `SaidStore` promises against every database it is on (ADR 0090). */
+/** Runs the behavior `SaidStore` promises against every database it is on (ADR 0099). */
 export function saidStoreConformance(
   bare: ConformanceDatabases,
   remote: Readonly<Record<string, () => Promise<Opened>>> = {},

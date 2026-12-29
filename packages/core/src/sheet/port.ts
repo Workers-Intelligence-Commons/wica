@@ -1,4 +1,4 @@
-// The sheet of a long errand (ADR 0093) as the other modules hold it: it is kept with the
+// The sheet of a long errand (ADR 0102) as the other modules hold it: it is kept with the
 // conversation of its room.
 
 import type { SheetView } from '@workers-intelligence-commons/wica-client/api'

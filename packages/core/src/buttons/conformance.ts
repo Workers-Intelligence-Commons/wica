@@ -23,7 +23,7 @@ const on =
     return { store: buttonStore(db), close }
   }
 
-/** Runs the behavior `ButtonStore` promises against every database it is on (ADR 0091). */
+/** Runs the behavior `ButtonStore` promises against every database it is on (ADR 0100). */
 export function buttonStoreConformance(bare: ConformanceDatabases): void {
   const databases = withCast(bare, { people: ['ada', 'bob'], rooms: {} })
   const adapters = {

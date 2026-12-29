@@ -1,4 +1,4 @@
-// The sheet of a long errand as services (ADR 0093): what the person does on the paper on a room's
+// The sheet of a long errand as services (ADR 0102): what the person does on the paper on a room's
 // wall and what the room's Wicamarades do there, on the same steps.
 
 import type { SheetStep, SheetView, StepState } from '@workers-intelligence-commons/wica-client/api'

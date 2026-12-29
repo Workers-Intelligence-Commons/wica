@@ -1,4 +1,4 @@
-// ADR 0093 on the whole of Wica: a person and their Wicamarade keep the steps of a long errand on
+// ADR 0102 on the whole of Wica: a person and their Wicamarade keep the steps of a long errand on
 // the same sheet at once, and only those who may see the room read it or change it.
 
 import { afterEach, expect, test } from 'bun:test'

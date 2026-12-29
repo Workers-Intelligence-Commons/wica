@@ -1,4 +1,4 @@
-// The buttons of a person as services (ADR 0091). A button only holds what its person would write:
+// The buttons of a person as services (ADR 0100). A button only holds what its person would write:
 // its request is sent as any message, so each press is decided as they write in that room.
 
 import type { ButtonView } from '@workers-intelligence-commons/wica-client/api'

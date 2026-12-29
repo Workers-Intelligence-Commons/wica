@@ -1,4 +1,4 @@
-// What a change makes of the sheet of a long errand (ADR 0093): its title and its steps, in the
+// What a change makes of the sheet of a long errand (ADR 0102): its title and its steps, in the
 // order they are done. Pure: `services.ts` reads the sheet, changes it here and writes it back.
 
 import type { SheetStep, StepState } from '@workers-intelligence-commons/wica-client/api'

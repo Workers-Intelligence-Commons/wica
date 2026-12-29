@@ -1,4 +1,4 @@
-// What a search reads of a message, and what it shows of it (ADR 0090).
+// What a search reads of a message, and what it shows of it (ADR 0099).
 
 import { describe, expect, test } from 'bun:test'
 import type { Item } from '../src/index.ts'

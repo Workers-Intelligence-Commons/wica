@@ -1,4 +1,4 @@
-// The voice of a conversation (ADR 0094): whose key pays for it, the row its call takes in the
+// The voice of a conversation (ADR 0103): whose key pays for it, the row its call takes in the
 // ledger before it leaves, and the call. What a voice may be asked for is decided by the routes.
 
 import type { Conversation } from '../agents/port.ts'

@@ -1,4 +1,4 @@
-// The buttons of the person (ADR 0091), as Wica keeps them, and the presses that can still be taken
+// The buttons of the person (ADR 0100), as Wica keeps them, and the presses that can still be taken
 // back. A press waits here for a few seconds before its request leaves, whatever page the person
 // goes to meanwhile, so that taking it back leaves nothing done.
 

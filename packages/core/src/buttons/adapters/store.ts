@@ -1,4 +1,4 @@
-// The buttons of people, whatever the database (ADR 0091).
+// The buttons of people, whatever the database (ADR 0100).
 
 import { type SQL, sql } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../result.ts'

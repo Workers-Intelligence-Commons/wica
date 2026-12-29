@@ -29,7 +29,7 @@ export type AgentsStorage = {
   readonly log: SyncLog
   /** What each person has seen of their conversations (ADR 0075). */
   readonly seen: SeenStore
-  /** The messages of conversations as a search reads them (ADR 0090). */
+  /** The messages of conversations as a search reads them (ADR 0099). */
   readonly said: SaidStore
   /** What is kept on the shelf of each conversation (ADR 0073). */
   readonly shelf: ShelfStore

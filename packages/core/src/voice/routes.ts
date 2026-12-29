@@ -1,4 +1,4 @@
-// The voice in the public API (ADR 0094). A recording and a sound pass as bytes, which is no call of
+// The voice in the public API (ADR 0103). A recording and a sound pass as bytes, which is no call of
 // a tool, so these routes reach no service. Each one asks the authorization about the conversation:
 // a voice spends as a message does, so whoever may not write there has neither part.
 

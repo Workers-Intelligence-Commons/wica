@@ -728,7 +728,7 @@ export function createWicaClient(options: WicaClientOptions) {
       call<ConversationView>('PATCH', apiPaths.channel(channelId), body),
     /** Lets the agents of a channel answer each other again, past the limit of their replies. */
     letGoOn: (channelId: string) => call<ConversationView>('POST', apiPaths.goOn(channelId)),
-    // The sheet of a long errand on the wall of a room (ADR 0093)
+    // The sheet of a long errand on the wall of a room (ADR 0102)
     /** Adds steps, at the end or before another; `title` hangs a new sheet or renames it. */
     addSteps: (
       conversationId: string,
@@ -747,7 +747,7 @@ export function createWicaClient(options: WicaClientOptions) {
       call<SheetResult>('PUT', apiPaths.sheetOff(conversationId), {}),
     putBackSheet: (conversationId: string) =>
       call<SheetResult>('DELETE', apiPaths.sheetOff(conversationId)),
-    // The voice (ADR 0094)
+    // The voice (ADR 0103)
     /** What it can do in a conversation, or in a question not begun yet when `conversationId` is `null`. */
     voice: (conversationId: string | null, organizationId: string | null = null) =>
       call<VoiceView>('GET', apiPaths.voice(conversationId, organizationId)),
@@ -1505,7 +1505,7 @@ export function createWicaClient(options: WicaClientOptions) {
         (row) => `${row.conversationId}/${row.id}`,
       ),
 
-    /** The sheets on the walls of the person's rooms (ADR 0093), kept current. */
+    /** The sheets on the walls of the person's rooms (ADR 0102), kept current. */
     sheets: (personId: string): Collection<SheetRow, string> =>
       collectionOf<SheetRow>(
         indexStream(personId),

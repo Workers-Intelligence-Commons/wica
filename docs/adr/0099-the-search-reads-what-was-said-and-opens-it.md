@@ -1,4 +1,4 @@
-# 0090. The search reads what was said, where it is kept, and opens the message itself
+# 0099. The search reads what was said, where it is kept, and opens the message itself
 
 Status: enforced, 2026-12-29. The conformance suite of its storage holds what is found on every database, a test on one server and with each person's agents apart holds that nobody finds what they may not read, and the browser tests hold that a result opens the message.
 

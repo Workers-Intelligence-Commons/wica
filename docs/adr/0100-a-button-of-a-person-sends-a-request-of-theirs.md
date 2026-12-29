@@ -1,4 +1,4 @@
-# 0091. A button of a person sends a request of theirs, which waits a few seconds
+# 0100. A button of a person sends a request of theirs, which waits a few seconds
 
 Status: enforced, 2026-12-29, by the conformance suite of the store of buttons, by a test of whose each button is and where it may write, on one server and with each person's agents apart, and by a browser test of a press, a press taken back and a page left while a press waits.
 

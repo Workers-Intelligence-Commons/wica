@@ -1,4 +1,4 @@
-# 0093. A long errand has a sheet on the wall of its room, which the person and the agent both change
+# 0102. A long errand has a sheet on the wall of its room, which the person and the agent both change
 
 Status: enforced, 2026-12-29, by the conformance suite of the agents' store, by a test of what several people and agents change at once and of who reads it, and by a browser test of the sheet, of its steps and of the story of a step that waits.
 

@@ -1,4 +1,4 @@
-// The buttons of a person (ADR 0091), by the API a browser uses and by the tools of their agents:
+// The buttons of a person (ADR 0100), by the API a browser uses and by the tools of their agents:
 // each person has their own, for the rooms they may write in, and a button goes with its room.
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'

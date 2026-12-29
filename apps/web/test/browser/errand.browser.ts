@@ -1,4 +1,4 @@
-// The sheet of a long errand in a real browser (ADR 0093): on the wall of a room and in its window,
+// The sheet of a long errand in a real browser (ADR 0102): on the wall of a room and in its window,
 // ticked, added to and corrected by hand and with the keyboard, and the story of a step that waits.
 // On a phone and a wide screen, in both themes.
 

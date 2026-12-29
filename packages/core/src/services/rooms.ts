@@ -1,4 +1,4 @@
-// The room whose shelf or sheet a call reaches (ADR 0073, 0093): what hangs in a room is its own,
+// The room whose shelf or sheet a call reaches (ADR 0073, 0102): what hangs in a room is its own,
 // whichever conversation of it one is in, and a Wicamarade has it in its own room and in the
 // channels it is in.
 

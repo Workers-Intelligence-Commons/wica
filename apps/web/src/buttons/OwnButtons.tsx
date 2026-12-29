@@ -1,4 +1,4 @@
-// The buttons of the person (ADR 0091): a request they often make, sent at one press, which the
+// The buttons of the person (ADR 0100): a request they often make, sent at one press, which the
 // same place takes back for a few seconds. At the bottom of the message field of its room, and in
 // the hall when no story waits, where each stands beside the crab it writes to.
 

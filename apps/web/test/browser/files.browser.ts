@@ -1,4 +1,4 @@
-// A photo or a file with a message in a real browser (ADR 0092): chosen, pasted and dropped, taken
+// A photo or a file with a message in a real browser (ADR 0101): chosen, pasted and dropped, taken
 // back, sent with words or alone, still there after a reload, and put on the shelf in one press.
 
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'

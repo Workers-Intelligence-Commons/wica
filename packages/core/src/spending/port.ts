@@ -93,7 +93,7 @@ export type SpendingSum = Tokens & {
   readonly calls: number
   /** How many of the calls are counted at an estimate. */
   readonly estimates: number
-  /** What the voice is counted in (ADR 0094): seconds of recording and characters said. */
+  /** What the voice is counted in (ADR 0103): seconds of recording and characters said. */
   readonly seconds: number
   readonly characters: number
 }
@@ -116,7 +116,7 @@ export interface SpendingStore {
     cost: {
       readonly amount: number
       readonly tokens: Tokens
-      /** Of a call of the voice, which has no token (ADR 0094). */
+      /** Of a call of the voice, which has no token (ADR 0103). */
       readonly seconds?: number
       readonly characters?: number
       readonly estimate?: true

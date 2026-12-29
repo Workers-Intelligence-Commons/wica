@@ -1,4 +1,4 @@
-// The search in what was said (ADR 0090), by the API a browser uses: it finds what the person may
+// The search in what was said (ADR 0099), by the API a browser uses: it finds what the person may
 // read, and gives nobody else a word of it, on one server and with each person's agents apart.
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'

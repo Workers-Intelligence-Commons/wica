@@ -53,7 +53,7 @@ export type WicaPorts = {
   readonly contacts: ContactStore
   /** The links that open a room to whoever has one (ADR 0085). */
   readonly links: LinkStore
-  /** The buttons of people, each of which sends a request of theirs (ADR 0091). */
+  /** The buttons of people, each of which sends a request of theirs (ADR 0100). */
   readonly buttons: ButtonStore
   /** What may go ahead without asking a person (ADR 0084). */
   readonly permissions: PermissionStore
@@ -126,7 +126,7 @@ export type WicaOptions = {
     readonly files: Files
     /** What is kept on the shelf of each conversation (ADR 0073). */
     readonly shelf: Shelf
-    /** The search in what was said (ADR 0090). */
+    /** The search in what was said (ADR 0099). */
     readonly said: SaidSearch
     /** The streams' log, which the API and the Wica MCP read. */
     readonly log: SyncLog
@@ -137,7 +137,7 @@ export type WicaOptions = {
     }
     /** The models the agents call and the access people connect to them (ADR 0022). */
     readonly models: ModelAccess
-    /** What writes down what a person says, and says what an agent wrote (ADR 0094). */
+    /** What writes down what a person says, and says what an agent wrote (ADR 0103). */
     readonly voice: Voice
     /** Which bank pays for what (ADR 0089). */
     readonly paying: Payings

@@ -1,4 +1,4 @@
-# 0094. The voice has two parts, dictating and listening, each paid like a call to a model
+# 0103. The voice has two parts, dictating and listening, each paid like a call to a model
 
 Status: enforced, 2026-12-29, by the conformance suite of a provider of voices, by tests on one server and with each person's agents apart of who may dictate and listen, of what each call writes in the ledger and of a bank that has no room, and by a browser test with an invented recording. No real provider was called yet.
 

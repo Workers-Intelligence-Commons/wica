@@ -1,4 +1,4 @@
-// The buttons of a person (ADR 0091): a request they often make to a room, sent at one press. This
+// The buttons of a person (ADR 0100): a request they often make to a room, sent at one press. This
 // is the contract of their storage. A button belongs to one person, whoever else is in the room.
 
 import type { Result } from '../result.ts'

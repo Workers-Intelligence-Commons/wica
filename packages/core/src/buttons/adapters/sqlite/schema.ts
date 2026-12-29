@@ -1,7 +1,7 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { people } from '../../../auth/adapters/sqlite/schema.ts'
 
-/** The buttons of people (ADR 0091). */
+/** The buttons of people (ADR 0100). */
 export const ownButtons = sqliteTable(
   'own_buttons',
   {

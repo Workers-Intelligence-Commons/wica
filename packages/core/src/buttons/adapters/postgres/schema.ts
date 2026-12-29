@@ -1,7 +1,7 @@
 import { index, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 import { people } from '../../../auth/adapters/postgres/schema.ts'
 
-/** The buttons of people (ADR 0091). */
+/** The buttons of people (ADR 0100). */
 export const ownButtons = pgTable(
   'own_buttons',
   {

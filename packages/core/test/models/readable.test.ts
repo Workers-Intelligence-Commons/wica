@@ -1,4 +1,4 @@
-// What a model receives of the files of a conversation, by what its provider takes (ADR 0092).
+// What a model receives of the files of a conversation, by what its provider takes (ADR 0101).
 
 import { expect, test } from 'bun:test'
 import {

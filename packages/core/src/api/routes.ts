@@ -148,7 +148,7 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.post('/conversations/:conversation/shelf/pages', serve('keep_page_on_shelf', 201))
   app.post('/conversations/:conversation/shelf/files', serve('keep_file_on_shelf', 201))
   app.put('/conversations/:conversation/shelf/open', serve('open_on_shelf'))
-  // The sheet on the wall of each room (ADR 0093).
+  // The sheet on the wall of each room (ADR 0102).
   app.get('/conversations/:conversation/sheet', serve('read_sheet'))
   app.post('/conversations/:conversation/sheet/steps', serve('add_steps', 201))
   app.patch('/conversations/:conversation/sheet/steps/:step', serve('change_step'))

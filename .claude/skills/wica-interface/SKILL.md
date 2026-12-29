@@ -27,10 +27,10 @@ Wica is a place, not a report. Each Wicamarade has a room, Home is the hall wher
 - **A room** has a wall at the top: the Wicamarade's name in cut lettering, its crab standing on a cut bar of its ink, a way back to the hall, the toast slot and the room's search. Under the wall come the conversation, then the composer.
 - **The wall holds what the person does on most visits, and nothing else.** What a room offers only sometimes, such as giving a tool, renaming, pausing the Wicamarade or putting it in the trash, waits in one menu of words behind the three dots; the trash stands last there, after a rule, in red-ink, so that a hand aiming at another row cannot reach it. A row of bare icons leaves the person guessing, and on a phone there is no hover to ask. The design system's README holds this rule for every app, under "Shown or hidden", and its Menu draws the menu.
 - **A paper calendar hangs on the wall** of a Wicamarade that has something planned, or watches for something, beside its name, and only then. It is an object of the room, drawn as cut paper, and says when the Wicamarade wakes next in the words a person uses, such as "tomorrow, 8:00". One click opens everything the Wicamarade planned: when, to do what, and whether it repeats. Each line has a button to postpone it, with ready moments to click, and one to stop it, and what was stopped is put back in one click. Postponing one time of what repeats moves that one alone, no later than the next. What the Wicamarade watches for with a script is in the same list, after what has a date: what it watches for, how often it looks, when it last looked and what it answered, whether it waits for the person, with the way to answer, and the same buttons to stop it and put it back. The paper never shows when a script looks next, because most looks wake nobody; with nothing else planned it shows an eye instead of a day. Someone who may only read the room sees what is planned and is offered no change.
-- **The sheet of a long errand hangs beside the calendar**, once a Wicamarade or the person wrote a first step, and only then ([ADR 0093](../../../docs/adr/0093-a-long-errand-has-a-sheet-on-the-wall-of-its-room.md)). The paper says how many steps are done. One click opens the steps, in order: each has its name and a box to tick, and what it holds more, such as a description or a thing of the shelf, opens under it. The person ticks, adds, changes and takes off a step there, and brings back what they took off in one click. A step that waits for the person is a story, with one button to say that it is done and a field to say something else.
+- **The sheet of a long errand hangs beside the calendar**, once a Wicamarade or the person wrote a first step, and only then ([ADR 0102](../../../docs/adr/0102-a-long-errand-has-a-sheet-on-the-wall-of-its-room.md)). The paper says how many steps are done. One click opens the steps, in order: each has its name and a box to tick, and what it holds more, such as a description or a thing of the shelf, opens under it. The person ticks, adds, changes and takes off a step there, and brings back what they took off in one click. A step that waits for the person is a story, with one button to say that it is done and a field to say something else.
 - **Moving** into a room plays the door every time. The room opens like a door from the side it was entered, in under 500 ms, and the crab walks in. Under `prefers-reduced-motion` the room simply appears.
 
-- **The search leads to the message**, not to its room ([ADR 0090](../../../docs/adr/0090-the-search-reads-what-was-said-and-opens-it.md)). A result says the room, who wrote it, when, and the words around those looked for. A press opens the room with that message whole in sight, a strip of ochre beside it and its words marked, and gives it the focus. The work or the earlier conversation that hides it opens by itself, and nothing brings the person back to the end.
+- **The search leads to the message**, not to its room ([ADR 0099](../../../docs/adr/0099-the-search-reads-what-was-said-and-opens-it.md)). A result says the room, who wrote it, when, and the words around those looked for. A press opens the room with that message whole in sight, a strip of ochre beside it and its words marked, and gives it the focus. The work or the earlier conversation that hides it opens by itself, and nothing brings the person back to the end.
 
 Test: from any screen, the person can say which place they are in and how to get back to the hall by reading the screen alone, because it shows either a wall with a name and a way back, or the hall itself. A screen with no wall that is neither the hall nor setup fails. On a room's wall, count the icons that are not the way back, the search or the dock: more than the button of the menu fails. The paper calendar is not one of them, and fails when it hangs in a room where nothing is planned or watched for, or when what fires, is added or is stopped while it is looked at does not show by itself.
 From: "the goal is playful, a sandbox: an environment you move through, I go into this room, I do this there"; the owner chose rooms as places, and the door plays on every entry. The wall was five bare icons with the trash among the everyday ones, and a phone has no hover to ask what they do. Of the calendar on the wall: "it will be cute".
@@ -187,7 +187,7 @@ From: "information useful only sometimes (stats, reasoning, ids, advanced settin
 
 ## The person's own buttons
 
-A request the person sends often is a button of theirs ([ADR 0091](../../../docs/adr/0091-a-button-of-a-person-sends-a-request-of-theirs.md)).
+A request the person sends often is a button of theirs ([ADR 0100](../../../docs/adr/0100-a-button-of-a-person-sends-a-request-of-theirs.md)).
 
 - **One press sends it**, and the button itself becomes "Undo" for a few seconds, in the same place. Nothing leaves before then, so that taking it back leaves nothing done.
 - **It is made from a message already sent**, in one press under that message, or by asking a Wicamarade. No form comes first.
@@ -198,7 +198,7 @@ From: the owner asked for buttons of their own for frequent requests, with a few
 
 ## A photo or a file with a message
 
-A file goes with the words, from the same field ([ADR 0092](../../../docs/adr/0092-a-message-names-the-files-its-person-adds.md)).
+A file goes with the words, from the same field ([ADR 0101](../../../docs/adr/0101-a-message-names-the-files-its-person-adds.md)).
 
 - **It comes in one gesture**: the paperclip in the row of the field, a paste, or a drop anywhere on the page. A finger also finds the camera beside the paperclip.
 - **It lies over the field until the message is sent**, with its picture or its paper, its name and its size, and one press takes it back. Nobody has received it before then. It can be sent without a word.
@@ -209,7 +209,7 @@ From: the owner asked for a photo or a file with a message, by a paperclip, a pa
 
 ## Speaking and listening
 
-The person can dictate a message and have an answer read aloud, where someone's key can do it ([ADR 0094](../../../docs/adr/0094-the-voice-has-two-parts-each-paid-like-a-call-to-a-model.md)).
+The person can dictate a message and have an answer read aloud, where someone's key can do it ([ADR 0103](../../../docs/adr/0103-the-voice-has-two-parts-each-paid-like-a-call-to-a-model.md)).
 
 - **A part that nobody pays for shows no button**, and nothing says that it is missing outside Settings.
 - **Dictating is one press to begin and one to end**, on the same button in the row of the field. While it records, the time runs beside it, and one more button, or Escape, forgets what was said.

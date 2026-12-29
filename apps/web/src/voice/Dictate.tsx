@@ -1,4 +1,4 @@
-// Dictating a message (ADR 0094): one press starts, one press ends, and the words come in the field,
+// Dictating a message (ADR 0103): one press starts, one press ends, and the words come in the field,
 // where the person corrects them before sending. Shown only where someone's access can do it.
 
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'

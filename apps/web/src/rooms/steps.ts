@@ -1,4 +1,4 @@
-// What the person's answer to a step of the sheet does (ADR 0093): the step changes, and the
+// What the person's answer to a step of the sheet does (ADR 0102): the step changes, and the
 // Wicamarade that waited for it hears of it in the person's own message, so that it goes on.
 
 import type { SheetStep, SheetView, WicaClient } from '@workers-intelligence-commons/wica-client'

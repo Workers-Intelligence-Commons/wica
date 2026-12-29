@@ -1,4 +1,4 @@
-// What a model reads of the files a request holds (ADR 0092). An API that does not take a kind of
+// What a model reads of the files a request holds (ADR 0101). An API that does not take a kind of
 // file would refuse the whole request, or receive its bytes as text, which costs what a long book
 // costs and says nothing: such a file is told in words instead.
 

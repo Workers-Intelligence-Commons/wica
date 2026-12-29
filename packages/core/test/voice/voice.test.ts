@@ -1,4 +1,4 @@
-// The voice as those of a conversation live it (ADR 0094), over each way Wica is deployed, with an
+// The voice as those of a conversation live it (ADR 0103), over each way Wica is deployed, with an
 // invented provider: what it costs is counted once, a bank holds it, and whoever may not write in
 // the conversation gets nothing of it.
 

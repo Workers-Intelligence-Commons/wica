@@ -1,4 +1,4 @@
-# 0092. A message names the files its person adds, and a model reads what it can of them
+# 0101. A message names the files its person adds, and a model reads what it can of them
 
 Status: enforced, 2026-12-29, by tests that follow a file from the person to the model on each way Wica is deployed, as its person, as someone who may not read the conversation and as a guest, by tests of what each kind of model receives, and by a browser test that adds one by choosing, pasting and dropping.
 

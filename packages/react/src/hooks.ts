@@ -169,7 +169,7 @@ export function useWatching(agentId: string): readonly CheckRow[] {
   return useOwn<CheckRow>(query.data, agentId, words)
 }
 
-/** The sheet of a long errand on the wall of each of the person's rooms (ADR 0093), kept current. */
+/** The sheet of a long errand on the wall of each of the person's rooms (ADR 0102), kept current. */
 export function useSheets(): readonly SheetRow[] {
   const client = useWicaClient()
   const person = usePerson()

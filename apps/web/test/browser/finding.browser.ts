@@ -1,4 +1,4 @@
-// Finding a message in a real browser (ADR 0090): the search reads what was said, and a press on a
+// Finding a message in a real browser (ADR 0099): the search reads what was said, and a press on a
 // result opens the room at that very message, marked, wherever it hides: far above the end, in the
 // folded work of a turn, or in an earlier conversation. By mouse, finger and keyboard, on a phone and
 // a wide screen, in both themes.

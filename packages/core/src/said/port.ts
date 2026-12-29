@@ -1,4 +1,4 @@
-// The messages of conversations, kept a second time as a search reads them (ADR 0090): the contract
+// The messages of conversations, kept a second time as a search reads them (ADR 0099): the contract
 // of their storage. The conversations stay the only record: these rows are made from them, and can
 // be made again.
 

@@ -65,7 +65,7 @@ export type ConversationRow = {
   folder: string | null
   favorite: boolean
   hidden: boolean
-  /** The sheet on the wall (ADR 0093), as JSON. */
+  /** The sheet on the wall (ADR 0102), as JSON. */
   sheet: string | null
   createdAt: Date
   deletedAt: Date | null
@@ -330,7 +330,7 @@ export function indexChanges(
 }
 
 /**
- * The entry of the sheet of a conversation in its person's index (ADR 0093), apart from that of the
+ * The entry of the sheet of a conversation in its person's index (ADR 0102), apart from that of the
  * conversation so that neither is written again when the other changes; none once it is off the
  * wall, or with its conversation in the trash.
  */

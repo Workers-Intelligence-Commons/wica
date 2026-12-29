@@ -1,5 +1,5 @@
 // The files of a conversation, those that calls return and those a person adds to a message, kept
-// apart from it (ADR 0072, 0092): the journal names each one, and the model receives at each call
+// apart from it (ADR 0072, 0101): the journal names each one, and the model receives at each call
 // its words, when it is a written text, or its bytes.
 
 import {

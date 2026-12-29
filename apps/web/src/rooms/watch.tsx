@@ -90,7 +90,7 @@ type Rooms = {
   readonly held: readonly string[]
   readonly report: (id: string, state: RoomState | null) => void
   readonly programs: ProgramRequests
-  /** The sheets of long errands, whose steps may wait for the person (ADR 0093). */
+  /** The sheets of long errands, whose steps may wait for the person (ADR 0102). */
   readonly sheets: readonly SheetRow[]
 }
 

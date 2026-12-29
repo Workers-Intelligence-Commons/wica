@@ -1,4 +1,4 @@
-// The voice (ADR 0094), in two parts that a provider may have one without the other: writing down
+// The voice (ADR 0103), in two parts that a provider may have one without the other: writing down
 // what a person says, and saying a text. Each names its price in its own unit.
 
 import type { Result } from '../result.ts'

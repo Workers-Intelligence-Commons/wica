@@ -194,7 +194,7 @@ export type AgentsDeps = {
   ) => Promise<Result<void, { readonly _tag: string }>>
   /**
    * Forgets what is kept elsewhere about rooms that are being erased, such as the buttons that lead
-   * to them (ADR 0091).
+   * to them (ADR 0100).
    */
   readonly forgetRooms?: (
     ids: readonly string[],

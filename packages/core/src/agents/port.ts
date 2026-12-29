@@ -263,7 +263,7 @@ export type Conversation = {
   readonly folder: string | null
   readonly favorite: boolean
   readonly hidden: boolean
-  /** The sheet of a long errand on the wall of its room (ADR 0093); `null` when none was hung. */
+  /** The sheet of a long errand on the wall of its room (ADR 0102); `null` when none was hung. */
   readonly sheet: Sheet | null
   readonly createdAt: Date
   /**
@@ -778,7 +778,7 @@ export interface AgentStore {
     change: ConversationChange,
   ): Promise<Result<Conversation, StorageUnavailable | UnknownConversation>>
   /**
-   * Writes the sheet of a conversation if it is still at `revision` (ADR 0093), 0 for none: of two
+   * Writes the sheet of a conversation if it is still at `revision` (ADR 0102), 0 for none: of two
    * changes made from the same sheet, the second finds it `Stale` and changes nothing.
    */
   writeSheet(
@@ -1319,7 +1319,7 @@ export interface Agents {
    * conversation that is not theirs, such as one just erased, changes nothing.
    */
   markSeen(personId: string, marks: readonly SeenMark[]): Promise<Result<void, AgentFailure>>
-  /** Writes the sheet of a room if it is still at `revision` (ADR 0093), as the store does. */
+  /** Writes the sheet of a room if it is still at `revision` (ADR 0102), as the store does. */
   writeSheet(
     personId: string,
     conversationId: string,

@@ -374,7 +374,7 @@ export type ConversationView = Arranged & {
   readonly earlier: readonly string[]
   /** The branches a rewrite made in the thread (ADR 0061). */
   readonly branches: readonly BranchRecord[]
-  /** The sheet on the wall of its room (ADR 0093); left out when there is none. */
+  /** The sheet on the wall of its room (ADR 0102); left out when there is none. */
   readonly sheet?: SheetView
   /** An ISO 8601 date. */
   readonly createdAt: string
@@ -384,7 +384,7 @@ export type ConversationView = Arranged & {
 
 export type StepState = 'to_do' | 'waits_for_person' | 'done'
 
-/** A step of the sheet of a long errand (ADR 0093). */
+/** A step of the sheet of a long errand (ADR 0102). */
 export type SheetStep = {
   readonly id: string
   readonly name: string
@@ -907,7 +907,7 @@ export type LedConversationView = {
   readonly returned?: { readonly organizationId: string; readonly name: string | null }
 }
 
-/** A button of the person (ADR 0091): one press sends `text` as their message in `conversation`. */
+/** A button of the person (ADR 0100): one press sends `text` as their message in `conversation`. */
 export type ButtonView = {
   readonly id: string
   readonly conversation: string
@@ -1803,7 +1803,7 @@ export type PostponeTimerBody = { readonly from: string; readonly at: string }
 
 /** A new conversation without agent. */
 /** A new conversation without agent; with no title, it takes one from its first message. */
-/** A message that holds the words of a search (ADR 0090). */
+/** A message that holds the words of a search (ADR 0099). */
 export type FoundMessageView = {
   readonly conversation: string
   readonly title: string
@@ -2395,11 +2395,11 @@ export type IndexCheck = {
 
 export const INDEX_CHECK_PREFIX = 'check:'
 
-/** What the voice can do in a conversation for the person who asks (ADR 0094). */
+/** What the voice can do in a conversation for the person who asks (ADR 0103). */
 export type VoiceView = { readonly dictates: boolean; readonly reads: boolean }
 export type DictatedView = { readonly text: string }
 
-/** The sheet on the wall of a room of the person (ADR 0093), under `sheet:<conversation>`. */
+/** The sheet on the wall of a room of the person (ADR 0102), under `sheet:<conversation>`. */
 export type IndexSheet = { readonly conversationId: string; readonly sheet: SheetView }
 
 export const INDEX_SHEET_PREFIX = 'sheet:'

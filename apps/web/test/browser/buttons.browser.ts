@@ -1,4 +1,4 @@
-// The person's own buttons in a real browser (ADR 0091): one made in a press from a message, sent
+// The person's own buttons in a real browser (ADR 0100): one made in a press from a message, sent
 // in a press from its room and from Home, taken back while it waits, changed and removed. On a
 // phone and a wide screen, in both themes.
 
