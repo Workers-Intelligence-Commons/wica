@@ -892,13 +892,18 @@ export function createWicaClient(options: WicaClientOptions) {
       call('PUT', apiPaths.notifications(), settings, none),
     /** The key a browser subscribes to the notifications with (ADR 0077). */
     notificationKey: () => call<{ key: string }>('GET', apiPaths.notificationKey()),
-    /** Turns the notifications of this browser on, in place of the address it had before. */
-    addNotificationDevice: (device: {
-      readonly endpoint: string
-      readonly keys: { readonly p256dh: string; readonly auth: string }
-      readonly name: string
-      readonly replaces?: string
-    }) => call('POST', apiPaths.notificationDevices(), device, none),
+    /** Turns the notifications of this device on, in place of the address the browser had before. */
+    addNotificationDevice: (
+      device:
+        | {
+            readonly endpoint: string
+            readonly keys: { readonly p256dh: string; readonly auth: string }
+            readonly name: string
+            readonly replaces?: string
+          }
+        /** `computer`: the identifier of the machine. */
+        | { readonly computer: string; readonly name: string },
+    ) => call('POST', apiPaths.notificationDevices(), device, none),
     turnNotificationDevice: (endpoint: string, on: boolean) =>
       call('PUT', apiPaths.notificationDevices(), { endpoint, on }, none),
     removeNotificationDevice: (endpoint: string) =>

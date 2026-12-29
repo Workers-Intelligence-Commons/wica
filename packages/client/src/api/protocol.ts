@@ -414,10 +414,10 @@ export type CheckView = {
 
 export type Urgency = 'low' | 'normal' | 'high'
 
-/** A browser that receives notifications, one device of the person. */
+/** A device of the person that receives notifications: a browser, or a computer with the application. */
 export type NotificationDevice = {
-  readonly channel: 'web-push'
-  /** The address of its subscription, which names it. */
+  readonly channel: 'web-push' | 'computer'
+  /** What names it: the address of a browser's subscription, or the identifier of the machine. */
   readonly endpoint: string
   readonly minimum: Urgency
   /** What the person recognizes it by, such as `Firefox on Android`. */

@@ -3,12 +3,13 @@
 
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { useEffect } from 'react'
+import { application } from '../application.ts'
 import { basePath, goTo } from '../navigation.ts'
 import { useSeen } from '../rooms/use-seen.ts'
 import { isHere } from '../ui/person-here.ts'
 import { arriveAt } from './arrival.ts'
 import { agree, clearSeen } from './device.ts'
-import type { ToPage } from './gathered.ts'
+import type { ToPage } from './messages.ts'
 
 /** The wait after something was seen, during which Wica learns it too. */
 const SAVED_MS = 2000
@@ -21,7 +22,9 @@ export function FollowNotifications(props: { readonly person: string }) {
     // Opened from a notification: the room takes the item, and the address goes on without it.
     if (new URLSearchParams(location.search).has('at'))
       goTo(arriveAt(`${location.pathname}${location.search}`), { replace: true })
-    void agree(client, person).catch(() => undefined)
+    const settle = () => void agree(client, person).catch(() => undefined)
+    settle()
+    application()?.connected(settle)
     if (!('serviceWorker' in navigator)) return
     const hear = (event: MessageEvent<ToPage | null>) => {
       const asked = event.data

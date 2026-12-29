@@ -4,12 +4,10 @@
 import {
   type Change,
   changesFor,
-  heldBy,
   type Message,
-  type ToPage,
-  type ToWorker,
   wordsOf,
-} from './gathered.ts'
+} from '@workers-intelligence-commons/wica-client/notifications'
+import { heldBy, type ToPage, type ToWorker } from './messages.ts'
 
 // The page's own types hold no service worker, so what this file uses of one is named here.
 type Waits = { waitUntil(work: Promise<unknown>): void }

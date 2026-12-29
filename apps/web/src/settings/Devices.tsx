@@ -9,9 +9,10 @@ import type {
 import { useSession, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Switch } from '@workers-intelligence-commons/components'
 import { useCallback, useEffect, useState } from 'react'
+import { application } from '../application.ts'
 import {
   type Ability,
-  ability,
+  abilityHere,
   endHere,
   endpointHere,
   type TurnedOn,
@@ -29,6 +30,8 @@ const CANNOT: Record<Exclude<Ability, 'possible'>, string> = {
     'On an iPhone or an iPad, this page cannot send notifications. Turn them on from a computer or an Android phone, or use email or ntfy below.',
   unsupported:
     'This browser cannot show notifications, or a private window keeps it from doing so. Open Wica in Firefox, Chrome, Edge or Safari on a computer, or use email or ntfy below.',
+  unconnected:
+    'This computer is not connected to this Wica yet. Connect it in the settings of the application, then come back here.',
   refused:
     'This browser blocks the notifications of Wica. Press the icon beside the address at the top of the browser, allow notifications for this site, then come back here.',
 }
@@ -51,7 +54,7 @@ function useHere() {
   const [here, setHere] = useState<{ able: Ability; endpoint: string | null } | null>(null)
   const read = useCallback(async () => {
     const endpoint = await endpointHere()
-    setHere({ able: ability(), endpoint })
+    setHere({ able: await abilityHere(), endpoint })
   }, [])
   useEffect(() => {
     let gone = false
@@ -86,7 +89,7 @@ export function Devices(props: {
   const [asking, setAsking] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const changes = useChanges(props.reload)
-  const devices = props.current.targets.filter((it) => it.channel === 'web-push')
+  const devices = props.current.targets.filter((it) => 'endpoint' in it)
   const person =
     session.state === 'ready' && session.session.kind === 'person' ? session.session.personId : null
   const mine = devices.find(({ endpoint }) => endpoint === here?.endpoint)
@@ -106,7 +109,8 @@ export function Devices(props: {
       async () => {
         const removed = await client.removeNotificationDevice(device.endpoint)
         if (removed.ok && device === mine) {
-          await endHere(null)
+          // The application remembers it, or it would add itself back.
+          if (application() === null) await endHere(null)
           await read()
         }
         return removed
@@ -125,8 +129,8 @@ export function Devices(props: {
         <>
           <P>
             Wica can tell you here when a Wicamarade needs you or has something to tell you, even
-            when its page is closed. It shows who, never what was said. Your browser asks you to
-            allow it.
+            when its page is closed. It shows who, never what was said.
+            {application() === null ? ' Your browser asks you to allow it.' : ''}
           </P>
           <Row>
             <Button

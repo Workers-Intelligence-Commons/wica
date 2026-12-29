@@ -22,6 +22,7 @@ import {
   isNewcomer,
   type NotificationChannel,
 } from '../agents/port.ts'
+import { computerChannel } from '../agents/adapters/computer/channel.ts'
 import { ANSWERED_IN_WORDS } from '../agents/services.ts'
 import { NEWCOMER_SERVICES } from '../agents/newcomer.ts'
 import { createModelAccess, type PayingBank } from '../models/access.ts'
@@ -612,7 +613,15 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   let channels: { email: EmailSender | null; made: readonly NotificationChannel[] } | null = null
   const channelsOf = (email: EmailSender | null) => {
     if (channels?.email !== email || channels === null)
-      channels = { email, made: options.channels?.(email) ?? [] }
+      channels = {
+        email,
+        made: [
+          ...(options.channels?.(email) ?? []),
+          ...(options.channels && machines
+            ? [computerChannel({ machines: ports.machines, links: machines.links })]
+            : []),
+        ],
+      }
     return channels.made
   }
 

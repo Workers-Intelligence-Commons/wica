@@ -5,11 +5,8 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { processScripts } from '@workers-intelligence-commons/wica-core/platform/scripts'
-import { startScriptProcess } from '@workers-intelligence-commons/wica-core/scripts/process'
 import { build, hostSystem } from '../scripts/build.ts'
 import { VERSION } from '../src/config.ts'
-import { SCRIPT_PROCESS } from '../src/scripts.ts'
 
 /** The one place the version is set: the repository's package.json. */
 const version = (
@@ -19,7 +16,7 @@ const version = (
 test("the compiled wica of this computer's system starts and prints its version", async () => {
   const outdir = await mkdtemp(join(tmpdir(), 'wica-build-'))
   try {
-    const [program] = await build({ systems: [hostSystem()], outdir, web: false })
+    const [program] = await build({ systems: [hostSystem()], outdir })
     if (program === undefined) throw new Error('nothing was built')
     // Run with an empty environment and from another folder: the program needs nothing around it.
     const run = (args: string[]) =>
@@ -30,13 +27,24 @@ test("the compiled wica of this computer's system starts and prints its version"
     const help = run(['help'])
     expect(help.exitCode).toBe(0)
     expect(help.stdout.toString()).toStartWith('Usage: wica [command] [options]')
-    // It is its own program for the scripts of agents (ADR 0076), whose engine it carries.
-    const scripts = processScripts({ start: () => startScriptProcess([program, SCRIPT_PROCESS]) })
-    const ended = await scripts.run(
-      { source: 'return (await tools.x({})) + 1', at: 0, remembered: 'null', exchanges: [] },
-      async () => [{ ok: true, value: '2' }],
-    )
-    expect(ended).toEqual({ type: 'returned', value: '3' })
+    // The screens need a terminal, and the library they draw with loads from the program itself.
+    const drawn: string[] = []
+    const terminal = new Bun.Terminal({
+      cols: 90,
+      rows: 30,
+      data: (_, bytes) => void drawn.push(new TextDecoder().decode(bytes)),
+    })
+    const child = Bun.spawn([program], {
+      cwd: outdir,
+      env: { HOME: outdir, TERM: 'xterm-256color', WICA_KEYCHAIN: 'file', PATH: '/nonexistent' },
+      terminal,
+    })
+    for (let i = 0; i < 500 && !drawn.join('').includes('address of your Wica'); i++)
+      await Bun.sleep(20)
+    expect(drawn.join('')).toContain('address of your Wica')
+    terminal.write('\u0003')
+    expect(await child.exited).toBe(0)
+    terminal.close()
   } finally {
     await rm(outdir, { recursive: true, force: true })
   }

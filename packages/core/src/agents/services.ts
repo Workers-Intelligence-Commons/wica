@@ -94,6 +94,7 @@ import {
   conversationResource,
   type GivenNotificationSettings,
   type Timer,
+  isDevice,
 } from './port.ts'
 import { unshown, wroteToSheet } from './newcomer.ts'
 import { agentRefusal, readableBy, reachAgentOf, reachOf } from './reach.ts'
@@ -188,7 +189,7 @@ const READ_LIMIT = 200
 const unavailable = () => new Refusal('StorageUnavailable')
 /** A place that receives notifications, as the person reads it. */
 const targetSaid = (target: GivenNotificationSettings['targets'][number]): string =>
-  target.channel === 'web-push'
+  isDevice(target)
     ? target.endpoint
     : target.channel === 'email'
       ? `the address ${quoted(target.address)}`
@@ -2058,9 +2059,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const kept = await agents.notificationSettings(person)
         if (!kept.ok) return agentRefusal(kept.failure)
         const known = new Set(kept.value.targets.map(targetSaid))
-        return settings.targets.every(
-          (it) => it.channel === 'web-push' || known.has(targetSaid(it)),
-        )
+        return settings.targets.every((it) => isDevice(it) || known.has(targetSaid(it)))
           ? null
           : 'Whoever reads a new place reads the notifications of the person, so an agent does not add one. Propose it to them with propose_change.'
       },
@@ -2071,12 +2070,12 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (!kept.ok) return agentRefusal(kept.failure)
         const named = new Map(
           kept.value.targets.flatMap((it) =>
-            it.channel === 'web-push' ? [[it.endpoint, it.name] as const] : [],
+            isDevice(it) ? [[it.endpoint, it.name] as const] : [],
           ),
         )
         const places = settings.targets.map(
           (it) =>
-            `${it.channel === 'web-push' ? quoted(named.get(it.endpoint) ?? it.endpoint) : targetSaid(it)}, ${LEAST_SAID[it.minimum]}`,
+            `${isDevice(it) ? quoted(named.get(it.endpoint) ?? it.endpoint) : targetSaid(it)}, ${LEAST_SAID[it.minimum]}`,
         )
         return `Send your notifications to ${places.join('; ')}. ${quietSaid(settings.quietHours)}`
       },
@@ -2089,7 +2088,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         {
           targets: list(
             { type: 'object' },
-            'Every place, each with the least urgency (`minimum`: low, normal or high) it takes: {"channel":"email","address"}, {"channel":"ntfy","server","topic"}, or a browser as it was read. A browser left out stays; only the person adds one, from that browser.',
+            'Every place, each with the least urgency (`minimum`: low, normal or high) it takes: {"channel":"email","address"}, {"channel":"ntfy","server","topic"}, or a device as it was read, with its channel and endpoint. A device left out stays; only the person adds one, from that device.',
           ),
           quietHours: {
             type: ['object', 'null'],
@@ -2124,15 +2123,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       name: 'add_notification_device',
       kind: 'answer',
       right: 'settings.manage',
-      description: 'Turn the notifications of this browser on.',
+      description:
+        'Turn the notifications of this device on: a browser with its subscription, or a computer with the application.',
       input: object(
         {
-          endpoint: text('The address of its subscription.'),
+          endpoint: text('The address of the subscription of a browser.'),
           keys: { type: 'object', description: 'The keys of its subscription: p256dh and auth.' },
+          computer: text('The id of the computer, from list_machines, in place of a subscription.'),
           name: text('What the person recognizes it by, such as Firefox on Android.'),
           replaces: text('The address it had before, when it changed.'),
         },
-        ['endpoint', 'keys', 'name'],
+        ['name'],
       ),
       async run({ person, principal }, input) {
         const device = readNotificationDevice(input)
@@ -2154,10 +2155,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'change',
       right: 'settings.manage',
       description:
-        "Turn the notifications of one of the person's browsers off, or on again; its endpoint is in read_notification_settings.",
+        "Turn the notifications of one of the person's devices off, or on again; its endpoint is in read_notification_settings.",
       input: object(
         {
-          endpoint: text('The browser, by its endpoint.'),
+          endpoint: text('The device, by its endpoint.'),
           on: { type: 'boolean', description: 'Whether it receives notifications.' },
         },
         ['endpoint', 'on'],
@@ -2173,8 +2174,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       personal: true,
       right: 'settings.manage',
       description:
-        "Remove one of the person's browsers from their notifications, by its endpoint in read_notification_settings; only that browser can add itself back.",
-      input: object({ endpoint: text('The browser, by its endpoint.') }, ['endpoint']),
+        "Remove one of the person's devices from their notifications, by its endpoint in read_notification_settings; only that device can add itself back.",
+      input: object({ endpoint: text('The device, by its endpoint.') }, ['endpoint']),
       run: ({ person }, input) =>
         given(agents.removeNotificationDevice(person, idOf(input.endpoint))),
     },
@@ -2189,12 +2190,11 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         given(agents.testNotifications(person), (tested) => ({
           tested: tested.map(({ target, taken }) => ({
             channel: target.channel,
-            place:
-              target.channel === 'web-push'
-                ? target.endpoint
-                : target.channel === 'email'
-                  ? target.address
-                  : `${target.server}/${target.topic}`,
+            place: isDevice(target)
+              ? target.endpoint
+              : target.channel === 'email'
+                ? target.address
+                : `${target.server}/${target.topic}`,
             taken,
           })),
         })),

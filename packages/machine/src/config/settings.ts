@@ -6,6 +6,7 @@ import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   CONFIRMABLE,
+  type ComputerUse,
   type ConfirmableAction,
   closedPolicy,
   type Destination,
@@ -175,6 +176,12 @@ export async function readSettings(
     })
   }
 
+  const rawComputer = raw.computer ?? {}
+  const use = isObject(rawComputer) ? (rawComputer.use ?? 'none') : null
+  if (use !== 'none' && use !== 'apps' && use !== 'all')
+    problems.push('computer must be { "use": "none", "apps" or "all", "apps": [...] }')
+  const apps = strings(isObject(rawComputer) ? rawComputer.apps : [], 'computer.apps', problems)
+
   const policy: Policy = {
     folders,
     deniedFolders,
@@ -185,6 +192,7 @@ export async function readSettings(
     programs,
     deniedPrograms,
     destinations: { allow: destinations('allow'), deny: destinations('deny') },
+    computer: { use: use as ComputerUse['use'], apps },
   }
   if (problems.length > 0) return fail({ _tag: 'SettingsInvalid', path, problems })
   return ok(policy)
@@ -208,6 +216,7 @@ export class LiveSettings {
   readonly #path: string
   readonly #home: string
   readonly #own: readonly string[]
+  readonly #listeners = new Set<() => void>()
   #policy: Policy
   #writing: Promise<unknown> = Promise.resolve()
 
@@ -224,6 +233,11 @@ export class LiveSettings {
 
   #closing(policy: Policy): Policy {
     return { ...policy, deniedFolders: [...policy.deniedFolders, ...this.#own] }
+  }
+
+  /** Hears each time the settings were read again. */
+  onChange(listener: () => void): void {
+    this.#listeners.add(listener)
   }
 
   get path(): string {
@@ -253,6 +267,21 @@ export class LiveSettings {
       const raw: unknown = text === null || text.trim() === '' ? {} : JSON.parse(text)
       return setKey(text, key, await next(isObject(raw) ? raw[key] : undefined))
     })
+  }
+
+  /** Reads settings.json again, as another program may have changed it. */
+  reload(): Promise<Result<void, SettingsFailure>> {
+    const done = this.#writing.then(() => this.#read())
+    this.#writing = done.catch(() => undefined)
+    return done
+  }
+
+  async #read(): Promise<Result<void, SettingsFailure>> {
+    const read = await readSettings(this.#path, this.#home)
+    if (!read.ok) return read
+    this.#policy = this.#closing(read.value)
+    for (const listener of this.#listeners) listener()
+    return ok(undefined)
   }
 
   /** Rewrites settings.json as `edit` gives it, one write at a time. */
@@ -299,9 +328,6 @@ export class LiveSettings {
         return fail({ _tag: 'SettingsUnwritable', path, cause })
       }
     }
-    const read = await readSettings(path, this.#home)
-    if (!read.ok) return read
-    this.#policy = this.#closing(read.value)
-    return ok(undefined)
+    return this.#read()
   }
 }

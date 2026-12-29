@@ -466,7 +466,7 @@ if (import.meta.main) {
   const executablePath = findChromium()
   if (!process.argv.includes('--no-build')) await build()
   const folder = await mkdtemp(join(tmpdir(), 'wica-browser-checks-'))
-  const server = startCheckServer(folder, dist)
+  const server = await startCheckServer(folder, dist)
   // The browser's home is the temporary folder too, so it writes nothing in the person's.
   const home = join(folder, 'home')
   const browser = await chromium.launch({

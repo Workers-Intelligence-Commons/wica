@@ -66,7 +66,7 @@ const additions = (added: readonly SettingsAddition[]) =>
  * `summary` with the characters that move or hide text on a terminal written out, so that the
  * person reads the whole of what an agent asks for.
  */
-const shown = (summary: string) =>
+export const shown = (summary: string) =>
   summary.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (it) =>
     it === '\n' || it === '\t' ? it : `\\u${it.charCodeAt(0).toString(16).padStart(4, '0')}`,
   )

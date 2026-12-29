@@ -103,7 +103,12 @@ test('a link, a file, a missing folder and what the settings never open do not o
 test('the terminal opens to the account the machine runs under, and closes, without a settings file at first', async () => {
   const { home, guard, offer, settings } = await computer(null)
   const run = () => new Processes(guard).run('echo hi', home, { timeoutMs: 5000, maxOutput: 1000 })
-  expect(offer.view()).toEqual({ account: runningAccount(), shell: false, folders: [] })
+  expect(offer.view()).toEqual({
+    account: runningAccount(),
+    shell: false,
+    folders: [],
+    computer: { use: 'none', apps: [] },
+  })
   expect(tag(await run())).toBe('CommandNotAllowed')
   expect(tag(await offer.openFolder('~', false))).toBe('ok')
   expect(tag(await offer.setShell(true))).toBe('ok')

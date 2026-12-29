@@ -636,6 +636,16 @@ export type ChannelTarget =
       readonly takenBack?: { readonly since: string; readonly times: number }
     }
   | {
+      /** A computer of the person where Wica's application runs, over its connection (ADR 0094). */
+      readonly channel: 'computer'
+      /** The identifier of the machine. */
+      readonly endpoint: string
+      readonly minimum: Urgency
+      readonly name: string
+      readonly off: boolean
+      readonly addedAt: string
+    }
+  | {
       readonly channel: 'email'
       readonly address: string
       readonly minimum: Urgency
@@ -668,8 +678,8 @@ export type TargetConfirmation =
  */
 export type GivenNotificationSettings = Pick<NotificationSettings, 'quietHours'> & {
   readonly targets: readonly (
-    | Exclude<ChannelTarget, PushTarget>
-    | Pick<PushTarget, 'channel' | 'endpoint' | 'minimum'>
+    | Exclude<ChannelTarget, DeviceTarget>
+    | Pick<DeviceTarget, 'channel' | 'endpoint' | 'minimum'>
   )[]
 }
 
@@ -679,9 +689,23 @@ export const MAX_TARGETS = 10
 /** A browser that receives notifications, one device of the person. */
 export type PushTarget = Extract<ChannelTarget, { channel: 'web-push' }>
 
+/** A device of the person, which adds itself and which they turn off: a browser or a computer. */
+export type DeviceTarget = Extract<ChannelTarget, { channel: 'web-push' | 'computer' }>
+export const isDevice = <T extends { readonly channel: ChannelTarget['channel'] }>(
+  target: T,
+): target is Extract<T, { channel: DeviceTarget['channel'] }> =>
+  target.channel === 'web-push' || target.channel === 'computer'
+/** A device that asks for the notifications, and what the person calls it. */
+export type NewDevice =
+  | (Pick<PushTarget, 'channel' | 'endpoint' | 'keys' | 'name'> & {
+      /** The address the same browser had before. */
+      readonly replaces?: string
+    })
+  | { readonly channel: 'computer'; readonly endpoint: string; readonly name: string }
+
 /** A target the notifications may go to: one that waits for no confirmation and is not off. */
 export const usable = (target: ChannelTarget): boolean =>
-  target.channel === 'web-push'
+  isDevice(target)
     ? !target.off
     : target.channel !== 'email' || target.confirmation?.state !== 'pending'
 
@@ -1046,6 +1070,11 @@ export interface NotificationChannel<T extends ChannelTarget = ChannelTarget> {
    * target as given.
    */
   confirm?(target: T, link: string): Promise<Result<void, ChannelFailure>>
+  /**
+   * For a channel whose targets belong to someone: whether `endpoint` is one of the person's. A
+   * channel without it takes any target the person names.
+   */
+  belongsTo?(endpoint: string, personId: string): Promise<Result<boolean, ChannelFailure>>
 }
 
 export type EmbeddingsFailure = { readonly _tag: 'EmbeddingsUnavailable'; readonly cause: unknown }
@@ -1735,16 +1764,17 @@ export interface Agents {
   /** The public key a browser subscribes with; fails with `NotOffered` where Wica has none. */
   notificationKey(): Promise<Result<string, AgentFailure>>
   /**
-   * Turns the notifications of a browser on, in place of `replaces`, the address the same browser
-   * had before; fails with `NotOffered` where Wica sends none to browsers, and with `Unauthenticated`
-   * when `still` says no once it is on, which turns it off again.
+   * Turns the notifications of a device on, in place of `replaces`, the address the same browser
+   * had before; fails with `NotOffered` where Wica sends none to such a device or the device is not
+   * the person's, and with `Unauthenticated` when `still` says no once it is on, which turns it off
+   * again.
    */
   addNotificationDevice(
     personId: string,
-    device: Pick<PushTarget, 'endpoint' | 'keys' | 'name'> & { readonly replaces?: string },
+    device: NewDevice,
     still?: StillHolds,
   ): Promise<Result<void, AgentFailure>>
-  /** Turns a browser of the person off or on again; an unknown one fails with `UnknownDevice`. */
+  /** Turns a device of the person off or on again; an unknown one fails with `UnknownDevice`. */
   turnNotificationDevice(
     personId: string,
     endpoint: string,
@@ -1755,7 +1785,7 @@ export interface Agents {
     personId: string,
     gone: (place: ChannelTarget) => boolean,
   ): Promise<Result<void, AgentFailure>>
-  /** Removes a browser of the person; one already gone is no failure. */
+  /** Removes a device of the person; one already gone is no failure. */
   removeNotificationDevice(personId: string, endpoint: string): Promise<Result<void, AgentFailure>>
   /**
    * Sends the person a notification everywhere they receive them, whatever the hour; one asked for

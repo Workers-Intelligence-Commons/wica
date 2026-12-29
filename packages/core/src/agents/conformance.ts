@@ -5,7 +5,8 @@ import { journalConformance, runSuite } from '@workers-intelligence-commons/test
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { NO_GRANT } from '../authz/port.ts'
 import type { ConformanceDatabases, PostgresDatabase, SqliteSyncDatabase } from '../storage.ts'
-import { fail } from '../result.ts'
+import { fail, ok } from '../result.ts'
+import type { Machine, MachineLinks } from '../machines/port.ts'
 import type { SyncLog, SyncLogOn } from '../sync/port.ts'
 import { emailChannel } from './adapters/email/channel.ts'
 import { ntfyChannel } from './adapters/ntfy/channel.ts'
@@ -14,6 +15,7 @@ import { postgresJournal } from './adapters/postgres/journal.ts'
 import { postgresAgentStore } from './adapters/postgres/store.ts'
 import { sqliteJournal } from './adapters/sqlite/journal.ts'
 import { sqliteAgentStore } from './adapters/sqlite/store.ts'
+import { computerChannel } from './adapters/computer/channel.ts'
 import { webPushChannel } from './adapters/web-push/channel.ts'
 import type {
   AgentStore,
@@ -1379,6 +1381,33 @@ export function notificationChannelConformance(vapid: {
           now: () => at(0),
           fetch: status === 0 ? failingFetch : fakeFetch(status).fetch,
         }),
+      tellsGone: true,
+    },
+    computer: {
+      target: {
+        channel: 'computer',
+        endpoint: 'laptop',
+        minimum: 'low',
+        name: 'laptop',
+        off: false,
+        addedAt: at(0).toISOString(),
+      },
+      async make(status) {
+        const links: Pick<MachineLinks, 'call'> = {
+          call: async () =>
+            status === 0
+              ? fail({ _tag: 'ConnectionLost', cause: 'the computer is off' })
+              : ok({ content: [], isError: status >= 400 }),
+        }
+        const machine = { id: 'laptop', owner: 'ada' } as Machine
+        return computerChannel({
+          links,
+          // The computer is gone once the person removed it from their machines.
+          machines: {
+            machine: async () => ok(status === 404 || status === 410 ? null : machine),
+          },
+        })
+      },
       tellsGone: true,
     },
     ntfy: {

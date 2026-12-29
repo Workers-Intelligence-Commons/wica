@@ -5,7 +5,7 @@ const inPackage = (name) =>
 const coreSrc = `${inPackage('core')}src/`
 // The composition roots, which choose the adapters, and the conformance suites, which run them.
 const adapterUsers = [
-  '^apps/(server|cli)/',
+  '^apps/(server|desktop)/',
   `${coreSrc}platform/`,
   `${coreSrc}[^/]+/conformance[.]ts$`,
 ]
@@ -14,6 +14,8 @@ const adapterUsers = [
 const tables = `${coreSrc}[^/]+/adapters/(sqlite|postgres)/schema[.]ts$`
 
 const machineKeys = '^packages/machine/src/keys/'
+/** What the programs that run a machine share; they do not act for an agent. */
+const machinePrograms = '^packages/machine/src/programs/'
 
 module.exports = {
   forbidden: [
@@ -128,7 +130,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^packages/' },
       to: {
-        path: '^apps/|node_modules/@workers-intelligence-commons/wica-(web|cli|server)/',
+        path: '^apps/|node_modules/@workers-intelligence-commons/wica-(web|cli|desktop|server)/',
       },
     },
     {
@@ -165,25 +167,76 @@ module.exports = {
       to: { path: inPackage('core') },
     },
     {
-      name: 'cli-folders-apart',
+      name: 'machine-without-its-programs',
       comment:
-        'ADR 0079: these folders of the command line take nothing of it but the JSON files, so that another application can take them.',
+        'ADR 0090: what the programs of a computer share is built on the machine, which knows nothing of them.',
       severity: 'error',
-      from: { path: '^apps/cli/src/(acp|oauth-client|json-files)/' },
+      from: { path: '^packages/machine/src/', pathNot: machinePrograms },
+      to: { path: machinePrograms },
+    },
+    {
+      name: 'program-folders-apart',
+      comment:
+        'ADR 0090: each of these folders takes nothing of the programs but the JSON files, so that it can be used alone.',
+      severity: 'error',
+      from: { path: `${machinePrograms}(acp|oauth-client|json-files)/` },
       to: {
-        path: '^apps/cli/src/',
-        pathNot: ['^apps/cli/src/$1/', '^apps/cli/src/json-files/index[.]ts$'],
+        path: machinePrograms,
+        pathNot: [`${machinePrograms}$1/`, `${machinePrograms}json-files/index[.]ts$`],
       },
     },
     {
-      name: 'cli-folders-through-index',
-      comment: 'ADR 0079: the command line reaches these folders through their index.ts.',
+      name: 'program-folders-through-index',
+      comment: 'ADR 0090: these folders are reached through their index.ts.',
       severity: 'error',
-      from: { path: '^apps/cli/src/', pathNot: '^apps/cli/src/(acp|oauth-client|json-files)/' },
-      to: {
-        path: '^apps/cli/src/(acp|oauth-client|json-files)/',
-        pathNot: '^apps/cli/src/[^/]+/index[.]ts$',
+      from: {
+        path: machinePrograms,
+        pathNot: `${machinePrograms}(acp|oauth-client|json-files)/`,
       },
+      to: {
+        path: `${machinePrograms}(acp|oauth-client|json-files)/`,
+        pathNot: `${machinePrograms}[^/]+/index[.]ts$`,
+      },
+    },
+    {
+      name: 'cli-holds-no-wica',
+      comment:
+        'ADR 0093: the command line joins a computer to a Wica and holds none, so it takes nothing of the core but the protocol, and nothing that serves or stores.',
+      severity: 'error',
+      from: { path: '^apps/cli/src/' },
+      to: {
+        path: [inPackage('core'), 'node_modules/(hono|@hono/[^/]+|drizzle-orm|quickjs-wasi)/'],
+        pathNot: `${coreSrc}protocol/`,
+      },
+    },
+    {
+      name: 'programs-apart',
+      comment:
+        'ADR 0090: the application and the command line share code through a package, never through each other.',
+      severity: 'error',
+      from: { path: '^apps/(desktop|cli)/' },
+      to: {
+        path: '^apps/(desktop|cli)/|node_modules/@workers-intelligence-commons/wica-(desktop|cli)/',
+        pathNot: '^apps/$1/',
+      },
+    },
+    {
+      name: 'desktop-pages-without-node',
+      comment:
+        'ADR 0092: a page of the application reaches this computer only through what the bridge lists.',
+      severity: 'error',
+      from: { path: '^apps/desktop/src/(pages/|bridge[.]ts)' },
+      to: {
+        dependencyTypesNot: ['type-only'],
+        path: '^apps/desktop/src/(main|engine|command|preload)/|node_modules/electron/',
+      },
+    },
+    {
+      name: 'desktop-pages-without-node-modules',
+      comment: 'ADR 0092: no module of Node either.',
+      severity: 'error',
+      from: { path: '^apps/desktop/src/(pages/|preload/|bridge[.]ts)' },
+      to: { dependencyTypes: ['core'] },
     },
     {
       name: 'web-standard-packages',
@@ -203,24 +256,27 @@ module.exports = {
     {
       name: 'machine-processes-in-their-action',
       comment:
-        'ADR 0052: only the commands action spawns processes, besides the keychain adapter, which runs the system keychain to keep the machine key.',
+        'ADR 0052: only the commands action spawns processes, besides the keychain adapter, which runs the system keychain to keep the machine key, what opens the browser of the person, and what uses the computer, which turns on and off how it sees windows.',
       severity: 'error',
       from: {
         path: '^packages/machine/src/',
         pathNot: [
           '^packages/machine/src/tools/processes[.]ts$',
           `${machineKeys}adapters/keychain[.]ts$`,
+          `${machinePrograms}browser[.]ts$`,
+          '^packages/machine/src/tools/computer[.]ts$',
         ],
       },
       to: { dependencyTypes: ['core'], path: '^(child_process|cluster|worker_threads)$' },
     },
     {
       name: 'machine-local-servers-in-their-action',
-      comment: 'ADR 0052: only the Local servers action starts an MCP server as a process.',
+      comment:
+        'ADR 0052: only the Local servers action and the use of the computer start an MCP server as a process.',
       severity: 'error',
       from: {
         path: '^packages/machine/src/',
-        pathNot: '^packages/machine/src/tools/local-servers[.]ts$',
+        pathNot: '^packages/machine/src/tools/(local-servers|computer)[.]ts$',
       },
       to: { path: '@modelcontextprotocol/client/.*stdio' },
     },
@@ -237,6 +293,8 @@ module.exports = {
           `${machineKeys}adapters/file[.]ts$`,
           '^packages/machine/src/attach/socket[.]ts$',
           '^packages/machine/src/tools/description[.]ts$',
+          '^packages/machine/src/tools/computer[.]ts$',
+          machinePrograms,
         ],
       },
       to: { dependencyTypes: ['core'], path: '^fs(/promises)?$' },
@@ -252,6 +310,7 @@ module.exports = {
           '^packages/machine/src/tools/forward[.]ts$',
           '^packages/machine/src/attach/socket[.]ts$',
           '^packages/machine/src/pairing/pairing[.]ts$',
+          `${machinePrograms}(oauth-client|acp)/`,
         ],
       },
       to: {

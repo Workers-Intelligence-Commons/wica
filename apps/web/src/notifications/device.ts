@@ -1,8 +1,10 @@
-// The notifications of this browser (ADR 0077): whether it can show them, and turning them on,
-// which asks the browser's permission and so only ever follows a press of the person.
+// The notifications of this device: a browser (ADR 0077), or a computer whose application shows this
+// page (ADR 0094). Whether it can show them, and turning them on, which asks a browser's permission
+// and so only ever follows a press of the person.
 
 import type { WicaClient } from '@workers-intelligence-commons/wica-client'
-import { heldBy, type ToWorker } from './gathered.ts'
+import { heldBy, type ToWorker } from './messages.ts'
+import { application, computerHere } from '../application.ts'
 import { basePath } from '../navigation.ts'
 
 /** What this browser lets Wica do. */
@@ -14,7 +16,13 @@ export type Ability =
   | 'unsupported'
   /** The person, or whoever manages the browser, refused them. */
   | 'refused'
+  /** The application is not connected to this Wica as one of the person's computers. */
+  | 'unconnected'
   | 'possible'
+
+/** What this device lets Wica do, in the application as in a browser. */
+export const abilityHere = async (): Promise<Ability> =>
+  application() === null ? ability() : (await computerHere()) === null ? 'unconnected' : 'possible'
 
 export function ability(): Ability {
   if (typeof window === 'undefined') return 'unsupported'
@@ -87,9 +95,11 @@ const registrationHere = async () =>
 const subscriptionHere = async () =>
   (await (await registrationHere())?.pushManager?.getSubscription()) ?? null
 
-/** The address this browser receives notifications at; `null` when it receives none. */
+/** What names this device among those that receive notifications; `null` when it is none. */
 export const endpointHere = async (): Promise<string | null> =>
-  (await subscriptionHere().catch(() => null))?.endpoint ?? null
+  application() !== null
+    ? computerHere()
+    : ((await subscriptionHere().catch(() => null))?.endpoint ?? null)
 
 /** The service worker once it runs, which a subscription needs. */
 async function working(): Promise<ServiceWorkerRegistration> {
@@ -161,8 +171,22 @@ export type TurnedOn =
   | { readonly state: 'unreached' }
   | { readonly state: 'failed'; readonly failure: Failed }
 
+/** Has the application show the notifications on this computer. */
+async function addComputer(client: WicaClient, person: string): Promise<TurnedOn> {
+  const computer = await computerHere()
+  if (computer === null) return { state: 'unreached' }
+  const added = await client.addNotificationDevice({
+    computer,
+    name: `Wica on ${browserName(navigator.userAgent).split(' on ').at(-1)}`,
+  })
+  if (!added.ok) return { state: 'failed', failure: added.failure }
+  keep({ person, endpoint: computer })
+  return { state: 'on' }
+}
+
 /** Turns notifications on here. Call it from the press itself, which the browser asks for. */
 export async function turnOn(client: WicaClient, person: string): Promise<TurnedOn> {
+  if (application() !== null) return addComputer(client, person)
   const permission = await Notification.requestPermission()
   if (permission === 'denied') return { state: 'refused' }
   if (permission !== 'granted') return { state: 'unanswered' }
@@ -198,6 +222,14 @@ export async function removeWorker() {
  */
 export async function agree(client: WicaClient, person: string) {
   const had = kept()
+  // The application tells its person from the start, as a program that stays on does; once they
+  // removed this computer, only they add it again.
+  if (application() !== null) {
+    const computer = await computerHere()
+    if (computer !== null && (had?.person !== person || had.endpoint !== computer))
+      await addComputer(client, person)
+    return
+  }
   const subscription = await subscriptionHere().catch(() => null)
   if (had === null && subscription === null) return
   if (had?.person !== person) return endHere(null)
