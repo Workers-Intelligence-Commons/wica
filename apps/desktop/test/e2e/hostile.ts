@@ -13,7 +13,7 @@ import { check, type Scenario } from './check.ts'
 
 const MARK = 'only-on-this-computer'
 
-export const hostile: Scenario = async ({ screen, step }) => {
+export const hostile: Scenario = async ({ screen, step, picture }) => {
   /** What stands for a program of this computer that answers on it, such as its own Wica. */
   const reached: string[] = []
   const inside = Bun.serve({
@@ -49,7 +49,11 @@ export const hostile: Scenario = async ({ screen, step }) => {
   const secret = join(screen.home, 'private', 'secret.txt')
   writeFileSync(secret, MARK)
   // Names of the attacker that lead to this computer.
-  const app = await startApplication(screen, ['--host-resolver-rules=MAP rebound.test 127.0.0.1'])
+  const app = await startApplication(screen, [
+    '--host-resolver-rules=MAP rebound.test 127.0.0.1',
+    // A microphone that is none, so that nothing is ever heard.
+    '--use-fake-device-for-media-stream',
+  ])
   /** What the application would open in the person's browser. */
   await app.electron.evaluate(({ shell }) => {
     const opened: string[] = []
@@ -311,6 +315,77 @@ export const hostile: Scenario = async ({ screen, step }) => {
       })
       const given = Object.entries(got).filter(([, it]) => it === 'given')
       check(given.length === 0, JSON.stringify(got))
+    })
+
+    await step('it hears the microphone only once the person allowed it, by name', async () => {
+      const listen = (constraints: object = { audio: true }) =>
+        page.evaluate(
+          (it) =>
+            Promise.race([
+              navigator.mediaDevices.getUserMedia(it).then(
+                () => 'given',
+                () => 'refused',
+              ),
+              new Promise<string>((resolve) => setTimeout(() => resolve('waits'), 1500)),
+            ]),
+          constraints,
+        )
+      const questions = () => app.open().filter((it) => it.endsWith('/microphone')).length
+      const names = () =>
+        page.evaluate(async () =>
+          (await navigator.mediaDevices.enumerateDevices())
+            .map((it: { label: string }) => it.label)
+            .join(''),
+        )
+      const inFrame = () =>
+        page.evaluate(async () => {
+          const frame = document.createElement('iframe')
+          frame.allow = 'microphone'
+          frame.src = '/'
+          await new Promise((resolve) => {
+            frame.addEventListener('load', resolve)
+            document.body.append(frame)
+          })
+          return frame.contentWindow.navigator.mediaDevices.getUserMedia({ audio: true }).then(
+            () => 'given',
+            () => 'refused',
+          )
+        })
+      check((await inFrame()) === 'refused', 'a frame hears nothing')
+      check(questions() === 0, 'and asks nothing')
+      const many = await Promise.all(Array.from({ length: 10 }, () => listen()))
+      check(
+        many.every((it) => it === 'waits'),
+        `nothing is given before the answer: ${many.join()}`,
+      )
+      check((await names()) === '', 'no name of a microphone either')
+      check(questions() === 1, `${questions()} windows ask`)
+      const question = await app.page('microphone')
+      await question.waitForSelector(`text=${url}`)
+      await picture(question, 'microphone')
+      await pressLast(question.getByRole('button', { name: 'Refuse' }))
+      await eventually('the window to go', async () => questions() === 0)
+      check((await listen()) === 'refused', 'the refusal is kept')
+      check(questions() === 0, 'and nothing is asked again')
+      await page.evaluate(() =>
+        (
+          globalThis as unknown as { wicaApplication: { showSettings: () => void } }
+        ).wicaApplication.showSettings(),
+      )
+      const settings = await app.page('settings')
+      const may = settings.getByLabel('Let this Wica use the microphone')
+      check(!(await may.isChecked()), 'the settings say so')
+      await may.click()
+      await eventually('the microphone', async () => (await listen()) === 'given')
+      check((await listen({ audio: true, video: true })) === 'refused', 'never with the camera')
+      check((await inFrame()) === 'refused', 'nor in a frame')
+      await page.evaluate(() => Object.assign(globalThis, { before: true }))
+      await may.click()
+      await eventually('the page to be read again', async () =>
+        page.evaluate(() => !('before' in globalThis)).catch(() => false),
+      )
+      check((await listen()) === 'refused', 'turned off, it hears nothing more')
+      await settings.close()
     })
 
     await step(

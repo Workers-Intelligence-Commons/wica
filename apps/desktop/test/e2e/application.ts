@@ -34,7 +34,7 @@ export async function eventually<A>(
 export type Running = {
   readonly electron: ElectronApplication
   /** The window that shows the page `name` of the application. */
-  readonly page: (name: 'choose' | 'settings' | 'question' | 'quit') => Promise<Page>
+  readonly page: (name: 'choose' | 'settings' | 'question' | 'microphone' | 'quit') => Promise<Page>
   /** The window of the chosen Wica. */
   readonly wica: () => Promise<Page>
   readonly open: () => readonly string[]

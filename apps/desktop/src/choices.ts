@@ -11,9 +11,17 @@ export type Choices = {
   readonly port: number
   /** Whether the person was told that closing the window leaves Wica running. */
   readonly toldItStays: boolean
+  /** Whether each Wica elsewhere that asked for the microphone may use it, by its address. */
+  readonly microphones: Readonly<Record<string, boolean>>
 }
 
-const NONE: Choices = { chosen: null, startsWithComputer: true, port: 0, toldItStays: false }
+const NONE: Choices = {
+  chosen: null,
+  startsWithComputer: true,
+  port: 0,
+  toldItStays: false,
+  microphones: {},
+}
 
 const web = (value: unknown): value is string =>
   typeof value === 'string' && /^https?:\/\//.test(value) && URL.canParse(value)
@@ -38,13 +46,18 @@ export type ChoicesFile = {
 export async function choicesFile(path: string): Promise<ChoicesFile> {
   const read = await readJson(path)
   const kept = read.ok && isRecord(read.value) ? read.value : {}
-  const { startsWithComputer, port, toldItStays } = kept
+  const { startsWithComputer, port, toldItStays, microphones } = kept
   let choices: Choices = {
     chosen: chosenIn(kept['chosen']),
     startsWithComputer: startsWithComputer !== false,
     port:
       typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65_536 ? port : 0,
     toldItStays: toldItStays === true,
+    microphones: Object.fromEntries(
+      Object.entries(isRecord(microphones) ? microphones : {}).filter(
+        (it): it is [string, boolean] => typeof it[1] === 'boolean',
+      ),
+    ),
   }
   let writing: Promise<unknown> = Promise.resolve()
   return {
