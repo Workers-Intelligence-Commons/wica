@@ -86,6 +86,9 @@
   flex-direction: column;
   gap: var(--space-4);
 }
+#root .wica-steps > .wica-stories-slot:empty {
+  display: none;
+}
 #root .wica-steps-far {
   font-family: var(--font-gothic);
   font-size: 16px;

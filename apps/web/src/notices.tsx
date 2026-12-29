@@ -65,6 +65,7 @@ const placeNow = () => (typeof location === 'undefined' ? '/' : location.pathnam
 export function createNotices(place: () => string = placeNow, now: () => Date = () => new Date()) {
   let state: NoticeState = { queue: [], log: [] }
   let next = 0
+  let windows = 0
   const listeners = new Set<() => void>()
   const set = (changed: NoticeState) => {
     state = changed
@@ -83,6 +84,16 @@ export function createNotices(place: () => string = placeNow, now: () => Date = 
       return () => void listeners.delete(listener)
     },
     snapshot: () => state,
+    /** A window over the page holds the slot until the function it returns is called. */
+    cover: () => {
+      windows++
+      set({ ...state })
+      return () => {
+        windows--
+        set({ ...state })
+      }
+    },
+    covered: () => windows > 0,
   }
 }
 
@@ -111,13 +122,16 @@ export function useNoticeLog(place: string): readonly ShownNotice[] {
 
 /**
  * The slot of the toasts, in the wall of a place: empty, it keeps no room; with a toast, it holds
- * the first one and the count of the others.
+ * the first one and the count of the others. `over`: the slot of a window over the page, which has
+ * the toasts while it is open, since nothing behind it can be pressed.
  */
-export function ToastSlot() {
-  const { close } = useContext(NoticesContext)
+export function ToastSlot({ over = false }: { readonly over?: boolean }) {
+  const { close, cover, covered, subscribe } = useContext(NoticesContext)
   const { queue } = useNotices()
+  const behind = useSyncExternalStore(subscribe, covered, covered) && !over
+  useEffect(() => (over ? cover() : undefined), [over, cover])
   const current = queue[0]
-  if (current === undefined) return null
+  if (current === undefined || behind) return null
   return (
     <Toast
       key={current.id}

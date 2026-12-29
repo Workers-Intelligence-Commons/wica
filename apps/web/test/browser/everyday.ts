@@ -71,6 +71,12 @@ export async function everyday(name: string, options: Parameters<typeof startDem
     },
     /** The rules of the interface that the page breaks now, and a picture of it when asked. */
     async problems(page: Page, { width, dark }: Size, state: string): Promise<readonly string[]> {
+      // A window that still turns as it opens makes every box a little larger than it will be.
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('dialog[open]')].every(
+          (it) => getComputedStyle(it).transform === 'none',
+        ),
+      )
       if (pictures)
         await page.screenshot({
           path: join(pictures, `${name}-${state}-${width}${dark ? '-dark' : ''}.png`),
@@ -106,6 +112,13 @@ export const api = <A = { readonly id: string }>(
     },
     [method, path, body] as const,
   ) as Promise<A>
+
+/** Goes to the field of a quick question: on Home, or behind its button in the list of a phone. */
+export async function asksFromHome(page: Page, home: string, { width }: Size) {
+  await page.goto(`${home}/`)
+  if (width < 768) await page.getByText('Quick question', { exact: true }).click()
+  await page.locator('.wic-composer-field').first().waitFor()
+}
 
 /** Writes in a room through the API, and waits for its answer. */
 export async function tells(page: Page, room: string, text: string) {

@@ -9,6 +9,8 @@ export function useFocusWhenOpen<E extends HTMLElement = HTMLInputElement>(open:
   const field = useRef<E>(null)
   useEffect(() => {
     if (!open) return
+    // At once, or what is typed before the next frame goes nowhere.
+    field.current?.focus()
     const frame = requestAnimationFrame(() => field.current?.focus())
     return () => cancelAnimationFrame(frame)
   }, [open])
