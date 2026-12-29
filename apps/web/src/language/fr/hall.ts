@@ -43,6 +43,7 @@ export const hall: Translated<typeof english> = {
   foldIt: 'Replier',
   channelWaits: '{{channel}} t’attend',
   stepOf: '{{title}} : {{step}}',
+  stepBy: '{{name}} a écrit dans {{title}} : {{step}}',
   stoppedOn: '{{name}} s’est arrêté : {{why}}',
   hasAnswered: '{{name}} a répondu',
   asks: '{{name}} te demande',

@@ -2305,6 +2305,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
             : {
                 kind: 'person',
                 actionId: options?.actionId,
+                ...(options?.askedBy?.length ? { askedBy: options.askedBy } : {}),
                 ...(from?.kind === 'someone'
                   ? { someone: { personId: from.personId, name: from.name } }
                   : {}),

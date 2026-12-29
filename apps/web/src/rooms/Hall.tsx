@@ -167,6 +167,7 @@ export function Hall(props: {
     sheets,
     all,
     channels,
+    people.me?.id ?? null,
   )
   const programs = useProgramRequests()
   const waiting = asking ? [] : waits
@@ -549,6 +550,15 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
         </WebView>
       </WebView>
     )
+  if (waiting.kind === 'step' && waiting.writer !== null)
+    return (
+      <WebView style={classes('wica-focal-door')}>
+        <WebView style={classes('wica-focal')}>
+          <WaitingSheet waiting={waiting} />
+          <LinkButton look="quiet" to={roomOf(waiting)} label={t('hall:goIntoItsRoom')} />
+        </WebView>
+      </WebView>
+    )
   const { agent } = waiting
   // The crab moves only to say something true: here, that its Wicamarade works.
   return (
@@ -634,7 +644,13 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
     waiting.kind === 'request'
       ? asksWords(waiting)
       : waiting.kind === 'step'
-        ? t('hall:stepOf', { title: waiting.title, step: waiting.step.name })
+        ? waiting.writer === null
+          ? t('hall:stepOf', { title: waiting.title, step: waiting.step.name })
+          : t('hall:stepBy', {
+              name: waiting.writer.name,
+              title: waiting.title,
+              step: waiting.step.name,
+            })
         : waiting.kind === 'failure'
           ? t('hall:stoppedOn', {
               name: waiting.agent.name,
@@ -645,7 +661,11 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
     <WebView style={classes('wica-other')} {...giftPlace(waiting.agent)}>
       <WebView style={classes('wica-other-line')}>
         <Link to={roomOf(waiting)} classNames="wica-other-link wic-focus">
-          <LiveCrab id={waiting.agent.id} size={28} />
+          {waiting.kind === 'step' && waiting.writer !== null ? (
+            <Icon name="users" size={24} />
+          ) : (
+            <LiveCrab id={waiting.agent.id} size={28} />
+          )}
           <WebText>{line}</WebText>
         </Link>
         {waiting.kind === 'result' ? null : (

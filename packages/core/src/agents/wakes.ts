@@ -52,6 +52,7 @@ const programLabel = (name: string | null) =>
 /** A message of the person, or of the agent, the program or the other person that sends it. */
 export function messageWake(parts: Part[], options: SendOptions = {}): Wake {
   const { reasoning, actionId, model, from } = options
+  const others = askedBy(options.askedBy)
   const key = actionId === undefined ? {} : { key: `message:${actionId}` }
   if (from?.kind === 'agent')
     return {
@@ -68,6 +69,7 @@ export function messageWake(parts: Part[], options: SendOptions = {}): Wake {
       // The harness gives a level of reasoning to the person's messages only, so the source keeps it.
       source: {
         ...sourceOf(from),
+        ...others,
         ...chosen,
         ...(reasoning ? { reasoning } : {}),
       },
@@ -80,7 +82,7 @@ export function messageWake(parts: Part[], options: SendOptions = {}): Wake {
       ...key,
     }
   return {
-    source: { ...sourceOf(from), ...chosen } as WakeSource,
+    source: { ...sourceOf(from), ...others, ...chosen } as WakeSource,
     input: { type: 'message', parts, ...(reasoning ? { reasoning } : {}) },
     ...key,
   }
@@ -139,9 +141,10 @@ export function sentAgain(
 }
 
 function again(item: Item, options: Omit<SendOptions, 'from'>): Wake | null {
-  if (item.kind === 'message') return messageWake(item.parts, options)
-  if (item.kind !== 'agent_message') return null
   const source = wakeSourceOf(item)
+  if (item.kind === 'message')
+    return messageWake(item.parts, { ...options, askedBy: source?.askedBy })
+  if (item.kind !== 'agent_message') return null
   if (source?.kind === 'program')
     return messageWake(item.parts, {
       ...options,
@@ -153,6 +156,7 @@ function again(item: Item, options: Omit<SendOptions, 'from'>): Wake | null {
       ...options,
       reasoning: options.reasoning ?? source.reasoning,
       from: { kind: 'someone', ...source.someone },
+      askedBy: source.askedBy,
     })
   return messageWake(item.parts, {
     ...options,

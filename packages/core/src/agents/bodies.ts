@@ -185,12 +185,14 @@ export function readSend(body: unknown): SendBody | null {
   if (!body.parts.every(isPart)) return null
   const options = readSendOptions(body)
   if (options === null || !optional(body, 'answers', isAnswered)) return null
+  if (!optional(body, 'step', isName)) return null
   return {
     parts: body.parts,
     ...options,
     ...(body.answers === undefined
       ? {}
       : { answers: body.answers as NonNullable<SendBody['answers']> }),
+    ...(body.step === undefined ? {} : { step: body.step as string }),
   }
 }
 

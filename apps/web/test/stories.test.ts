@@ -3,7 +3,13 @@
 // wica-interface skill, "What waits is a pile of stories").
 
 import { describe, expect, test } from 'bun:test'
-import type { AgentRow, ChannelRow, Item } from '@workers-intelligence-commons/wica-client'
+import type {
+  AgentRow,
+  ChannelRow,
+  Item,
+  SheetStep,
+  WicaClient,
+} from '@workers-intelligence-commons/wica-client'
 import { answeredWords, conversationView, type Request } from '../src/conversation/view.ts'
 import { newsOf, placeOfCount, saidIn, seenAtFirst, seenWithoutGap } from '../src/rooms/news.ts'
 import {
@@ -21,7 +27,9 @@ import {
   waitingOf,
   withHeld,
   withPeople,
+  withSteps,
 } from '../src/rooms/waiting.ts'
+import { answerStep } from '../src/rooms/steps.ts'
 import { roomStateOf, unreadIn } from '../src/rooms/watch.tsx'
 import { isFormOver, leftFor } from '../src/rooms/words-left.ts'
 
@@ -441,4 +449,54 @@ test('of the guests who ask for an account, one makes a story, which needs an an
   const stories = withPeople([], [], [], [], requests)
   expect(stories.map(keyOf)).toEqual(['account:zoe@example.com'])
   expect(pileWords(stories)).toEqual({ title: '1 story for you', asks: '1 needs your answer' })
+})
+
+/** A step that waits for the person, written by `by`. */
+const step = (by: SheetStep['by']): SheetStep => ({
+  id: 's',
+  name: 'Send Bob the keys',
+  description: '',
+  state: 'waits_for_person',
+  things: [],
+  by,
+  doneAt: null,
+})
+
+describe('a step of the sheet that waits', () => {
+  const crab = { id: 'a', kind: 'agent', name: 'Vie perso' } as AgentRow
+  const story = (by: SheetStep['by']) => {
+    const sheet = { title: 'The move', steps: [step(by)] }
+    const [found] = withSteps([], [{ conversationId: 'a', sheet }], [crab], [], 'ada')
+    if (found?.kind !== 'step') throw new Error('no story')
+    return found
+  }
+  const bob = { kind: 'person', id: 'bob', name: 'Bob' } as const
+
+  test('is from who wrote it, and no crab carries what someone else wrote', () => {
+    expect(story({ kind: 'agent', id: 'a' }).writer).toBeNull()
+    expect(story({ kind: 'person', id: 'ada', name: 'Ada' }).writer).toBeNull()
+    expect(story(bob).writer).toEqual(bob)
+    expect(crowdOf([story(bob)])).toEqual([])
+    expect(crowdOf([story({ kind: 'agent', id: 'a' })])).toHaveLength(1)
+  })
+
+  test('is answered without the words of someone else in the mouth of the person', async () => {
+    const sent: { parts: readonly { text?: string }[]; step?: string }[] = []
+    const client = {
+      changeStep: async () => ({
+        ok: true,
+        value: { sheet: { title: 'The move', steps: [step(bob)] } },
+      }),
+      send: async (_: string, body: (typeof sent)[number]) => {
+        sent.push(body)
+        return { ok: true, value: undefined }
+      },
+    } as unknown as WicaClient
+    await answerStep(client, 'a', step(bob), null, story(bob).writer)
+    await answerStep(client, 'a', step(bob), 'Not yet.', story(bob).writer)
+    expect(sent.map(({ parts: [part], step: of }) => [part!.text, of])).toEqual([
+      ['Step 1 of the sheet, written by Bob, is done.', 's'],
+      ['About step 1 of the sheet, written by Bob: Not yet.', 's'],
+    ])
+  })
 })

@@ -862,6 +862,7 @@ export function wicaServices(options: WicaOptions): Services {
         write: ({ owner, id }, sheet, revision) =>
           agents.agents.writeSheet(owner, id, sheet, revision),
         refusal: agentRefusal,
+        nameOf: personName,
         async thingsOf(room) {
           const found = await agents.shelf.of([room])
           return found.ok ? new Set(found.value.map(({ id }) => id)) : null

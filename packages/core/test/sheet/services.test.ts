@@ -117,3 +117,30 @@ test('someone who may not see the room gets nothing of its sheet, before and aft
   await nothing()
   expect(names(await sheetOf(as('ada')('read_sheet', { conversation })))).toHaveLength(2)
 })
+
+test('what someone else writes on the sheet stays theirs, also in the answer of the person', async () => {
+  const { steps } = await hung()
+  const conversation = t.agent
+  await share(t.ports, 'ada', 'agent', conversation)
+  const [ada, bob] = [as('ada'), as('bob')]
+  const waits = { name: 'Send Bob the keys', state: 'waits_for_person' }
+  const theirs = (await sheetOf(bob('add_steps', { conversation, steps: [waits] }))).steps.at(-1)!
+  expect(theirs.by).toMatchObject({ kind: 'person', id: 'bob', name: expect.any(String) })
+  const byOf = async (step: string, changed: Promise<unknown>) =>
+    (await sheetOf(changed)).steps.find(({ id }) => id === step)!.by.id
+  const change = (who: typeof ada, step: string, words: object) =>
+    byOf(step, who('change_step', { conversation, step, ...words }))
+  // Correcting a part of it makes nobody else the author of the rest.
+  expect(await change(ada, theirs.id, { description: 'Tomorrow.' })).toBe('bob')
+  expect(await change(bob, steps[1]!.id, { description: 'Give the boxes to Bob.' })).toBe('bob')
+  expect(await change(bob, steps[0]!.id, { state: 'done' })).toBe(t.agent)
+
+  const answers = async (step: string, text: string) => {
+    expect(error(await ada('send_to_conversation', { conversation, text, step }))).toBe('done')
+    await t.settle()
+    const said = (await t.itemsOf(conversation)).findLast(({ kind }) => kind === 'message')!
+    return (said.meta as { wake: { askedBy?: string[] } }).wake.askedBy
+  }
+  expect(await answers(theirs.id, 'Step 3 is done.')).toEqual(['bob'])
+  expect(await answers(steps[0]!.id, 'Step 1 is done.')).toBeUndefined()
+})

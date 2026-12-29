@@ -32,12 +32,28 @@ export function withSteps(
   }
 }
 
+/** Who changes a step; `other` when it is neither the owner of the room nor one of their agents. */
+export type Changer = { readonly by: SheetStep['by']; readonly other: boolean }
+
+/**
+ * Who wrote a step once it was changed. Someone else's words stay theirs: a step they touched is of
+ * them until none of its words is.
+ */
+function writerOf(step: SheetStep, words: StepWords, { by, other }: Changer): SheetStep['by'] {
+  const renamed = words.name !== undefined && words.name !== step.name
+  const description = words.description ?? step.description
+  const retold = description !== step.description
+  if (other) return renamed || retold ? by : step.by
+  return renamed && (retold || description === '') ? by : step.by
+}
+
 /** The sheet once `words` changed the step `id`, moved before `before`; `null` without that step. */
 export function withStep(
   sheet: Sheet,
   id: string,
   words: StepWords,
   now: Date,
+  changer: Changer,
   before?: string,
 ): Sheet | null {
   const step = sheet.steps.find((it) => it.id === id)
@@ -46,6 +62,7 @@ export function withStep(
   const changed: SheetStep = {
     ...step,
     ...words,
+    by: writerOf(step, words, changer),
     state,
     doneAt: state === 'done' ? (step.doneAt ?? now.toISOString()) : null,
   }

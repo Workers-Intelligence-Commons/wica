@@ -394,8 +394,12 @@ export type SheetStep = {
   readonly state: StepState
   /** The things of the room's shelf it needs or made, by identifier. */
   readonly things: readonly string[]
-  /** Who added it. */
-  readonly by: { readonly kind: 'agent' | 'person'; readonly id: string }
+  /** Who wrote it; `name`: what a person was called then. */
+  readonly by: {
+    readonly kind: 'agent' | 'person'
+    readonly id: string
+    readonly name?: string
+  }
   /** When it was ticked, an ISO 8601 date; `null` while it is not. */
   readonly doneAt: string | null
 }
@@ -1768,6 +1772,11 @@ export type SendBody = {
     readonly shown: ShownCall
     readonly changes?: Readonly<Record<string, unknown>>
   }
+  /**
+   * The step of the room's sheet this answers (ADR 0102): when someone else wrote it, what the
+   * message asks for is asked by them too.
+   */
+  readonly step?: string
 }
 
 export type DecisionBody = {

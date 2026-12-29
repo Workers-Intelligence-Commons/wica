@@ -16,7 +16,7 @@ import { useShelfPlace } from '../shelf/place.ts'
 import { IconButton } from '../ui/IconButton.tsx'
 import { Empty } from '../ui/kit.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
-import { answerStep, isWaiting, progressWords } from './steps.ts'
+import { answerStep, isWaiting, progressWords, writerOf } from './steps.ts'
 import { type StepWaits, talkOf } from './waiting.ts'
 
 export function Errand(props: {
@@ -75,8 +75,8 @@ function Steps(props: {
   const { room, sheet, changes } = props
   const client = useWicaClient()
   const notice = useNotice()
-  const { agents } = useRooms()
-  const { me } = usePeople()
+  const { agents, channels } = useRooms()
+  const { me, met } = usePeople()
   const { reload } = useAround()
   const place = useShelfPlace()
   const [adding, setAdding] = useState('')
@@ -91,12 +91,20 @@ function Steps(props: {
     if (!done.ok) notice({ text: describe(done.failure), warn: true })
     return done.ok
   }
+  const here = new Set([room, ...(channels.find(({ id }) => id === room)?.members ?? [])])
+  const writer = (step: SheetStep) =>
+    writerOf(
+      step,
+      here,
+      me?.id ?? null,
+      ({ id }) => agents.find((it) => it.id === id)?.name ?? met.get(id)?.name,
+    )
   const tick = (step: SheetStep) => {
     const by = agents.find(({ id }) => step.by.kind === 'agent' && id === step.by.id)
     const to = props.channel && by ? { id: by.id, name: by.name, owner: me?.id ?? '' } : undefined
     return run(step.id, async () =>
       isWaiting(step)
-        ? answerStep(client, room, step, null, to)
+        ? answerStep(client, room, step, null, writer(step), to)
         : client.changeStep(room, step.id, { state: step.state === 'done' ? 'to_do' : 'done' }),
     )
   }
@@ -186,6 +194,9 @@ function Steps(props: {
                 </WebView>
               ) : null}
               <WebView style={classes('wica-step-more')}>
+                {writer(step) === null ? null : (
+                  <WebText>{t('rooms:writtenBy', { name: writer(step)!.name })}</WebText>
+                )}
                 {isWaiting(step) ? (
                   <WebText style={classes('wica-step-waits')}>{t('rooms:stepWaits')}</WebText>
                 ) : null}
@@ -214,27 +225,24 @@ function Steps(props: {
       </WebView>
       {changes ? (
         <>
-          <form
-            className="wica-steps-add"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void add()
-            }}
-          >
+          <WebView style={classes('wica-steps-add')}>
             <TextInput
               label={t('rooms:anotherStep')}
               value={adding}
               maxLength={120}
               onChange={(event) => setAdding(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) void add()
+              }}
             />
             <Button
-              type="submit"
               variant="ink"
+              onClick={() => void add()}
               busy={busy === 'add'}
               disabled={adding.trim() === ''}
               label={t('rooms:addStep')}
             />
-          </form>
+          </WebView>
           <WebView style={classes('wica-steps-foot')}>
             <Button
               variant="quiet"
@@ -300,13 +308,14 @@ export const calledFor = ({ agent, seat }: StepWaits) =>
 /** A step that waits for the person, as a story and in the hall: what it is, and that it is done. */
 export function StepSheet({ waiting }: { readonly waiting: StepWaits }) {
   const t = useWords()
-  const { step, title } = waiting
+  const { step, title, writer } = waiting
   const client = useWicaClient()
   const notice = useNotice()
   const [busy, setBusy] = useState(false)
   return (
     <WebView style={classes('wica-result')}>
       <WebText style={classes('wica-tape')}>{t('rooms:yourTurn', { title })}</WebText>
+      {writer === null ? null : <WebText>{t('rooms:writtenBy', { name: writer.name })}</WebText>}
       <WebText style={classes('wica-step-story')}>{step.name}</WebText>
       {step.description === '' ? null : <Markdown text={step.description} />}
       <Button
@@ -314,7 +323,8 @@ export function StepSheet({ waiting }: { readonly waiting: StepWaits }) {
         busy={busy}
         onClick={async () => {
           setBusy(true)
-          const done = await answerStep(client, talkOf(waiting), step, null, calledFor(waiting))
+          const to = calledFor(waiting)
+          const done = await answerStep(client, talkOf(waiting), step, null, writer, to)
           setBusy(false)
           if (!done.ok) notice({ text: describe(done.failure), warn: true })
         }}

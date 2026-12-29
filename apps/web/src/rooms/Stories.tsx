@@ -300,8 +300,11 @@ function StorySheet(props: {
 }) {
   const t = useWords()
   const { story, shown, over } = props
-  const agent = agentOf(story)
-  const name = nameOf(story)
+  const { personOf } = usePeople()
+  // A step someone else wrote is from them, not from the Wicamarade of the room.
+  const writer = story.kind === 'step' ? story.writer : null
+  const agent = writer === null ? agentOf(story) : undefined
+  const name = writer?.name ?? nameOf(story)
   const seen = useSeen()
   // News is read once it stayed in front of the person; a question stays until it is answered.
   const mark = shownIn(story)
@@ -319,6 +322,8 @@ function StorySheet(props: {
           <Face person={story.person} size={120} />
         ) : story.kind === 'credit' ? (
           <Face person={story.asked.person} size={120} />
+        ) : writer?.kind === 'person' ? (
+          <Face person={personOf(writer.id, writer.name)} size={120} />
         ) : agent === undefined ? (
           <Icon name={story.kind === 'program' ? 'plug' : 'users'} size={24} />
         ) : (
@@ -533,7 +538,14 @@ function Field(props: {
       speaks={{ room: talk.id, organizationId: null }}
       onSend={async (text) => {
         if (story.kind === 'step' && !over) {
-          const answered = await answerStep(client, talk.id, story.step, text, calledFor(story))
+          const answered = await answerStep(
+            client,
+            talk.id,
+            story.step,
+            text,
+            story.writer,
+            calledFor(story),
+          )
           if (!answered.ok) throw refused(answered.failure)
           return
         }

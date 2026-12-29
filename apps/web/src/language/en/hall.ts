@@ -43,6 +43,7 @@ export const hall = {
   /** One line for each thing that waits. */
   channelWaits: '{{channel}} waits for you',
   stepOf: '{{title}}: {{step}}',
+  stepBy: '{{name}} wrote in {{title}}: {{step}}',
   stoppedOn: '{{name}} stopped: {{why}}',
   hasAnswered: '{{name}} answered',
   asks: '{{name}} asks you',
