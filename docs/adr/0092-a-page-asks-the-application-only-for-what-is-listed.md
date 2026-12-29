@@ -18,6 +18,12 @@ It has no access to the files, the processes or the settings of the computer. It
 
 It may have the application show its settings, where only the person acts. It may ask which of the person's machines this computer is, and gets no answer when the computer is not a machine of that Wica. It may hear that this computer has just been connected to it. A frame inside the page may ask nothing.
 
+### A Wica elsewhere hears the microphone only after the person allows it
+
+Dictation needs the microphone. The first time a Wica elsewhere asks for it, the application asks the person in a window of its own that names that Wica. Nothing is given before the answer, and several requests bring one question. The answer is kept for that Wica, a refusal as much as an agreement, and the person changes it in the settings of the application. A question closed without an answer is a refusal, since the page would otherwise ask again without end. A frame inside the page never hears the microphone.
+
+The Wica of this computer needs no leave, because it is the person's own. No page gets the camera.
+
 ### The application's own pages ask more, and are checked too
 
 Each request is on a list, with its fields and their types. The application refuses anything else, whoever sends it. A folder or an application the agents may use is picked in a window the page does not control, or among those the application found itself.

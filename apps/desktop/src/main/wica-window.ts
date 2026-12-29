@@ -21,8 +21,15 @@ export type Interface = {
 const partitionOf = ({ chosen, server }: Interface) =>
   chosen.kind === 'here' ? 'persist:here' : `persist:${new URL(server).host}`
 
-/** What a page of a Wica may use of the browser: to copy, to fill the screen, and to dictate. */
-const PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen', 'media'])
+/** What a page of a Wica may use of the browser: to copy, and to fill the screen. */
+const PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen'])
+
+/** Whether this Wica may use the microphone, to dictate. */
+export type Microphone = {
+  readonly allowed: () => boolean
+  /** Asks the person, unless they answered before. */
+  readonly ask: () => Promise<boolean>
+}
 
 /** A person who touched nothing for this long is not in front of the window. */
 const AWAY_SECONDS = 60
@@ -45,6 +52,8 @@ export type WicaWindow = {
   readonly asks: (event: Electron.IpcMainInvokeEvent) => boolean
   /** Tells the page that this computer is connected to its Wica. */
   readonly connected: () => void
+  /** Reads the page again, which ends what it was using. */
+  readonly reload: () => void
   readonly session: Session
 }
 
@@ -61,6 +70,7 @@ export function wicaWindow(options: {
   readonly at: Interface
   readonly preload: string
   readonly icon: string
+  readonly microphone: Microphone
   readonly closed: () => void
 }): WicaWindow {
   let at = options.at
@@ -69,12 +79,19 @@ export function wicaWindow(options: {
   const isWicas = (url: string) =>
     originsOf(at).includes(URL.canParse(url) ? new URL(url).origin : '')
   kept.setPermissionRequestHandler((_contents, permission, answer, details) => {
-    const video = 'mediaTypes' in details && details.mediaTypes?.includes('video')
-    answer(PERMISSIONS.has(permission) && !video && isWicas(details.requestingUrl))
+    if (!isWicas(details.requestingUrl)) return answer(false)
+    if (permission !== 'media') return answer(PERMISSIONS.has(permission))
+    const asked = ('mediaTypes' in details && details.mediaTypes) || []
+    if (!details.isMainFrame || asked.length === 0 || asked.some((it) => it !== 'audio'))
+      return answer(false)
+    options.microphone.ask().then(answer, () => answer(false))
   })
-  kept.setPermissionCheckHandler(
-    (_contents, permission, origin) => PERMISSIONS.has(permission) && isWicas(origin),
-  )
+  kept.setPermissionCheckHandler((_contents, permission, origin, details) => {
+    if (!isWicas(origin)) return false
+    return permission === 'media'
+      ? details.isMainFrame && details.mediaType === 'audio' && options.microphone.allowed()
+      : PERMISSIONS.has(permission)
+  })
   // Nothing a page elsewhere loads reaches a program of this computer, such as its own Wica.
   const network: Network = {
     addressesOf: async (host) =>
@@ -219,6 +236,7 @@ export function wicaWindow(options: {
     connected() {
       if (onWica()) window?.webContents.send(CHANNELS.connected)
     },
+    reload: () => window?.webContents.reload(),
     session: kept,
   }
 }

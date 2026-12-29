@@ -17,18 +17,20 @@ export const registerPages = () =>
     { scheme: SCHEME, privileges: { standard: true, secure: true } },
   ])
 
-export type PageName = 'choose' | 'settings' | 'question' | 'quit'
+export type PageName = 'choose' | 'settings' | 'question' | 'microphone' | 'quit'
 
 const SIZES: Readonly<Record<PageName, { width: number; height: number }>> = {
   choose: { width: 1080, height: 760 },
   settings: { width: 820, height: 780 },
   question: { width: 640, height: 560 },
+  microphone: { width: 640, height: 480 },
   quit: { width: 560, height: 400 },
 }
 const TITLES: Readonly<Record<PageName, string>> = {
   choose: 'Wica',
   settings: 'Settings of this computer',
   question: 'A Wicamarade asks',
+  microphone: 'A Wica asks',
   quit: 'Quit Wica',
 }
 

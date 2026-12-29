@@ -220,6 +220,25 @@ function UseComputer({ state }: { readonly state: AppState }) {
   )
 }
 
+/** Whether the Wica elsewhere may use the microphone, once it asked. */
+function Dictation({ microphone }: { readonly microphone: AppState['microphone'] }) {
+  const { ask, asking } = useAsking()
+  if (microphone === null || microphone.allowed === null) return null
+  const { from, allowed } = microphone
+  return (
+    <section>
+      <SectionHeading>Dictation</SectionHeading>
+      <Switch
+        label="Let this Wica use the microphone"
+        hint={`${from} listens while you dictate a message. Off, you cannot dictate there.`}
+        checked={allowed}
+        disabled={asking !== null}
+        onChange={(event) => void ask({ do: 'microphone', from, allow: event.target.checked })}
+      />
+    </section>
+  )
+}
+
 export function Settings({ state }: { readonly state: AppState }) {
   const { ask } = useAsking()
   return (
@@ -238,6 +257,7 @@ export function Settings({ state }: { readonly state: AppState }) {
       </section>
       <Offered state={state} />
       <UseComputer state={state} />
+      <Dictation microphone={state.microphone} />
       <section>
         <SectionHeading>When Wica runs</SectionHeading>
         <Switch
