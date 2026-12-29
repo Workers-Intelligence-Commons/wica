@@ -62,6 +62,7 @@ describe('a model failure in the conversation', () => {
     const out = html(
       <EntryView
         entry={{ type: 'failure', key: 'f1', text: raw }}
+        room="r"
         conversationId="c1"
         replier="Garden"
         entering={false}

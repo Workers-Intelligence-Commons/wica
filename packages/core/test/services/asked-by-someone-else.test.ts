@@ -325,6 +325,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'set_files_service',
     'set_history_search',
     'set_instance_model',
+    'set_language',
     'set_linked_billing',
     'set_notification_settings',
     'set_provider_way',
