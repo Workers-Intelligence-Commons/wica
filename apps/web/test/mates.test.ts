@@ -38,6 +38,7 @@ const room: SharedRoomView = {
   owner: 'sam',
   level: 'use',
   people: ['sam', 'mina', 'leo', 'ines', 'joel'],
+  gave: [],
   guests: 0,
   link: false,
   agents: ['mine', 'week'],
