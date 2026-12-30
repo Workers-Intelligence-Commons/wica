@@ -24,8 +24,9 @@ import { say, useWords } from './language/i18n.ts'
 import { serverAddress, withCookies } from './server.ts'
 import { ExplainProvider } from './explain/Explain.tsx'
 import { navigate, pathOf, type Route, useRoute } from './navigation.ts'
+import { startWorker } from './notifications/device.ts'
 import { FollowNotifications } from './notifications/Follow.tsx'
-import { followLeaving, leave, replicas } from './forget.ts'
+import { followLeaving, keptAnswers, leave, replicas } from './forget.ts'
 import { FrameContext } from './pages.tsx'
 import { MovedLine } from './shell/MovedLine.tsx'
 import { TurnedAwayLine } from './shell/TurnedAwayLine.tsx'
@@ -55,6 +56,7 @@ import { OrganizationProvider, useOrganizationPlace } from './shell/organization
 import { readButtons } from './buttons/own.ts'
 import { applyDisplay, readDisplay } from './shell/display.ts'
 import { OnceProvider } from './conversation/Once.tsx'
+import { SendUnsent } from './conversation/SendUnsent.tsx'
 import { Caught } from './ui/Caught.tsx'
 import { Row, Standalone, Unread, WicaMark } from './ui/kit.tsx'
 import { ReadyMarkdown } from './markdown/Markdown'
@@ -96,11 +98,14 @@ export function App(props: { readonly page: ReactNode }) {
   useEffect(() => (typeof document === 'undefined' ? undefined : guardPresses(window)), [])
   useEffect(() => (typeof document === 'undefined' ? undefined : watchPerson(window)), [])
   useEffect(() => (typeof document === 'undefined' ? undefined : followLeaving()), [])
+  // From then on this browser opens Wica without a network too (ADR 0105).
+  useEffect(() => void startWorker()?.catch(() => undefined), [])
   const client = useMemo(
     () =>
       createWicaClient({
         url: serverAddress(),
         fetch: withCookies,
+        kept: keptAnswers,
         ...(replicas ? { store: replicas } : {}),
       }),
     [],
@@ -159,6 +164,15 @@ function Session(props: { readonly page: ReactNode }) {
   const way = useWayIn()
   const singlePerson = way.state === 'ready' && way.value.mode === 'single-person'
   const route = useRoute()
+  // The page may open without a network as the person this browser kept; when Wica then names
+  // someone else, nothing of the first one stays on the page.
+  const person = session.state === 'ready' ? session.session.personId : null
+  const opened = useRef(person)
+  useEffect(() => {
+    if (person === null) return
+    if (opened.current !== null && opened.current !== person) location.reload()
+    opened.current = person
+  }, [person])
   if (session.state === 'loading')
     return (
       <View style={styles.fill}>
@@ -222,6 +236,7 @@ function Session(props: { readonly page: ReactNode }) {
                 <YoloProvider>
                   <ExplainProvider>
                     <OnceProvider>
+                      <SendUnsent person={session.session.personId} />
                       <GuestEntry
                         whole={
                           <>
@@ -285,6 +300,7 @@ function Session(props: { readonly page: ReactNode }) {
                     <YoloProvider>
                       <WordsLeft />
                       <FollowDisplay client={client} />
+                      <SendUnsent person={session.session.personId} />
                       <FollowNotifications person={session.session.personId} />
                       <ExplainProvider>
                         <OnceProvider>

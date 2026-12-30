@@ -525,7 +525,7 @@ export const settings = {
   insecure:
     'Browsers show notifications only from a secure address, and this one starts with http. Open Wica at an address that starts with https, or use email or ntfy below.',
   applePhone:
-    'On an iPhone or an iPad, this page cannot send notifications. Turn them on from a computer or an Android phone, or use email or ntfy below.',
+    'On an iPhone or an iPad, only Wica on the Home Screen shows notifications. In Safari, press Share, then “Add to Home Screen”, and open Wica from there. Or use email or ntfy below.',
   unsupported:
     'This browser cannot show notifications, or a private window keeps it from doing so. Open Wica in Firefox, Chrome, Edge or Safari on a computer, or use email or ntfy below.',
   unconnected:

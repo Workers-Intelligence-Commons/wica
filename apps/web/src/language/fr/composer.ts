@@ -71,4 +71,6 @@ export const composer: Translated<typeof english> = {
   oneMoment: 'Un instant…',
   listen: 'Écouter',
   modelsOf: 'Modèles de {{provider}}',
+  filesNeedTheNetwork:
+    'Les fichiers ont besoin du réseau. Ton message reste ici, et tu pourras l’envoyer dès que Wica répond.',
 }

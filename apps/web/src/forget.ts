@@ -1,7 +1,11 @@
 // Leaving this browser: signing out and deleting the account go through here, so that whoever uses
 // the browser next finds nothing of the person, in none of its storages.
 
-import { storageReplicaStore, type WicaClient } from '@workers-intelligence-commons/wica-client'
+import {
+  type KeptAnswers,
+  storageReplicaStore,
+  type WicaClient,
+} from '@workers-intelligence-commons/wica-client'
 import { indexedDbStorage } from '@workers-intelligence-commons/wica-client/indexeddb'
 import { forgetSecrets } from './conversation/form.ts'
 import { pathOf } from './navigation.ts'
@@ -13,6 +17,27 @@ import { endHere, removeWorker } from './notifications/device.ts'
  */
 export const replicas =
   typeof indexedDB === 'undefined' ? null : storageReplicaStore(indexedDbStorage('wica'))
+
+const answerKey = (name: string) => `wica:answer:${name}`
+
+/** Who the person is, for a page that opens without a network (ADR 0105). */
+export const keptAnswers: KeptAnswers = {
+  read(name) {
+    try {
+      return JSON.parse(localStorage.getItem(answerKey(name)) ?? 'null') as unknown
+    } catch {
+      return null
+    }
+  },
+  write(name, answer) {
+    try {
+      if (answer === null) localStorage.removeItem(answerKey(name))
+      else localStorage.setItem(answerKey(name), JSON.stringify(answer))
+    } catch {
+      // Without a storage, the page opens only once Wica answers.
+    }
+  },
+}
 
 /** How long the notifications have to end, even if Wica is slow to say so. */
 const END_MS = 3000

@@ -195,6 +195,13 @@ export type ClientFailure =
 
 export type ClientResult<A> = Promise<Result<A, ClientFailure>>
 
+/** The last answers of Wica that say who the person is, by name. */
+export type KeptAnswers = {
+  readonly read: (name: 'session' | 'account') => unknown
+  /** `null` forgets it. */
+  readonly write: (name: 'session' | 'account', answer: unknown) => void
+}
+
 export type WicaClientOptions = {
   /** Wica's origin, such as `https://wica.example.org`. */
   readonly url: string
@@ -205,6 +212,8 @@ export type WicaClientOptions = {
   readonly fetch?: (request: Request) => Promise<Response>
   /** Opens a stream's WebSocket, for a platform that adds credentials to it. */
   readonly webSocket?: (url: string) => WebSocket
+  /** Who the person is, kept between two runs for one that begins without a network (ADR 0105). */
+  readonly kept?: KeptAnswers
   /** Where replicas are kept between two runs; without it, for the life of the client. */
   readonly store?: ReplicaStore
   readonly timers?: Timers
@@ -516,6 +525,7 @@ export function createWicaClient(options: WicaClientOptions) {
 
   return {
     url: base,
+    kept: options.kept ?? null,
     /** Whether Wica answers, asked again by itself while it does not and someone listens. */
     connection: {
       status: connection.status,
@@ -841,6 +851,8 @@ export function createWicaClient(options: WicaClientOptions) {
         sent = await call('POST', apiPaths.messages(agentId), named, none)
       return sent.ok ? ok({ id }) : sent
     },
+    /** The identifier `send` gives a message that names none, for one that is kept before it leaves. */
+    messageId: (agentId: string, body: SendBody) => actionId(agentId, body, random),
     /**
      * What a call that waits for the person's permission would send, with the secrets Wica hides
      * everywhere else (`HIDDEN`), for the person who asks to see them before they answer.

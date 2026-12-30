@@ -298,33 +298,53 @@ export const messageParts = (text: string, files: readonly Part[]): Part[] => [
   ...(text.trim() === '' ? [] : [{ type: 'text' as const, text }]),
 ]
 
+/**
+ * How a message is known before it leaves: under which identifier and as whose, and what keeps it
+ * when Wica does not answer (ADR 0105). `keep` says whether it did, and the message then waits.
+ */
+export type KeptMessage = {
+  readonly id: string
+  readonly as: string
+  readonly keep: () => boolean
+}
+
 export function useSend(
   agentId: string,
 ): ActionState<
-  { readonly id: string },
+  { readonly id: string; readonly waits?: true },
   [
     text: string,
     reasoning?: ReasoningLevel,
     model?: string,
     answers?: SendBody['answers'],
     files?: readonly Part[],
+    known?: KeptMessage,
   ]
 > {
   const client = useWicaClient()
   const send = useCallback(
-    (
+    async (
       text: string,
       reasoning?: ReasoningLevel,
       model?: string,
       answers?: SendBody['answers'],
       files: readonly Part[] = [],
-    ) =>
-      client.send(agentId, {
+      known?: KeptMessage,
+    ) => {
+      const sent = await client.send(agentId, {
         parts: messageParts(text, files),
         ...(reasoning === undefined ? {} : { reasoning }),
         ...(model === undefined ? {} : { model }),
         ...(answers === undefined ? {} : { answers }),
-      }),
+        ...(known === undefined ? {} : { id: known.id, as: known.as }),
+      })
+      return known !== undefined &&
+        !sent.ok &&
+        sent.failure._tag === 'NetworkFailed' &&
+        known.keep()
+        ? { ok: true as const, value: { id: known.id, waits: true as const } }
+        : sent
+    },
     [client, agentId],
   )
   return useAction(send)

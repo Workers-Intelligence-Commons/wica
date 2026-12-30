@@ -12,7 +12,7 @@ import { basePath } from '../navigation.ts'
 export type Ability =
   /** The page is not served over HTTPS, without which no browser shows notifications. */
   | 'insecure'
-  /** Safari on an iPhone or an iPad gives none to a page of its own. */
+  /** Safari on an iPhone or an iPad gives them to a page of the Home Screen alone. */
   | 'apple-phone'
   | 'unsupported'
   /** The person, or whoever manages the browser, refused them. */
@@ -106,12 +106,24 @@ export const endpointHere = async (): Promise<string | null> =>
     ? computerHere()
     : ((await subscriptionHere().catch(() => null))?.endpoint ?? null)
 
-/** The service worker once it runs, which a subscription needs. */
-async function working(): Promise<ServiceWorkerRegistration> {
-  const registration = await navigator.serviceWorker.register(`${basePath()}/notifications.js`, {
+const register = () =>
+  navigator.serviceWorker.register(`${basePath()}/notifications.js`, {
     scope: `${basePath()}/`,
     updateViaCache: 'none',
   })
+
+/**
+ * Starts the service worker, which also keeps the interface for a page opened without a network
+ * (ADR 0105); `null` where none can run, and in the application, which stays open by itself.
+ */
+export const startWorker = (): Promise<ServiceWorkerRegistration> | null =>
+  application() !== null || !window.isSecureContext || !('serviceWorker' in navigator)
+    ? null
+    : register()
+
+/** The service worker once it runs, which a subscription needs. */
+async function working(): Promise<ServiceWorkerRegistration> {
+  const registration = await register()
   const coming = registration.installing ?? registration.waiting
   if (registration.active === null && coming !== null)
     await new Promise<void>((resolve, reject) => {

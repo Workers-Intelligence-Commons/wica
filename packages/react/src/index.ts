@@ -29,6 +29,7 @@ export {
   useSheets,
   messageParts,
   useSend,
+  type KeptMessage,
   useThread,
   useShelf,
   type ShelfState,

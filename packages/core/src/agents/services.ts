@@ -316,6 +316,9 @@ const itself =
   async ({ principal }: ServiceCall, input: Input) =>
     principal.kind === 'agent' && (input[field] ?? principal.agentId) === principal.agentId
 
+/** How far before its first try a message sent again is looked for. */
+const LOST_MARGIN_MS = 24 * 60 * 60 * 1000
+
 /** A message of the input, given as one text or as parts. */
 const messageIn = ({ text: said, parts, ...rest }: Input): SendBody | null =>
   readSend({
@@ -551,11 +554,20 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     message: SendBody,
     { makes = false } = {},
   ) => {
+    const { parts, reasoning, id, model, answers, step, as, lost } = message
+    // The session changed since the person wrote it (ADR 0105).
+    if (as !== undefined && as !== call.person) return new Refusal('Unauthenticated')
+    if (id !== undefined && lost !== undefined) {
+      const since = new Date(Date.now() - lost - LOST_MARGIN_MS)
+      const taken = await agents.hasMessage(conversation.owner, conversation.id, id, since)
+      if (!taken.ok) return agentRefusal(taken.failure)
+      // What waits for the person now may have come after it, so its words answer nothing again.
+      if (taken.value) return { sent: true, after: 0 }
+    }
     const refused = await (makes
       ? unreachable(conversation, message.model)
       : refusedChoice(call, conversation, message))
     if (refused) return refused
-    const { parts, reasoning, id, model, answers, step } = message
     const writer = conversation.sheet?.steps.find((it) => it.id === step)?.by
     // The interface reads the conversation's stream, so only the others need the place to read from.
     const before = isInterface(call.principal) ? [] : await entriesOf(conversation)
@@ -1310,6 +1322,12 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
               'The request the message answers, with what its sheet showed, in the page of Wica only.',
           },
           step: text('The step of the sheet the message answers, in the page of Wica only.'),
+          as: text('Who wrote the message, in the page of Wica only.'),
+          lost: {
+            type: 'number',
+            description:
+              'How many milliseconds ago the message was first sent, in the page of Wica only.',
+          },
         },
         ['conversation'],
       ),

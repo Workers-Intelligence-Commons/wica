@@ -35,11 +35,14 @@ const known = new WeakMap<WicaClient, Map<string, unknown>>()
  * a newer one started is dropped. One that Wica did not answer is read again by itself once Wica
  * does, and what was already shown stays meanwhile. With `name`, the last value is kept for the
  * client: another component that reads the same resource shows it at once while it reads it again.
+ * `lasting`: the last value is kept on the device too, and shows when the page opens while Wica is
+ * out of reach (ADR 0105).
  */
 export function useResource<A>(
   read: (client: WicaClient) => ClientResult<A>,
   key?: string,
   name?: string,
+  lasting?: 'account',
 ): Resource<A> {
   const client = useWicaClient()
   const kept = name === undefined ? undefined : `${name}|${key ?? ''}`
@@ -64,15 +67,22 @@ export function useResource<A>(
       const values = known.get(client) ?? new Map<string, unknown>()
       known.set(client, values.set(kept, result.value))
     }
+    if (result.ok && lasting !== undefined) client.kept?.write(lasting, result.value)
+    const last =
+      unreached.current && lasting !== undefined
+        ? ((client.kept?.read(lasting) ?? null) as A | null)
+        : null
     setState((now) =>
       result.ok
         ? { state: 'ready', value: result.value }
         : unreached.current && now.state === 'ready'
           ? now
-          : { state: 'failed', failure: result.failure },
+          : last !== null
+            ? { state: 'ready', value: last }
+            : { state: 'failed', failure: result.failure },
     )
     // `key` names what `read` reads: a new one reads again.
-  }, [client, key, kept])
+  }, [client, key, kept, lasting])
   const shown = useRef(reload)
   useEffect(() => {
     // Another client or key: what the last one answered is not its value.
@@ -94,7 +104,7 @@ export function useResource<A>(
 
 /** The person's account: their name, whether they administer the instance, and their roles. */
 export const useAccount = (): Resource<AccountView> =>
-  useResource((client) => client.me(), undefined, 'account')
+  useResource((client) => client.me(), undefined, 'account', 'account')
 
 /** The skills the person may use or manage. */
 export const useSkills = (): Resource<{ skills: SkillView[] }> =>

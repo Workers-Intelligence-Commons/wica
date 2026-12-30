@@ -7,6 +7,7 @@
 import { say, useWords } from '../language/i18n.ts'
 import {
   type ConversationView,
+  type Item,
   journalId,
   journalOf,
   type ModelsView,
@@ -24,6 +25,7 @@ import {
   useEdit,
   useRegenerate,
   useSend,
+  useSession,
   useThread,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
@@ -100,6 +102,8 @@ import { reveal, useEndInSight } from './in-sight.ts'
 import { pressedByKey } from '../ui/keep-focus.ts'
 import { RanBefore } from './RanBefore.tsx'
 import { keepSent, notReadYet, type Sent, sentOf } from './kept.ts'
+import { UnsentMessage } from './UnsentMessage.tsx'
+import { dropUnsent, keepUnsent, onTaken, useLeaving, useUnsent, waitsIn } from './unsent.ts'
 
 /**
  * What the house crab holds up in an empty conversation: in a Wicamarade's room, the way to learn
@@ -272,6 +276,29 @@ export function Conversation(props: {
   useEffect(() => {
     if (!conversation.isLoading) keepSent(id, unread)
   }, [id, unread, conversation.isLoading])
+  const session = useSession()
+  const writer = session.state === 'ready' ? session.session.personId : null
+  const written = useUnsent(writer, id)
+  const leaving = useLeaving()
+  /** Those the conversation holds, whose answer alone was lost. */
+  const arrived = useMemo(() => {
+    const held = new Set(
+      written.length === 0 ? [] : conversation.items.map((item) => actionOf(item)),
+    )
+    return written.filter((message) => held.has(message.id))
+  }, [written, conversation.items])
+  useEffect(() => {
+    for (const message of arrived) dropUnsent(message)
+  }, [arrived])
+  /** What the person wrote here that did not leave this device. */
+  const unsent = arrived.length === 0 ? written : written.filter((it) => !arrived.includes(it))
+  useEffect(
+    () =>
+      onTaken((room, message) => {
+        if (room === id) setSent((before) => [...before, message])
+      }),
+    [id],
+  )
   /** The turns to draw, each with the seat it is of in a channel. */
   const blocks = useMemo(
     (): readonly Block[] => seated?.blocks ?? turnsOf(view).map((turn) => ({ turn, of: null })),
@@ -423,15 +450,59 @@ export function Conversation(props: {
   const last = conversation.items.at(-1)
   const answers =
     unread.length > 0 || last === undefined ? null : (props.led?.answersTo(last) ?? null)
-  const wrote = unread.length > 0 || view.entries.some((e) => e.type === 'person')
+  const wrote =
+    unread.length > 0 || unsent.length > 0 || view.entries.some((e) => e.type === 'person')
   const sendWords = async (text: string, attached: readonly Attached[] = []) => {
     const { model, reasoning } = sentChoice(choice)
-    const given = await give(client, id, attached)
-    if (!given.ok) return given
-    const files = given.value
     const after = conversation.items.at(-1)?.id ?? null
-    const taken = await send.run(text, reasoning, model, sheet.current ?? undefined, files)
+    // Only words wait for the network. In a talk that a crab of Wica leads, they answer the sheet
+    // that shows, so they stay in the field.
+    const waits =
+      writer === null || attached.length > 0 || props.led !== undefined
+        ? undefined
+        : {
+            id: await client.messageId(id, { parts: [{ type: 'text', text }] }),
+            person: writer,
+            room: id,
+            text,
+            after,
+            branch: thread.journal,
+            ...(model === undefined ? {} : { model }),
+            ...(reasoning === undefined ? {} : { reasoning }),
+          }
+    if (
+      waits !== undefined &&
+      (client.connection.status() === 'lost' || waitsIn(waits.person, id)) &&
+      keepUnsent(waits)
+    ) {
+      end.toEnd()
+      return { ok: true as const, value: { id: waits.id } }
+    }
+    const given = await give(client, id, attached)
+    if (!given.ok) {
+      if (given.failure._tag === 'NetworkFailed')
+        notice({ text: t('composer:filesNeedTheNetwork'), warn: true })
+      return given
+    }
+    const files = given.value
+    const began = Date.now()
+    const taken = await send.run(
+      text,
+      reasoning,
+      model,
+      sheet.current ?? undefined,
+      files,
+      waits && {
+        id: waits.id,
+        as: waits.person,
+        keep: () => keepUnsent({ ...waits, lost: began }),
+      },
+    )
     if (!taken.ok) return taken
+    if (taken.value.waits) {
+      end.toEnd()
+      return taken
+    }
     setSent((before) => [
       ...before,
       { id: taken.value.id, text, after, branch: thread.journal, files },
@@ -667,6 +738,7 @@ export function Conversation(props: {
         ) : props.led === undefined &&
           view.entries.length === 0 &&
           unread.length === 0 &&
+          unsent.length === 0 &&
           thread.earlier.length === 0 ? (
           <HouseCrab>
             {props.onlyReads === undefined
@@ -815,6 +887,9 @@ export function Conversation(props: {
             ) : null}
           </WebView>
         ))}
+        {unsent.map((message) => (
+          <UnsentMessage key={message.id} message={message} leaves={leaving === message.id} />
+        ))}
         {answers === null ? null : (
           <WebView role="group" aria-label={answers.label} style={classes('wica-answers')}>
             {answers.choices.map((words) => (
@@ -934,6 +1009,10 @@ function useAsleep(items: ReturnType<typeof useConversation>['items'], can: bool
   }, [when])
   return when !== null && Math.max(now, Date.now()) >= when
 }
+
+/** The identifier the message of `item` was sent under, which Wica writes on it (ADR 0011). */
+const actionOf = (item: Item) =>
+  (item.meta?.['wake'] as { readonly actionId?: string } | undefined)?.actionId
 
 /** What the pencil of a message is called. */
 const EDIT = () => say('conversation:editThisMessage')
