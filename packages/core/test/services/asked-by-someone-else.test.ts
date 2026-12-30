@@ -338,6 +338,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'sign_in_to_model',
     'sign_out_connector_account',
     'start_conversation',
+    'start_wiconseil',
     'stop_moving_files',
     'test_notifications',
     'try_proxy',
@@ -446,13 +447,14 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
   ],
   // It is no channel.
   'unseen refused, unseen unseen, refused done': ['change_channel'],
-  // No such file, and no sheet, is there.
+  // No such file, no sheet and no Wiconseil is there.
   'unseen unseen, unseen unseen, refused done': [
     'change_step',
     'keep_file_on_shelf',
     'put_back_sheet',
     'remove_step',
     'take_down_sheet',
+    'write_wiconseil_card',
   ],
 }
 

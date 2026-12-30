@@ -11,7 +11,11 @@ type InRoom = {
   readonly id: string
   readonly place:
     | { readonly kind: 'seat'; readonly channel: string }
-    | { readonly kind: 'channel'; readonly members: readonly string[] }
+    | {
+        readonly kind: 'channel'
+        readonly members: readonly string[]
+        readonly wiconseil?: object
+      }
     | { readonly kind: 'house' | 'newcomer' }
     | null
   readonly deletedAt: Date | null
@@ -33,9 +37,13 @@ export type RoomOptions<Conversation extends InRoom> = {
 export const placeOf = ({ principal }: ServiceCall) =>
   principal.kind === 'agent' ? (principal.conversationId ?? principal.agentId) : undefined
 
-/** Whether the room of the conversation is the Wicamarade's own: its room, or its channel. */
+/**
+ * Whether the room of the conversation is the Wicamarade's own: its room, or its channel. A Wiconseil
+ * is not, since what one keeps there would tell the others what it thinks (ADR 0107).
+ */
 export const isOwn = (agentId: string, { id, place }: InRoom) =>
-  id === agentId || (place?.kind === 'channel' && place.members.includes(agentId))
+  id === agentId ||
+  (place?.kind === 'channel' && place.wiconseil === undefined && place.members.includes(agentId))
 
 export type Reached = (call: ServiceCall, input: Input) => Promise<InRoom | Refusal>
 

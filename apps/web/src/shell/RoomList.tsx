@@ -30,6 +30,7 @@ import {
   useWaitingChannels,
 } from '../rooms/watch.tsx'
 import { NewChannel } from '../screens/ChannelRoom.tsx'
+import { NewWiconseil } from '../screens/Wiconseil.tsx'
 import { FolderWindow } from './FolderWindow.tsx'
 import { arrangedList, hiddenWords, type Listed } from './arranged.ts'
 import { IconButton } from '../ui/IconButton.tsx'
@@ -230,7 +231,7 @@ export function ChannelRow(props: {
         .filter(Boolean)
         .join(', ')}
     >
-      <Icon name="users" size={20} />
+      <Icon name={channel.wiconseil === undefined ? 'users' : 'lightbulb'} size={20} />
       <WebView style={classes('wica-row-text')}>
         <WebText style={classes('wica-row-title')}>{channel.title || t('common:untitled')}</WebText>
         <WebView style={classes('wica-row-who')}>
@@ -276,6 +277,7 @@ export function RoomList(props: {
   const channelsWaiting = useWaitingChannels()
   const [showHidden, setShowHidden] = useState(false)
   const [startingChannel, setStartingChannel] = useState(false)
+  const [startingWiconseil, setStartingWiconseil] = useState(false)
   /** The folder whose window is open, `null` for a new one; `undefined` while it is closed. */
   const [folderOpen, setFolderOpen] = useState<string | null | undefined>(undefined)
   const client = useWicaClient()
@@ -337,6 +339,14 @@ export function RoomList(props: {
       >
         <Icon name="users" size={20} />
         <WebText style={classes('wica-row-title')}>{t('shell:newChannel')}</WebText>
+      </Pressable>
+      <Pressable
+        role="button"
+        style={classes('wica-row wica-row-quiet wic-focus')}
+        onPress={() => setStartingWiconseil(true)}
+      >
+        <Icon name="lightbulb" size={20} />
+        <WebText style={classes('wica-row-title')}>{t('wiconseil:start')}</WebText>
       </Pressable>
       {listed.favorites.length + listed.folders.length + listed.rest.length === 0 ? null : (
         <Pressable
@@ -476,6 +486,12 @@ export function RoomList(props: {
         open={startingChannel}
         organizationId={props.organizationId}
         onClose={() => setStartingChannel(false)}
+      />
+      <NewWiconseil
+        key={`wiconseil-${props.organizationId ?? ''}`}
+        open={startingWiconseil}
+        organizationId={props.organizationId}
+        onClose={() => setStartingWiconseil(false)}
       />
       {folderOpen === undefined ? null : (
         <FolderWindow

@@ -138,6 +138,9 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.post('/channels', serve('create_channel', 201))
   app.patch('/channels/:conversation', serve('change_channel'))
   app.post('/channels/:conversation/go-on', serve('let_agents_go_on'))
+  // The question several agents answer apart, and the card of what they answered (ADR 0107).
+  app.post('/wiconseils', serve('start_wiconseil', 201))
+  app.post('/wiconseils/:conversation/card', serve('write_wiconseil_card'))
   app.post('/seen', serve('mark_seen'))
   // The notes (ADR 0058), each named by its path, its root first.
   app.get('/notes', serve('list_notes'))

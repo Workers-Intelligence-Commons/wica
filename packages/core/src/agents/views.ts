@@ -16,6 +16,7 @@ import {
   currentJournal,
   type NotificationSettings,
   type Timer,
+  wiconseilOf,
 } from '../agents/port.ts'
 
 /**
@@ -80,6 +81,7 @@ export const conversationView = (conversation: Conversation): ConversationView =
         members: conversation.place.members,
         between: conversation.place.between,
         held: conversation.place.held !== null,
+        ...wiconseilOf(conversation.place),
       }
     : {}),
   journal: currentJournal(conversation),

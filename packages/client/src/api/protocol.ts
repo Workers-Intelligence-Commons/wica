@@ -373,6 +373,8 @@ export type ConversationView = Arranged & {
   readonly between?: boolean
   /** The agents of a channel wait for the person to let them go on, past their limit. */
   readonly held?: boolean
+  /** Set for a channel that is a Wiconseil (ADR 0107). */
+  readonly wiconseil?: WiconseilView
   /**
    * The journal the interface shows and the conversation continues, as `journalId` names it: a
    * rewrite by the person (ADR 0033) moves it to a new one.
@@ -1896,6 +1898,19 @@ export type NewConversationBody = {
 /** What can change on a conversation. */
 export type ConversationPatchBody = { readonly title?: string; readonly stopped?: boolean }
 
+/** Where the card of a Wiconseil stands (ADR 0107); its words are in the channel. */
+export type WiconseilView = {
+  /** Who was asked to write the card, and from whose answers; `null` until someone was. */
+  readonly asked: { readonly writer: string; readonly of: readonly string[] } | null
+  readonly written: boolean
+}
+
+/** A new Wiconseil (ADR 0107): its question, and the agents it asks by id, in the order chosen. */
+export type NewWiconseilBody = {
+  readonly question: string
+  readonly agents: readonly string[]
+}
+
 /** A new channel (ADR 0057): its name, and its agents by id. */
 export type NewChannelBody = {
   readonly name: string
@@ -2385,6 +2400,8 @@ export type IndexChannel = Arranged & {
    * until the person lets them go on, or writes there.
    */
   readonly held: boolean
+  /** Set for a channel that is a Wiconseil (ADR 0107). */
+  readonly wiconseil?: WiconseilView
   readonly organizationId: string | null
   readonly stopped: boolean
   /** The journal to show, as `journalId` names it. */
@@ -2789,6 +2806,8 @@ export const apiPaths = {
   channels: () => `${API_PREFIX}/channels`,
   channel: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}`,
   goOn: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}/go-on`,
+  wiconseils: () => `${API_PREFIX}/wiconseils`,
+  wiconseilCard: (channelId: string) => `${API_PREFIX}/wiconseils/${segment(channelId)}/card`,
   /** What the person has seen of their conversations (ADR 0075). */
   seen: () => `${API_PREFIX}/seen`,
   sheet: (conversationId: string) => `${API_PREFIX}/conversations/${segment(conversationId)}/sheet`,

@@ -120,9 +120,11 @@ const UNREACHED = [
   'set_provider_way',
   'show_branch',
   'start_conversation',
+  'start_wiconseil',
   'take_down_sheet',
   'turn_notification_device',
   'write_on_shelf',
+  'write_wiconseil_card',
 ]
 
 /** What a service takes that the names of its fields do not say. */

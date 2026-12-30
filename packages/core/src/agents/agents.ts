@@ -60,6 +60,7 @@ import { checkNotice, heldNotice, stillWaits } from './notices.ts'
 import { createNotifier, type Later } from './notifier.ts'
 import { sayIn } from '../texts/port.ts'
 import {
+  type ChannelAuthor,
   type ChannelPlace,
   channelPlace,
   createChannels,
@@ -100,8 +101,10 @@ import {
   isDevice,
   type StillHolds,
   type Rewrite,
+  type SendOptions,
   type Stopper,
   type Wake,
+  type Wiconseil,
 } from './port.ts'
 import {
   GENERAL_NOTE_HEAD,
@@ -349,6 +352,27 @@ function titleOf(parts: readonly Part[]): string {
     .trim()
   return text.length > AUTO_TITLE_MAX ? `${text.slice(0, AUTO_TITLE_MAX - 1)}…` : text
 }
+
+/** The author of a message in a channel, from how it is sent. */
+const authorOf = ({ from, actionId, askedBy }: SendOptions = {}): ChannelAuthor =>
+  from?.kind === 'agent'
+    ? { kind: 'agent', agentId: from.agentId, trust: from.trust, askedBy: from.askedBy ?? [] }
+    : {
+        kind: 'person',
+        actionId,
+        ...(askedBy?.length ? { askedBy } : {}),
+        ...(from?.kind === 'someone'
+          ? { someone: { personId: from.personId, name: from.name } }
+          : {}),
+      }
+
+/** Why nobody writes in a Wiconseil after its question, nor changes who is in it (ADR 0107). */
+const answersOnce = () =>
+  fail({
+    _tag: 'NotOffered',
+    reason:
+      'A Wiconseil asks one question to those chosen at its start: start another one, or write to one of them in its own room.',
+  } as const)
 
 /** The identifier of the agent a conversation is given: one agent per conversation. */
 const givenId = async (personId: string, conversationId: string) =>
@@ -1274,6 +1298,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     between: boolean,
     madeBy: string | null,
     askedBy: readonly string[] = [],
+    wiconseil?: Wiconseil,
   ): Promise<Result<Conversation, AgentFailure>> {
     const organizationId = await membersFor(personId, members, undefined, askedBy)
     if (!organizationId.ok) return organizationId
@@ -1289,6 +1314,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         between,
         replies: 0,
         held: null,
+        ...(wiconseil === undefined ? {} : { wiconseil }),
         ...(elsewhere ? { handing: members.map((id) => ({ kind: 'welcome', id, at: 0 })) } : {}),
       },
       title,
@@ -2088,6 +2114,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async rewrite(personId, conversationId, edit) {
       const source = await live(personId, conversationId)
       if (!source.ok) return source
+      if (channelPlace(source.value)?.wiconseil !== undefined) return answersOnce()
       if (source.value.agent === 'channel') return channels.rewrite(source.value, edit)
       if (source.value.stopped) return fail({ _tag: 'AgentStopped', conversationId })
       const items = await journalOf(conversationId)
@@ -2192,6 +2219,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!channel.ok) return channel
       const place = channelPlace(channel.value)
       if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channelId })
+      if (
+        place.wiconseil !== undefined &&
+        [...(change.add ?? []), ...(change.remove ?? [])].length > 0
+      )
+        return answersOnce()
       const added = (change.add ?? []).filter((id) => !place.members.includes(id))
       const placed = await membersFor(
         personId,
@@ -2207,6 +2239,25 @@ export function createAgents(deps: AgentsDeps): Agents & {
       }
       const title = change.name?.trim()
       return channels.join(channel.value, added, altered, title ? { title } : {})
+    },
+    async startWiconseil(personId, { parts, members, from }) {
+      // A program writes in no channel, where its words would read as the person's.
+      if (from?.kind === 'program') return fail({ _tag: 'Forbidden', conversationId: '' })
+      const by = from?.kind === 'agent' ? from.agentId : null
+      const opened = await openChannel(
+        personId,
+        titleOf(parts),
+        [...new Set(members)],
+        false,
+        by,
+        from?.kind === 'agent' ? from.askedBy : [],
+        { asked: null, written: false },
+      )
+      return opened.ok ? channels.say(opened.value, parts, authorOf({ from })) : opened
+    },
+    async writeCard(personId, channelId) {
+      const channel = await liveChannel(personId, channelId)
+      return channel.ok ? channels.askForCard(channel.value) : channel
     },
     async letGoOn(personId, channelId) {
       const channel = await liveChannel(personId, channelId)
@@ -2322,25 +2373,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
           (from?.kind === 'agent' && !channelPlace(agent.value)?.members.includes(from.agentId))
         )
           return fail({ _tag: 'Forbidden', conversationId: agentId })
-        const said = await channels.say(
-          agent.value,
-          parts,
-          from?.kind === 'agent'
-            ? {
-                kind: 'agent',
-                agentId: from.agentId,
-                trust: from.trust,
-                askedBy: from.askedBy ?? [],
-              }
-            : {
-                kind: 'person',
-                actionId: options?.actionId,
-                ...(options?.askedBy?.length ? { askedBy: options.askedBy } : {}),
-                ...(from?.kind === 'someone'
-                  ? { someone: { personId: from.personId, name: from.name } }
-                  : {}),
-              },
-        )
+        if (channelPlace(agent.value)?.wiconseil !== undefined) return answersOnce()
+        const said = await channels.say(agent.value, parts, authorOf(options))
         return said.ok ? ok(undefined) : said
       }
       // A conversation started with no title takes it from its first message, before the message

@@ -2,7 +2,8 @@
 // a name wakes that Wicamarade, and a message without one wakes nobody: the names are buttons under
 // the field. When the Wicamarades answered each other as many times as Wica lets them without a
 // person, a sheet at the top asks to let them go on, and only a person's button does. The wall
-// shows who is there, and leads to the window that adds and removes them.
+// shows who is there, and leads to the window that adds and removes them. A channel that is a
+// Wiconseil shows its card in place of its conversation (Wiconseil.tsx).
 
 import { useWords } from '../language/i18n.ts'
 import {
@@ -24,14 +25,7 @@ import {
   useThread,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  TextInput,
-  Turn,
-  Work,
-} from '@workers-intelligence-commons/components'
+import { Button, Dialog, TextInput, Turn, Work } from '@workers-intelligence-commons/components'
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { addWords } from '../composer/field.ts'
 import type { SeatFeed } from '../conversation/channel-turns.ts'
@@ -64,7 +58,9 @@ import { useLayout } from '../ui/useLayout.ts'
 import { inOrganization } from '../shell/organization.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { HeldForReader, HeldSheet } from './Held.tsx'
+import { MemberBoxes } from './MemberBoxes.tsx'
 import { DeleteButton } from './Trash.tsx'
+import { Wiconseil } from './Wiconseil.tsx'
 
 /** How often the room asks what the Wicamarades of others do, whose work nobody else reads. */
 const NOW_MS = 2000
@@ -89,6 +85,7 @@ export function ChannelRoom(props: {
   const [who, setWho] = useState(false)
   const name = row?.title ?? info.title
   const inIt = row?.members ?? info.members ?? []
+  const wiconseil = row?.wiconseil ?? info.wiconseil
   const held = owner === null ? (row?.held ?? info.held ?? false) : room?.room?.held === true
   const { readers, untold, ...seats } = useSeatFeeds(info.id, inIt)
   const called = useMentionable(inIt)
@@ -104,7 +101,7 @@ export function ChannelRoom(props: {
   const rename = (
     <Rename
       row
-      label={t('conversation:nameOfTheChannel')}
+      label={wiconseil === undefined ? t('conversation:nameOfTheChannel') : t('wiconseil:nameOfIt')}
       icon={t('conversation:renameIt')}
       value={name}
       save={async (value) => {
@@ -123,11 +120,48 @@ export function ChannelRoom(props: {
       }}
     />
   )
+  const talk = (
+    <Conversation
+      conversation={info}
+      models={models}
+      replier={name}
+      crab={null}
+      seats={seats}
+      called={called}
+      placeholder={
+        present.length > 0
+          ? t('conversation:writeToEveryone')
+          : t('conversation:writeToItOrNameOne')
+      }
+      above={props.above}
+      below={
+        mayWrite && wiconseil === undefined ? (
+          <Names channel={info.id} called={called} people={present} />
+        ) : null
+      }
+      after={
+        <>
+          {wiconseil === undefined ? (
+            <WokeNobody channel={info.id} called={called} mine={owner === null} />
+          ) : null}
+          <AtWork now={now} among={untold} />
+        </>
+      }
+      {...(reads === null
+        ? {
+            ...(wiconseil === undefined
+              ? {}
+              : { onlyReads: { words: t('wiconseil:oneQuestion') } }),
+            ...theirs(standing, name, true),
+          }
+        : { onlyReads: { words: onlyReadsWords(reads.name, name), who: adminOf(reads.name) } })}
+    />
+  )
   return (
     <Room
       title={name}
       crab={null}
-      icon="users"
+      icon={wiconseil === undefined ? 'users' : 'lightbulb'}
       roomId={info.id}
       alone={props.above !== undefined}
       {...(guest ? { find: false } : { shelf: { changes: mayWrite } })}
@@ -182,36 +216,26 @@ export function ChannelRoom(props: {
           }
         />
       )}
-      <Conversation
-        conversation={info}
-        models={models}
-        replier={name}
-        crab={null}
-        seats={seats}
-        called={called}
-        placeholder={
-          present.length > 0
-            ? t('conversation:writeToEveryone')
-            : t('conversation:writeToItOrNameOne')
-        }
-        above={props.above}
-        below={mayWrite ? <Names channel={info.id} called={called} people={present} /> : null}
-        after={
-          <>
-            <WokeNobody channel={info.id} called={called} mine={owner === null} />
-            <AtWork now={now} among={untold} />
-          </>
-        }
-        {...(reads === null
-          ? theirs(standing, name, true)
-          : { onlyReads: { words: onlyReadsWords(reads.name, name), who: adminOf(reads.name) } })}
-      />
+      {wiconseil === undefined ? (
+        talk
+      ) : (
+        <Wiconseil
+          info={info}
+          wiconseil={wiconseil}
+          members={inIt}
+          feeds={seats.feeds}
+          now={now}
+          mayWrite={mayWrite}
+          work={talk}
+        />
+      )}
       <WhoIsIn
         open={who}
         onClose={() => setWho(false)}
         shared={shared}
         members={inIt}
         manages={manages && reads === null}
+        fixed={wiconseil !== undefined}
       />
     </Room>
   )
@@ -369,32 +393,6 @@ function Names(props: {
           </WebText>
         </WebPressable>
       )}
-    </WebView>
-  )
-}
-
-export function MemberBoxes(props: {
-  readonly agents: readonly { readonly id: string; readonly name: string }[]
-  readonly chosen: ReadonlySet<string>
-  readonly onChange: (chosen: ReadonlySet<string>) => void
-}) {
-  const t = useWords()
-
-  return (
-    <WebView role="group" aria-label={t('conversation:wicamarades')}>
-      {props.agents.map((a) => (
-        <Checkbox
-          key={a.id}
-          label={a.name}
-          checked={props.chosen.has(a.id)}
-          onChange={(e) => {
-            const next = new Set(props.chosen)
-            if (e.target.checked) next.add(a.id)
-            else next.delete(a.id)
-            props.onChange(next)
-          }}
-        />
-      ))}
     </WebView>
   )
 }

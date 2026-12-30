@@ -12,7 +12,7 @@ import { Button, Dialog, TextInput } from '@workers-intelligence-commons/compone
 import { useState } from 'react'
 import { describe } from '../failures.ts'
 import { useWords } from '../language/i18n.ts'
-import { MemberBoxes } from '../screens/ChannelRoom.tsx'
+import { MemberBoxes } from '../screens/MemberBoxes.tsx'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { inOrganization } from './organization.tsx'
 

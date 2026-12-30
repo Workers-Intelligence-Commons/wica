@@ -38,6 +38,7 @@ import {
   type Timer,
   type Urgency,
   type Wake,
+  wiconseilOf,
 } from '../port.ts'
 
 export type ConversationRow = {
@@ -314,6 +315,7 @@ export function indexChanges(
             members: [...place.members],
             between: place.between,
             held: place.held !== null,
+            ...wiconseilOf(place),
             deletedAt,
           }
         : {

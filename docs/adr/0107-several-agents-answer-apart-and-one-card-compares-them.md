@@ -1,0 +1,37 @@
+# 0107. Several agents answer one question apart, and one card compares their answers
+
+Status: followed, 2026-12-30. No check holds it yet.
+
+## Context
+
+A person with several agents sometimes wants the opinion of more than one, for example before a decision. In a channel ([ADR 0086](0086-in-a-channel-only-an-at-sign-wakes-an-agent.md)) each agent reads what the others said, so the second answer leans on the first. Asked one by one in their own rooms, they answer apart, and the person has to compare long answers alone.
+
+## Decision
+
+### A Wiconseil is a channel that asks one question
+
+The person chooses at least two agents and writes a question. The Wiconseil is a channel ([ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md)) that holds that question, the answers and one card. Each agent answers in its own conversation there, with its notes, its model and whoever pays for it. The rights, the trash, the sharing and what survives a restart are those of a channel.
+
+It takes no other message, and its agents stay those chosen at the start. To go on, the person writes to one of them in its room or starts another Wiconseil.
+
+### No agent reads another's answer before the card
+
+What an agent answers is handed to no other agent, and no agent of a Wiconseil can read its messages with a tool. The one that writes the card receives the answers when it is asked for the card, after it gave its own. An agent that started a Wiconseil does not take part in it, and reads it only once the card is written.
+
+### One of those who answered writes the card
+
+The first chosen of those who answered writes it, in its own conversation there, so that it is one more answer of that agent, with the same model, payer and count of spending. The screen names it before the start and on the card. When it was asked and wrote none, the next one who answered is asked. The card says where they agree and where they disagree, names who thinks what, and does not say who is right.
+
+### An agent that does not answer does not hold the card back
+
+Wica asks for the card by itself once all have answered. Before that, whoever may write in the Wiconseil can have it made from the answers given so far, one at least. The card then says who is missing. An answer that comes later is kept and can be read, and the card stays as it was written.
+
+### Whoever may read the card may read the answers
+
+Each answer is one click from the card, whole, under the name of whoever gave it. What a person does there is a tool of their agents ([ADR 0056](0056-everything-a-person-can-do-is-a-tool.md)).
+
+## Consequences
+
+A Wiconseil costs one answer for each agent, and one more for the card.
+
+The card is written by one of those it compares. It is told to count its own answer as one among the others, and the whole answers beside the card are how the person can check it.

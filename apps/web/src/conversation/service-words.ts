@@ -120,6 +120,8 @@ export const SERVICE_WORDS = saidIn({
   write_to_agent: { icon: 'paper-plane-right' },
   create_channel: { icon: 'users' },
   change_channel: { icon: 'users' },
+  start_wiconseil: { icon: 'lightbulb' },
+  write_wiconseil_card: { icon: 'lightbulb' },
   let_agents_go_on: { icon: 'users' },
   arrange_conversation: { icon: 'list' },
   put_away_agent: { icon: 'eye-slash' },

@@ -10,6 +10,8 @@ import type { AgentFailure, Conversation, Stopper, Tries, Wake } from './port.ts
 /** What a seat needs to know of its channel. */
 export type ChannelNamed = Pick<Conversation, 'id' | 'owner' | 'title'> & {
   readonly between: boolean
+  /** It is a Wiconseil (ADR 0107), where the agent answers alone. */
+  readonly wiconseil?: boolean
 }
 
 /** What an agent reads as it joins a channel. */
@@ -35,6 +37,8 @@ export type SaidByAgent = {
   readonly parts: readonly Part[]
   readonly trust: Trust
   readonly askedBy: readonly string[]
+  /** What of the channel it answers, by identifier, when its turn began with that. */
+  readonly answers?: string
 }
 
 /** Where a seat stands: its journals, and in the one it uses, its own item of the message `said`. */

@@ -79,8 +79,12 @@ export const reachAgentOf =
  * there, or one without agent. Its person reads the other ones, and it does not (ADR 0057), nor the
  * conversation of setup (ADR 0068).
  */
-export function readableBy(agentId: string, { id, agent, place }: Conversation): boolean {
+export function readableBy(agentId: string, { id, agent, place, madeBy }: Conversation): boolean {
   if (id === agentId) return true
+  // The agents of a Wiconseil never read what the others answer, and the one that started it reads it
+  // with the card (ADR 0107).
+  if (place?.kind === 'channel' && place.wiconseil !== undefined)
+    return place.wiconseil.written && madeBy === agentId && !place.members.includes(agentId)
   if (place?.kind === 'channel') return place.members.includes(agentId)
   if (place?.kind === 'seat') return place.agent === agentId
   return agent === null && place === null
