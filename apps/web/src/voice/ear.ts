@@ -11,6 +11,11 @@ const CHUNK = 2048
 const GIVEN = CHUNK * 8
 /** What is kept around a voice, in seconds, since a word begins and ends lower than its middle. */
 const AROUND = 0.5
+/**
+ * How long the browser takes to know the noise it removes, in seconds. A machine that hums is loud
+ * until then and falls after, as a voice does.
+ */
+const SETTLING = 0.75
 
 export type Ear = {
   /** Listens until the person said something; `null` once the ear is closed. */
@@ -51,6 +56,13 @@ export async function openEar(signal: AbortSignal, onLost: () => void): Promise<
   const rate = context.sampleRate / CHUNK
   let chunks: Float32Array<ArrayBuffer>[] = []
   let levels: number[] = []
+  /** How many of them came before the browser knew the noise. */
+  let early = Math.round(SETTLING * rate)
+  /** Where someone speaks in what was heard, but for a noise that only fell as it was known. */
+  const spoken = (): Speech | null => {
+    const speech = speechIn(levels, rate)
+    return speech === null || speech.to <= early ? null : speech
+  }
   let heard: ((speech: Speech | null) => void) | null = null
   const hears = (on: boolean) => {
     for (const track of tracks) track.enabled = on
@@ -67,11 +79,12 @@ export async function openEar(signal: AbortSignal, onLost: () => void): Promise<
       chunks.push(chunk)
       levels.push(level)
     }
-    const speech = speechIn(levels, rate)
+    const speech = spoken()
     if (speech === null) {
-      const kept = Math.round(ROOM_SECONDS * rate)
-      chunks = chunks.slice(-kept)
-      levels = levels.slice(-kept)
+      const over = Math.max(0, levels.length - Math.round(ROOM_SECONDS * rate))
+      chunks = chunks.slice(over)
+      levels = levels.slice(over)
+      early = Math.max(0, early - over)
     } else if (
       levels.length - speech.to >= SILENCE_SECONDS * rate ||
       levels.length - speech.from >= (SECONDS_MAX - AROUND) * rate
@@ -84,6 +97,7 @@ export async function openEar(signal: AbortSignal, onLost: () => void): Promise<
     const said = chunks.slice(Math.max(0, from - around), to + around)
     chunks = []
     levels = []
+    early = 0
     const sound = new AudioBuffer({
       length: said.length * CHUNK,
       sampleRate: context.sampleRate,
@@ -120,7 +134,7 @@ export async function openEar(signal: AbortSignal, onLost: () => void): Promise<
       return speech === null ? null : cut(speech)
     },
     async rest() {
-      const speech = speechIn(levels, rate)
+      const speech = spoken()
       return speech === null ? null : cut(speech)
     },
   }
