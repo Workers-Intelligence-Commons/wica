@@ -25,9 +25,9 @@ import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-rea
 import { type ReactNode, useEffect, useState } from 'react'
 import { describe } from '../failures.ts'
 import { useWords } from '../language/i18n.ts'
-import { ToastSlot, useNotice } from '../notices.tsx'
 import { usePeople } from '../people/people.ts'
 import { whenOf } from '../shelf/place.ts'
+import { Failure } from '../ui/kit.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { Hung, placesOf } from './Decor.tsx'
 
@@ -68,13 +68,19 @@ function Tile(props: {
   )
 }
 
-function Tiles(props: { readonly label: string; readonly children: ReactNode }) {
+function Tiles(props: {
+  readonly label: string
+  /** Why the last thing chosen here did not change. */
+  readonly failure: string | null
+  readonly children: ReactNode
+}) {
   return (
     <WebView role="group" aria-label={props.label} style={classes('wica-tiles-of')}>
       <WebText style={classes('wica-tiles-label')} aria-hidden>
         {props.label}
       </WebText>
       <WebView style={classes('wica-tiles')}>{props.children}</WebView>
+      <Failure>{props.failure}</Failure>
     </WebView>
   )
 }
@@ -82,23 +88,28 @@ function Tiles(props: { readonly label: string; readonly children: ReactNode }) 
 function Choices({ id, name, look }: Dressed) {
   const t = useWords()
   const client = useWicaClient()
-  const notice = useNotice()
   const { reload } = useAround()
   const { me } = usePeople()
   const [place, setPlace] = useState(1)
   const [busy, setBusy] = useState<string | null>(null)
+  /** What did not change and why, said right there: the window is taller than the screen. */
+  const [failed, setFailed] = useState<{ readonly what: string; readonly why: string } | null>(null)
+  const failureOf = (...of: readonly string[]) =>
+    failed !== null && of.includes(failed.what) ? failed.why : null
   const { wears, room, changed } = look
   const parts = partsWorn(id, wears)
   const places = placesOf(room)
   const run = async (what: string, change: () => ClientResult<unknown>) => {
     setBusy(what)
+    setFailed(null)
     const done = await change()
     setBusy(null)
     // The room of someone else comes with what they share, which no stream tells.
     void reload()
-    if (!done.ok) notice({ text: describe(done.failure), warn: true })
+    if (!done.ok) setFailed({ what, why: describe(done.failure) })
   }
-  const dress = (change: typeof wears) => void run('crab', () => client.dressCrab(id, change))
+  const dress = (what: keyof typeof wears, change: typeof wears) =>
+    void run(what, () => client.dressCrab(id, change))
   const said = () => {
     if (changed === null) return t('look:untouched')
     const { by, at } = changed
@@ -163,95 +174,98 @@ function Choices({ id, name, look }: Dressed) {
             label={t('look:reset')}
           />
         </WebView>
+        <Failure>{failureOf('undo', 'reset')}</Failure>
       </WebView>
 
       <WebText role="heading" aria-level={3} style={classes('wica-dressing-title')}>
         {t('look:room')}
       </WebText>
-      <Tiles label={t('look:objectAt', { place })}>
+      <Tiles label={t('look:objectAt', { place })} failure={failureOf('object')}>
         {[...ROOM_OBJECTS, null].map((object) => (
           <Tile
             key={object}
             name={t(object === null ? 'look:none' : `look:${object}`)}
             chosen={places[place - 1]!.object === object}
             onChoose={() =>
-              void run('room', () => client.decorateRoom(id, { objects: [{ place, object }] }))
+              void run('object', () => client.decorateRoom(id, { objects: [{ place, object }] }))
             }
           >
             {object === null ? null : <RoomObject name={object} className="wica-tile-object" />}
           </Tile>
         ))}
       </Tiles>
-      <Tiles label={t('look:wall')}>
+      <Tiles label={t('look:wall')} failure={failureOf('wall')}>
         {WALLS.map((wall) => (
           <Tile
             key={wall}
             name={t(`look:${wall}`)}
             chosen={room.wall === wall}
-            onChoose={() => void run('room', () => client.decorateRoom(id, { wall }))}
+            onChoose={() => void run('wall', () => client.decorateRoom(id, { wall }))}
           >
             <WebView style={classes(`wica-tile-ink wica-tile-ink-${wall}`)} />
           </Tile>
         ))}
       </Tiles>
-      <Picture id={id} picture={room.picture} busy={busy} run={run} />
+      <Picture
+        id={id}
+        picture={room.picture}
+        busy={busy}
+        failure={failureOf('hang', 'down', 'words')}
+        run={run}
+      />
 
       <WebText role="heading" aria-level={3} style={classes('wica-dressing-title')}>
         {t('look:crab')}
       </WebText>
-      <Tiles label={t('look:colours')}>
+      <Tiles label={t('look:colours')} failure={failureOf('colours')}>
         {CRAB_COLOURS.map((colours) => (
           <Tile
             key={colours}
             name={t(`look:${colours}`)}
             chosen={PALETTE_NAMES[parts.palette] === colours}
-            onChoose={() => dress({ colours })}
+            onChoose={() => dress('colours', { colours })}
           >
             <Crab seed={id} wears={{ ...wears, colours }} size={56} />
           </Tile>
         ))}
       </Tiles>
-      <Tiles label={t('look:hat')}>
+      <Tiles label={t('look:hat')} failure={failureOf('hat')}>
         {CRAB_HATS.map((hat) => (
           <Tile
             key={hat}
             name={t(`look:${hat}`)}
             chosen={parts.hat === hat}
-            onChoose={() => dress({ hat })}
+            onChoose={() => dress('hat', { hat })}
           >
             <Crab seed={id} wears={{ ...wears, hat }} size={56} />
           </Tile>
         ))}
       </Tiles>
-      <Tiles label={t('look:hatInk')}>
+      <Tiles label={t('look:hatInk')} failure={failureOf('hatInk')}>
         {/* The ink of the shell is not there: a hat would vanish on it. */}
         {CRAB_INKS.filter((ink) => ink !== PALETTES[parts.palette]!.shell).map((hatInk) => (
           <Tile
             key={hatInk}
             name={t(`look:${hatInk}`)}
             chosen={parts.hatInk === hatInk}
-            onChoose={() => dress({ hatInk })}
+            onChoose={() => dress('hatInk', { hatInk })}
           >
             <Crab seed={id} wears={{ ...wears, hatInk }} size={56} />
           </Tile>
         ))}
       </Tiles>
-      <Tiles label={t('look:decoration')}>
+      <Tiles label={t('look:decoration')} failure={failureOf('decoration')}>
         {CRAB_DECORATIONS.map((decoration) => (
           <Tile
             key={decoration}
             name={t(`look:${decoration}`)}
             chosen={parts.decoration === decoration}
-            onChoose={() => dress({ decoration })}
+            onChoose={() => dress('decoration', { decoration })}
           >
             <Crab seed={id} wears={{ ...wears, decoration }} size={56} />
           </Tile>
         ))}
       </Tiles>
-      {/* At the end, so that nothing a person aims at moves when a toast comes. */}
-      <WebView style={classes('wica-stories-slot')}>
-        <ToastSlot over />
-      </WebView>
     </WebView>
   )
 }
@@ -264,6 +278,7 @@ function Picture(props: {
   readonly id: string
   readonly picture: RoomPicture | null
   readonly busy: string | null
+  readonly failure: string | null
   readonly run: (what: string, change: () => ClientResult<unknown>) => Promise<void>
 }) {
   const t = useWords()
@@ -280,13 +295,22 @@ function Picture(props: {
     if (!hung.ok) await client.removeFile(added.value.id)
     return hung
   }
+  /** Whether the image is one this browser draws: a wall would hang the others as nothing. */
+  const [undrawn, setUndrawn] = useState(false)
+  const take = async (image: File) => {
+    const drawn = await createImageBitmap(image).catch(() => null)
+    drawn?.close()
+    setUndrawn(drawn === null)
+    if (drawn !== null) await run('hang', () => hang(image))
+  }
   const choose = () => {
+    setUndrawn(false)
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = IMAGES
     input.addEventListener('change', () => {
       const image = input.files?.[0]
-      if (image) void run('hang', () => hang(image))
+      if (image) void take(image)
     })
     input.click()
   }
@@ -311,6 +335,7 @@ function Picture(props: {
           />
         )}
       </WebView>
+      <Failure>{undrawn ? t('look:notDrawn') : props.failure}</Failure>
       {picture === null ? null : (
         <WebView style={classes('wica-dressing-words')}>
           <TextInput

@@ -69,6 +69,7 @@ export const shell = {
 
   outOfReach:
     'Wica is out of reach. What you read and write here is kept, and this page catches up by itself.',
+  outOfReachOut: 'Wica is out of reach. This page catches up by itself.',
   nothingLive:
     'Nothing new can show here: Wica refuses the live connection of this page. Open Wica at its usual address. If this goes on, tell whoever runs it that it refuses WebSockets from here.',
   tryNow: 'Try now',

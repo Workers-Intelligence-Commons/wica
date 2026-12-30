@@ -14,7 +14,10 @@ export function UnsentMessage(props: {
   readonly message: Unsent
   /** It is on its way now. */
   readonly leaves: boolean
-  /** The room does not open, so it has no field to put the words back in. */
+  /**
+   * The room does not open, so it has no field to put the words back in, and the page says why above:
+   * Wica may have refused the message for a reason that no longer holds, such as the trash.
+   */
   readonly noField?: true
 }) {
   const t = useWords()
@@ -31,7 +34,9 @@ export function UnsentMessage(props: {
       </Message>
       <WebText role="status" style={classes('wica-not-read')}>
         {refused !== undefined
-          ? t('conversation:notSent', { why: describe(refused) })
+          ? props.noField
+            ? t('conversation:notSentHere')
+            : t('conversation:notSent', { why: describe(refused) })
           : leaves
             ? t('conversation:sendingIt')
             : message.lost === undefined

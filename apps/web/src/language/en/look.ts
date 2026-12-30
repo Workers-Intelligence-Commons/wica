@@ -58,6 +58,7 @@ export const look = {
   pictureHelp: 'It hangs on the wall. Everyone who has this room sees it.',
   hang: 'Choose an image',
   hangAnother: 'Choose another image',
+  notDrawn: 'Your browser cannot draw this file, so it was not hung. Choose another image.',
   takeDown: 'Take it down',
   pictureWords: 'What it shows, for who cannot see it',
   saveWords: 'Save',

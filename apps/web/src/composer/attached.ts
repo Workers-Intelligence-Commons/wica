@@ -68,22 +68,34 @@ const hashOf = async (file: File) =>
     b.toString(16).padStart(2, '0'),
   ).join('')
 
-/** Gives `files` to `room`, and the parts of the message that name them there. */
+/**
+ * Gives `files` to `room`, and the parts of the message that name them there. When Wica refuses one,
+ * those already given are taken back: a message that never leaves would keep their room for good.
+ */
 export async function give(
   client: WicaClient,
   room: string,
   files: readonly Attached[],
 ): Promise<
   | { readonly ok: true; readonly value: readonly Part[] }
-  | { readonly ok: false; readonly failure: ClientFailure }
+  | { readonly ok: false; readonly failure: ClientFailure; readonly file: string }
 > {
   const parts: Part[] = []
+  const given: { readonly key: string; readonly id: string }[] = []
   for (const { id, file } of files) {
     const key = `${room} ${id}`
     let part = held.get(key)
     if (part === undefined) {
       const added = await client.addFile(room, file.name, file)
-      if (!added.ok) return added
+      if (!added.ok) {
+        if (!isPassing(added.failure))
+          for (const it of given) {
+            held.delete(it.key)
+            await client.removeFile(it.id)
+          }
+        return { ...added, file: file.name }
+      }
+      given.push({ key, id: added.value.id })
       const { mediaType } = added.value
       part = { type: 'file', uri: fileUri(added.value.id), mediaType, sha256: await hashOf(file) }
       held.set(key, part)

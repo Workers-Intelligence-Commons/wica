@@ -284,6 +284,8 @@ export const people: Translated<typeof english> = {
   // The page of such a link.
   offerTitle: 'Faire de {{name}} ton Wicamarade',
   offerWho: '{{name}} (@{{username}})',
+  offerMine:
+    'C’est ton propre lien, tel que le lit la personne qui l’ouvre. Si tu fais une copie ici, tu auras un deuxième Wicamarade.',
   offerFrom:
     '{{who}} te donne un Wicamarade tout prêt. Tu en fais un à toi : tu ne parles pas avec le sien, et cette personne ne voit rien du tien.',
   offerAbout: 'À quoi il sert',

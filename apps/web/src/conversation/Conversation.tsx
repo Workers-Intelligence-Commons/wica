@@ -495,8 +495,16 @@ export function Conversation(props: {
     }
     const given = await give(client, id, attached)
     if (!given.ok) {
-      if (given.failure._tag === 'NetworkFailed')
-        notice({ text: t('composer:filesNeedTheNetwork'), warn: true })
+      const { failure: why, file } = given
+      notice({
+        text:
+          why._tag === 'NetworkFailed'
+            ? t('composer:filesNeedTheNetwork')
+            : attached.length === 1
+              ? describe(why)
+              : t('composer:thisFileRefused', { file, why: describe(why) }),
+        warn: true,
+      })
       return given
     }
     const files = given.value

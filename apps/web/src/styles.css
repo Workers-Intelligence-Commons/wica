@@ -74,6 +74,12 @@ body {
   display: block;
 }
 
+/* What someone else wrote in a shared room stands where a reply does: a long word breaks there too,
+   instead of widening the conversation. */
+#root .wic-message-body p {
+  overflow-wrap: anywhere;
+}
+
 /* A reply takes the column's width rather than its content's, so a formula, which cannot wrap, is
    measured against the column and set smaller to fit it. A reply has no ground, so the wider box
    does not show. */

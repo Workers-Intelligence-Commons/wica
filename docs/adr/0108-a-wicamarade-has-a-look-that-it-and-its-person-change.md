@@ -1,6 +1,6 @@
 # 0108. A Wicamarade has a look, its crab's clothes and its room's decoration, which it and its person change
 
-Status: enforced in part, 2026-12-30, by the conformance suite of the agents' store for how a look is written, and by tests that each change is undone whoever made it, that putting everything back is undone too, that an image taken down stays wherever else it is kept, and that only whoever manages a Wicamarade, and itself, changes its look. No check holds how the decoration is drawn, nor that it gives way to what is read and pressed.
+Status: enforced in part, 2026-12-30, by the conformance suite of the agents' store for how a look is written, and by tests that each change is undone whoever made it, that putting everything back is undone too, that an image taken down stays wherever else it is kept, and that only whoever manages a Wicamarade, and itself, changes its look. A browser check holds that an image hangs and that a change the Wicamarade made says so. No check holds how the decoration is drawn, nor that it gives way to what is read and pressed.
 
 ## Context
 

@@ -61,13 +61,15 @@ export async function offer(
   if (found instanceof Refusal) return found
   const takes = principal === null ? false : await options.makes(principal)
   if (takes === null) return unavailable()
-  const { name, about, instructions, needs } = found.gift.parts
+  const { madeBy, parts } = found.gift
+  const { name, about, instructions, needs } = parts
   return {
     name,
     about,
     instructions,
     needs,
     by: found.by,
+    mine: madeBy === principal?.personId,
     skills: found.skills.map((skill) => skill.name),
     takes,
   }

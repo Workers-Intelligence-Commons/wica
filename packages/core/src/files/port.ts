@@ -231,8 +231,8 @@ export interface Files {
   ): Promise<Result<void, StorageUnavailable>>
 }
 
-/** Whole megabytes, rounded up, so that a file never looks as if it would have fitted. */
-const megabytes = (bytes: number) => Math.ceil(bytes / 1_000_000)
+/** Tenths of a megabyte, rounded up, so that a file never looks as if it would have fitted. */
+const megabytes = (bytes: number) => Math.ceil(bytes / 100_000) / 10
 
 /**
  * The refusal of a file that did not fit (ADR 0110). What a person keeps is theirs to know, so `own` says

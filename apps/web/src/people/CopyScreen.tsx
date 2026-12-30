@@ -130,14 +130,16 @@ function Offer(props: {
         <Crab blank size={96} state="rest" />
       </WebView>
       <Heading>{t('people:offerTitle', { name: offer.name })}</Heading>
-      <P>{t('people:offerFrom', { who })}</P>
+      <P>{offer.mine ? t('people:offerMine') : t('people:offerFrom', { who })}</P>
       {offer.about === '' ? null : (
         <Part title={t('people:offerAbout')}>
           <P>{offer.about}</P>
         </Part>
       )}
       <Part title={t('people:offerText')}>
-        <Help>{t('people:offerTextHint', { name: by.name })}</Help>
+        {offer.mine || offer.instructions === '' ? null : (
+          <Help>{t('people:offerTextHint', { name: by.name })}</Help>
+        )}
         <WebText style={classes('wica-gifted')} selectable>
           {offer.instructions === '' ? t('people:offerNoText') : offer.instructions}
         </WebText>
@@ -165,6 +167,8 @@ function Offer(props: {
         ) : (
           <Button variant="primary" onClick={props.onSign} label={t('people:signToTakeCopy')} />
         )}
+        {/* An installed Wica has no way back of its own. */}
+        <LinkButton look="quiet" to={{ page: 'home' }} label={t('people:toWica')} />
       </Row>
     </Standalone>
   )

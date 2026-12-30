@@ -186,7 +186,11 @@ function CardAndAnswers(props: Room & { readonly turn: ReactNode }) {
                   <WriteNow
                     channel={info.id}
                     words={t(
-                      answers.size < members.length ? 'wiconseil:fromThose' : 'wiconseil:fromAll',
+                      answers.size === members.length
+                        ? 'wiconseil:fromAll'
+                        : writer === null && busy
+                          ? 'wiconseil:withoutWaiting'
+                          : 'wiconseil:fromThose',
                       { name: named(next) },
                     )}
                     // While they still answer, the card comes by itself and nothing asks for a press.
@@ -274,6 +278,8 @@ function Answer(props: {
   const { id, name, answered, view, mayWrite } = props
   const client = useWicaClient()
   const interrupt = useAction(client.interrupt)
+  const resume = useAction(client.resume)
+  const notice = useNotice()
   const { met, me, personOf } = usePeople()
   const paused = useAgents().agents.find((agent) => agent.id === id)?.stopped === true
   const [open, setOpen] = useState(false)
@@ -282,6 +288,8 @@ function Answer(props: {
   const owner = other === undefined || other.owner === me?.id ? null : personOf(other.owner)
   const last = view?.entries.at(-1)
   const requests = mayWrite ? (view?.entries.filter(isRequest) ?? []) : []
+  const failed = last?.type === 'failure'
+  const stopped = last?.type === 'interrupted' || (last?.type === 'assistant' && last.stopped)
   const doing = answered
     ? t(props.late ? 'wiconseil:answeredAfter' : 'wiconseil:hasAnswered')
     : props.waits
@@ -290,9 +298,9 @@ function Answer(props: {
         : t('wiconseil:waitsFor', { who: firstNameOf(owner) })
       : props.works
         ? t('wiconseil:works')
-        : last?.type === 'failure'
+        : failed
           ? t('wiconseil:failed')
-          : last?.type === 'interrupted' || (last?.type === 'assistant' && last.stopped)
+          : stopped
             ? t('wiconseil:stopped')
             : props.unreached
               ? t('wiconseil:notReached')
@@ -334,8 +342,25 @@ function Answer(props: {
       {requests.map((request) => (
         <RequestSheet key={request.key} conversationId={seat} from={name} request={request} />
       ))}
-      {!answered && !props.works && last?.type === 'failure' ? (
-        <P>{failureWords(last.text).text}</P>
+      {!answered && !props.works && (failed || stopped) ? (
+        <>
+          {failed ? <P>{failureWords(last.text).text}</P> : null}
+          {/* No message goes here, so nothing else would have it answer. */}
+          {owner === null && mayWrite && !paused ? (
+            <Row>
+              <Button
+                variant="quiet"
+                busy={resume.pending > 0}
+                onClick={() =>
+                  void resume.run(seat).then((done) => {
+                    if (!done.ok) notice({ text: describe(done.failure), warn: true })
+                  })
+                }
+                label={t('failures:resume')}
+              />
+            </Row>
+          ) : null}
+        </>
       ) : null}
       {open ? (
         <WebView style={classes('wica-wiconseil-answer')}>

@@ -70,6 +70,7 @@ export const shell: Translated<typeof english> = {
 
   outOfReach:
     'Wica est injoignable. Ce que tu lis et écris ici est gardé, et cette page se remettra à jour toute seule.',
+  outOfReachOut: 'Wica est injoignable. Cette page se remettra à jour toute seule.',
   nothingLive:
     'Rien de nouveau ne peut s’afficher ici : Wica refuse la connexion en direct de cette page. Ouvre Wica à son adresse habituelle. Si ça continue, dis à la personne qui s’en occupe qu’il refuse les WebSockets depuis ici.',
   tryNow: 'Réessayer',
