@@ -93,6 +93,8 @@ export type CopyOfferView = {
   readonly needs: readonly string[]
   /** Who gives it. */
   readonly by: { readonly name: string; readonly username: string | null }
+  /** Whether the reader gives it. */
+  readonly mine: boolean
   /** The skills it uses that the reader may use too, by name. */
   readonly skills: readonly string[]
   /** Whether the reader may make their copy now: not while they are not signed in. */

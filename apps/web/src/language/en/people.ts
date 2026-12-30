@@ -279,6 +279,8 @@ export const people = {
   // The page of such a link.
   offerTitle: 'Make {{name}} yours',
   offerWho: '{{name}} (@{{username}})',
+  offerMine:
+    'This is your own link, as whoever opens it reads it. Made here, a copy is a second Wicamarade of yours.',
   offerFrom:
     '{{who}} gives you a ready-made Wicamarade. You make one of your own: you do not talk with theirs, and they see nothing of yours.',
   offerAbout: 'What it is for',
