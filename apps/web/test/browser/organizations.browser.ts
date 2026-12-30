@@ -122,12 +122,12 @@ describe('a viewer', () => {
     test(`is offered nothing Wica would refuse, and told why, at ${width} pixels`, async () => {
       const { context, page } = await open('viewer', width)
       await page.getByText(`Your role in ${NAME} lets you read`).waitFor()
-      for (const name of ['New Wicamarade', 'Make your first Wicamarade'])
+      for (const name of ['New Wicamarade', 'New…', 'Make your first Wicamarade'])
         expect(await page.getByRole('button', { name }).count()).toBe(0)
       expect(await page.locator('.wic-composer').count()).toBe(0)
       // Just me is the place where they may start something.
       await page.getByRole('button', { name: 'Go to Just me' }).click()
-      await page.getByRole('button', { name: 'New Wicamarade' }).first().waitFor()
+      await page.getByRole('button', { name: 'New…' }).waitFor()
       await context.close()
     })
 })

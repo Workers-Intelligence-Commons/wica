@@ -26,6 +26,7 @@ export const shell = {
   signOut: 'Sign out',
 
   asksIn: 'Asks you in {{name}}',
+  new: 'New…',
   newWicamarade: 'New Wicamarade',
   newChannel: 'New channel',
   newFolder: 'New folder',

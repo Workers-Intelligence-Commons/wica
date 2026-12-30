@@ -27,6 +27,7 @@ export const shell: Translated<typeof english> = {
   signOut: 'Se déconnecter',
 
   asksIn: 'Te demande quelque chose dans {{name}}',
+  new: 'Nouveau…',
   newWicamarade: 'Nouveau Wicamarade',
   newChannel: 'Nouveau salon',
   newFolder: 'Nouveau dossier',

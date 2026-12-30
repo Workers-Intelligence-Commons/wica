@@ -14,7 +14,7 @@ import { installMeasures } from '@workers-intelligence-commons/checks'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 import { PASSWORD, type Someone, startSeveral } from '../e2e/several.ts'
 import { findChromium } from './check.ts'
-import { press, ready } from './ready.ts'
+import { makesNew, press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(180_000)
@@ -564,7 +564,7 @@ test('in a channel, two people and a Wicamarade of each: they wake each other, a
   await wica.share('samira', 'agent', week, 'mina', 'use')
   await wica.share('mina', 'agent', trips, 'samira', 'use')
   const mina = await as('mina')
-  await press(button(mina, 'New channel'))
+  await makesNew(mina, 'New channel')
   const made = mina.getByRole('dialog', { name: 'New channel' })
   await made.getByRole('textbox', { name: 'Name' }).fill('Lisbonne')
   await made.getByText('Voyages', { exact: true }).click()

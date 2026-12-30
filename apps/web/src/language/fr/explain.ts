@@ -23,6 +23,7 @@ export const explain: Translated<typeof english> = {
   wicamarade: 'Un Wicamarade travaille pour toi. Entre dans sa pièce pour lui parler.',
   'new-wicamarade':
     'Crée un Wicamarade : dis ce que tu voudrais qu’il fasse, et il a un nom et une pièce.',
+  'new-things': 'Crée quelque chose : un Wicamarade, un salon, un Wiconseil ou un dossier.',
   'quick-question': 'Une question rapide : demande ce que tu veux, sans Wicamarade.',
   hall: 'L’accueil : d’abord ce qui t’attend, puis les portes de tes Wicamarades.',
   pile: 'Ce qui t’attend. Ouvre, ou clique sur un crabe pour son histoire. Les crabes se lancent.',

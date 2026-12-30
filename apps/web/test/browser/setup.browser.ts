@@ -17,7 +17,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from 'playwrig
 import { out } from '../../scripts/out.ts'
 import { PRETEND_OPENROUTER_CODE, PRETEND_REPLY, startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
-import { press, ready } from './ready.ts'
+import { makesNew, press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(60_000)
@@ -282,7 +282,7 @@ test('the person makes a folder from the list, fills it at once, renames it and 
     await page.goto(wica.url)
     const inFolder = (name: string) =>
       page.getByRole('list', { name, exact: true }).getByRole('listitem')
-    await page.getByRole('button', { name: 'New folder' }).click()
+    await makesNew(page, 'New folder')
     const folder = page.getByRole('dialog')
     await folder.getByRole('textbox', { name: 'Name' }).fill('Projects')
     await folder.getByRole('checkbox', { name: 'Ledger' }).check()

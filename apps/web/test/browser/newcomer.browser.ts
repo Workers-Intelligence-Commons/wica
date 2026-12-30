@@ -25,6 +25,7 @@ import { AGAIN, ANSWER, PROPOSED, QUESTION } from '../e2e/newcomer-model.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 import { installRules } from './rules.ts'
+import { makesWicamarade } from './ready.ts'
 import { installMeasures } from '@workers-intelligence-commons/checks'
 
 setDefaultTimeout(60_000)
@@ -114,10 +115,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
   })
 
   test('left before the end, it makes nothing and waits where it was', async () => {
-    await page
-      .getByRole('button', { name: /New Wicamarade|Make your first/u })
-      .first()
-      .click()
+    await makesWicamarade(page)
     await page.getByText('Je n’ai pas encore de nom').waitFor()
     await page.waitForTimeout(700)
     expect(await page.evaluate(() => globalThis.wicMeasures.all())).toEqual([])
@@ -128,10 +126,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
     expect(await wicamarades(page)).toEqual([])
     // Neither the hall nor its lists show the conversation.
     expect(await page.getByText(QUESTION).count()).toBe(0)
-    await page
-      .getByRole('button', { name: /New Wicamarade|Make your first/u })
-      .first()
-      .click()
+    await makesWicamarade(page)
     await page.getByText(QUESTION).waitFor()
   })
 
@@ -190,10 +185,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
     await name.fill('Miche')
     await page.getByRole('link', { name: /Back to Home/u }).click()
     await room(page, 'Home').waitFor()
-    await page
-      .getByRole('button', { name: /New Wicamarade|Make your first/u })
-      .first()
-      .click()
+    await makesWicamarade(page)
     await name.waitFor()
     expect(await name.inputValue()).toBe('Miche')
     await page.reload()

@@ -29,7 +29,7 @@ import { installRules, type Rules } from './rules.ts'
 import { installMeasures, type Measures } from '@workers-intelligence-commons/checks'
 import { out } from '../../scripts/out.ts'
 import { startCheckServer } from './server.ts'
-import { press, ready } from './ready.ts'
+import { makesWicamarade, press, ready } from './ready.ts'
 import { settled } from './settled.ts'
 
 const WIDTHS = [360, 768, 1280, 1920] as const
@@ -187,7 +187,7 @@ const plan = (page: Page, room: string, body: object) =>
 
 /** Makes a Wicamarade from the hall, and gives the address of its room. */
 async function makeWicamarade(page: Page, name: string): Promise<string> {
-  await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
+  await makesWicamarade(page)
   await page.getByRole('button', { name: 'Use a form instead' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill(name)
   await page.getByRole('button', { name: 'Make the Wicamarade' }).click()

@@ -16,7 +16,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from 'playwrig
 import { out } from '../../scripts/out.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
-import { press, ready } from './ready.ts'
+import { makesWicamarade, press, ready } from './ready.ts'
 
 // A browser takes longer than a function; a step that waits gives up well before the test does.
 setDefaultTimeout(30_000)
@@ -1151,7 +1151,7 @@ describe('what a press shows', () => {
 
 /** What adds a room is whole on a screen 500 pixels high, with nothing over it. */
 const addsARoom = async (page: Page) => {
-  for (const button of ['New Wicamarade', 'Quick question']) {
+  for (const button of ['New…', 'Quick question']) {
     const row = page.locator('.wica-side-end .wica-row', { hasText: button })
     const box = (await row.boundingBox())!
     expect(box.y + box.height).toBeLessThanOrEqual(500)
@@ -1248,7 +1248,7 @@ describe('a dialog that asks for words', () => {
     await page
       .getByRole('dialog', { name: 'Find a message or a room' })
       .waitFor({ state: 'detached' })
-    await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
+    await makesWicamarade(page)
     await page.getByRole('button', { name: 'Use a form instead' }).click()
     await page.waitForTimeout(200)
     await page.keyboard.type('Kitchen')
