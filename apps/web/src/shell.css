@@ -139,6 +139,10 @@
   gap: var(--space-2);
   text-align: left;
 }
+/* The caret of a row that opens others stands at the end of the row. */
+#root .wic-menu-item > svg:last-child:not(:first-child) {
+  margin-left: auto;
+}
 #root .wica-menu-head {
   font-family: var(--font-gothic);
   font-weight: 800;

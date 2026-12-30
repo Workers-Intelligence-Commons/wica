@@ -46,12 +46,12 @@ import {
 import { SharedWall, TheirRows } from '../people/SharedWall.tsx'
 import { theirs, useStanding } from '../people/standing.ts'
 import { WhoIsIn } from '../people/WhoIsIn.tsx'
-import { ArrangeRows } from '../rooms/Arrange.tsx'
+import { RoomRows } from '../rooms/Arrange.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { adminOf, onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
 import { Errand } from '../rooms/Errand.tsx'
 import { Room } from '../rooms/Room.tsx'
-import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
+import { Menu, MenuRow } from '../ui/Menu.tsx'
 import { Failure, P, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { useLayout } from '../ui/useLayout.ts'
@@ -183,21 +183,25 @@ export function ChannelRoom(props: {
       actions={
         reads !== null || guest ? null : (
           <Menu label={t('conversation:actionsFor', { name })} tip="down" explain="room-menu">
-            {(close) => (
-              <>
-                {whoRow(close)}
-                {manages ? rename : null}
-                {owner !== null ? (
+            {(close) =>
+              owner !== null ? (
+                <>
+                  {whoRow(close)}
+                  {manages ? rename : null}
                   <TheirRows shared={shared} close={close} />
-                ) : (
-                  <>
-                    <ArrangeRows id={info.id} arranged={row ?? info} close={close} />
-                    <MenuRule />
-                    <DeleteButton row close={close} id={info.id} name={name} />
-                  </>
-                )}
-              </>
-            )}
+                </>
+              ) : (
+                <RoomRows
+                  id={info.id}
+                  arranged={row ?? info}
+                  close={close}
+                  trash={<DeleteButton row close={close} id={info.id} name={name} />}
+                >
+                  {whoRow(close)}
+                  {manages ? rename : null}
+                </RoomRows>
+              )
+            }
           </Menu>
         )
       }

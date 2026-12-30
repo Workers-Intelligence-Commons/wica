@@ -14,7 +14,7 @@ import { installMeasures } from '@workers-intelligence-commons/checks'
 import { type Browser, chromium, type Page } from 'playwright-core'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
-import { makesNew, press, ready } from './ready.ts'
+import { makesNew, press, ready, tidies } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(120_000)
@@ -473,7 +473,8 @@ describe("the person's list", () => {
       await page.goto(`${empty.url}/a/${ids[0]}`)
       const menu = page.getByRole('button', { name: `Actions for ${gardener}` })
       await menu.click()
-      await page.getByRole('button', { name: 'Keep it in your favorites' }).click()
+      await tidies(page)
+      await press(page.getByRole('button', { name: 'Keep it in your favorites' }))
       /** The person's list: the sidebar, or the hall of a phone. */
       const list = async () => {
         if (phone) await page.goto(empty.url)
@@ -484,7 +485,8 @@ describe("the person's list", () => {
       expect(await problems(page)).toEqual([])
       if (phone) await page.goto(`${empty.url}/a/${ids[0]}`)
       await menu.click()
-      await page.getByRole('button', { name: 'Hide it from your list' }).click()
+      await tidies(page)
+      await press(page.getByRole('button', { name: 'Hide it from your list' }))
       const side = await list()
       // Wicamarades of the earlier tests may be hidden too: the count holds them all.
       const count = side.getByRole('button', { name: /^\d+ hidden$/ })
@@ -506,14 +508,16 @@ describe("the person's list", () => {
       // The first room makes the folder.
       await page.goto(`${empty.url}/a/${ids[0]}`)
       await page.getByRole('button', { name: `Actions for ${names[0]}` }).click()
-      await page.getByRole('button', { name: 'Put it in a new folder' }).click()
+      await tidies(page)
+      await press(page.getByRole('button', { name: 'Put it in a new folder' }))
       await page.getByRole('textbox', { name: 'Folder' }).fill(folder)
       await page.getByRole('button', { name: 'Save' }).click()
       // The second one finds it among the rows of its menu.
       await page.goto(`${empty.url}/a/${ids[1]}`)
       await page.getByRole('button', { name: `Actions for ${names[1]}` }).click()
+      await tidies(page)
       expect(await page.getByRole('textbox', { name: 'Folder' }).count()).toBe(0)
-      await page.getByRole('button', { name: `Put it in ${folder}` }).click()
+      await press(page.getByRole('button', { name: `Put it in ${folder}` }))
       if (phone) await page.goto(empty.url)
       const inFolder = page
         .getByRole('navigation', { name: /^Rooms of / })

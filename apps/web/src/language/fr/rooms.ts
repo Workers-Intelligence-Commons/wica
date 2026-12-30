@@ -32,6 +32,7 @@ export const rooms: Translated<typeof english> = {
   noMatch: 'Rien trouvé',
   matchOf: '{{at}} sur {{all}}',
 
+  tidy: 'Ranger',
   favorite: 'Garder dans tes favoris',
   unfavorite: 'Enlever de tes favoris',
   folder: 'Dossier',

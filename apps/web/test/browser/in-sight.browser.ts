@@ -1,12 +1,13 @@
 // What a person must have in sight at once, in a real browser, at the sizes of phone and computer
 // and with the largest text (the wica-interface skill): every answer of a request in a story, the
 // rows of what can be begun, the button of a window with what it does, and the room being decorated.
-// And a toast that comes on the wall of a room moves nothing.
+// A toast that comes on the wall of a room moves nothing, the message field of a room is one row on
+// a phone until the person goes to it, and what arranges the list of rooms is one row of the menu.
 
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { BrowserContext, Locator, Page } from 'playwright-core'
 import { api, everyday, type Size } from './everyday.ts'
-import { makesNew, press } from './ready.ts'
+import { atField, makesNew, press, ready, tidies } from './ready.ts'
 
 setDefaultTimeout(120_000)
 
@@ -15,6 +16,8 @@ const SHAPES: readonly Shape[] = [
   { width: 360, height: 640, dark: false, text: 'usual' },
   { width: 360, height: 740, dark: true, text: 'usual' },
   { width: 360, height: 640, dark: true, text: 'largest' },
+  { width: 768, height: 1024, dark: true, text: 'usual' },
+  { width: 768, height: 1024, dark: false, text: 'largest' },
   { width: 1280, height: 800, dark: false, text: 'usual' },
   { width: 1280, height: 800, dark: true, text: 'largest' },
 ]
@@ -52,6 +55,8 @@ for (const shape of SHAPES)
     const rooms: string[] = []
     const says = (room: string, text: string) =>
       api(page, 'POST', `/api/conversations/${room}/messages`, { parts: [{ type: 'text', text }] })
+    /** Whether the wall is narrow, where a toast has a line under the name. */
+    const narrow = shape.width <= 768
     const state = (name: string) => `${name}-${shape.height}-${shape.text}`
 
     beforeAll(async () => {
@@ -141,6 +146,7 @@ for (const shape of SHAPES)
         route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
       )
       await press(menu)
+      await tidies(page)
       await press(page.locator('.wic-menu-item', { hasText: 'Keep it in your favorites' }))
       const toast = page.locator('.wica-wall .wica-toast')
       await toast.waitFor()
@@ -158,6 +164,42 @@ for (const shape of SHAPES)
       await toast.getByRole('button', { name: 'Close' }).click()
       await toast.waitFor({ state: 'detached' })
       expect(await boxes()).toEqual(before)
+    })
+
+    test('favorites, folder and hiding wait under one row of the menu', async () => {
+      await page.goto(`${t.wica.url}/a/${rooms[3]}`)
+      const menu = page.getByRole('button', { name: 'Actions for Budget' })
+      await menu.waitFor()
+      await page.waitForTimeout(600)
+      await menu.focus()
+      await page.keyboard.press('Enter')
+      const rows = page.locator('.wic-pop .wic-menu-item')
+      const texts = async () => (await rows.allInnerTexts()).map((text) => text.trim())
+      await rows.first().waitFor()
+      const all = await texts()
+      expect(all.slice(-2)).toEqual(['Tidy', 'Put it in the trash'])
+      expect(all.join()).not.toContain('favorites')
+      expect(await t.problems(page, shape, state('menu'))).toEqual([])
+      await rows.nth(all.length - 2).focus()
+      await page.keyboard.press('Enter')
+      await page.getByRole('button', { name: 'Back', exact: true }).waitFor()
+      await ready(page)
+      expect(await texts()).toEqual([
+        'Back',
+        'Keep it in your favorites',
+        'Put it in a new folder',
+        'Hide it from your list',
+      ])
+      expect(await inSight(rows)).toEqual(allOf(4))
+      expect(await rows.first().evaluate((it) => it === document.activeElement)).toBe(true)
+      expect(await t.problems(page, shape, state('tidy'))).toEqual([])
+      await page.keyboard.press('Enter')
+      await rows.nth(all.length - 1).waitFor()
+      expect(await texts()).toEqual(all)
+      expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe('Tidy')
+      await page.keyboard.press('Escape')
+      await rows.first().waitFor({ state: 'detached' })
+      expect(await menu.evaluate((it) => it === document.activeElement)).toBe(true)
     })
 
     test('the room being decorated stays in sight with the way back', async () => {
