@@ -61,6 +61,20 @@ export const composer = {
   recording: 'Recording',
   writingDownWhatYouSaid: 'Writing down what you said',
 
+  // voice/Talk.tsx
+  talkOutLoud: 'Talk out loud',
+  stopTalkingOutLoud: 'Stop talking out loud',
+  listening: 'Listening',
+  waitingForTheAnswer: 'Waiting for the answer',
+  readingTheAnswer: 'Reading the answer',
+  stopReadingAndSpeak: 'Stop reading and speak',
+  speak: 'Speak',
+  noLongerListening: 'No longer listening. {{why}}',
+  asksOnTheScreen: '{{who}} asks something. Answer it on the screen.',
+  couldNotAnswer: '{{who}} could not answer. The conversation says why.',
+  theMicrophoneStopped: 'The microphone stopped.',
+  anotherAnswerIsRead: 'Another answer is being read aloud.',
+
   // voice/Listen.tsx
   yourBrowserCouldNotPlayThe: 'Your browser could not play the voice.',
   stopReadingItAloud: 'Stop reading it aloud',

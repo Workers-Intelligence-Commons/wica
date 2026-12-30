@@ -63,6 +63,20 @@ export const composer: Translated<typeof english> = {
   recording: 'Enregistrement',
   writingDownWhatYouSaid: 'Écrit ce que tu as dit',
 
+  // voice/Talk.tsx
+  talkOutLoud: 'Parler à voix haute',
+  stopTalkingOutLoud: 'Arrêter de parler à voix haute',
+  listening: 'Écoute',
+  waitingForTheAnswer: 'Attend la réponse',
+  readingTheAnswer: 'Lit la réponse',
+  stopReadingAndSpeak: 'Arrêter la lecture et parler',
+  speak: 'Parler',
+  noLongerListening: 'L’écoute s’est arrêtée. {{why}}',
+  asksOnTheScreen: '{{who}} demande quelque chose. Réponds à l’écran.',
+  couldNotAnswer: '{{who}} n’a pas pu répondre. La conversation dit pourquoi.',
+  theMicrophoneStopped: 'Le micro s’est arrêté.',
+  anotherAnswerIsRead: 'Une autre réponse est lue à voix haute.',
+
   // voice/Listen.tsx
   yourBrowserCouldNotPlayThe: 'Ton navigateur n’a pas pu lire la voix.',
   stopReadingItAloud: 'Arrêter la lecture à voix haute',

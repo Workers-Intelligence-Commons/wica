@@ -71,7 +71,9 @@ import { readButtons } from '../buttons/own.ts'
 import { MakeButton, RoomButtons } from '../buttons/OwnButtons.tsx'
 import { type Attached, give } from '../composer/attached.ts'
 import { SentFiles } from './SentFiles.tsx'
+import { cameOf } from '../voice/came.ts'
 import { Listen } from '../voice/Listen.tsx'
+import { Talk } from '../voice/Talk.tsx'
 import { hush, useVoice } from '../voice/voice.ts'
 import { useCame } from './arrival.ts'
 import { Awaiting, StopButton } from './Awaiting.tsx'
@@ -455,6 +457,14 @@ export function Conversation(props: {
     [...view.entries, ...turns.flatMap((turn) => turn.requests)].some(
       (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
     )
+  /** Why talking out loud cannot go on: nothing said there would be answered (ADR 0106). */
+  const cannotTalk = view.waiting
+    ? t('composer:asksOnTheScreen', { who: props.replier })
+    : paused
+      ? t('failures:itIsOnABreakResume')
+      : conversation.status === 'forbidden'
+        ? t('failures:youMayNotDoThis')
+        : null
   const stopEditing = (key: string) => {
     setEditing(null)
     // The focus goes back to the pencil that opened the edit, once it is drawn again.
@@ -878,6 +888,24 @@ export function Conversation(props: {
             draft={id}
             attaches={props.led === undefined}
             speaks={{ room: id, organizationId: null }}
+            {...(props.crab === null || props.led !== undefined
+              ? {}
+              : {
+                  talk: (
+                    <Talk
+                      key={id}
+                      room={id}
+                      who={props.replier}
+                      cannot={cannotTalk}
+                      onSend={async (text) => {
+                        const after = conversation.items.at(-1)?.id ?? null
+                        const taken = await sendWords(text)
+                        return taken.ok ? { ok: true, value: { text, after } } : taken
+                      }}
+                      came={(said) => cameOf(said, conversation.items, turns, view)}
+                    />
+                  ),
+                })}
             {...(props.led === undefined
               ? { buttons: <RoomButtons room={id} onSend={sendOwn} /> }
               : {})}
