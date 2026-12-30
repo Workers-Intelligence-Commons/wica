@@ -3,6 +3,8 @@
 // screen reader loses its place. One guard for the whole page puts it on what comes next, so that
 // no screen has to remember to; a screen that moves the focus itself goes first.
 
+import { pathOf } from '../navigation.ts'
+
 const FOCUSABLE =
   'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])'
 
@@ -100,6 +102,19 @@ const otherwise = () => {
 
 type Held = { readonly element: HTMLElement; place: Place | null }
 
+/** The page of a Wicamarade being born, whose field goes on as the one of its own room. */
+const BIRTH = pathOf({ page: 'new-wicamarade', conversationId: null })
+/**
+ * The field of the message, when the one that had the focus gave way to it, such as at the first
+ * message of a room: the person was writing there, and goes on.
+ */
+function nextField(held: HTMLElement, from: string): HTMLElement | null {
+  if (!held.matches('.wic-composer-field')) return null
+  if (from !== location.pathname && !from.endsWith(BIRTH)) return null
+  const field = document.querySelector('.wica-room-body .wic-composer-field')
+  return usable(field) ? field : null
+}
+
 /** Keeps the focus on the page for as long as it is open: call it once. */
 export function keepFocus(document: Document): void {
   /** What holds the focus, and what held it outside a window, with where each one was. */
@@ -127,11 +142,12 @@ export function keepFocus(document: Document): void {
     const from = held.element.closest('dialog') === null ? held : (under ?? held)
     last = null
     const next =
-      address !== location.pathname
+      nextField(from.element, address) ??
+      (address !== location.pathname
         ? title()
         : usable(from.element)
           ? from.element
-          : nextOf(from.place)
+          : nextOf(from.place))
     byItself = true
     next?.focus({ preventScroll: !next.closest('.wica-focal') })
     byItself = false
