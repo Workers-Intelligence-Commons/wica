@@ -247,6 +247,24 @@ for (const shape of SHAPES)
       const count = await answers.count()
       expect(count).toBeGreaterThanOrEqual(4)
       if (phone) expect(await inSight(answers)).toEqual(allOf(count))
+      // The question is read whole, from its label to its last line, over the answers. The name of
+      // who asks stands over it, and gives its room only to text too large for both.
+      expect(
+        await story.locator('.wica-story').evaluate((it) => {
+          const { top } = it.getBoundingClientRect()
+          const [name, label, text, actions] = [
+            '.wica-story-name',
+            '.wic-question-label',
+            '.wic-question-text',
+            '.wic-question-actions',
+          ].map((what) => it.querySelector(what)!.getBoundingClientRect())
+          return {
+            label: label!.top >= top - 1,
+            question: text!.bottom <= actions!.top + 1,
+            named: name!.top >= top - 1,
+          }
+        }),
+      ).toEqual({ label: true, question: true, named: !phone || shape.text === 'usual' })
       expect(await t.problems(page, shape, state('story'))).toEqual([])
       const field = story.getByRole('textbox', { name: 'Write to Garden instead' })
       if (!phone) return expect(await field.count()).toBe(1)

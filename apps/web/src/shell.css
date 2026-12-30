@@ -4660,6 +4660,8 @@
   overflow-y: auto;
   display: grid;
   grid-template-columns: 220px minmax(0, 620px);
+  /* A sheet taller than the window keeps its whole height, and scrolls from its first line. */
+  grid-auto-rows: max-content;
   gap: var(--space-8);
   align-content: safe center;
   align-items: center;
@@ -4770,6 +4772,17 @@
     z-index: 1;
     padding-block: var(--space-2);
     background: var(--paper-raised);
+  }
+}
+
+/* A short phone gives the head's room to the story, so that a question in large text is read whole
+   over its answers. */
+@media (max-width: 767px) and (max-height: 700px) {
+  #root .wic-dialog-sheet:has(> * > .wica-stories) > .wic-dialog-head {
+    padding-block: var(--space-1) 0;
+  }
+  #root .wica-stories-slot:not(:has(.wica-toast)) {
+    display: none;
   }
 }
 
