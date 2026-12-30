@@ -3371,6 +3371,35 @@
   line-height: 24px;
   color: var(--ink);
 }
+/* The field of a room on a phone while nobody is at it (composer/fold.ts): one row, with the
+   microphone at its end. The buttons that come while it records grow toward the field, so that the
+   one that was pressed stays under the finger. */
+#root .wica-folded .wic-composer {
+  padding: var(--space-1) var(--space-4) var(--space-2);
+}
+#root .wica-folded .wic-composer-box {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  padding-block: var(--space-1);
+}
+#root .wica-folded .wic-composer-field {
+  min-height: 44px;
+  padding-block: var(--space-2);
+}
+@supports not (field-sizing: content) {
+  #root .wica-folded .wic-composer-field {
+    height: 44px;
+  }
+}
+#root .wica-folded .wic-composer-actions > :not(.wica-dictate) {
+  display: none;
+}
+#root .wica-folded .wica-dictate {
+  flex-direction: row-reverse;
+}
+#root .wica-folded:has(.wica-dictate-time) .wic-composer-field::placeholder {
+  white-space: nowrap;
+}
 #root .wica-talk {
   display: flex;
   flex-direction: row;

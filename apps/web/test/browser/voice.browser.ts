@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { BrowserContext, Page } from 'playwright-core'
 import { api, asksFromHome, everyday, SIZES, sizeWords, tells } from './everyday.ts'
+import { press, ready } from './ready.ts'
 
 setDefaultTimeout(120_000)
 
@@ -94,7 +95,7 @@ for (const size of SIZES)
     test('what is said lands after what was written, and is sent by the person alone', async () => {
       const before = asked.length
       await field().fill('For Monday:')
-      await dictate().click()
+      await press(dictate())
       await stop().waitFor()
       expect(await t.problems(page, size, 'recording')).toEqual([])
       await page.waitForTimeout(700)
@@ -113,8 +114,35 @@ for (const size of SIZES)
       await field().fill('')
     })
 
+    if (size.width < 768)
+      test('the microphone of the folded field records at one press, and stays under it', async () => {
+        await page.reload()
+        await page.locator('.wica-folded').waitFor()
+        await dictate().waitFor()
+        await page.waitForTimeout(500)
+        const at = async (button: ReturnType<typeof dictate>) => {
+          const { x, y } = (await button.boundingBox())!
+          return [Math.round(x), Math.round(y)]
+        }
+        const before = await at(dictate())
+        await dictate().click()
+        await stop().waitFor()
+        await page.waitForTimeout(700)
+        // A pixel is what rounding takes.
+        const now = await at(stop())
+        expect(now.map((one, i) => Math.abs(one - before[i]!) <= 1)).toEqual([true, true])
+        expect(await page.locator('.wica-folded').count()).toBe(1)
+        expect(await t.problems(page, size, 'recording-folded')).toEqual([])
+        await stop().click()
+        await page.getByRole('button', { name: 'Send', exact: true }).waitFor()
+        expect(await field().inputValue()).toBe('Water the beans tomorrow')
+        expect(await page.locator('.wica-folded').count()).toBe(0)
+        await field().fill('')
+      })
+
     test('Escape forgets it, and a refused microphone says what to do', async () => {
       const before = asked.length
+      await ready(page)
       await dictate().focus()
       await page.keyboard.press('Enter')
       await stop().waitFor()

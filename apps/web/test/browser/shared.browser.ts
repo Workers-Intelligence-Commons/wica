@@ -12,7 +12,7 @@ import { CALENDAR_URL } from '../../../../packages/core/test/connectors/apps-ser
 import type { DemoScript } from '../e2e/demo-model.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
-import { press } from './ready.ts'
+import { atField, press } from './ready.ts'
 
 setDefaultTimeout(60_000)
 const PASSWORD = 'a boat of folded paper'
@@ -111,6 +111,8 @@ for (const width of [360, 1280])
       his.setDefaultTimeout(15_000)
       await his.setViewportSize({ width, height: 860 })
       await his.goto(`${wica.url}/a/${id}`)
+      await atField(his)
+      await atField(page)
       const said = his.getByRole('note', { name: /Only those who manage it change its model/u })
       await said.waitFor()
       expect((await said.innerText()).trim()).not.toBe('')

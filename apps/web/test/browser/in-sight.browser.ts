@@ -174,6 +174,95 @@ for (const shape of SHAPES)
       expect(await boxes()).toEqual(before)
     })
 
+    test('the message field is one row on a phone until the person goes to it', async () => {
+      await page.goto(`${t.wica.url}/a/${rooms[2]}`)
+      const box = page.locator('.wica-composer .wic-composer-box')
+      const field = page.getByRole('textbox', { name: 'Message', exact: true })
+      const model = page.locator('.wica-model-button')
+      const send = page.getByRole('button', { name: 'Send', exact: true })
+      const top = async () => (await box.boundingBox())!.y
+      await field.waitFor()
+      await page.waitForTimeout(600)
+      if (!phone) {
+        expect(await inSight(model.or(send))).toEqual(allOf(2))
+        const before = await top()
+        await field.focus()
+        await page.waitForTimeout(700)
+        expect(await top()).toBe(before)
+        return
+      }
+      const rested = await top()
+      const folded = () => page.locator('.wica-folded').waitFor()
+      await folded()
+      expect(await inSight(field)).toEqual([true])
+      expect((await box.boundingBox())!.height).toBeLessThanOrEqual(
+        shape.text === 'usual' ? 54 : 70,
+      )
+      expect(await model.isVisible()).toBe(false)
+      expect(await t.problems(page, shape, state('field-folded'))).toEqual([])
+      // It opens once the finger or the mouse lets go, and not under it.
+      await field.hover()
+      await page.mouse.down()
+      await page.waitForTimeout(300)
+      expect(await top()).toBe(rested)
+      await page.mouse.up()
+      await model.waitFor()
+      await ready(page)
+      expect(await inSight(model.or(send))).toEqual(allOf(2))
+      expect(await t.problems(page, shape, state('field-open'))).toEqual([])
+      // The list of models keeps it open, and gives the focus back to its button.
+      await press(model)
+      await page.waitForTimeout(700)
+      expect(await page.locator('.wica-model-choice').isVisible()).toBe(true)
+      await page.keyboard.press('Escape')
+      expect(await model.evaluate((it) => it === document.activeElement)).toBe(true)
+      // A press elsewhere folds it, after that press.
+      await page.locator('.wica-wall-name').click()
+      await folded()
+      expect(await top()).toBe(rested)
+      // With the keyboard, the field opens and the next stop is the model.
+      await field.focus()
+      await model.waitFor()
+      await page.keyboard.press('Tab')
+      expect(await model.evaluate((it) => it === document.activeElement)).toBe(true)
+      // Words keep it open, also after the page opens again.
+      await field.fill('Seeds for Monday')
+      await page.locator('.wica-wall-name').click()
+      await page.waitForTimeout(800)
+      expect(await inSight(send)).toEqual([true])
+      await page.reload()
+      await send.waitFor()
+      await page.waitForTimeout(800)
+      expect(await inSight(send)).toEqual([true])
+      await atField(page)
+      await field.fill('')
+      await page.locator('.wica-wall-name').click()
+      await folded()
+      // One's own button waits to be taken back: it stays in sight.
+      const made = await api<{ id: string }>(
+        page,
+        'POST',
+        `/api/conversations/${rooms[2]}/buttons`,
+        {
+          name: 'Water',
+          text: 'Water the garden',
+        },
+      )
+      await page.reload()
+      await folded()
+      await atField(page)
+      await press(page.getByRole('button', { name: 'Water', exact: true }))
+      await page.locator('.wica-wall-name').click()
+      await page.waitForTimeout(800)
+      const undo = page.getByRole('button', { name: 'Undo: Water' })
+      expect(await inSight(undo)).toEqual([true])
+      await press(undo)
+      await undo.waitFor({ state: 'detached' })
+      await page.locator('.wica-wall-name').click()
+      await folded()
+      await api(page, 'DELETE', `/api/me/buttons/${made.id}`)
+    })
+
     test('favorites, folder and hiding wait under one row of the menu', async () => {
       await page.goto(`${t.wica.url}/a/${rooms[3]}`)
       const menu = page.getByRole('button', { name: 'Actions for Budget' })

@@ -16,6 +16,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from 'playwrig
 import { out } from '../../scripts/out.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { atField } from './ready.ts'
 
 setDefaultTimeout(30_000)
 const STEP_MS = 5_000
@@ -91,6 +92,7 @@ describe("the composer's model button", () => {
       const { context, page } = await open(width)
       const made = await api(page, 'POST', '/api/agents', { name: `Seeds ${width}` })
       await page.goto(`${wica.url}/a/${made.body.id}`)
+      await atField(page)
       const button = page.locator('.wica-model-button')
       // Until the models are read, the button says that they load.
       await page.locator('.wica-model-button-words', { hasNotText: 'Loading' }).waitFor()
@@ -136,6 +138,7 @@ describe("the composer's model button", () => {
       )
       expect(kept).toMatchObject({ model: 'test/replies', reasoning: 'high' })
       await page.reload()
+      await atField(page)
       // Until the models are read, the button says that they load.
       await page.locator('.wica-model-button-words', { hasNotText: 'Loading' }).waitFor()
       await expect(page.locator('.wica-model-button-words').innerText()).resolves.toBe(

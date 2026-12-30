@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { BrowserContext, Page } from 'playwright-core'
 import { api, asksFromHome, everyday, SIZES, sizeWords } from './everyday.ts'
+import { atField, press } from './ready.ts'
 
 setDefaultTimeout(120_000)
 
@@ -54,7 +55,7 @@ for (const size of SIZES)
       room = (await api(page, 'POST', '/api/agents', { name: `Plot ${SIZES.indexOf(size) + 1}` }))
         .id
       await page.goto(`${t.wica.url}/a/${room}`)
-      await field().waitFor()
+      await atField(page)
     })
     afterAll(() => context?.close())
 
@@ -87,6 +88,17 @@ for (const size of SIZES)
       await page.reload()
       await sent().getByRole('img', { name: 'pot.png' }).waitFor()
       await sent().getByText('for the third plot').waitFor()
+      // The room opens like a door, and is read once it stands still.
+      await page.waitForTimeout(300)
+      await page.waitForFunction(() =>
+        document
+          .getAnimations()
+          .every(
+            (one) =>
+              one.playState === 'finished' ||
+              one.effect?.getComputedTiming().iterations === Infinity,
+          ),
+      )
       expect(await t.problems(page, size, 'sent')).toEqual([])
     })
 
@@ -103,6 +115,7 @@ for (const size of SIZES)
     })
 
     test('goes alone, by the keyboard', async () => {
+      await atField(page)
       const choosing = page.waitForEvent('filechooser')
       await page.getByRole('button', { name: 'Add a photo or a file' }).focus()
       await page.keyboard.press('Enter')
@@ -148,7 +161,7 @@ for (const size of SIZES.slice(0, 2))
       const field = page.getByRole('textbox', { name: 'Message', exact: true })
       await field.fill('Look at these')
       const choosing = page.waitForEvent('filechooser')
-      await page.getByRole('button', { name: 'Add a photo or a file' }).click()
+      await press(page.getByRole('button', { name: 'Add a photo or a file' }))
       await (
         await choosing
       ).setFiles([

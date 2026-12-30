@@ -65,6 +65,7 @@ import {
   type Written,
 } from './comments.ts'
 import { takesWords } from './field.ts'
+import { useFolded } from './fold.ts'
 import { type Attached, detach, useAttached } from './attached.ts'
 import { AttachButtons, AttachedFiles, useDropped } from './Attach.tsx'
 import { Dictate } from '../voice/Dictate.tsx'
@@ -149,6 +150,8 @@ export function MessageComposer(props: {
   readonly focus?: 'always' | 'keyboard'
   /** What stands at the bottom of the field, such as the person's own buttons. */
   readonly buttons?: ReactNode
+  /** Whether it is the field of a room, one row on a phone until the person goes to it. */
+  readonly folds?: boolean
 }) {
   const t = useWords()
 
@@ -158,8 +161,6 @@ export function MessageComposer(props: {
   const place = props.attaches === true ? draft : undefined
   const files = useAttached(place)
   const comes = useDropped(zone, place)
-  /** Whether the field holds words, which take the files along. */
-  const [worded, setWorded] = useState(false)
   /** What the field starts from, and which field this is: another one takes other words. */
   const [begun, setBegun] = useState(() => {
     if (props.defaultValue !== undefined) {
@@ -184,8 +185,16 @@ export function MessageComposer(props: {
       sent,
     }
   })
+  /** Whether the field holds words, which take the files along. */
+  const [worded, setWorded] = useState(() => (begun.text ?? '').trim() !== '')
   const [comments, setComments] = useState<Comments>(begun.comments)
   const latest = useRef(comments)
+  const commented = comments.before.length > 0 || comments.about !== null
+  const folded = useFolded(
+    zone,
+    props.folds === true ? draft : undefined,
+    worded || commented || files.length > 0 || comes,
+  )
   const field = useCallback(
     () =>
       (zone.current as HTMLElement | null)?.querySelector<HTMLTextAreaElement>(
@@ -317,7 +326,7 @@ export function MessageComposer(props: {
   }, [])
   useEffect(() => {
     const element = zone.current as HTMLElement | null
-    if (place === undefined || element === null) return
+    if (element === null) return
     const read = () => setWorded(field()?.value.trim() !== '')
     read()
     // React reads the field after this listener: drawn before it did, the field would take back what
@@ -332,7 +341,7 @@ export function MessageComposer(props: {
       clearTimeout(soon)
       element.removeEventListener('input', later)
     }
-  }, [place, field, begun])
+  }, [field, begun])
   const post = async (sent: Written) => {
     const done = props.onSend(messageWith(sent), files).then(() => {
       if (place !== undefined) detach(place, files)
@@ -349,7 +358,7 @@ export function MessageComposer(props: {
       ref={zone as never}
       {...explains('composer')}
       style={classes(
-        `wica-explain-zone${comments.before.length > 0 || comments.about ? ' wica-commenting' : ''}${comes ? ' wica-dropping' : ''}`,
+        `wica-explain-zone${commented ? ' wica-commenting' : ''}${comes ? ' wica-dropping' : ''}${folded ? ' wica-folded' : ''}`,
       )}
     >
       <PassagesWritten
@@ -363,7 +372,7 @@ export function MessageComposer(props: {
           place={place}
           files={files}
           onSend={
-            worded || comments.about !== null || comments.before.length > 0
+            worded || commented
               ? undefined
               : // What went wrong is told where the message is sent.
                 () => post({ comments: NO_COMMENTS, field: '' }).catch(() => {})
