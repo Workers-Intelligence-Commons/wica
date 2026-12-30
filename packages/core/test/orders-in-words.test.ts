@@ -222,6 +222,47 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect(await says('@Accounts SAY @Weeds, what is left?', channel)).toContain('Noted.')
       })
 
+      test('a whole name calls its own agent before one whose name is only cut to it', async () => {
+        const long = await made('ada', 'Data Analyst Pro')
+        const his = await made('bob', 'Data Analyst')
+        await share(his)
+        const channel = await channelOf(long, his)
+        await says('@Data-Analyst SAY It is me.', channel)
+        const spoke = (await does('ada', 'GET', `/api/conversations/${channel}/messages`))
+          .items as {
+          kind: string
+          agent?: string
+        }[]
+        expect(JSON.stringify(spoke)).toContain(his)
+        expect(spoke.filter((it) => JSON.stringify(it).includes('It is me.'))).toHaveLength(2)
+        expect(JSON.stringify(spoke.at(-1))).toContain(his)
+      })
+
+      test('two of his whose names read the same once cut stay two, in the card and in a call', async () => {
+        const [marie, paul] = [
+          await made('bob', 'Assistant de Marie'),
+          await made('bob', 'Assistant de Paul'),
+        ]
+        for (const agent of [marie, paul]) await share(agent)
+        for (const agent of [hers, marie, paul]) opinions.set(agent, 'Sell it.')
+        const { id } = await does('ada', 'POST', '/api/wiconseils', {
+          question: QUESTION,
+          agents: [hers, marie, paul],
+        })
+        await t.settle()
+        const names = answers.flatMap((it) => /^“(Assistant de \d+)”/u.exec(it)?.[1] ?? [])
+        expect(new Set(names).size).toBe(2)
+        expect((await does('ada', 'GET', `/api/conversations/${id}`)).id).toBe(id)
+        // The same name calls the same one in a channel.
+        const channel = await channelOf(hers, marie, paul)
+        const second = names[1]?.replaceAll(' ', '-')
+        await says(`@Accounts SAY @${second} SAY It is me.`, channel)
+        const { items } = (await does('ada', 'GET', `/api/conversations/${channel}/messages`)) as {
+          items: object[]
+        }
+        expect(JSON.stringify(items.at(-1))).toContain(paul)
+      })
+
       test('a timer asked for after words of someone else is refused, and is hers once asked again', async () => {
         const channel = await channelOf(hers, bobs)
         await says('@Gardener SAY The roses are cut.', channel)

@@ -19,7 +19,7 @@ import {
 import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
 import { journalId, seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { union, UNKNOWN_ASKER } from '../authz/port.ts'
-import { nameOnly, quoted, quotedList } from '../services/port.ts'
+import { nameOnly, namesApart, quoted, quotedList } from '../services/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
   type AgentFailure,
@@ -608,6 +608,14 @@ export function createChannels(deps: ChannelsDeps) {
     // Without whose agent it is, nothing would say that they ask for it too.
     if (writer !== null && !writer.ok) return [...to.wake, ...to.told]
     const agent = writer?.value ?? null
+    const place = channelPlace(channel)
+    const members = agent === null || place === null ? [] : await membersOf(place)
+    /** The name of the agent that wrote, as those of `owner` read it: it may have left since. */
+    const agentName = (owner: string) =>
+      agent === null
+        ? 'agent'
+        : (readBy(members, owner).find(({ id }) => id === agent.id)?.name ??
+          (agent.owner === owner ? agent.title : nameOnly(agent.title) || 'Wicamarade'))
     const writes =
       author.kind === 'agent' ? agent?.owner : (author.someone?.personId ?? channel.owner)
     for (const agentId of [...to.wake, ...to.told]) {
@@ -624,7 +632,7 @@ export function createChannels(deps: ChannelsDeps) {
       const someone = author.kind === 'person' ? await writerFor(channel, author, owner) : undefined
       const authorName =
         author.kind === 'agent'
-          ? quoted(agent === null ? 'agent' : nameFor(owner, agent.owner, agent.title))
+          ? quoted(agentName(owner))
           : someone === undefined
             ? 'The person'
             : quoted(calledBy(someone.name))
@@ -754,7 +762,7 @@ export function createChannels(deps: ChannelsDeps) {
   }
 
   /** The members of the channel as a message calls them. */
-  async function membersOf(place: ChannelPlace): Promise<readonly Mentionable[]> {
+  async function membersOf(place: ChannelPlace): Promise<readonly Member[]> {
     const members: { id: string; name: string; owner: string }[] = []
     for (const id of place.members) {
       const agent = await deps.look(id)
@@ -762,16 +770,17 @@ export function createChannels(deps: ChannelsDeps) {
       members.push({ id, name, owner })
     }
     const owners = await deps.usernames([...new Set(members.map(({ owner }) => owner))])
-    return members.map((member) => ({ ...member, ownerName: owners.get(member.owner) }))
+    const short = namesApart(members, 'Wicamarade')
+    return members.map((member, i) => ({
+      ...member,
+      ownerName: owners.get(member.owner),
+      alias: short[i] as string,
+    }))
   }
 
   /** Whom the words of `writer` call in the channel. */
-  const calledIn = async (place: ChannelPlace, parts: readonly Part[], writer: string) => {
-    const members = await membersOf(place)
-    // An agent calls those of others as it reads their names.
-    const aliases = readBy(members, null).filter(({ name }, i) => name !== members[i]?.name)
-    return [...new Set(mentionedIn(ownWords(parts), [...members, ...aliases], writer))]
-  }
+  const calledIn = async (place: ChannelPlace, parts: readonly Part[], writer: string) =>
+    mentionedIn(ownWords(parts), await membersOf(place), writer)
 
   /** The requests for a card this process is handing on, which no queue holds yet. */
   const handingCard = new Set<string>()
@@ -1663,13 +1672,12 @@ function authorOf(channel: Conversation, item: Item): ChannelAuthor {
 /** What a model reads as the name of a person or an agent that is not its own person's. */
 const calledBy = (name: string) => nameOnly(name) || 'someone'
 
-/** What the agents of `reader` read as the name of an agent of `owner`: `null` is any other person. */
-const nameFor = (reader: string | null, owner: string, name: string) =>
-  owner === reader ? name : nameOnly(name) || 'Wicamarade'
+/** A member of a channel, whose `alias` is what the agents of others read as its name. */
+type Member = Mentionable & { readonly alias: string }
 
 /** The members of a channel under the names the agents of `reader` read (ADR 0082). */
-const readBy = (members: readonly Mentionable[], reader: string | null): readonly Mentionable[] =>
-  members.map((it) => ({ ...it, name: nameFor(reader, it.owner, it.name) }))
+const readBy = (members: readonly Member[], reader: string | null): readonly Member[] =>
+  members.map((it) => (it.owner === reader ? it : { ...it, name: it.alias }))
 
 /** What a seat needs to know of its channel. */
 const namedChannel = (channel: Conversation) => ({
