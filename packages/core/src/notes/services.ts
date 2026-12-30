@@ -236,25 +236,30 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       return place instanceof Refusal ? place : null
     }
 
-  /** A note as the caller reads it, by the path it names it. */
+  /** A note as the caller reads it, by the path it names it: those who had it written are people. */
   const shown = async (
     place: Place,
     note: Pick<Note, 'path' | 'version' | 'updatedAt' | 'links' | 'askedBy'>,
-  ) => ({
-    path: `${place.prefix}${note.path}`,
-    version: note.version,
-    updated: note.updatedAt.toISOString(),
-    ...(note.links.length > 0 ? { links: note.links } : {}),
-    ...(note.askedBy !== null && note.askedBy.length > 0
-      ? {
-          writtenFor: await Promise.all(
-            note.askedBy.map(
-              async (id) => (id === UNKNOWN_ASKER ? null : await options.nameOf(id)) ?? 'someone',
-            ),
-          ),
-        }
-      : {}),
-  })
+  ) =>
+    chosenBy(
+      {
+        path: `${place.prefix}${note.path}`,
+        version: note.version,
+        updated: note.updatedAt.toISOString(),
+        ...(note.links.length > 0 ? { links: note.links } : {}),
+        ...(note.askedBy !== null && note.askedBy.length > 0
+          ? {
+              writtenFor: await Promise.all(
+                note.askedBy.map(
+                  async (id) =>
+                    (id === UNKNOWN_ASKER ? null : await options.nameOf(id)) ?? 'someone',
+                ),
+              ),
+            }
+          : {}),
+      },
+      { owner: null, fields: ['writtenFor'] },
+    )
 
   /** The people other than the owner of these notes whose words the call writes in them. */
   async function wordsOf(call: ServiceCall, root: NoteRoot): Promise<readonly string[]> {

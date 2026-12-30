@@ -84,6 +84,7 @@ beforeAll(async () => {
   await by('bob', 'send_to_conversation', { conversation: t.agent, text: 'A pelargonium.' })
   await by('bob', 'set_agent_timer', { agent: t.agent, note: 'Water', inMinutes: 60 })
   await by('ada', 'save_note', { path: `agent/${t.agent}/general.md`, text: 'Weeds grow.' })
+  await by('bob', 'save_note', { path: `agent/${t.agent}/garden.md`, text: 'Weeds.' })
   await t.settle()
   for (const [table, where] of [
     ['people', `id = 'bob'`],
