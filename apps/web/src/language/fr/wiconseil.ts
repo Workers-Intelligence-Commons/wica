@@ -26,6 +26,8 @@ export const wiconseil: Translated<typeof english> = {
   wroteNone: '{{name}} n’a pas écrit la fiche.',
   writeNow: 'Faire la fiche maintenant',
   fromThose: '{{name}} l’écrit à partir des réponses déjà données. La fiche dit qui manque.',
+  withoutWaiting:
+    'Ou n’attends pas : {{name}} l’écrit maintenant, à partir des réponses déjà données, et la fiche dit qui manque.',
   fromAll: '{{name}} l’écrit à partir de toutes les réponses.',
   writtenBy: 'Écrite par {{name}}.',
   without_one: 'Sans {{names}}, qui n’avait pas répondu.',

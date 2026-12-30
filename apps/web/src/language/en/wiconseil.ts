@@ -23,6 +23,8 @@ export const wiconseil = {
   wroteNone: '{{name}} did not write the card.',
   writeNow: 'Make the card now',
   fromThose: '{{name}} writes it from the answers given so far. The card says who is missing.',
+  withoutWaiting:
+    'Or do not wait: {{name}} writes it now, from the answers given so far, and the card says who is missing.',
   fromAll: '{{name}} writes it from all the answers.',
   writtenBy: 'Written by {{name}}.',
   without_one: 'Without {{names}}, who had not answered.',
