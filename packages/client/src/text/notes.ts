@@ -46,7 +46,15 @@ export type Forgotten = {
   readonly inside: string | null
 }
 
-export type NoteState = { readonly text: string; readonly forgotten: readonly Forgotten[] }
+export type NoteState = {
+  readonly text: string
+  readonly forgotten: readonly Forgotten[]
+  /**
+   * The text before the first passage left it, while nothing else changed: once all are back, in
+   * whatever order, it is this one, down to its empty lines.
+   */
+  readonly whole?: string | undefined
+}
 
 const FENCE = /^(`{3,}|~{3,})/u
 const HEADING = /^#{1,6}(?=\s|$)/u
@@ -350,7 +358,8 @@ export function forget(state: NoteState, part: NotePart, id: string): NoteState 
     else if (it.at <= part.end && it.depth > part.depth)
       within.push({ ...it, at: it.at - part.from, inside: id })
     else last.push({ ...it, at: it.at === part.end ? at : it.at - shift })
-  return { text, forgotten: [...first, gone, ...within, ...last] }
+  const whole = state.forgotten.length === 0 ? state.text : state.whole
+  return { text, forgotten: [...first, gone, ...within, ...last], whole }
 }
 
 /** The note with what `id` names back where it was; the same one when it holds no such place. */
@@ -381,8 +390,10 @@ export function putBack(state: NoteState, id: string): NoteState {
     .filter((it) => it.inside === id)
     .map((it) => ({ ...it, at: it.at + start, inside: null }))
   const others = (list: readonly Forgotten[]) => list.filter((it) => it.inside !== id)
+  const isLast = state.forgotten.every((it) => it.id === id)
   return {
-    text,
+    text: isLast && state.whole !== undefined ? state.whole : text,
+    whole: isLast ? undefined : state.whole,
     forgotten: [
       ...others(state.forgotten.slice(0, index)),
       ...inner,
@@ -410,6 +421,7 @@ export function correct(state: NoteState, part: NotePart, words: string): NoteSt
   const shift = own.length - (part.to - part.from)
   return {
     text: [...lines.slice(0, part.from), ...own, ...lines.slice(part.to)].join('\n'),
+    whole: undefined,
     forgotten: state.forgotten.map((it) =>
       it.inside === null && it.at > part.from ? { ...it, at: it.at + shift } : it,
     ),
@@ -437,7 +449,7 @@ export function followed(state: NoteState, text: string): NoteState {
   const there = new Set(placed.map(({ id }) => id))
   const outer = placed.filter(({ inside }) => inside === null).toSorted((a, b) => a.at - b.at)
   const inner = placed.filter(({ inside }) => inside !== null && there.has(inside))
-  return { text, forgotten: [...outer, ...inner] }
+  return { text, forgotten: [...outer, ...inner], whole: undefined }
 }
 
 /** The one passage that changes from `was` to `now`, and where it starts. */
