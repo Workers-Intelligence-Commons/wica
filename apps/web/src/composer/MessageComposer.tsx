@@ -128,6 +128,8 @@ export function MessageComposer(props: {
   readonly onSend: (text: string, files: readonly Attached[]) => Promise<void>
   /** Where a voice would write down the message, for the button that dictates; it needs a `draft`. */
   readonly speaks?: VoiceAt
+  /** The button that talks out loud with whoever answers, before the one that dictates. */
+  readonly talk?: ReactNode
   /** Whether a photo or a file may go with the message; it needs a `draft`. */
   readonly attaches?: boolean
   readonly running?: boolean
@@ -386,6 +388,7 @@ export function MessageComposer(props: {
               <ModelSaid model={props.answersWith} />
             )}
             {place === undefined ? null : <AttachButtons place={place} />}
+            {props.talk}
             {draft === undefined || props.speaks === undefined ? null : (
               <Dictate at={props.speaks} place={draft} />
             )}

@@ -10,11 +10,15 @@ import { describe } from '../failures.ts'
 import { useNotice } from '../notices.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { canRecord, record, type Recorder } from './record.ts'
+import {
+  canRecord,
+  holdMicrophone,
+  record,
+  type Recorder,
+  SECONDS_MAX,
+  useMicrophone,
+} from './record.ts'
 import { useVoice, type VoiceAt } from './voice.ts'
-
-/** As long as Wica takes one. */
-const SECONDS_MAX = 600
 
 const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -28,6 +32,7 @@ export function Dictate(props: { readonly at: VoiceAt; readonly place: string })
   const { dictates } = useVoice(at)
   const client = useWicaClient()
   const notice = useNotice()
+  const microphone = useMicrophone()
   const [state, setState] = useState<State>('still')
   const [seconds, setSeconds] = useState(0)
   const recorder = useRef<Recorder | null>(null)
@@ -84,6 +89,8 @@ export function Dictate(props: { readonly at: VoiceAt; readonly place: string })
       recorder.current = null
     }
   }, [])
+  const holds = state === 'asking' || state === 'recording'
+  useEffect(() => (holds ? holdMicrophone('dictates') : undefined), [holds])
   useEffect(() => {
     if (state !== 'recording') return
     const from = Date.now()
@@ -104,7 +111,7 @@ export function Dictate(props: { readonly at: VoiceAt; readonly place: string })
     }
   }, [state, end, forget])
 
-  if (!dictates || !canRecord()) return null
+  if (!dictates || !canRecord() || microphone === 'talks') return null
   const records = state === 'recording'
   return (
     <WebView style={classes('wica-dictate')}>

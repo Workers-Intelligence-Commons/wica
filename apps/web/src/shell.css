@@ -3300,7 +3300,7 @@
   min-width: 0;
   max-width: 100%;
 }
-/* Dictating, in the row of the field, and listening, under an answer. */
+/* Dictating and talking out loud, in the row of the field, and listening, under an answer. */
 #root .wica-dictate {
   display: flex;
   flex-direction: row;
@@ -3312,6 +3312,20 @@
   font-family: var(--font-typewriter);
   font-size: 16px;
   line-height: 24px;
+  color: var(--ink);
+}
+#root .wica-talk {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+}
+#root .wica-talk-does {
+  padding: 0 var(--space-1);
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
   color: var(--ink);
 }
 #root .wica-listen {
