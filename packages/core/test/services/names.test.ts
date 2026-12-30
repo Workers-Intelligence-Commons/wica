@@ -14,6 +14,12 @@ const skill = { name: 'tidy', description: 'Tidies a text.', body: 'Make it shor
 const created = async (who: string, input: object) =>
   ((await t.wica.services.byPerson(asPerson(who), 'create_skill', input)) as { id: string }).id
 
+/** What waits, as it reaches the person: as JSON. */
+const asked = async () => {
+  const listed = await t.wica.services.byPerson(ada, 'list_requests', {})
+  return (JSON.parse(JSON.stringify(listed)) as { requests: RequestView[] }).requests
+}
+
 test('a waiting call names the organization, the skill and the agent it gives by identifier', async () => {
   t = await whole()
   const mine = await created('ada', skill)
@@ -23,9 +29,7 @@ test('a waiting call names the organization, the skill and the agent it gives by
   await ask('c1', 'set_spending_limit', { organization: 'acme', cap: null })
   await ask('c2', 'update_skill', { skill: mine, body: 'Shorter.' })
   await ask('c3', 'send_to_conversation', { conversation: t.other, text: theirs })
-  const { requests } = (await t.wica.services.byPerson(ada, 'list_requests', {})) as {
-    requests: RequestView[]
-  }
+  const requests = await asked()
   const names = Object.fromEntries(requests.map((it) => [it.callId, it.names]))
   expect(names).toEqual({
     c1: { acme: 'Acme' },
@@ -39,8 +43,6 @@ test('a call that connects a known service by its catalog id names it as the per
   await t.wica.services.call(await t.caller(t.agent, 'k1'), 'connect_service', {
     catalogId: 'notion',
   })
-  const { requests } = (await t.wica.services.byPerson(ada, 'list_requests', {})) as {
-    requests: RequestView[]
-  }
+  const requests = await asked()
   expect(requests.find((it) => it.callId === 'k1')?.names).toEqual({ notion: 'Notion' })
 })
