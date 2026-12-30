@@ -1,6 +1,6 @@
 # 0061. A rewrite keeps the earlier version as a branch the person can switch to
 
-Status: not yet followed, 2026-12-22. It replaces, in the section "The person's actions rewrite the conversation in place" of [ADR 0033](0033-cache-kept-unless-the-person-rewrites.md), the words "so there are no branches and no versions" and the sentence "The earlier journal stays stored with the conversation, while the interface shows only the new one." It adds to [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md) what an edit does in an earlier conversation of a thread.
+Status: enforced, 2026-12-30, by tests that an edit and a reply made again each keep the earlier version, that the agent goes on from the branch the person shows, and that editing a message of an earlier conversation begins a new one, and by browser tests of the control that switches between versions. It replaces, in the section "The person's actions rewrite the conversation in place" of [ADR 0033](0033-cache-kept-unless-the-person-rewrites.md), the words "so there are no branches and no versions" and the sentence "The earlier journal stays stored with the conversation, while the interface shows only the new one." It adds to [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md) what an edit does in an earlier conversation of a thread.
 
 ## Context
 

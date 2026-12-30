@@ -130,3 +130,44 @@ for (const size of SIZES)
       await sent().getByText('home.txt').waitFor()
     })
   })
+
+test('a message whose answer was lost, sent again with its files, arrives once', async () => {
+  const { context, page } = await t.open(SIZES.at(-1)!)
+  // The field of the design system throws what refused its message, for nobody to catch.
+  await page.addInitScript(() =>
+    addEventListener('unhandledrejection', (event) => event.preventDefault()),
+  )
+  const room = (await api(page, 'POST', '/api/agents', { name: 'Lost answer' })).id
+  await page.goto(`${t.wica.url}/a/${room}`)
+  const field = page.getByRole('textbox', { name: 'Message', exact: true })
+  await field.waitFor()
+  const choosing = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Add a photo or a file' }).click()
+  await (
+    await choosing
+  ).setFiles({ name: 'beans.txt', mimeType: 'text/plain', buffer: Buffer.from('a') })
+  await field.fill('Read this once')
+  // Wica takes the message, and what stands before it answers in its place.
+  const sent: { id: string; again?: true }[] = []
+  await page.route('**/api/conversations/*/messages', async (route) => {
+    sent.push(route.request().postDataJSON())
+    const taken = await route.fetch()
+    await (sent.length === 1
+      ? route.fulfill({ status: 502, body: '' })
+      : route.fulfill({ response: taken }))
+  })
+  const send = page.getByRole('button', { name: 'Send', exact: true })
+  await send.click()
+  await page.getByText('Read this once').nth(1).waitFor()
+  await send.click()
+  await page.getByRole('list', { name: 'Added to your message' }).waitFor({ state: 'detached' })
+  expect(sent).toHaveLength(2)
+  expect(sent[1]).toMatchObject({ id: sent[0]!.id, again: true })
+  const files = page.getByRole('list', { name: 'Files of this message' })
+  expect(await files.count()).toBe(1)
+  await page.reload()
+  await page.getByText('Read this once').first().waitFor()
+  await page.getByText('beans.txt').first().waitFor()
+  expect(await files.count()).toBe(1)
+  await context.close()
+})

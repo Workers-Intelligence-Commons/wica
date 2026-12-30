@@ -2,7 +2,12 @@
 // message is sent, so that one they take back was never given to anyone, and they stay with their
 // message while the person visits other rooms.
 
-import type { ClientFailure, Part, WicaClient } from '@workers-intelligence-commons/wica-client'
+import {
+  type ClientFailure,
+  isPassing,
+  type Part,
+  type WicaClient,
+} from '@workers-intelligence-commons/wica-client'
 import { fileUri } from '@workers-intelligence-commons/wica-client/api'
 import { useSyncExternalStore } from 'react'
 
@@ -86,4 +91,42 @@ export async function give(
     parts.push(part)
   }
   return { ok: true, value: parts }
+}
+
+/** Where a conversation stood when a message left: its last item, and the branch shown. */
+type Stood = { readonly after: string | null; readonly branch: string }
+
+/** The last message with files of each room that Wica did not say it took: it may have arrived. */
+const unsure = new Map<
+  string,
+  { readonly id: string; readonly said: string; readonly stood: Stood | undefined }
+>()
+
+/**
+ * What Wica knows a message with files by. Its words and files stay in the field when Wica does not
+ * say that it took them, so the same ones sent again are the same message, which arrives once
+ * (ADR 0105). It is then looked for in the conversation from where that one stood at the first
+ * try, since it may be there already.
+ */
+export async function nameOf(
+  client: WicaClient,
+  room: string,
+  parts: readonly Part[],
+  stood?: Stood,
+): Promise<{ readonly id: string; readonly again?: true; readonly stood: Stood | undefined }> {
+  const before = unsure.get(room)
+  return before?.said === JSON.stringify(parts)
+    ? { id: before.id, again: true, stood: before.stood }
+    : { id: await client.messageId(room, { parts }), stood }
+}
+
+/** Remembers how the message left when Wica did not say what became of it. */
+export function tried(
+  room: string,
+  parts: readonly Part[],
+  { id, stood }: { readonly id: string; readonly stood: Stood | undefined },
+  sent: { readonly ok: true } | { readonly ok: false; readonly failure: ClientFailure },
+) {
+  if (sent.ok) unsure.delete(room)
+  else if (isPassing(sent.failure)) unsure.set(room, { id, said: JSON.stringify(parts), stood })
 }

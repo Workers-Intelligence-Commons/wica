@@ -218,6 +218,35 @@ describe.each([360, 1440])('at %ipx', (width) => {
     expect(await page.getByRole('button', { name: 'Let it run' }).count()).toBe(0)
   })
 
+  test('a browser that finds no way to connect just then still asks before a page runs', async () => {
+    const found = await api(page, 'GET', '/api/agents')
+    const room = (found.body.agents as { id: string; name: string }[]).find(
+      ({ name }) => name === 'Diary',
+    )!.id
+    const other = await context.newPage()
+    // It has direct connections, and offers none, as without a network.
+    await other.addInitScript(() => {
+      Object.assign(globalThis, {
+        RTCPeerConnection: class {
+          onicecandidate: ((event: { candidate: null }) => void) | null = null
+          createDataChannel() {}
+          createOffer = async () => ({})
+          setLocalDescription = async () => this.onicecandidate?.({ candidate: null })
+        },
+      })
+      try {
+        // What the person let run before is not asked again.
+        for (const key of Object.keys(localStorage))
+          if (key.includes('run')) localStorage.removeItem(key)
+      } catch {
+        // A closed frame keeps nothing.
+      }
+    })
+    await other.goto(`${wica.interface}/a/${room}`)
+    await other.getByRole('button', { name: 'Let it run' }).first().waitFor()
+    await other.close()
+  })
+
   test("the frame's own document shows nothing where it would carry Wica's identity", async () => {
     // Framed by the interface without the closed frame's sandbox, it has Wica's address as origin.
     const ran = await page.evaluate(async (address) => {

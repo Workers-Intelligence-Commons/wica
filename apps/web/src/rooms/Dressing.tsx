@@ -152,7 +152,7 @@ function Choices({ id, name, look }: Dressed) {
           <Button
             busy={busy === 'undo'}
             disabled={!look.undoes}
-            onClick={() => void run('undo', () => client.undoLook(id))}
+            onClick={() => void run('undo', () => client.undoLook(id, changed?.at))}
             label={t('look:undo')}
           />
           <Button

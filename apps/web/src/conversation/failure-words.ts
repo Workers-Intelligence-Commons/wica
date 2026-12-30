@@ -5,7 +5,7 @@
 // away, for whoever wants them.
 
 import { SPENDING_STOPS } from '@workers-intelligence-commons/wica-client/api'
-import { dates } from '../language/format.ts'
+import { dates, upperFirst } from '../language/format.ts'
 import { say } from '../language/i18n.ts'
 
 /**
@@ -101,7 +101,7 @@ function spendingWords(raw: string, payer?: string): Omit<FailureWords, 'detail'
         text: say('failures:stop_quota'),
         todo: say('failures:startsAgain', {
           day: nextMonth(),
-          who: payer ?? say('failures:whoeverSetIt'),
+          who: upperFirst(payer ?? say('failures:whoeverSetIt')),
         }),
         fix: 'credit',
       }
@@ -110,7 +110,9 @@ function spendingWords(raw: string, payer?: string): Omit<FailureWords, 'detail'
     case SPENDING_STOPS.bankLimit:
       return {
         text: stopWords(raw),
-        todo: say('failures:wasAsked', { who: payer ?? say('failures:whoeverKeepsIt') }),
+        todo: say('failures:wasAsked', {
+          who: upperFirst(payer ?? say('failures:whoeverKeepsIt')),
+        }),
         fix: 'credit',
       }
     case SPENDING_STOPS.bankBusy:
