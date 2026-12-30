@@ -2,6 +2,7 @@
 // none, each one long conversation that the SDK harness runs, woken by inputs that wait in a queue,
 // by timers and by events.
 
+import type { Look } from '../look/port.ts'
 import type { Sheet } from '../sheet/port.ts'
 import type { Stale } from '../shelf/port.ts'
 import type { Agreement, Lasting } from '../services/port.ts'
@@ -265,6 +266,8 @@ export type Conversation = {
   readonly hidden: boolean
   /** The sheet of a long errand on the wall of its room (ADR 0102); `null` when none was hung. */
   readonly sheet: Sheet | null
+  /** What an agent's crab wears and its room holds (ADR 0108); `null` when nobody chose anything. */
+  readonly look: Look | null
   readonly createdAt: Date
   /**
    * When the conversation went in its person's trash (ADR 0027), `null` outside it. A
@@ -808,6 +811,15 @@ export interface AgentStore {
   writeSheet(
     id: string,
     sheet: Sheet,
+    revision: number,
+  ): Promise<Result<Conversation, StorageUnavailable | UnknownConversation | Stale>>
+  /**
+   * Writes the look of an agent if it is still at `revision` (ADR 0108), 0 for none, and gives it to
+   * the index: of two changes made from the same look, the second finds it `Stale`.
+   */
+  writeLook(
+    id: string,
+    look: Look,
     revision: number,
   ): Promise<Result<Conversation, StorageUnavailable | UnknownConversation | Stale>>
   agentByWebhook(token: string): Promise<Result<Conversation | null, StorageUnavailable>>
@@ -1357,6 +1369,13 @@ export interface Agents {
     personId: string,
     conversationId: string,
     sheet: Sheet,
+    revision: number,
+  ): Promise<Result<Conversation, AgentFailure | Stale>>
+  /** Writes the look of an agent if it is still at `revision` (ADR 0108), as the store does. */
+  writeLook(
+    personId: string,
+    agentId: string,
+    look: Look,
     revision: number,
   ): Promise<Result<Conversation, AgentFailure | Stale>>
   /** Puts a conversation in a folder, among the favorites, or hides it: nothing else changes. */

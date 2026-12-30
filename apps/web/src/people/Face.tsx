@@ -10,6 +10,7 @@ import { Pressable, useWindowDimensions } from 'react-native'
 import { Link } from '../Link.tsx'
 import { useWords } from '../language/i18n.ts'
 import type { Route } from '../navigation.ts'
+import { useWears } from '../rooms/looks.tsx'
 import { useRoomStates } from '../rooms/watch.tsx'
 import { TABLET, UNFOLDED } from '../ui/layout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -53,7 +54,14 @@ export const MateCrab = (props: {
   readonly id: string
   readonly size: number
   readonly working?: boolean
-}) => <Crab seed={props.id} size={props.size} state={props.working === true ? 'working' : 'rest'} />
+}) => (
+  <Crab
+    seed={props.id}
+    wears={useWears(props.id)}
+    size={props.size}
+    state={props.working === true ? 'working' : 'rest'}
+  />
+)
 
 /** Who else is in the room `id`, whose Wicamarades are `members` when it is a channel. */
 export function useMates(id: string, members: readonly string[] = []): readonly Mate[] {

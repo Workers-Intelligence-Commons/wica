@@ -16,6 +16,7 @@ import {
 import { type SQL, sql } from 'drizzle-orm'
 import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import { NO_GRANT } from '../../authz/port.ts'
+import { type Look, lookView } from '../../look/port.ts'
 import { type Sheet, sheetView } from '../../sheet/port.ts'
 import type { ChangeInput, Json } from '../../sync/port.ts'
 import {
@@ -67,6 +68,8 @@ export type ConversationRow = {
   hidden: boolean
   /** The sheet on the wall (ADR 0102), as JSON. */
   sheet: string | null
+  /** What the crab wears and the room holds (ADR 0108), as JSON. */
+  look: string | null
   createdAt: Date
   deletedAt: Date | null
 }
@@ -137,6 +140,7 @@ export const toConversation = ({
   place,
   members,
   sheet,
+  look,
   ...row
 }: ConversationRow): Conversation => ({
   ...row,
@@ -144,6 +148,7 @@ export const toConversation = ({
   branches: branches === null ? [] : (JSON.parse(branches) as Branch[]),
   earlier: earlier === null ? [] : (JSON.parse(earlier) as number[]),
   sheet: sheet === null ? null : (JSON.parse(sheet) as Sheet),
+  look: look === null ? null : (JSON.parse(look) as Look),
   agent: row.agent as Conversation['agent'],
   reasoning: row.reasoning as Conversation['reasoning'],
   toolMode: row.toolMode as Conversation['toolMode'],
@@ -155,10 +160,11 @@ export const toConversation = ({
 const listOrNull = (list: readonly unknown[]) => (list.length === 0 ? null : JSON.stringify(list))
 
 export const sheetColumn = (sheet: Sheet | null) => (sheet === null ? null : JSON.stringify(sheet))
+export const lookColumn = (look: Look | null) => (look === null ? null : JSON.stringify(look))
 
 /** The columns of a conversation's row that hold the conversation itself. */
 export const conversationColumns = (
-  { grants: _grants, branches, earlier, place, sheet, ...conversation }: Conversation,
+  { grants: _grants, branches, earlier, place, sheet, look, ...conversation }: Conversation,
   away: readonly string[] = [],
 ): Omit<ConversationRow, 'members'> => ({
   ...conversation,
@@ -166,6 +172,7 @@ export const conversationColumns = (
   branches: listOrNull(branches),
   earlier: listOrNull(earlier),
   sheet: sheetColumn(sheet),
+  look: lookColumn(look),
 })
 
 /**
@@ -290,6 +297,7 @@ export function indexChanges(
   }
   const deletedAt = conversation.deletedAt?.toISOString() ?? null
   const { place } = conversation
+  const look = lookView(conversation.look)
   const value: Json =
     conversation.agent === null
       ? {
@@ -314,6 +322,7 @@ export function indexChanges(
             name: conversation.title,
             hasWebhook: conversation.webhookToken !== null,
             deletedAt,
+            ...(look === null ? {} : { look: look as unknown as Json }),
           }
   const changes: { stream: string; change: ChangeInput }[] = [
     { stream, change: { key: indexKey(conversation), value } },

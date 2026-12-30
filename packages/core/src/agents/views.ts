@@ -1,3 +1,4 @@
+import { lookView } from '../look/port.ts'
 import { sheetView } from '../sheet/port.ts'
 import type { Item } from '@workers-intelligence-commons/harness'
 import type {
@@ -40,9 +41,16 @@ export const agentView = (agent: Conversation): AgentView => ({
   ...arrangedOf(agent),
   journal: currentJournal(agent),
   ...threadOf(agent),
+  ...lookOf(agent),
   createdAt: agent.createdAt.toISOString(),
   deletedAt: agent.deletedAt?.toISOString() ?? null,
 })
+
+/** What its crab wears and its room holds (ADR 0108), once someone chose something. */
+const lookOf = ({ look }: Conversation) => {
+  const shown = lookView(look)
+  return shown === null ? {} : { look: shown }
+}
 
 /** How the person arranged it in their list (ADR 0057). */
 export const arrangedOf = ({ folder, favorite, hidden }: Conversation) => ({
@@ -76,6 +84,7 @@ export const conversationView = (conversation: Conversation): ConversationView =
     : {}),
   journal: currentJournal(conversation),
   ...threadOf(conversation),
+  ...lookOf(conversation),
   ...(sheetView(conversation.sheet) === null ? {} : { sheet: sheetView(conversation.sheet)! }),
   createdAt: conversation.createdAt.toISOString(),
   deletedAt: conversation.deletedAt?.toISOString() ?? null,

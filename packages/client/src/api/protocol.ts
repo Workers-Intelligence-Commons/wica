@@ -3,6 +3,7 @@
 // published client and Wica imports it from here, as it does the sync protocol.
 
 import { inLanguage, type InOthers, type Language, type LanguageChoice } from './language.ts'
+import type { LookView } from './look.ts'
 import type { Item, Part, ReasoningLevel, ToolMode } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
@@ -329,6 +330,8 @@ export type AgentView = Arranged & {
   readonly createdAt: string
   /** When the agent went in the trash, an ISO 8601 date; `null` outside it (ADR 0027). */
   readonly deletedAt: string | null
+  /** What its crab wears and what its room holds (ADR 0108); left out when nobody chose anything. */
+  readonly look?: LookView
 }
 
 /** An agent in the list of its person's. */
@@ -377,6 +380,8 @@ export type ConversationView = Arranged & {
   readonly branches: readonly BranchRecord[]
   /** The sheet on the wall of its room (ADR 0102); left out when there is none. */
   readonly sheet?: SheetView
+  /** What its crab wears and what its room holds (ADR 0108); left out when nobody chose anything. */
+  readonly look?: LookView
   /** An ISO 8601 date. */
   readonly createdAt: string
   /** When the conversation went in the trash, an ISO 8601 date; `null` outside it (ADR 0027). */
@@ -2231,6 +2236,8 @@ export type IndexAgent = Arranged & {
    * entries written before Wica had a trash.
    */
   readonly deletedAt?: string | null
+  /** What its crab wears and what its room holds (ADR 0108); absent when nobody chose anything. */
+  readonly look?: LookView
 }
 
 /** The key of the item metadata in which Wica records what it measured of a model call. */
@@ -2727,6 +2734,12 @@ export const apiPaths = {
   file: (fileId: string) => `${API_PREFIX}/files/${segment(fileId)}`,
   agents: () => `${API_PREFIX}/agents`,
   agent: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}`,
+  /** What its crab wears and what its room holds (ADR 0108). */
+  look: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/look`,
+  lookCrab: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/look/crab`,
+  lookRoom: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/look/room`,
+  lookPicture: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/look/picture`,
+  lookUndo: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/look/undo`,
   channels: () => `${API_PREFIX}/channels`,
   channel: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}`,
   goOn: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}/go-on`,

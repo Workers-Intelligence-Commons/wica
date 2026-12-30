@@ -51,6 +51,7 @@ import {
   toQueuedWake,
   toSettings,
   timerChange,
+  lookColumn,
   sheetChange,
   sheetChanges,
   sheetColumn,
@@ -102,6 +103,7 @@ const rowColumns = {
   favorite: conversations.favorite,
   hidden: conversations.hidden,
   sheet: conversations.sheet,
+  look: conversations.look,
   createdAt: conversations.createdAt,
   deletedAt: conversations.deletedAt,
 }
@@ -519,6 +521,36 @@ export function sqliteAgentStore(
           if (before)
             db.update(conversations)
               .set({ sheet: sheetColumn(before.sheet) })
+              .where(eq(conversations.id, id))
+              .run()
+        },
+      )
+      if (!result.ok) return result
+      const { value } = result
+      if (value === null) return fail({ _tag: 'UnknownConversation', conversationId: id })
+      return '_tag' in value ? fail(value) : ok(value)
+    },
+    async writeLook(id, look, revision) {
+      let before: Conversation | undefined
+      const result = await withIndex(
+        (tx, index) => {
+          const row = conversationRow(tx, id)
+          if (row === undefined) return null
+          const conversation = toConversation(row)
+          if ((conversation.look?.revision ?? 0) !== revision) return STALE
+          before = conversation
+          tx.update(conversations)
+            .set({ look: lookColumn(look) })
+            .where(eq(conversations.id, id))
+            .run()
+          const after = { ...conversation, look }
+          for (const entry of indexChanges(after)) index(entry.stream, entry.change)
+          return after
+        },
+        () => {
+          if (before)
+            db.update(conversations)
+              .set({ look: lookColumn(before.look) })
               .where(eq(conversations.id, id))
               .run()
         },

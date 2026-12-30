@@ -20,6 +20,7 @@ import { Markdown } from '../markdown/Markdown'
 import { plainMessage } from '@workers-intelligence-commons/wica-client/passage'
 import { Spoken } from '../composer/Passages.tsx'
 import { Empty, Help, Ledger, P } from '../ui/kit.tsx'
+import { useWears } from '../rooms/looks.tsx'
 import { useYolo } from '../rooms/yolo.tsx'
 import { timeOf } from '../rooms/backroom.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -127,6 +128,7 @@ export function TurnView(props: {
     />
   ))
   const yolo = useYolo(props.crab)
+  const wears = useWears(props.crab)
   const worked = workLine(turn, view, props.times, props.senderName, several)
   const title =
     props.readsFor !== undefined && turn.requests.length > 0
@@ -159,7 +161,17 @@ export function TurnView(props: {
         ? { figure: props.figure(props.state) }
         : props.crab === null
           ? {}
-          : { figure: <Crab seed={props.crab} size={CRAB} state={props.state} bandana={yolo} /> })}
+          : {
+              figure: (
+                <Crab
+                  seed={props.crab}
+                  wears={wears}
+                  size={CRAB}
+                  state={props.state}
+                  bandana={yolo}
+                />
+              ),
+            })}
     >
       {inWork ? (
         <Work

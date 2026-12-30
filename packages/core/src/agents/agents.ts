@@ -775,6 +775,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       favorite: false,
       hidden: false,
       sheet: null,
+      look: null,
       createdAt: deps.now(),
       deletedAt: null,
     }
@@ -1308,6 +1309,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       favorite: false,
       hidden: false,
       sheet: null,
+      look: null,
       createdAt: deps.now(),
       deletedAt: null,
     })
@@ -2252,6 +2254,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!found.ok) return found
       if (found.value.agent === 'seat') return fail({ _tag: 'UnknownConversation', conversationId })
       return store.writeSheet(conversationId, sheet, revision)
+    },
+    async writeLook(personId, agentId, changed, revision) {
+      const found = await live(personId, agentId)
+      if (!found.ok) return found
+      if (found.value.agent !== 'agent')
+        return fail({ _tag: 'UnknownConversation', conversationId: agentId })
+      return store.writeLook(agentId, changed, revision)
     },
     async arrange(personId, conversationId, arrangement) {
       const found = await owned(personId, conversationId)

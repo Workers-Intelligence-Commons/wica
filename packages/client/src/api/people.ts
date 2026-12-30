@@ -2,6 +2,7 @@
 // each other and the links they make.
 
 import { type Language, SOURCE_LANGUAGE } from './language.ts'
+import type { CrabWears } from './look.ts'
 import type { AccessView, ConversationView } from './protocol.ts'
 
 /** Someone as others see them. Their address is never here. */
@@ -113,7 +114,13 @@ export type AroundView = {
   readonly me: PersonView
   readonly people: readonly PersonView[]
   /** The Wicamarades met in these rooms, with whose they are. */
-  readonly agents: readonly { readonly id: string; readonly name: string; readonly owner: string }[]
+  readonly agents: readonly {
+    readonly id: string
+    readonly name: string
+    readonly owner: string
+    /** What its crab wears (ADR 0108); left out when nobody dressed it. */
+    readonly wears?: CrabWears
+  }[]
   readonly rooms: readonly SharedRoomView[]
   readonly contacts: readonly string[]
   readonly asked: readonly string[]

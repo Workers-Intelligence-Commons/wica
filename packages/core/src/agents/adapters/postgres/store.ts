@@ -43,6 +43,7 @@ import {
   toQueuedWake,
   toSettings,
   timerChange,
+  lookColumn,
   sheetChange,
   sheetChanges,
   sheetColumn,
@@ -94,6 +95,7 @@ const rowColumns = {
   favorite: conversations.favorite,
   hidden: conversations.hidden,
   sheet: conversations.sheet,
+  look: conversations.look,
   createdAt: conversations.createdAt,
   deletedAt: conversations.deletedAt,
 }
@@ -415,6 +417,30 @@ export function postgresAgentStore(
         const after = { ...conversation, sheet }
         const entry = sheetChange(after)
         await index(entry.stream, entry.change)
+        return after
+      })
+      if (!result.ok) return result
+      const { value } = result
+      if (value === null) return fail({ _tag: 'UnknownConversation', conversationId: id })
+      return '_tag' in value ? fail(value) : ok(value)
+    },
+    async writeLook(id, look, revision) {
+      const result = await withIndex(async (tx, index) => {
+        // The row is locked first, so of two changes made at once the second sees the first.
+        const [row] = await tx
+          .select(rowColumns)
+          .from(conversations)
+          .where(eq(conversations.id, id))
+          .for('update')
+        if (row === undefined) return null
+        const conversation = toConversation(row)
+        if ((conversation.look?.revision ?? 0) !== revision) return STALE
+        await tx
+          .update(conversations)
+          .set({ look: lookColumn(look) })
+          .where(eq(conversations.id, id))
+        const after = { ...conversation, look }
+        for (const entry of indexChanges(after)) await index(entry.stream, entry.change)
         return after
       })
       if (!result.ok) return result

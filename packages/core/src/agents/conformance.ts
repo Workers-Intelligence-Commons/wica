@@ -6,6 +6,7 @@ import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { NO_GRANT } from '../authz/port.ts'
 import type { ConformanceDatabases, PostgresDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { fail, ok } from '../result.ts'
+import { FIRST, type Look } from '../look/port.ts'
 import type { Machine, MachineLinks } from '../machines/port.ts'
 import type { SyncLog, SyncLogOn } from '../sync/port.ts'
 import { emailChannel } from './adapters/email/channel.ts'
@@ -92,6 +93,7 @@ const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
   favorite: false,
   hidden: false,
   sheet: null,
+  look: null,
   createdAt: at(0),
   deletedAt: null,
   ...overrides,
@@ -175,6 +177,17 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 
 /** The storage of one person's agents, where those of others are in other databases (ADR 0082). */
 const APART = 'sqlite, each person apart'
+
+const look = (hat: 'cap' | 'beret' | 'tophat', revision: number): Look => ({
+  revision,
+  now: {
+    ...FIRST.now,
+    wears: { hat },
+    changed: { by: { kind: 'agent', id: 'a1' }, at: at(4).toISOString() },
+  },
+  before: [FIRST.now],
+  leaving: [],
+})
 
 const sheet = (title: string, revision: number, takenAt: string | null = null) => ({
   title,
@@ -420,6 +433,32 @@ export function agentStoreConformance(
         value(await store.writeSheet('a1', sheet(title, 3, at(6).toISOString()), 2))
         expect(await shown()).toBeUndefined()
         expect(await store.writeSheet('gone', sheet('x', 1), 0)).toMatchObject({
+          failure: { _tag: 'UnknownConversation' },
+        })
+        await close()
+      })
+
+      test('writes a look only over the one it was made from, and gives it to the index', async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent()))
+        const shown = async () =>
+          value(await log.snapshot(indexStream('ada'))).entries.find((e) => e.key === 'agent:a1')
+            ?.value
+        expect(await shown()).not.toHaveProperty('look')
+        expect(value(await store.writeLook('a1', look('cap', 1), 0)).look).toEqual(look('cap', 1))
+        expect(await shown()).toMatchObject({ look: { wears: { hat: 'cap' }, undoes: true } })
+        // Two changes from the same look: the second changes nothing.
+        const both = await Promise.all([
+          store.writeLook('a1', look('beret', 2), 1),
+          store.writeLook('a1', look('tophat', 2), 1),
+        ])
+        expect(both.filter((it) => it.ok)).toHaveLength(1)
+        expect(both.find((it) => !it.ok)).toMatchObject({ failure: { _tag: 'Stale' } })
+        // The rest of the conversation changes without it.
+        const { look: kept } = value(await store.conversation('a1'))!
+        value(await store.updateConversation('a1', { title: 'Ada’s' }))
+        expect(value(await store.conversation('a1'))!.look).toEqual(kept)
+        expect(await store.writeLook('gone', look('cap', 1), 0)).toMatchObject({
           failure: { _tag: 'UnknownConversation' },
         })
         await close()

@@ -38,7 +38,9 @@ import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Blocking, HouseCrab } from '../rooms/HouseCrab.tsx'
 import { adminOf, onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
 import { Planned } from '../rooms/Planned.tsx'
+import { Dressing } from '../rooms/Dressing.tsx'
 import { Errand } from '../rooms/Errand.tsx'
+import { lookIn } from '../rooms/looks.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { BornCrab, bornHere } from '../newcomer/Birth.tsx'
 import { RoomTray } from '../rooms/Tools.tsx'
@@ -205,6 +207,18 @@ function WithAgent(props: {
   }, [update.failure, notice])
   const phone = useLayout() === 'phone'
   const [sharing, setSharing] = useState(false)
+  const look = lookIn(agents, info.id)
+  const [dressing, setDressing] = useState(false)
+  const dress = (close: () => void) => (
+    <MenuRow
+      icon="sparkle"
+      label={t('look:open')}
+      onPress={() => {
+        close()
+        setDressing(true)
+      }}
+    />
+  )
   // A phone's top line has no room for a word: sharing is the first row of the menu there.
   const share = (close: () => void) =>
     phone && account ? (
@@ -244,6 +258,7 @@ function WithAgent(props: {
     <Room
       title={name}
       crab={info.id}
+      decor={look.room}
       {...(born
         ? { already: true, figure: (size: number) => <BornCrab id={info.id} size={size} /> }
         : {})}
@@ -287,6 +302,15 @@ function WithAgent(props: {
               <ShareWindow shared={shared} open={sharing} onClose={() => setSharing(false)} />
             </>
           )}
+          {!manages || guest || reads !== null ? null : (
+            <Dressing
+              id={info.id}
+              name={name}
+              look={look}
+              open={dressing}
+              onClose={() => setDressing(false)}
+            />
+          )}
           {/* What the person does only sometimes waits in words, and the trash stands last, apart. */}
           {reads !== null || guest ? null : owner !== null ? (
             <Menu label={t('conversation:actionsFor', { name })} tip="down" explain="room-menu">
@@ -294,6 +318,7 @@ function WithAgent(props: {
                 <>
                   {manages ? share(close) : null}
                   {manages ? rename : null}
+                  {manages ? dress(close) : null}
                   {manages && !stopped ? pause(close) : null}
                   <TheirRows shared={shared} close={close} />
                 </>
@@ -313,6 +338,7 @@ function WithAgent(props: {
                     }}
                   />
                   {rename}
+                  {dress(close)}
                   <MenuRow
                     icon="gear"
                     label={t('conversation:itsSettings')}

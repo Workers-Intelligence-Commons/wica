@@ -381,6 +381,7 @@ export function createChannels(deps: ChannelsDeps) {
       favorite: false,
       hidden: false,
       sheet: null,
+      look: null,
       createdAt: deps.now(),
       deletedAt: null,
     })

@@ -9,6 +9,7 @@ import { explain } from './explain.ts'
 import { failures } from './failures.ts'
 import { hall } from './hall.ts'
 import { instance } from './instance.ts'
+import { look } from './look.ts'
 import { machines } from './machines.ts'
 import { models } from './models.ts'
 import { notifications } from './notifications.ts'
@@ -40,6 +41,7 @@ export const fr: Texts = {
   settings,
   connectors,
   models,
+  look,
   machines,
   instance,
   people,

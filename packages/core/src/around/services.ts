@@ -152,7 +152,15 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
           if (level === null && others.length === 0 && byLink.size === 0 && !linked.has(room.id))
             return
           for (const id of shown) known.add(id)
-          if (room.kind === 'agent') met.set(room.id, { id: room.id, name: view.title, owner })
+          if (room.kind === 'agent') {
+            const wears = view.look?.wears
+            met.set(room.id, {
+              id: room.id,
+              name: view.title,
+              owner,
+              ...(wears === undefined ? {} : { wears }),
+            })
+          }
           for (const member of members) {
             met.set(member.id, member)
             if (!guest.value) known.add(member.owner)

@@ -8,8 +8,9 @@ import {
   HATS,
   HOUSE_PARTS,
   PALETTES,
-  partsFor,
+  partsWorn,
   type Parts,
+  type Wears,
 } from './parts.ts'
 import { type Token } from './tokens.ts'
 
@@ -36,6 +37,9 @@ export interface CrabOptions {
   // crab's inks, such as the ochre strip of the current row of a list, on
   // which its ochre or red pieces would vanish.
   scrap?: boolean
+  // What someone chose for this crab, over what its id draws. The house crab,
+  // the blank one and the base crab never wear it.
+  wears?: Wears
   // A bandana tied round the head, under the hat: the agent goes ahead without
   // asking its person. The house crab, the blank one and the base crab never
   // wear it.
@@ -84,7 +88,7 @@ export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
     ? HOUSE_PARTS
     : options.base || options.blank
       ? BASE_PARTS
-      : partsFor(seed)
+      : partsWorn(seed, options.wears)
   const palette = PALETTES[parts.palette]!
   const state = house || raised ? undefined : options.state
   const body = drawBody({

@@ -34,6 +34,7 @@ import {
   type Conversation,
   conversationResource,
   currentJournal,
+  journalsOf,
 } from './agents/port.ts'
 import {
   asAgent,
@@ -74,6 +75,8 @@ import { folderResource } from './shelf/port.ts'
 import { buttonServices } from './buttons/services.ts'
 import { saidServices } from './said/services.ts'
 import { sheetServices } from './sheet/services.ts'
+import { lookView } from './look/port.ts'
+import { lookServices } from './look/services.ts'
 import { shelfServices } from './shelf/services.ts'
 import {
   type Caller,
@@ -331,9 +334,10 @@ export function sharedThings({
       ids.map(async (id) => {
         // Where people's agents live apart, those of others are in another place.
         const agent = await agents?.agents.look(id)
-        return agent?.ok && agent.value !== null
-          ? [{ id, name: agent.value.title, owner: agent.value.owner }]
-          : []
+        if (!agent?.ok || agent.value === null) return []
+        const { title: name, owner, look } = agent.value
+        const wears = lookView(look)?.wears
+        return [{ id, name, owner, ...(wears === undefined ? {} : { wears }) }]
       }),
     )
     return met.flat()
@@ -870,6 +874,32 @@ export function wicaServices(options: WicaOptions): Services {
         },
         now,
         newId,
+      }),
+      ...lookServices({
+        agentOf: ({ principal }, id, action) =>
+          reachAgentOf(reachOf(agents.agents, rights))(principal, id, action),
+        write: ({ owner, id }, look, revision) =>
+          agents.agents.writeLook(owner, id, look, revision),
+        refusal: agentRefusal,
+        nameOf: personName,
+        files: agents.files,
+        async reads({ principal }, id) {
+          const found = await reachOf(agents.agents, rights)(principal, id, 'conversation.see')
+          if (found instanceof Refusal) return found.error === 'StorageUnavailable' ? found : false
+          return principal.kind !== 'agent' || readableBy(principal.agentId, found)
+        },
+        async named(agent, file) {
+          const onShelf = await agents.shelf.filesOf(agent.id)
+          if (!onShelf.ok) return null
+          if (onShelf.value.has(file)) return true
+          for (const journal of journalsOf(agent)) {
+            const items = await itemsIn(agents)(journal)
+            if (items === null) return null
+            if (filesIn(items).includes(file)) return true
+          }
+          return false
+        },
+        now,
       }),
       ...consentServices({
         ...(options.consents ? { consents: options.consents } : {}),
