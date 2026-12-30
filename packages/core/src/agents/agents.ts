@@ -38,7 +38,7 @@ import {
 } from '../authz/port.ts'
 import type { Deciding } from '../permissions/port.ts'
 import type { Permission, PermissionStore } from '../permissions/port.ts'
-import { NOTHING_LASTS, programNamed } from '../services/port.ts'
+import { NOTHING_LASTS, programNamed, quoted } from '../services/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { SyncLog } from '../sync/port.ts'
@@ -1004,7 +1004,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       agent,
       currentJournal(agent),
       {
-        text: `This conversation goes on from the conversation "${source.title}", which had no agent. What was said there follows.`,
+        text: `This conversation goes on from the conversation ${quoted(source.title)}, which had no agent. What was said there follows.`,
         key: `given:${source.id}`,
       },
       items[0]?.kind === 'opened' ? items.slice(1) : items,
