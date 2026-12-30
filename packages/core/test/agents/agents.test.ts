@@ -494,7 +494,7 @@ describe('an agent', () => {
     // Said once, as a story and as a notification.
     expect(fx.channel.sent.map(({ title }) => title)).toEqual(['Watcher tells you something'])
     const told = stretchesOf(await fx.items(agent.id)).filter(({ said }) =>
-      said.some(({ text }) => text.includes('limit of 1 wake-up a day')),
+      said.some(({ limit }) => limit === 1),
     )
     expect(told.map(({ by }) => by)).toEqual(['itself'])
 
