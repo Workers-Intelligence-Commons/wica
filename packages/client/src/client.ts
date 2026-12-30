@@ -1347,11 +1347,11 @@ export function createWicaClient(options: WicaClientOptions) {
     file: (fileId: string) => call('GET', apiPaths.file(fileId), undefined, (r) => r.blob()),
     /** The address of a file, for a browser to download it. */
     fileAddress: (fileId: string) => `${base}${apiPaths.file(fileId)}`,
-    /** Keeps a file with the conversation. */
-    addFile: (conversationId: string, name: string, file: Blob) =>
+    /** Keeps a file with the conversation. One sent again under the same `upload` is kept once. */
+    addFile: (conversationId: string, name: string, file: Blob, upload?: string) =>
       call<FileView>(
         'POST',
-        `${apiPaths.files(conversationId)}?name=${encodeURIComponent(name)}`,
+        `${apiPaths.files(conversationId)}?name=${encodeURIComponent(name)}${upload === undefined ? '' : `&upload=${encodeURIComponent(upload)}`}`,
         file,
       ),
     removeFile: (fileId: string) => call('DELETE', apiPaths.file(fileId), undefined, none),

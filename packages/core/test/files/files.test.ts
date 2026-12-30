@@ -223,6 +223,60 @@ describe('a file that has waited for a day', () => {
   })
 })
 
+describe('an upload sent again under its name', () => {
+  const upload = { by: 'ada', id: 'one' }
+  const sends = (files: Files, words = 'hello', body?: ReadableStream<Uint8Array<ArrayBuffer>>) =>
+    files.add(
+      { ...asked, origin: 'person', size: words.length },
+      body ?? new Blob([words]).stream(),
+      upload,
+    )
+
+  test('is one file, counted once, also when the first try failed', async () => {
+    const t = await start()
+    expect((await sends(t.files, 'hello', new Blob(['hel']).stream())).ok).toBe(false)
+    t.later(1)
+    const file = value(await sends(t.files))
+    expect(value(await sends(t.files))).toMatchObject({ id: file.id, size: 5 })
+    expect(await t.left()).toEqual({ records: [file.id], objects: [file.id] })
+    expect(await text(t.files, file)).toBe('hello')
+    const others = [
+      { by: 'bob', id: 'one' },
+      { by: 'ada', id: 'two' },
+    ]
+    for (const other of others)
+      value(
+        await t.files.add(
+          { ...asked, origin: 'person', size: 5 },
+          new Blob(['hello']).stream(),
+          other,
+        ),
+      )
+    expect((await t.left()).records).toHaveLength(3)
+  })
+
+  test('stays when the first try fails after it', async () => {
+    const t = await start()
+    const [slow, whole] = [
+      new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>(),
+      new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>(),
+    ]
+    const first = sends(t.files, 'hello', slow.readable)
+    await Bun.sleep(5)
+    t.later(1)
+    const second = sends(t.files, 'hello', whole.readable)
+    await Bun.sleep(5)
+    await slow.writable.abort(new Error('the network went'))
+    expect((await first).ok).toBe(false)
+    const writer = whole.writable.getWriter()
+    await writer.write(new TextEncoder().encode('hello'))
+    await writer.close()
+    const file = value(await second)
+    expect(await text(t.files, file)).toBe('hello')
+    expect(value(await t.files.find(file.id))).not.toBeNull()
+  })
+})
+
 test('a copy is one file however many times it is asked, even after it failed', async () => {
   const t = await start()
   const file = value(await add(t.files, 'hello'))

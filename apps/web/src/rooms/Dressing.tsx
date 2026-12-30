@@ -30,6 +30,7 @@ import { whenOf } from '../shelf/place.ts'
 import { Failure } from '../ui/kit.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { Hung, placesOf } from './Decor.tsx'
+import { hangImage } from './hang.ts'
 
 type Dressed = {
   readonly id: string
@@ -287,21 +288,13 @@ function Picture(props: {
   const kept = picture?.words ?? ''
   const [words, setWords] = useState(kept)
   useEffect(() => setWords(kept), [kept])
-  const hang = async (image: File) => {
-    const added = await client.addFile(id, image.name, image)
-    if (!added.ok) return added
-    const hung = await client.hangPicture(id, { file: added.value.id })
-    // An image that does not hang stays nowhere.
-    if (!hung.ok) await client.removeFile(added.value.id)
-    return hung
-  }
   /** Whether the image is one this browser draws: a wall would hang the others as nothing. */
   const [undrawn, setUndrawn] = useState(false)
   const take = async (image: File) => {
     const drawn = await createImageBitmap(image).catch(() => null)
     drawn?.close()
     setUndrawn(drawn === null)
-    if (drawn !== null) await run('hang', () => hang(image))
+    if (drawn !== null) await run('hang', () => hangImage(client, id, image))
   }
   const choose = () => {
     setUndrawn(false)

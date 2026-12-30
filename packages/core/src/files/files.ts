@@ -73,8 +73,9 @@ function nameOf(name: string): string {
   return cut + extension
 }
 
-async function copyId(id: string, conversationId: string): Promise<string> {
-  const text = new TextEncoder().encode(`${id}\n${conversationId}`)
+/** The identifier of the file `parts` name, the same every time. */
+async function idFrom(...parts: readonly string[]): Promise<string> {
+  const text = new TextEncoder().encode(parts.join('\n'))
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', text))
   return [...digest.subarray(0, 16)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
@@ -157,7 +158,8 @@ export function createFiles(deps: {
     // still finish what it began. A store that failed is asked nothing more, as it may be silent.
     const left = await records.move(
       file.id,
-      { from: ['arriving', 'leaving'] },
+      // The same file sent again since then has begun later, and goes on.
+      { from: ['arriving', 'leaving'], before: file.createdAt },
       { state: 'leaving', name: '' },
     )
     if (put.ok && left.ok) {
@@ -230,16 +232,70 @@ export function createFiles(deps: {
     copy: null,
   })
 
+  /**
+   * Writes down that `made` arrives, whose identifier is the same however many times it is asked: the
+   * file itself when it is whole already, and otherwise `arriving`, for its bytes to be received.
+   */
+  async function beginOnce(
+    made: StoredFile,
+  ): Promise<Result<StoredFile, StorageUnavailable | FilesFull>> {
+    const within = allowanceFor(made)
+    const found = await records.get(made.id)
+    if (!found.ok) return found
+    if (found.value === null) {
+      const inserted = await records.insert(made, within)
+      if (!inserted.ok) return inserted
+      return !inserted.value && within !== undefined ? full(within) : ok(made)
+    }
+    if (found.value.state === 'kept') return ok(found.value)
+    // It waits again from now, so that no `settle` under way takes it.
+    const still = await records.move(
+      made.id,
+      { from: ['waiting'] },
+      { state: 'waiting', createdAt: made.createdAt },
+    )
+    if (!still.ok) return still
+    if (still.value) return ok({ ...found.value, state: 'waiting', createdAt: made.createdAt })
+    // What an earlier removal left in a second place goes first: the new record names one.
+    const second = found.value.copy
+    if (second !== null) {
+      const removed = await at(second).remove(made.id)
+      if (!removed.ok) return removed
+    }
+    const { name, createdAt, place } = made
+    const again = await records.move(
+      made.id,
+      { from: ['arriving', 'leaving', 'lost'], ...(within === undefined ? {} : { within }) },
+      { state: 'arriving', name, createdAt, place, copy: null },
+    )
+    if (!again.ok) return again
+    if (again.value) return ok(made)
+    // It did not fit, unless another request changed the record meanwhile.
+    if (within !== undefined) {
+      const refused = await full(within)
+      const { failure } = refused
+      if (failure._tag !== 'FilesFull' || failure.used + failure.size > failure.most) return refused
+    }
+    return fail({ _tag: 'StorageUnavailable', cause: 'the file changed' })
+  }
+
   return {
     get maxBytes() {
       return maxBytes()
     },
-    async add(file, body) {
+    async add(file, body, upload) {
       const most = maxBytes()
       if (file.size > most) return fail({ _tag: 'TooLarge', maxBytes: most })
       if (await apart?.()) {
         await body.cancel()
         return fail({ _tag: 'FilesApart' })
+      }
+      if (upload !== undefined) {
+        const id = await idFrom('upload', upload.by, file.conversationId ?? '', upload.id)
+        const begun = await beginOnce(arriving(file, id))
+        if (begun.ok && !isWhole(begun.value)) return receive(begun.value, body)
+        await body.cancel()
+        return begun
       }
       const made = arriving(file, crypto.randomUUID())
       const within = allowanceFor(made)
@@ -273,53 +329,15 @@ export function createFiles(deps: {
       return ok(undefined)
     },
     async copy(file, to) {
-      const copy = arriving({ ...file, ...to }, await copyId(file.id, to.conversationId))
-      const within = allowanceFor(copy)
-      const found = await records.get(copy.id)
-      if (!found.ok) return found
-      if (found.value === null) {
-        const inserted = await records.insert(copy, within)
-        if (!inserted.ok) return inserted
-        if (!inserted.value && within !== undefined) return full(within)
-      } else {
-        if (found.value.state === 'kept') return ok(found.value)
-        // It waits again from now, so that no `settle` under way takes it.
-        const still = await records.move(
-          copy.id,
-          { from: ['waiting'] },
-          { state: 'waiting', createdAt: copy.createdAt },
-        )
-        if (!still.ok) return still
-        if (still.value) return ok({ ...found.value, state: 'waiting', createdAt: copy.createdAt })
-        // What an earlier removal left in a second place goes first: the new record names one.
-        const second = found.value.copy
-        if (second !== null) {
-          const removed = await at(second).remove(copy.id)
-          if (!removed.ok) return removed
-        }
-        const { name, createdAt, place } = copy
-        const again = await records.move(
-          copy.id,
-          { from: ['arriving', 'leaving', 'lost'], ...(within === undefined ? {} : { within }) },
-          { state: 'arriving', name, createdAt, place, copy: null },
-        )
-        if (!again.ok) return again
-        if (!again.value) {
-          // It did not fit, unless another request changed the record meanwhile.
-          if (within !== undefined) {
-            const refused = await full(within)
-            const { failure } = refused
-            if (failure._tag !== 'FilesFull' || failure.used + failure.size > failure.most)
-              return refused
-          }
-          return fail({ _tag: 'StorageUnavailable', cause: 'the copy changed' })
-        }
-      }
+      const id = await idFrom(file.id, to.conversationId)
+      const begun = await beginOnce(arriving({ ...file, ...to }, id))
+      if (!begun.ok) return begun
+      if (isWhole(begun.value)) return ok(begun.value)
       const bytes = await open(file)
       if (!bytes.ok) return bytes
       if (bytes.value === null)
         return fail({ _tag: 'StorageUnavailable', cause: `the file ${file.id} is gone` })
-      const received = await receive(copy, bytes.value)
+      const received = await receive(begun.value, bytes.value)
       return received.ok ? received : fail({ _tag: 'StorageUnavailable', cause: received.failure })
     },
     async space(of) {
