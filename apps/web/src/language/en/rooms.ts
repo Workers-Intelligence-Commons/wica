@@ -119,6 +119,14 @@ export const rooms = {
   mayUseHint: 'Press what {{name}} may use. A pressed one is one it uses.',
   skills: 'Skills',
   models: 'Models',
+  waitsFrom: '{{tool}}, from {{who}}',
+  pressToRead: '{{tool}}, which {{who}} wrote: press to read it before you give it',
+  skillToGive: 'Read {{tool}} before you give it',
+  skillWrittenBy:
+    '{{who}} wrote this skill and may change it. {{name}} follows it only once you give it.',
+  skillUsedWhen: 'When it is used:',
+  skillText: 'What it says to do:',
+  giveSkill: 'Give this skill',
 
   /** The back room: its tabs and what each one shows. */
   shelf: 'The shelf',

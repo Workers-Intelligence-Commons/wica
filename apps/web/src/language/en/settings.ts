@@ -128,7 +128,7 @@ export const settings = {
 
   // The section of the Wicamarades.
   matesExplained:
-    'Each Wicamarade uses everything you may use, until you choose for it here, and asks you as you choose. You give it a tool in its own room.',
+    'Each Wicamarade uses everything you may use, except a skill someone else wrote, until you choose for it here, and asks you as you choose. You give it a tool in its own room.',
   matesCrab:
     'The crab that sets Wica up makes Wicamarades with you. Open your conversation with it to read it again, or to ask for more.',
   talkToCrab: 'Talk to the crab',
@@ -478,6 +478,11 @@ export const settings = {
     'No skill yet. Write one, or ask a Wicamarade to write one for you: it asks you before saving it.',
   noSkillShared: '{{organization}} shares no skill yet.',
   yoursAlone: 'Yours',
+  skillFrom: 'From {{who}}',
+  skillWaits:
+    'It waits: none of your Wicamarades uses it until you have read it and given it to one.',
+  skillGivenTo: 'You gave it to: {{names}}.',
+  chooseWho: 'Choose who uses it',
   edit: 'Edit',
   newSkill: 'New skill',
   removeSkill: 'Remove a skill',

@@ -3,6 +3,7 @@
 // organization and this Wica.
 
 import type { AccountView, SkillView } from '@workers-intelligence-commons/wica-client'
+import type { ListedAgentView } from '@workers-intelligence-commons/wica-client/api'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextArea, TextInput } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
@@ -13,6 +14,7 @@ import {
   Empty,
   Failure,
   Heading,
+  P,
   Row,
   RowItem,
   Rows,
@@ -23,6 +25,9 @@ import { space, text } from '../ui/theme.ts'
 import { useFocusBack, useFocusFirstField } from '../ui/focus.ts'
 import { slugOf } from '../ui/slug.ts'
 import { WebText } from '../ui/web.ts'
+import { handleOf, usePeople } from '../people/people.ts'
+import { usesNow } from '../rooms/gift.ts'
+import { LinkButton } from '../Link.tsx'
 import { shareWithCircle } from './circle.ts'
 import { fromText } from './Connectors.tsx'
 import {
@@ -47,6 +52,8 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
   const { scope, account } = props
   const client = useWicaClient()
   const skills = useResource((c) => c.skills())
+  const agents = useResource((c) => c.listAgents())
+  const { personOf } = usePeople()
   const organization = scope.kind === 'organization' ? scope.name : undefined
   const canManage = scope.kind !== 'organization' || manages(scope.role)
   // The skill the form edits, `'new'` for a new one, `null` when the form is closed.
@@ -90,35 +97,45 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
             )
           return (
             <Rows>
-              {shown.map((skill) => (
-                <RowItem key={skill.id}>
-                  <RowWords>
-                    <Row gap={space[2]}>
-                      <WebText style={text.cue}>{skill.name}</WebText>
-                      {scope.kind === 'person' ? (
-                        <Aside>{fromText(skill.owner, account) ?? t('settings:yoursAlone')}</Aside>
+              {shown.map((skill) => {
+                const other = otherOf(skill, account)
+                return (
+                  <RowItem key={skill.id}>
+                    <RowWords>
+                      <Row gap={space[2]}>
+                        <WebText style={text.cue}>{skill.name}</WebText>
+                        {scope.kind === 'person' ? (
+                          <Aside>
+                            {other !== null
+                              ? t('settings:skillFrom', { who: handleOf(personOf(other)) })
+                              : (fromText(skill.owner, account) ?? t('settings:yoursAlone'))}
+                          </Aside>
+                        ) : null}
+                      </Row>
+                      <WebText style={text.body}>{skill.description}</WebText>
+                      {scope.kind === 'person' && other !== null && agents.state === 'ready' ? (
+                        <GivenTo skill={skill} agents={agents.value.agents} />
                       ) : null}
-                    </Row>
-                    <WebText style={text.body}>{skill.description}</WebText>
-                  </RowWords>
-                  {skill.manage && canManage ? (
-                    <Row gap={space[1]}>
-                      <Button
-                        variant="quiet"
-                        onClick={() => setEditing(skill)}
-                        label={t('settings:edit')}
-                      />
-                      {skill.erase === true ? (
+                    </RowWords>
+                    {skill.manage && canManage ? (
+                      <Row gap={space[1]}>
                         <Button
                           variant="quiet"
-                          onClick={() => remove.ask(skill)}
-                          label={t('settings:remove')}
+                          onClick={() => setEditing(skill)}
+                          label={t('settings:edit')}
                         />
-                      ) : null}
-                    </Row>
-                  ) : null}
-                </RowItem>
-              ))}
+                        {skill.erase === true ? (
+                          <Button
+                            variant="quiet"
+                            onClick={() => remove.ask(skill)}
+                            label={t('settings:remove')}
+                          />
+                        ) : null}
+                      </Row>
+                    ) : null}
+                  </RowItem>
+                )
+              })}
             </Rows>
           )
         }}
@@ -154,6 +171,37 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
         question={t('settings:removeSkillAsk', { name: remove.asked?.name ?? '' })}
       />
     </Stack>
+  )
+}
+
+/** Who wrote it, when it is someone else than the person. */
+const otherOf = ({ owner }: SkillView, { id }: AccountView): string | null =>
+  owner.kind === 'person' && owner.id !== id ? owner.id : null
+
+/** Which Wicamarades the person gave the skill to, or that it waits to be given (ADR 0082). */
+function GivenTo(props: {
+  readonly skill: SkillView
+  readonly agents: readonly ListedAgentView[]
+}) {
+  const t = useWords()
+  const names = props.agents
+    .filter((agent) => usesNow(agent, 'skill', props.skill.id, true))
+    .map(({ name }) => name)
+  return (
+    <>
+      <P>
+        {names.length === 0
+          ? t('settings:skillWaits')
+          : t('settings:skillGivenTo', { names: names.join(', ') })}
+      </P>
+      <Row>
+        <LinkButton
+          look="quiet"
+          to={{ page: 'settings', place: { group: 'you', section: 'wicamarades' } }}
+          label={t('settings:chooseWho')}
+        />
+      </Row>
+    </>
   )
 }
 

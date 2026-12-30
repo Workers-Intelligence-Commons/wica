@@ -272,7 +272,7 @@ export const people: Translated<typeof english> = {
   copyNeeds: 'Il marche mieux avec',
   copyNeedsHint: 'Seuls ces noms partent. Rien de ce qui est à toi n’est connecté à la copie.',
   copySkills:
-    'Ses compétences ne partent avec lui que pour les personnes qui peuvent déjà s’en servir.',
+    'Ses compétences ne partent avec lui que pour les personnes qui peuvent déjà s’en servir. Une compétence que tu as écrite et partagée avec elles attend qu’elles la donnent à leur copie.',
   copyLook:
     'La tenue de son crabe, son mur et les objets de sa pièce partent avec lui. L’image que tu y as accrochée ne part pas.',
   copyLeaves:
