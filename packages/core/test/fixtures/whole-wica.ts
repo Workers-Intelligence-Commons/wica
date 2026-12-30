@@ -10,7 +10,7 @@ import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { holding } from './holds.ts'
 import { defaultSuite, webSuites } from '../../src/protocol/suites/index.ts'
 import { upgradeWebSocket } from 'hono/bun'
-import type { NotificationChannel } from '../../src/agents/port.ts'
+import type { NotificationChannel, Wake as Queued } from '../../src/agents/port.ts'
 import type { Action, Resource } from '../../src/authz/port.ts'
 import { createConsents } from '../../src/consent/consents.ts'
 import { inProcessLinks } from '../../src/machines/adapters/in-process/links.ts'
@@ -87,6 +87,8 @@ export async function whole(
     readonly alone?: true
     /** This Wica has no model of its own. */
     readonly noModel?: true
+    /** What the storage of the agents fails to do, for as long as it says so. */
+    readonly fails?: (what: { readonly appends: string } | { readonly queues: Queued }) => boolean
     /** Writes what the server finds as it first starts. */
     readonly before?: (ports: WicaPorts) => Promise<void>
   } = {},
@@ -126,6 +128,27 @@ export async function whole(
     fetch: nowhere,
   })
   const kept = memoryFiles()
+  const fails = options.fails ?? (() => false)
+  const storage: typeof agentsStorage = (changed) => {
+    const all = agentsStorage(changed)
+    return {
+      ...all,
+      journal: {
+        ...all.journal,
+        append: async (...what) => {
+          if (fails({ appends: what[0] })) throw new Error('the database did not answer')
+          return all.journal.append(...what)
+        },
+      },
+      store: {
+        ...all.store,
+        enqueue: async (id, queued, at) =>
+          fails({ queues: queued })
+            ? { ok: false, failure: { _tag: 'StorageUnavailable', cause: 'no answer' } }
+            : all.store.enqueue(id, queued, at),
+      },
+    }
+  }
   /** Wica as one process runs it over the storage: called again, it is Wica after a restart. */
   const started = (scripts: Scripts = options.scripts ?? scriptsHere()) =>
     assembleWica({
@@ -133,7 +156,7 @@ export async function whole(
       ...(options.turnScripts ? { turnScripts: options.turnScripts } : {}),
       ports,
       ...(options.channels ? { channels: () => options.channels ?? [], notifyAfterMs: 0 } : {}),
-      agentsStorage,
+      agentsStorage: storage,
       files: kept,
       wake,
       upgradeWebSocket,

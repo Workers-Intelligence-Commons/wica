@@ -225,6 +225,9 @@ const checksCounted = async (tx: Tx, agentId: string): Promise<number> => {
   return kept.length
 }
 
+/** Whether the place of a conversation says anything under `field`. */
+const has = (field: string) => sql`${conversations.place}::jsonb ->> ${field}::text IS NOT NULL`
+
 /**
  * The conversations' storage on Postgres. A change to a conversation and its change to the index
  * stream commit in one transaction. `changed` wakes the readers of the streams a transaction
@@ -320,6 +323,27 @@ export function postgresAgentStore(
       try {
         const row = await conversationRow(db, id)
         return ok(row ? toConversation(row) : null)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async cutShort() {
+      try {
+        const rows = await db
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(
+            or(
+              and(
+                eq(conversations.agent, 'channel'),
+                isNull(conversations.deletedAt),
+                has('handing'),
+              ),
+              and(eq(conversations.agent, 'seat'), or(has('owes'), has('leaving'))),
+            ),
+          )
+          .orderBy(asc(conversations.id))
+        return ok(rows.map(({ id }) => id))
       } catch (cause) {
         return unavailable(cause)
       }

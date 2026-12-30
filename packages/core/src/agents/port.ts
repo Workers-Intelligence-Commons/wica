@@ -108,7 +108,7 @@ export type Place =
        * then, so that showing a branch of the channel shows the agents' own (ADR 0033, 0061).
        */
       readonly seatBranches?: Readonly<Record<string, Readonly<Record<string, number>>>>
-      /** What is still to hand to agents, where some are kept in another place (ADR 0082). */
+      /** What is still to hand to agents, which a stop or a failure may cut short (ADR 0082). */
       readonly handing?: readonly Handing[]
       /** Set for a Wiconseil (ADR 0107), whose agents never receive what the others answer. */
       readonly wiconseil?: Wiconseil
@@ -119,9 +119,9 @@ export type Place =
       readonly channel: string
       /** The agent whose journal of the channel it is. */
       readonly agent: string
-      /** Since when it may owe the channel a reply, where some are kept in another place. */
+      /** Since when it may owe the channel a reply, which a stop or a failure may cut short. */
       readonly owes?: string
-      /** The place of the channel did not take that reply. */
+      /** The channel did not take that reply. */
       readonly tries?: Tries
       /** The agent leaves the channel, whose place was not told yet. */
       readonly leaving?: Tries
@@ -824,6 +824,11 @@ export interface AgentStore {
     first?: Wake,
   ): Promise<Result<Conversation, StorageUnavailable>>
   conversation(id: string): Promise<Result<Conversation | null, StorageUnavailable>>
+  /**
+   * The channels with something still to hand to agents, but for those in the trash, and the seats
+   * that may owe a reply or have a channel to leave, by identifier, whoever they are of.
+   */
+  cutShort(): Promise<Result<readonly string[], StorageUnavailable>>
   /** The person's agents of `kind`, or their conversations without agent for `null`, oldest first. */
   agentsOf(
     owner: string,

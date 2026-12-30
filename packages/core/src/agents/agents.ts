@@ -1327,7 +1327,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         replies: 0,
         held: null,
         ...(wiconseil === undefined ? {} : { wiconseil }),
-        ...(elsewhere ? { handing: members.map((id) => ({ kind: 'welcome', id, at: 0 })) } : {}),
+        handing: members.map((id) => ({ kind: 'welcome', id, at: 0 })),
       },
       title,
       instructions: '',
@@ -2918,7 +2918,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const queued = await store.agentsWithQueue()
       if (!queued.ok) return queued
       for (const agentId of queued.value) background(runner.drain(agentId))
-      const cut = elsewhere ? await channels.takeUp(elsewhere.person) : ok(null)
+      const cut = await channels.takeUp()
       if (!cut.ok) return cut
       const trashDue = await emptyTrash()
       if (!trashDue.ok) return trashDue
