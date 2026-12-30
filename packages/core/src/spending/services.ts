@@ -11,6 +11,7 @@ import type {
 } from '@workers-intelligence-commons/wica-client/api'
 import type { PeopleStore } from '../auth/port.ts'
 import { type Authorization, ownerResource, rightsOf } from '../authz/port.ts'
+import { type Conversation, nameOfRoom } from '../agents/port.ts'
 import type { BankLeft } from '../banks/port.ts'
 import type { ModelPrices } from '../models/port.ts'
 import { type OrgStore, ownerOf } from '../orgs/port.ts'
@@ -18,6 +19,7 @@ import { type Limit, monthOf, nextMonth, type QuotaPath, type Quotas } from '../
 import { ok, type Result } from '../result.ts'
 import type { Owner } from '../secrets/port.ts'
 import {
+  chosenBy,
   idOf,
   type Input,
   isRecord,
@@ -45,9 +47,7 @@ export type SpendingServicesOptions = {
   /** The keys an owner has now, with the name of each provider. */
   readonly access: (owner: Owner) => Promise<Result<ModelAccessView, Failed>>
   /** The Wicamarades of the person, by their identifier. */
-  readonly roomsOf: (
-    personId: string,
-  ) => Promise<Result<readonly { readonly id: string; readonly title: string }[], Failed>>
+  readonly roomsOf: (personId: string) => Promise<Result<readonly Conversation[], Failed>>
   /** The banks others let the person spend from, with what is left for them. */
   readonly lentTo: (personId: string) => Promise<Result<readonly BankLeft[], Failed>>
   readonly setPrices: (
@@ -130,28 +130,36 @@ export function spendingServices(options: SpendingServicesOptions): readonly Ser
       const spent = dollars(taken.value[i]?.spent ?? 0)
       if (limit?.limit == null || (i === 0 && spent < limit.limit)) return []
       return [
-        {
-          kind: organizationId === null ? 'instance' : 'organization',
-          id: organizationId,
-          name,
-          own: i === 1,
-          spent,
-          limit: limit.limit,
-          again: nextMonth(at).toISOString(),
-        },
+        chosenBy(
+          {
+            kind: organizationId === null ? 'instance' : 'organization',
+            id: organizationId,
+            name,
+            own: i === 1,
+            spent,
+            limit: limit.limit,
+            again: nextMonth(at).toISOString(),
+          },
+          { owner: organizationId === null ? personId : null },
+        ),
       ]
     }
     return [
       ...found.value.flatMap(view),
-      ...banks.value.map(({ bank, own, spentByThem }): SpendingLimitView => ({
-        kind: 'bank',
-        id: bank.id,
-        name: bank.name,
-        own: true,
-        spent: dollars(spentByThem),
-        limit: dollars(spentByThem + own),
-        again: null,
-      })),
+      ...banks.value.map(({ bank, own, spentByThem }): SpendingLimitView =>
+        chosenBy(
+          {
+            kind: 'bank',
+            id: bank.id,
+            name: bank.name,
+            own: true,
+            spent: dollars(spentByThem),
+            limit: dollars(spentByThem + own),
+            again: null,
+          },
+          { owner: bank.personId },
+        ),
+      ),
     ]
   }
 
@@ -247,7 +255,9 @@ export function spendingServices(options: SpendingServicesOptions): readonly Ser
           const { providers, servers, withdrawn } = found.value
           for (const it of withdrawn) known.set(it.id, it)
           for (const { id, name, logo } of providers) known.set(id, { name, logo })
-          for (const { id, name } of servers) known.set(id, { name, logo: null })
+          const of = i === 0 && owner.kind === 'person' ? owner.personId : null
+          for (const { id, name } of servers)
+            known.set(id, chosenBy({ name, logo: null }, { owner: of }))
           // A member is not told which keys the organization has: only those that paid for them.
           if (i > 0 || personId !== undefined) continue
           for (const { id, connection, signIn, apiKey } of providers)
@@ -269,6 +279,7 @@ export function spendingServices(options: SpendingServicesOptions): readonly Ser
           if (!found.ok) return unavailable()
           if (found.value?.name) named.set(id, found.value.name)
         }
+        const roomNames = new Map(rooms.value.map((room) => [room.id, nameOfRoom(room)]))
         return {
           since: period.month.toISOString(),
           spent: dollars(spent),
@@ -284,7 +295,14 @@ export function spendingServices(options: SpendingServicesOptions): readonly Ser
               rooms: new Map(rooms.value.map(({ id, title }) => [id, title])),
               people: named,
             },
-          }),
+          }).map((key) => ({
+            ...key,
+            uses: key.uses.map((use) => {
+              const whose = roomNames.get(use.id)
+              return whose === undefined ? use : chosenBy(use, whose)
+            }),
+            people: key.people.map((one) => chosenBy(one, { owner: one.id })),
+          })),
           earlier: earlier.value,
           limits,
         } satisfies OwnSpendingView

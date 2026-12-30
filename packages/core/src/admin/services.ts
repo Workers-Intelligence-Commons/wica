@@ -749,23 +749,28 @@ export function adminServices(options: AdminOptions): readonly Service[] {
           byAddress = false,
         } = awaited?.value ?? {}
         for (const person of listed.value)
-          accounts.push({
-            id: person.id,
-            name: person.name,
-            email: person.email,
-            createdAt: person.createdAt.toISOString(),
-            deactivatedAt: person.deactivatedAt?.toISOString() ?? null,
-            administrator: admins.value.includes(person.id),
-            move: has(late, person.id)
-              ? {
-                  until: until?.toISOString() ?? null,
-                  byAddress: byAddress && person.email !== null,
-                }
-              : null,
-            linkOffered: signIn?.ties
-              ? has(late, person.id) || has(cut, person.id)
-              : givesLinks() && person.deactivatedAt === null,
-          })
+          accounts.push(
+            chosenBy(
+              {
+                id: person.id,
+                name: person.name,
+                email: person.email,
+                createdAt: person.createdAt.toISOString(),
+                deactivatedAt: person.deactivatedAt?.toISOString() ?? null,
+                administrator: admins.value.includes(person.id),
+                move: has(late, person.id)
+                  ? {
+                      until: until?.toISOString() ?? null,
+                      byAddress: byAddress && person.email !== null,
+                    }
+                  : null,
+                linkOffered: signIn?.ties
+                  ? has(late, person.id) || has(cut, person.id)
+                  : givesLinks() && person.deactivatedAt === null,
+              },
+              { owner: person.id },
+            ),
+          )
         return { accounts }
       },
     },

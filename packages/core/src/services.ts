@@ -38,6 +38,7 @@ import {
   conversationResource,
   currentJournal,
   journalsOf,
+  nameOfRoom,
 } from './agents/port.ts'
 import {
   asAgent,
@@ -54,7 +55,7 @@ import {
   sharedThatFar,
   UNKNOWN_ASKER,
 } from './authz/port.ts'
-import { keyOf } from './services/whose.ts'
+import { chosenBy, keyOf } from './services/whose.ts'
 import { roomWith } from './services/rooms.ts'
 import { agentView, conversationView } from './agents/views.ts'
 import { aroundServices } from './around/services.ts'
@@ -797,8 +798,26 @@ export function wicaServices(options: WicaOptions): Services {
         if (!computers.ok) return computers
         if (!addresses.ok) return addresses
         return ok({
-          connectors: services.value,
-          machines: [...computers.value, ...addresses.value],
+          connectors: services.value.map(({ id, name, placement: { owner } }) => ({
+            id,
+            name,
+            whose: {
+              owner: owner.kind === 'person' ? owner.personId : null,
+              things: [{ kind: 'connector', id, level: 'manage' }],
+            },
+          })),
+          machines: [
+            ...computers.value.map(({ id, name, owner }) => ({
+              id,
+              name,
+              whose: {
+                owner,
+                things: [{ kind: 'machine' as const, id, level: 'manage' as const }],
+              },
+            })),
+            // Nobody else reaches an address.
+            ...addresses.value.map(({ id, name, owner }) => ({ id, name, whose: { owner } })),
+          ],
         })
       },
       actions: () => [...all, ...besideServices],
@@ -1252,7 +1271,10 @@ export function wicaServices(options: WicaOptions): Services {
           const check = kept.value.find(({ id }) => id === named.checkId)
           return agent.value === null || check === undefined
             ? null
-            : { conversation: named.agentId, agent: agent.value.title, note: check.note }
+            : chosenBy(
+                { conversation: named.agentId, agent: agent.value.title, note: check.note },
+                { ...nameOfRoom(agent.value), fields: ['agent'] },
+              )
         },
         async askedBy(call) {
           const caller = await callerOf(call)
