@@ -105,6 +105,56 @@ test('an agent changes a note only at the version it read in the same conversati
   expect((stale as Refusal).error).toBe('NoteChanged')
 })
 
+test('a passage is forgotten at its place in the version that was read, and put back there', async () => {
+  t = await whole()
+  const path = `agent/${t.agent}/plan.md`
+  const body = '# Plan\n\n- Sow peas.\n- Sow beans.\n- Sow peas.\n'
+  done(await asAgent(t.agent, 'save_note', { path: 'own/plan.md', text: body }))
+  const passage = '- Sow peas.\n'
+  const at = body.lastIndexOf(passage)
+  const edits = (input: object) => t.wica.services.byPerson(ada, 'edit_note', { path, ...input })
+  const reads = async () =>
+    (await t.wica.services.byPerson(ada, 'read_note', { path })) as {
+      text: string
+      version: number
+    }
+  // The second of two alike is the one that goes.
+  await edits({ old: passage, new: '', at, version: 1 })
+  const without = await reads()
+  expect(without).toMatchObject({ text: '# Plan\n\n- Sow peas.\n- Sow beans.\n', version: 2 })
+  // What was read before changes nothing any more, and neither does a place that holds other words.
+  for (const [input, error] of [
+    [{ old: passage, new: '', at: body.indexOf(passage), version: 1 }, 'NoteChanged'],
+    [{ old: passage, new: '', at: 0, version: 2 }, 'InvalidRequest'],
+  ] as const)
+    expect(await edits(input)).toMatchObject({ error })
+  expect(await reads()).toEqual(without)
+  await edits({ old: '', new: passage, at, version: 2, back: true })
+  expect((await reads()).text).toBe(body)
+})
+
+/** The notes a call of `gather_notes` gave, by their paths. */
+const paths = (gathered: unknown) =>
+  (gathered as { groups: { notes: { path: string }[] }[] }).groups
+    .flatMap(({ notes }) => notes.map(({ path }) => path))
+    .toSorted()
+
+test('a person gathers the notes of each of their agents, and an agent its own and the shared', async () => {
+  t = await whole()
+  done(await asAgent(t.agent, 'save_note', { path: 'own/one.md', text: 'One' }))
+  done(await asAgent(t.other, 'save_note', { path: 'own/two.md', text: 'Two' }))
+  await t.wica.services.byPerson(ada, 'save_note', { path: 'person/us.md', text: 'Us' })
+  expect(paths(await t.wica.services.byPerson(ada, 'gather_notes', {}))).toEqual(
+    [`agent/${t.agent}/one.md`, `agent/${t.other}/two.md`, 'person/us.md'].toSorted(),
+  )
+  const its = JSON.stringify(done(await asAgent(t.agent, 'gather_notes', {})))
+  expect(its).toContain('one.md')
+  expect(its).toContain('person/us.md')
+  expect(its).not.toContain('two.md')
+  // Somebody else gathers nothing of hers.
+  expect(paths(await t.wica.services.byPerson(asPerson('bob'), 'gather_notes', {}))).toEqual([])
+})
+
 test("an agent asks its person before writing a shared note, and never reads another agent's own", async () => {
   t = await whole()
   const shared = await asAgent(t.agent, 'save_note', { path: 'person/family.md', text: 'Zoé' })

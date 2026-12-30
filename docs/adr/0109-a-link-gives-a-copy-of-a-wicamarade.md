@@ -1,6 +1,6 @@
 # 0109. A link gives a copy of a Wicamarade, from a text its owner read before it left
 
-Status: followed, 2026-12-30. No test holds it yet: the conformance suite of the store of these links is written, and nothing runs it.
+Status: enforced in part, 2026-12-30, by the conformance suite of the store of these links, on each database, and by tests that a copy holds no note, conversation, access, file or image of the one it comes from, that what leaves is the text its owner gave, whatever changes after, that only the owner makes a link and an agent only proposes one, and that a cut link, a block and the erasing of the Wicamarade each close it. No check holds what the page shows before the person accepts.
 
 ## Context
 

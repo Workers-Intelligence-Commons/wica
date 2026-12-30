@@ -1,6 +1,6 @@
 # 0110. An administrator may limit what the files of each person take together
 
-Status: followed, 2026-12-30. The conformance suite of the records of the files describes that a file begins only while it fits, on each database. No check holds the rest.
+Status: enforced, 2026-12-30, by the conformance suite of the records of the files, on each database, and by tests that files sent at once never pass the limit together, that each counts for the person its conversation belongs to, that only they read what they use, that a file of a tool that does not fit gives its place to words, and that a lower limit erases nothing.
 
 ## Context
 

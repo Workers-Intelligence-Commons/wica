@@ -76,6 +76,13 @@ test('each field of a change of permission is in its sentence, or is refused', a
       createdAt: t.now(),
     })
   const { id: opened } = await linkTo(t.ports, t.agent, 'ada')
+  const copyOf = async (name: string) =>
+    (await t.wica.services.byPerson(ada, 'make_copy_link', {
+      agent: t.agent,
+      name,
+      instructions: 'Speak of plants.',
+    })) as { id: string; token: string }
+  const [flowers, herbs] = [await copyOf('Flowers'), await copyOf('Herbs')]
   const place = { channel: 'ntfy', server: 'https://ntfy.sh', minimum: 'low' }
   const role = { organization: 'acme', person: 'bob', role: 'admin' }
   const grant = { agent: t.agent, kind: 'skill', resource: hello }
@@ -170,6 +177,19 @@ test('each field of a change of permission is in its sentence, or is refused', a
       { thing: { kind: 'agent', id: t.agent }, link: opened },
       { thing: { kind: 'agent', id: t.other }, link: 'other' },
     ],
+    make_copy_link: [
+      { agent: t.agent, name: 'Flowers', instructions: 'Speak of plants.' },
+      {
+        agent: t.other,
+        name: 'Herbs',
+        about: 'It plans a garden.',
+        instructions: 'Speak of herbs.',
+        // It uses no such service, so this is refused; the tests of the links hold the others.
+        needs: ['weather'],
+      },
+    ],
+    cut_copy_link: [{ link: flowers.id }, { link: herbs.id }],
+    take_copy: [{ token: flowers.token }, { token: herbs.token }],
     make_bank: [
       { name: 'Friends', provider: 'openai', amount: 10 },
       { name: 'Family', provider: 'openrouter', amount: 20, perPerson: 1 },

@@ -148,6 +148,13 @@ const LIMITS: Readonly<
   restore_agent_timer: 'wakes it as before and limits nothing',
   postpone_agent_timer: 'wakes it later and limits nothing',
   renew_agent_webhook: 'an address to wake it limits nothing',
+  dress_crab: 'what it looks like limits nothing (ADR 0108)',
+  decorate_room: 'what it looks like limits nothing',
+  hang_picture: 'what it looks like limits nothing',
+  take_down_picture: 'what it looks like limits nothing',
+  undo_look: 'what it looks like limits nothing',
+  reset_look: 'what it looks like limits nothing',
+  make_copy_link: 'a link gives copies to others and limits nothing (ADR 0109)',
   set_permission: {
     limit: (t) =>
       t.wica.services.byPerson(ada, 'set_permission', {

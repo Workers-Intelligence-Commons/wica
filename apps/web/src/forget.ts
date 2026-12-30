@@ -74,7 +74,7 @@ export const owesSignOut = () => owed !== null
 async function settle({ personId, signedInAt }: Owed) {
   const path = apiPaths.sessionOf(personId, signedInAt)
   const ended = await withCookies(new Request(`${serverAddress()}${path}`, { method: 'DELETE' }))
-  if (!ended.ok) throw new Error(`the session was not ended: ${ended.status}`)
+  if (!ended.ok) throw new Error(`the sign-out did not reach Wica: ${ended.status}`)
   localStorage.removeItem(OWED)
   owed = null
 }

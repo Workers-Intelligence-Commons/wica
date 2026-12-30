@@ -56,6 +56,7 @@ const YOU = [
   'Notifications',
   'Permissions',
   'Connected programs',
+  'What Wicamarades know',
   'Your data',
 ]
 
