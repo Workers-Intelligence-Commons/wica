@@ -1049,6 +1049,8 @@ export function createChannels(deps: ChannelsDeps) {
     const place = channelPlace(channel)
     const { asked, written } = place?.wiconseil ?? { asked: null, written: false }
     if (!place?.wiconseil || asked === null || written || elsewhere === undefined) return false
+    // One that left writes nothing, so the card can be asked for at once.
+    if (!place.members.includes(asked.writer)) return false
     const items = await read(currentJournal(channel))
     if (!items.ok || !isAwaited(channel, place.wiconseil, items.value)) return false
     const doing = await doingIn(channel, { ...place, members: [asked.writer] })
@@ -1090,7 +1092,7 @@ export function createChannels(deps: ChannelsDeps) {
         reason:
           of.length === 0
             ? 'Nobody has answered yet: wait for one answer.'
-            : 'Whoever answered is no longer here, and one of those who take part writes the card: wait for an answer of another one.',
+            : 'Whoever answered is no longer here, and none of the others has answered: nobody can write the card.',
       })
     const times = (asked?.times ?? 0) + 1
     const request = `${CARD_ASKED}${channel.id}:${times}`

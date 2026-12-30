@@ -275,6 +275,7 @@ for (const [composition, compose] of Object.entries(everywhere))
       const refused = JSON.stringify(await asksCard(id))
       expect(refused).toContain('no longer here')
       expect(refused).not.toContain('Nobody has answered')
+      expect(refused).not.toContain('wait for')
       expect(cards()).toEqual([])
     })
 
@@ -346,6 +347,23 @@ for (const [composition, compose] of Object.entries(everywhere))
         await t.settle()
         expect(cards().map(({ agent }) => agent)).toEqual([bobs, second])
         expect(await card(id)).toBe(1)
+      })
+
+    if (composition.includes('apart'))
+      test('a silent writer that has left is waited for no more', async () => {
+        cardless.add(bobs)
+        const { id } = (await starts([bobs, second, hers])) as { id: string }
+        await t.settle()
+        t.apart?.failing((path) => (path.endsWith('/doing') ? 'lost' : undefined))
+        await does('bob', 'DELETE', `/api/access/agent/${bobs}`, {
+          with: { kind: 'person', id: 'ada' },
+        })
+        await t.settle()
+        const { members } = await does('ada', 'GET', `/api/conversations/${id}`)
+        expect(members).not.toContain(bobs)
+        expect(await does('ada', 'GET', `/api/conversations/${id}/now`)).not.toHaveProperty(
+          'cardHeld',
+        )
       })
 
     if (composition.includes('apart'))
