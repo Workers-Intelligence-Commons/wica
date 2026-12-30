@@ -398,6 +398,9 @@ describe('notifications', () => {
       await deliver(1)
       // A test shows even in front of the person, who asked for it.
       await titled(shown, ['Notifications work here'])
+      // It stays once Wica has cleared what the person saw, two seconds after the page opened.
+      await Bun.sleep(2500)
+      await titled(shown, ['Notifications work here'])
       if (shots) await page.screenshot({ path: join(shots, 'tried-360.png') })
       await press(device)
       const remove = page.getByRole('button', { name: /^Remove/u })

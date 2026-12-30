@@ -274,7 +274,11 @@ export async function clearSeen(client: WicaClient) {
   const registration = await registrationHere()
   const shown = (await registration?.getNotifications()) ?? []
   if (!registration?.active || shown.length === 0) return
-  const of = shown.flatMap((it) => heldBy(it)?.items.map(({ id }) => id) ?? [])
+  // A test waits for nothing, so only the person closes it.
+  const of = shown.flatMap(
+    (it) => heldBy(it)?.items.flatMap(({ id, kind }) => (kind === 'test' ? [] : [id])) ?? [],
+  )
+  if (of.length === 0) return
   const answered = await client.waitingNotifications()
   if (answered.ok)
     registration.active.postMessage(
