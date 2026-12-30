@@ -5,7 +5,9 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { acquainted } from './fixtures/contacts.ts'
+import { guestThrough, linkTo } from './fixtures/guests.ts'
 import { HOLDS } from './fixtures/holds.ts'
+import { DEFAULT_SETTINGS } from '../src/settings/settings.ts'
 import { arrive } from './fixtures/signed-in.ts'
 import {
   type Answer,
@@ -17,6 +19,8 @@ import {
 
 setDefaultTimeout(60_000)
 
+/** The message `n` of a guest. */
+const ofGuest = (n: number) => ({ text: `Message ${n}.`, id: `of-a-guest-${n}` })
 type Item = { readonly id: string; readonly kind: string; readonly text?: string }
 
 /** What has a Wicamarade write a note of its own. */
@@ -107,6 +111,32 @@ for (const [composition, compose] of Object.entries(everywhere))
       await sends(t.agent, { text: 'This one was lost.', id: 'written-3', again: true })
       expect(await times(t.agent, 'This one was lost.')).toBe(1)
       expect(answered).toBe(3)
+    })
+
+    test('sent again by a guest, it counts once in their day, also the last one of it', async () => {
+      const { token } = await linkTo(t.ports, t.agent, 'ada')
+      const base = 'http://localhost'
+      const cookie = await guestThrough(async (request) => t.fetch(request), base, token)
+      const writes = async (body: object) => {
+        const answer = await t.fetch(
+          new Request(`${base}/api/conversations/${t.agent}/messages`, {
+            method: 'POST',
+            headers: { cookie, 'content-type': 'application/json', origin: base },
+            body: JSON.stringify(body),
+          }),
+        )
+        await t.settle()
+        return answer.status < 300 ? 'taken' : ((await answer.json()) as { error: string }).error
+      }
+      const { guestDailyMessages: most } = DEFAULT_SETTINGS.limits
+      for (let n = 1; n <= most; n++) {
+        expect([n, await writes(ofGuest(n))]).toEqual([n, 'taken'])
+        // Its answer was lost on the way.
+        expect([n, await writes({ ...ofGuest(n), again: true })]).toEqual([n, 'taken'])
+      }
+      expect(answered).toBe(most)
+      expect(await writes(ofGuest(most + 1))).toBe('DailyLimitReached')
+      expect(await writes({ ...ofGuest(most + 2), again: true })).toBe('DailyLimitReached')
     })
 
     test('it is found in every branch of the thread, shown or not', async () => {

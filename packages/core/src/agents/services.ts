@@ -1319,7 +1319,14 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'send_to_conversation',
       kind: 'change',
-      modelAnswers: true,
+      // One that was taken already is answered once (ADR 0105), and counts once.
+      modelAnswers: async (_call, input) => {
+        if (typeof input.id !== 'string' || input.again !== true) return true
+        const found = await agents.find(idOf(input.conversation))
+        if (!found.ok || found.value === null) return true
+        const taken = await agents.hasMessage(found.value.owner, found.value.id, input.id)
+        return !taken.ok || !taken.value
+      },
       inEditor: true,
       right: on('conversation.talk'),
       own: madeByCaller('conversation'),
