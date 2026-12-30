@@ -38,6 +38,7 @@ export const agentView = (agent: Conversation): AgentView => ({
   connectors: agent.grants.connector ?? [],
   machines: agent.grants.machine,
   skills: agent.grants.skill,
+  ...(agent.grants.shared === undefined ? {} : { sharedSkills: agent.grants.shared }),
   models: agent.grants.model,
   ...arrangedOf(agent),
   journal: currentJournal(agent),

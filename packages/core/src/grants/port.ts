@@ -12,7 +12,8 @@ export interface GrantStore {
   of(agentIds: readonly string[]): Promise<Result<ReadonlyMap<string, Grants>, GrantFailure>>
   /**
    * Gives the Wicamarade exactly this. What it loses goes first, so a failure on the way leaves it
-   * with less than asked. A thing that is gone is left out, and it fails with `NotFound` when the
+   * with less than asked. The skills of other people beside every skill are kept as the rest is, and
+   * left out when the skills are named one by one. A thing that is gone is left out, and it fails with `NotFound` when the
    * Wicamarade is unknown.
    */
   set(

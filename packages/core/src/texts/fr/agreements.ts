@@ -192,8 +192,12 @@ export const agreements: Translated<typeof english> = {
   skills: 'compétences : {{names}}',
   models: 'accès aux modèles : {{names}}',
   everyOne: 'tout ce que tu peux utiliser',
+  everySkill:
+    'toutes celles que tu peux utiliser et, parmi celles que d’autres partagent avec toi, seulement celles que tu lui as données',
   none: 'aucun accès',
   grants: 'Changer ce que {{agent}} peut utiliser, et rien d’autre. {{each}}.',
+  writtenBy:
+    '{{who}} a écrit {{skill}} et peut la modifier. En voici la description : {{description}}.',
   giveToAgent: 'Laisser {{agent}} utiliser {{thing}} {{name}}.',
   takeFromAgent: 'Empêcher {{agent}} d’utiliser {{thing}} {{name}}.',
   newAddress:

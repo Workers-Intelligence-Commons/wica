@@ -85,6 +85,7 @@ import {
 } from '../authz/port.ts'
 import { type TellRights, tellRights, toldPorts, toldStorage } from './told.ts'
 import { withGrants } from '../grants/given.ts'
+import { ofOthers } from '../skills/skills.ts'
 import { agentSkills } from '../skills/tools.ts'
 import { OWN_SKILLS } from '../agents/wicamarade.ts'
 import { generalNoteOf } from '../notes/services.ts'
@@ -686,6 +687,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       const { language, systemLanguage } = person.value
       return language === 'system' ? (systemLanguage ?? SOURCE_LANGUAGE) : language
     },
+    skillsOfOthers: ofOthers(ports.skills),
     async personName(personId) {
       const person = await ports.auth.people.get(personId)
       return (person.ok && person.value?.name) || 'Someone'

@@ -357,3 +357,29 @@ test('two people, places or things of one name never make the same sentence', as
   expect(await said(t, 'add_administrator', { person: 'eve' })).toStartWith('Make “Eve” an')
   await t.close()
 })
+
+test('giving a skill someone else wrote says who wrote it and what it is for', async () => {
+  const t = await whole()
+  const at = t.now()
+  const skill = async (id: string, personId: string) =>
+    t.ports.skills.create({
+      id,
+      name: id,
+      description: `For ${id}.`,
+      body: 'Do it.',
+      placement: { owner: { kind: 'person', personId }, visibility: { level: 'instance' } },
+      createdBy: personId,
+      createdAt: at,
+      updatedAt: at,
+    })
+  await skill('hers', 'ada')
+  await skill('his', 'bob')
+  const theirs = '@bob wrote “his” and may change it. This is its description: “For his.”.'
+  const give = (resource: string) => ({ agent: t.agent, kind: 'skill', resource })
+  expect(await said(t, 'give_to_agent', give('his'))).toEndWith(theirs)
+  expect(await said(t, 'give_to_agent', give('hers'))).not.toContain('wrote')
+  const lists = (skills: readonly string[] | null) => ({ agent: t.agent, skills })
+  expect(await said(t, 'set_agent_grants', lists(['hers', 'his']))).toEndWith(theirs)
+  expect(await said(t, 'set_agent_grants', lists(null))).toContain('only what you gave it')
+  await t.close()
+})

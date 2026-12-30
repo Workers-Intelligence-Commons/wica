@@ -27,6 +27,12 @@ export function skillResource(skill: Pick<Skill, 'id' | 'placement'>): ReturnTyp
   return placed('skill', skill.id, skill.placement)
 }
 
+/** Whether another person than `personId` wrote the skill, so that it waits to be given (ADR 0082). */
+export const writtenByAnother = (
+  { placement: { owner } }: Pick<Skill, 'placement'>,
+  personId: string,
+): boolean => owner.kind === 'person' && owner.personId !== personId
+
 /** What can change on a skill; absent fields stay as they are. Its owner never changes. */
 export type SkillPatch = {
   readonly name?: string

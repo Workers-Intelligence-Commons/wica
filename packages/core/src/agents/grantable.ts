@@ -4,6 +4,7 @@
 
 import type {
   AgentResourcesView,
+  GrantableSkillView,
   GrantableView,
 } from '@workers-intelligence-commons/wica-client/api'
 import {
@@ -18,7 +19,7 @@ import { type MachineStore, machineResource } from '../machines/port.ts'
 import type { ModelAccess } from '../models/port.ts'
 import type { OrgStore, Owner } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
-import { type SkillStore, skillResource } from '../skills/port.ts'
+import { type Skill, type SkillStore, skillResource, writtenByAnother } from '../skills/port.ts'
 
 /** The resources as the person chooses among them, by name. */
 const named = (items: readonly { id: string; name: string }[]): GrantableView[] =>
@@ -31,7 +32,11 @@ export type GrantableDeps = {
   readonly skills: Pick<SkillStore, 'visibleTo'>
   readonly connectors: Pick<ConnectorStore, 'visibleTo'>
   readonly models: Pick<ModelAccess, 'reached'>
+  /** How a person is called; `null` when that cannot be read. */
+  readonly whoIs: (personId: string) => Promise<Writer | null>
 }
+
+type Writer = NonNullable<GrantableSkillView['shared']>['by']
 
 type Failed = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 
@@ -101,10 +106,25 @@ export function grantable(
       }
     }
 
+    const read = (skill: Skill, by: Writer | null): GrantableSkillView | null => {
+      const { id, name, description, body } = skill
+      if (!writtenByAnother(skill, personId)) return { id, name }
+      return by && { id, name, shared: { by, description, body } }
+    }
+    const readable = await Promise.all(
+      usableSkills.map(async (skill) => {
+        const { owner } = skill.placement
+        return read(skill, owner.kind === 'person' ? await deps.whoIs(owner.personId) : null)
+      }),
+    )
+    const views = readable.filter((it) => it !== null)
+    if (views.length < readable.length)
+      return fail({ _tag: 'StorageUnavailable', cause: 'who wrote a skill' })
+
     return ok({
       connectors: named(usableConnectors),
       machines: named(usableMachines),
-      skills: named(usableSkills),
+      skills: views.toSorted((a, b) => a.name.localeCompare(b.name)),
       models: [...accesses.values()].toSorted((a, b) => a.name.localeCompare(b.name)),
     })
   }
