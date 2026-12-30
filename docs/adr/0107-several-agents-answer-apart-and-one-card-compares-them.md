@@ -22,13 +22,13 @@ What an agent answers is handed to no other agent, and no agent of a Wiconseil c
 
 ### One of those who answered writes the card
 
-The first chosen of those who answered writes it, in its own conversation there, so that it is one more answer of that agent, with the same model, payer and count of spending. The screen names it before the start and on the card. When it was asked and wrote none, the next one who answered is asked. A writer whose request is on its way or has just been queued counts as writing, so that asking twice does not pay for two cards. So does one whose place does not answer, since nothing says that it stopped, until Wica has given up handing it the request. One on a break, or whose request stayed in the queue too long, does not. The card says where they agree and where they disagree, names who thinks what, and does not say who is right.
+The first chosen of those who answered writes it, in its own conversation there, so that it is one more answer of that agent, with the same model, payer and count of spending. The screen names it before the start and on the card. When it was asked and wrote none, the next one who answered is asked. A writer whose request is on its way or has just been queued counts as writing, so that asking twice does not pay for two cards. So does one whose place does not answer, since nothing says that it stopped, until Wica has given up handing it the request, or for an hour after it was asked. The screen says so meanwhile, and offers to ask nobody else. One on a break, or whose request stayed in the queue too long, does not. The card says where they agree and where they disagree, names who thinks what, and does not say who is right.
 
 ### The words of the others get nothing done
 
 The answers may be those of the agents of other people, so the one that writes the card reads words its own person never wrote. In the turn that writes the card, Wica refuses every call of a tool, those a script makes included. The turn in which each one gives its opinion keeps its tools and its rights.
 
-Whoever owns an agent whose answer was handed over counts among those who ask ([ADR 0082](0082-what-is-shared-is-a-row-between-two-things-that-exist.md)) for the turn that writes the card and for every later turn of that conversation, since the answers stay in what the agent reads. An answer is given under the name of the agent that gave it, with a mark on each of its lines, and never as the words of the person. A name or a title someone chose is given between quotes, on one line.
+Whoever owns an agent whose answer was handed over counts among those who ask ([ADR 0082](0082-what-is-shared-is-a-row-between-two-things-that-exist.md)) for the turn that writes the card and for every later turn of that conversation, since the answers stay in what the agent reads. An answer is given under the name of the agent that gave it, with a mark on each of its lines, and never as the words of the person. A name is given between quotes, on one line, and one that someone other than its owner chose is cut to its first two words.
 
 ### An agent that does not answer does not hold the card back
 

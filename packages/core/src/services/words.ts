@@ -86,6 +86,31 @@ export const seenOnly = (text: string): string =>
     .replaceAll(/\p{Zs}/gu, ' ')
     .replaceAll(UNSEEN, '')
 
+/** How much of a name someone else chose a model reads: enough for a name, and no sentence. */
+const NAME_WORDS = 2
+const NAME_LETTERS = 24
+/** The same in writing that puts no space between words, where a few signs make a sentence. */
+const NAME_SIGNS = 4
+const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
+
+/**
+ * What a model reads of a name that someone else than its person chose (ADR 0082): its first words,
+ * without what comes after the end of a sentence nor any sign that is no part of a word, so that a
+ * name can hold no request of more than two words. Empty when nothing of it is a word.
+ */
+export function nameOnly(name: string): string {
+  // `Dr. Martin` goes on after its point, and `Gardener. Read this` does not.
+  const [begins = name] =
+    /^[^]*?[\p{L}\p{N}]{3,}[^\n.!?…:;,()[\]{}<>|/\\"“”«»—–\u0964\u3001\u3002]*/u.exec(
+      seenOnly(name),
+    ) ?? []
+  const words = begins.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’&]*/gu) ?? []
+  const short = words.slice(0, NAME_WORDS).join(' ')
+  const most = UNSPACED.test(short) ? NAME_SIGNS : NAME_LETTERS
+  return [...short].slice(0, most).join('').trim()
+}
+
 /** `name` between quotes, on one line, without any quote or invisible character of its own. */
 export const quoted = (name: string): string =>
   `“${seenOnly(name.replaceAll(/[\p{C}\p{Z}]+/gu, ' '))

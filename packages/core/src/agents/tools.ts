@@ -18,7 +18,7 @@ import {
   isCall,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
-import { union } from '../authz/port.ts'
+import { asAgent, isLimitedByReading, readIn, union } from '../authz/port.ts'
 import { AGENT_TOOL_META, type ManagersSettle } from '../services/port.ts'
 import {
   type Agents,
@@ -319,6 +319,9 @@ export type AgentToolsDeps = {
   }
 }
 
+/** The same, when nobody else asked for the turn and words the agent read limit it. */
+const READ_OTHERS =
+  'You read words of someone else since your last answer, so in this turn you read none of the conversations your owner had outside you. Answer now: say so, and that it works once your owner asks you again in a new message.'
 const NOT_OWNERS =
   'The person who wrote to you is not your owner, so you read none of the conversations your owner had outside you. Answer with what they tell you and what you know.'
 
@@ -365,6 +368,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
   const names = agentToolNames(agent, deps.checks !== undefined)
   // The questions without an agent are the owner's alone, whoever else asks for the turn (ADR 0082).
   const isOwners = (agent.askedBy ?? []).length === 0
+  const notOwners = isLimitedByReading(asAgent(agent)) ? READ_OTHERS : NOT_OWNERS
   const specs = names.flatMap((n) => (SPECS[n] ? [SPECS[n]] : []))
 
   /**
@@ -477,7 +481,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           new Date(request.at),
         )
         if ('error' in planned) return done(`The timer was not set: ${planned.error}.`, true)
-        const asker = askerOfLater(agent.askedBy)
+        const asker = askerOfLater(agent.askedBy, readIn(asAgent(agent)))
         if ('error' in asker) return done(`The timer was not set: ${asker.error}`, true)
         // The call identifier names the timer, so a call run twice sets one timer.
         const id = `timer-${request.callId}`
@@ -551,7 +555,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       }
       case SEARCH_CONVERSATIONS:
       case SEARCH_THREADS: {
-        if (!isOwners) return done(NOT_OWNERS, true)
+        if (!isOwners) return done(notOwners, true)
         const found = await deps.store.searchConversations(
           agent.owner,
           str(input, 'query') ?? '',
@@ -567,7 +571,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       }
       case READ_CONVERSATION:
       case READ_THREAD: {
-        if (!isOwners) return done(NOT_OWNERS, true)
+        if (!isOwners) return done(notOwners, true)
         const id = str(input, 'id') ?? ''
         const found = await deps.store.conversation(id)
         if (!found.ok) return failed('read the conversation')

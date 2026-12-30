@@ -264,6 +264,20 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(cards()).toEqual([])
     })
 
+    test('once the only one that answered is gone, the refusal says so', async () => {
+      for (const agent of [second, hers]) failing.add(agent)
+      const { id } = (await starts([second, bobs, hers])) as { id: string }
+      await t.settle()
+      await does('bob', 'DELETE', `/api/access/agent/${bobs}`, {
+        with: { kind: 'person', id: 'ada' },
+      })
+      await t.settle()
+      const refused = JSON.stringify(await asksCard(id))
+      expect(refused).toContain('no longer here')
+      expect(refused).not.toContain('Nobody has answered')
+      expect(cards()).toEqual([])
+    })
+
     test('a writer that writes no card leaves its turn to the next one', async () => {
       cardless.add(second)
       const { id } = (await starts([second, bobs])) as { id: string }
@@ -306,6 +320,28 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect(cards()).toHaveLength(1)
         // Once it answers that it does nothing, the next one is asked.
         t.apart?.failing(() => undefined)
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards().map(({ agent }) => agent)).toEqual([bobs, second])
+        expect(await card(id)).toBe(1)
+      })
+
+    if (composition.includes('apart'))
+      test('a writer whose place stays silent is waited for an hour, which the page can say', async () => {
+        cardless.add(bobs)
+        const { id } = (await starts([bobs, second])) as { id: string }
+        await t.settle()
+        const held = async () =>
+          (await does('ada', 'GET', `/api/conversations/${id}/now`)).cardHeld === true
+        expect(await held()).toBe(false)
+        t.apart?.failing((path) => (path.endsWith('/doing') ? 'lost' : undefined))
+        expect(await held()).toBe(true)
+        await t.later(50)
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards()).toHaveLength(1)
+        await t.later(11)
+        expect(await held()).toBe(false)
         expect((await asksCard(id)).status).toBe(200)
         await t.settle()
         expect(cards().map(({ agent }) => agent)).toEqual([bobs, second])

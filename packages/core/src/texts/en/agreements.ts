@@ -78,6 +78,8 @@ export const agreements = {
     'Cut the link that gives a copy of {{name}}. Copies already made stay with whoever made them.',
   takeCopy:
     'Make a Wicamarade of your own from {{name}}, which {{who}} gives. No service and no computer is connected to it, and it runs on your model, at your cost.',
+  takeCopyFor:
+    'Make a Wicamarade from {{name}}, which {{who}} gives. It works for {{organization}}, as the one that proposes it does, and what it spends counts there. No service and no computer is connected to it.',
   takeText: 'It follows these instructions, which {{who}} wrote: {{text}}.',
   takeNoText: 'It comes with no instructions.',
   takeSkills: 'It comes with these skills, which you can already use: {{skills}}.',

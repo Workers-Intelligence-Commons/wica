@@ -9,6 +9,7 @@ import { isEditor, isInterface, type Principal } from '../auth/port.ts'
 import {
   asPerson,
   askersIn,
+  isLimitedByReading,
   type CountAnswer,
   type GiveBackAnswer,
   type Rights,
@@ -129,6 +130,10 @@ const deny = ({ error, reason }: Refusal): PermissionAnswer => ({
 /** What an agent reads when whoever asked for its turn may not reach what it called for. */
 const NOT_THEIRS =
   'The person who wrote to you is not your owner, and may not reach this themself. In this turn you use your own conversation, your notes, your shelf and the tools your owner gave you. Do what you can with these, and tell them to ask your owner for the rest.'
+
+/** The same, when nobody else asked for the turn and words the agent read limit it. */
+const READ_OTHERS =
+  'You read words of someone else since your last answer, and they may not reach this, so it was not done in this turn. Do what you can without it, then answer: say that it was not done and why, and that it works once your owner asks you again in a new message.'
 
 /** The caller, asked by `person` as well as by whoever asked it. */
 const askedToo = (caller: Caller, person: string): Caller =>
@@ -324,7 +329,7 @@ export function createServices({
         : await rights.denyOwn(call.principal, service.right)
     const bare = refusal?.error === 'Forbidden' && refusal.reason === undefined
     return bare && askersIn(call.principal).length > 0
-      ? new Refusal('Forbidden', NOT_THEIRS)
+      ? new Refusal('Forbidden', isLimitedByReading(call.principal) ? READ_OTHERS : NOT_THEIRS)
       : refusal
   }
 
@@ -785,7 +790,7 @@ export function createServices({
       return result instanceof WithSecret ? result.secret : result
     },
 
-    async proposal(person, name, input) {
+    async proposal(person, name, input, proposedBy) {
       const service = all.get(name)
       if (!service?.says || (service.kind !== 'permission' && !service.gives))
         return new Refusal(
@@ -795,7 +800,7 @@ export function createServices({
       const principal = asPerson(person)
       const found = await read({ principal }, service, input)
       if (found instanceof Refusal) return found
-      const call: ServiceCall = { principal, person }
+      const call: ServiceCall = { principal, person, ...(proposedBy ? { proposedBy } : {}) }
       if (service.kind !== 'permission') {
         const gives = await service.gives?.(call, found.given)
         if (gives instanceof Refusal) return gives

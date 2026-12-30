@@ -74,6 +74,8 @@ export type Principal =
        * person asked for the turn.
        */
       readonly askedBy?: readonly string[]
+      /** Those of them who were only read before the turn began, so who did not ask for it. */
+      readonly read?: readonly string[]
       readonly rights: readonly Right[]
       readonly grants: Grants
     }

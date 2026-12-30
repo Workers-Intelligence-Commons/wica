@@ -166,10 +166,10 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
         },
         ['tool', 'input'],
       ),
-      async run({ person }, input) {
+      async run({ person, principal }, input) {
         const proposed = await options
           .services()
-          .proposal(person, String(input.tool), input.input ?? {})
+          .proposal(person, String(input.tool), input.input ?? {}, principal)
         if (proposed instanceof Refusal) return proposed
         const why = typeof input.why === 'string' ? input.why.trim().slice(0, 500) : ''
         return new Waiting({ for: 'proposal', ...proposed, ...(why === '' ? {} : { why }) })

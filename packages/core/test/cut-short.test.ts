@@ -87,6 +87,37 @@ for (const on of ['sqlite', 'postgres'] as const)
         expect(asked).toHaveLength(1)
       })
 
+    test('an answer its channel did not take is not posted under a message changed since', async () => {
+      const id = await channelOf()
+      fails = (what) => 'appends' in what && what.appends === id && asked.length > 0
+      value(await t.wica.agents.send('ada', id, [{ type: 'text', text: '@Papers, shall we?' }]))
+      await t.settle()
+      fails = () => false
+      const first = (await t.itemsOf(id)).find((item) => item.kind === 'message')
+      value(
+        await t.wica.agents.rewrite('ada', id, {
+          itemId: first?.id ?? '',
+          parts: [{ type: 'text', text: '@Papers, shall we rent?' }],
+        }),
+      )
+      await t.settle()
+      await restarted(5)
+      expect(await said(`${id}~1`)).toEqual(['@Papers, shall we rent?', 'Sell it.'])
+      expect(asked).toHaveLength(2)
+    })
+
+    test('an answer its channel did not take is not posted once someone stopped the channel', async () => {
+      const id = await channelOf()
+      fails = (what) => 'appends' in what && what.appends === id && asked.length > 0
+      value(await t.wica.agents.send('ada', id, [{ type: 'text', text: '@Papers, shall we?' }]))
+      await t.settle()
+      fails = () => false
+      value(await t.wica.agents.interrupt('ada', id))
+      await t.settle()
+      await restarted(5)
+      expect(await said(id)).toEqual(['@Papers, shall we?'])
+    })
+
     test('a question no agent was handed is asked once', async () => {
       fails = (what) => 'queues' in what && what.queues.input.type !== 'context'
       const id = await wiconseil()

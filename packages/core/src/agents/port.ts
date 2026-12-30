@@ -23,7 +23,12 @@ import type {
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 /** Who makes a conversation, when it is not the person in Wica's interface or in their editor. */
 export type Maker =
-  | { readonly kind: 'agent'; readonly conversationId: string }
+  | {
+      readonly kind: 'agent'
+      readonly conversationId: string
+      /** It makes a copy someone else wrote (ADR 0109), which takes no answer that lets it go ahead. */
+      readonly copies?: true
+    }
   /** `program` is the key or the client it comes in with; `grants`, what its credential may use. */
   | { readonly kind: 'program'; readonly program: string | undefined; readonly grants: Grants }
 
@@ -144,6 +149,8 @@ export type Wiconseil = {
     readonly times: number
     readonly writer: string
     readonly of: readonly string[]
+    /** When that was; absent for one an older version asked. */
+    readonly at?: string
   } | null
   readonly written: boolean
 }
@@ -1502,6 +1509,11 @@ export interface Agents {
   /** The agents of the channel whose request there waits for a person. */
   waitingIn(channel: Conversation): Promise<readonly string[]>
   /**
+   * Whether nobody else can be asked for the card of the Wiconseil yet: the place of the one asked
+   * does not answer, so nothing says whether it writes the card (ADR 0107).
+   */
+  cardHeldIn(channel: Conversation): Promise<boolean>
+  /**
    * Has the sentence of `writer` answer what the seat `conversationId`, which another place keeps,
    * asks (ADR 0082, 0096), when it waited in what they had `seen` (ADR 0105).
    */
@@ -1776,6 +1788,8 @@ export interface Agents {
     setBy?: TimerSetter,
     /** The people other than the owner who ask for it (ADR 0082). */
     askers?: readonly string[],
+    /** Those of them whose words were only read before. */
+    read?: readonly string[],
   ): Promise<Result<Timer, AgentFailure>>
   cancelTimer(
     personId: string,

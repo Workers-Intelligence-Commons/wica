@@ -26,6 +26,7 @@ import {
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import { LOAD_SKILL_TOOL } from '@workers-intelligence-commons/harness/skills'
 import { Effect, Result } from 'effect'
+import { nameOnly } from './words.ts'
 import { MACHINE_TOOL_META } from '../permissions/port.ts'
 import {
   type Agreement,
@@ -170,6 +171,34 @@ const said = (value: unknown, isError = false): ToolRun => ({
   ...(isError ? { isError: true } : {}),
 })
 
+/** Whose the thing or the person that `value` shows is, when it says so. */
+function ownerIn(value: Record<string, unknown>): string | null {
+  const { owner, id, username } = value
+  if (typeof owner === 'string') return owner
+  // What an organization has was named by any of its members.
+  if (isRecord(owner)) return typeof owner.id === 'string' ? owner.id : null
+  return username !== undefined && typeof id === 'string' ? id : null
+}
+
+/**
+ * What a service gives an agent of `person`, where the names others chose are only names (ADR 0082):
+ * those of other people and of what is theirs. The agent names each thing by its identifier.
+ */
+export function namesOfOthers(value: unknown, person: string, theirs = false): unknown {
+  if (Array.isArray(value)) return value.map((it) => namesOfOthers(it, person, theirs))
+  if (!isRecord(value)) return value
+  const owner = ownerIn(value)
+  const others = owner === null ? theirs : owner !== person
+  return Object.fromEntries(
+    Object.entries(value).map(([key, held]) => [
+      key,
+      others && (key === 'name' || key === 'title') && typeof held === 'string'
+        ? nameOnly(held)
+        : namesOfOthers(held, person, others),
+    ]),
+  )
+}
+
 function runOf(name: string, outcome: CallOutcome): ToolRun {
   switch (outcome.type) {
     case 'done':
@@ -251,11 +280,13 @@ export function serviceTools(options: {
       }
       const { tool: name, input } =
         earlierCall(request.tool, request.input) ?? calledTool(request.tool, request.input)
+      const caller = await options.callerOf(request.callId)
+      const outcome = await options.services().call(caller, name, input, wayOf(request))
       return runOf(
         name,
-        await options
-          .services()
-          .call(await options.callerOf(request.callId), name, input, wayOf(request)),
+        outcome.type === 'done'
+          ? { ...outcome, value: namesOfOthers(outcome.value, caller.principal.personId) }
+          : outcome,
       )
     },
   }

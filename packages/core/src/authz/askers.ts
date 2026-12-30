@@ -19,6 +19,19 @@ export const askersIn = (principal: Principal): readonly string[] =>
   principal.kind === 'agent' ? (principal.askedBy ?? []) : []
 
 /**
+ * Those of them whose words the agent only read before its turn began (ADR 0082): they limit the turn,
+ * and count no more once the agent has answered.
+ */
+export const readIn = (principal: Principal): readonly string[] =>
+  principal.kind === 'agent' ? (principal.read ?? []) : []
+
+/** Whether nobody but the owner asked for the turn, which words the agent read limit all the same. */
+export const isLimitedByReading = (principal: Principal): boolean => {
+  const askers = askersIn(principal)
+  return askers.length > 0 && askers.every((id) => readIn(principal).includes(id))
+}
+
+/**
  * Whom what `principal` starts in a room of `owner` is asked by: whoever asked it, and itself, but
  * for the owner, who asks nothing of themself.
  */

@@ -486,9 +486,14 @@ export interface Services {
   ): Promise<CallOutcome>
   /**
    * The change of permission `name` with `input`, as the person would read it; refused when the
-   * person may not make it.
+   * person may not make it. `proposedBy` is who proposes it, when what it makes follows from that.
    */
-  proposal(person: string, name: string, input: unknown): Promise<ProposalView | Refusal>
+  proposal(
+    person: string,
+    name: string,
+    input: unknown,
+    proposedBy?: Principal,
+  ): Promise<ProposalView | Refusal>
   /**
    * Keeps the person's answer to a call that waits for them: their agreement, the change of
    * permission they accept, which happens now under their own rights, or a refusal of whatever it

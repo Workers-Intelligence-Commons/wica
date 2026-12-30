@@ -341,9 +341,10 @@ function copyMaker(deps: {
     if (before.value !== null && before.value.deletedAt !== null) return agentView(before.value)
     let agent = before.value
     if (agent === null) {
-      // One that an agent or a program proposes is no freer than one it makes (ADR 0084).
-      const maker = await makerOf(proposedBy ?? principal)
-      if (maker instanceof Refusal) return maker
+      // One that an agent or a program proposes is held as it is, and no freer than any other.
+      const proposer = await makerOf(proposedBy ?? principal)
+      if (proposer instanceof Refusal) return proposer
+      const maker = proposer?.kind === 'agent' ? ({ ...proposer, copies: true } as const) : proposer
       const own = await agents.list(personId)
       if (!own.ok) return new Refusal('StorageUnavailable')
       const free = freeName(
@@ -960,6 +961,15 @@ export function wicaServices(options: WicaOptions): Services {
             if (found.value !== null) named.push(found.value.name)
           }
           return [...new Set(named)]
+        },
+        async placeOf({ proposedBy }) {
+          if (proposedBy?.kind !== 'agent') return null
+          const maker = await agents.agents.find(proposedBy.agentId)
+          if (!maker.ok) return new Refusal('StorageUnavailable')
+          const id = maker.value?.organizationId ?? null
+          if (id === null) return null
+          const found = await ports.orgs.organization(id)
+          return found.ok ? (found.value?.name ?? id) : new Refusal('StorageUnavailable')
         },
         make: copyMaker({
           agents: agents.agents,

@@ -156,6 +156,41 @@ test('only its owner gives a copy, and an agent only proposes one', async () => 
   expect(await by<{ links: unknown[] }>('ada', 'list_copy_links')).toEqual({ links: [] })
 })
 
+test('a copy a Wicamarade on YOLO proposes is held as it is, never freed, and works where it says', async () => {
+  const link = await by<{ token: string }>('ada', 'make_copy_link', {
+    agent: t.agent,
+    name: 'Gardener',
+    instructions: TEXT,
+  })
+  const made = await t.wica.agents.create('ada', { name: 'Shop', organizationId: 'acme' })
+  if (!made.ok) throw new Error('not made')
+  for (const [agent, place] of [
+    [made.value.id, 'acme'],
+    [t.other, null],
+  ] as const) {
+    const level = { kind: 'agent', agentId: agent } as const
+    await t.ports.permissions.set(level, {}, 'yolo')
+    await t.ports.permissions.set(level, { action: 'notes.edit' }, 'no')
+    await t.ports.permissions.set(level, { action: 'agent.create' }, 'ask')
+    const caller = await t.caller(agent, 'takes')
+    const asked = await t.wica.services.call(caller, 'propose_change', {
+      tool: 'take_copy',
+      input: { token: link.token },
+    })
+    if (asked.type !== 'waiting' || asked.wait.for !== 'proposal') throw new Error(asked.type)
+    expect([place, asked.wait.says.includes('“Acme”')]).toEqual([place, place !== null])
+    expect(/Il travaille pour \S?\s?Acme/u.test(asked.wait.saysIn?.fr ?? '')).toBe(place !== null)
+    const before = await t.wica.agents.list('ada')
+    expect(await t.wica.services.decide(asPerson('ada'), caller, { answer: 'allow' })).toEqual({})
+    const after = await t.wica.agents.list('ada')
+    if (!before.ok || !after.ok) throw new Error('no list')
+    const [copy] = after.value.filter(({ id }) => !before.value.some((it) => it.id === id))
+    expect(copy?.organizationId).toBe(place)
+    const held = await t.ports.permissions.at({ kind: 'agent', agentId: copy?.id ?? '' })
+    expect(held.ok && held.value.map(({ answer }) => answer).toSorted()).toEqual(['ask', 'no'])
+  }
+})
+
 test('the link opens to nobody blocked, nor once it is cut, and the copies stay', async () => {
   const link = await gives()
   const { id } = await by('bob', 'take_copy', { token: link.token })

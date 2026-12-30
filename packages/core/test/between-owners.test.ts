@@ -348,7 +348,7 @@ for (const [composition, compose] of Object.entries(everywhere))
               expect(await kept('ran.md')).toBe(true)
               expect((await read(channel)).split('Got: ')).toHaveLength(2)
               const seat = await read(`${channel}:${bobs}`, 'bob')
-              expect(seat.split('You are in the channel')).toHaveLength(2)
+              expect(seat.split('You are in a channel')).toHaveLength(2)
               expect(seat.split('CALL save_note')).toHaveLength(2)
               // Nothing is left to do, so no alarm rings for it any more.
               await t.apart?.alarm('ada')
@@ -423,6 +423,54 @@ for (const [composition, compose] of Object.entries(everywhere))
               step === 'hand' ? await read(channel) : await read(`${channel}:${bobs}`, 'bob')
             expect(told.split('could not be reached for an hour')).toHaveLength(2)
           })
+
+        test('an answer its channel did not take is not posted under a message changed since', async () => {
+          const channel = await channelOf([t.agent, bobs])
+          t.apart?.failing((path) => (path.endsWith('/say') ? 'lost' : undefined))
+          await says('ada', `@Gardener ${note('own/ran.md')}`, channel)
+          t.apart?.failing(() => undefined)
+          const { items } = (await does(
+            'ada',
+            'GET',
+            `/api/conversations/${channel}/messages`,
+          )) as {
+            items: { id: string; kind: string }[]
+          }
+          await does('ada', 'POST', `/api/conversations/${channel}/rewrite`, {
+            itemId: items.find(({ kind }) => kind === 'message')?.id,
+            text: `@Gardener ${note('own/other.md')}`,
+          })
+          await t.settle()
+          await passes(1)
+          const now = await read(channel)
+          expect(now).toContain('own/other.md')
+          expect(now.split('Got: ')).toHaveLength(2)
+          expect(now).not.toContain('own/ran.md')
+        })
+
+        test('an answer its channel did not take is not posted once someone stopped the channel', async () => {
+          const channel = await channelOf([t.agent, bobs])
+          t.apart?.failing((path) => (path.endsWith('/say') ? 'lost' : undefined))
+          await says('ada', `@Gardener ${note('own/ran.md')}`, channel)
+          t.apart?.failing(() => undefined)
+          await does('ada', 'POST', `/api/conversations/${channel}/interrupt`)
+          await t.settle()
+          await passes(1)
+          expect(await read(channel)).not.toContain('Got: ')
+        })
+
+        test('one that waits for Bob is looked at once, and answers the channel once he agrees', async () => {
+          const channel = await channelOf([t.agent, bobs])
+          await says('ada', `@Gardener ${note('own/general.md')}`, channel)
+          const [request] = await waiting()
+          expect(await passes(0.2)).toBeLessThan(4)
+          await does('bob', 'POST', `/api/conversations/${channel}:${bobs}/decisions`, {
+            callId: request?.callId,
+            decision: { answer: 'allow' },
+          })
+          await t.settle()
+          expect((await read(channel)).split('Got: ')).toHaveLength(2)
+        })
 
         test('what an agent said before it asks for leave is not taken for its reply', async () => {
           const channel = await channelOf([t.agent, bobs])

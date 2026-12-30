@@ -38,7 +38,7 @@ import {
 } from '../authz/port.ts'
 import type { Deciding } from '../permissions/port.ts'
 import type { Permission, PermissionStore } from '../permissions/port.ts'
-import { NOTHING_LASTS, programNamed } from '../services/port.ts'
+import { NOTHING_LASTS, programNamed, quoted } from '../services/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { SyncLog } from '../sync/port.ts'
@@ -54,7 +54,14 @@ import { HOUSE_TITLE, openHouse } from './house.ts'
 import type { LedDeps } from './led.ts'
 import { NEWCOMER_TITLE, newcomerLanguage, openNewcomer } from './newcomer.ts'
 import { readableBy } from './reach.ts'
-import { asAsked, askedForCall, askedForPage, NO_LONGER, waitingForOthers } from './asked.ts'
+import {
+  asAsked,
+  askedForCall,
+  askedForCalls,
+  askedForPage,
+  NO_LONGER,
+  waitingForOthers,
+} from './asked.ts'
 import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
 import { checkNotice, heldNotice, stillWaits } from './notices.ts'
 import { createNotifier, type Later } from './notifier.ts'
@@ -904,7 +911,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return ok({
       limits: found.value,
       madeBy: found.value.id,
-      handed: handedOn(held.value),
+      handed: handedOn(held.value, maker.copies),
       maker: found.value,
     })
   }
@@ -944,8 +951,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
     text: string,
     key: string,
     note?: RewriteNote,
+    /** The people other than the owner whose words `text` may hold (ADR 0082). */
+    askedBy: readonly string[] = [],
   ): Promise<void> {
-    const at = journalAt(deps.journal, agent.id, target, note && { [REWRITE_META]: note })
+    const at = journalAt(deps.journal, agent.id, target, {
+      ...(note ? { [REWRITE_META]: note } : {}),
+      ...(askedBy.length > 0 ? { [WAKE_META]: { kind: 'wica', askedBy } } : {}),
+    })
     const harness = await assembled.harness(agent, at)
     const events = harness.send(agent.id, {
       type: 'context',
@@ -1004,7 +1016,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       agent,
       currentJournal(agent),
       {
-        text: `This conversation goes on from the conversation "${source.title}", which had no agent. What was said there follows.`,
+        text: `This conversation goes on from the conversation ${quoted(source.title)}, which had no agent. What was said there follows.`,
         key: `given:${source.id}`,
       },
       items[0]?.kind === 'opened' ? items.slice(1) : items,
@@ -1120,7 +1132,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     if (!opened.ok) return opened
     const note = ranNote(items.value.slice(cut), sightOver(known.value, items.value))
     if (note !== null) {
-      await writeContext(agent, target, note, `rewrite:${rewrites}:ran`, 'ran')
+      // It holds what these calls were given, so whoever asked for them asks for the turn that reads it.
+      const askedBy = askedForCalls(items.value, agent.owner, callsIn(items.value.slice(cut)))
+      await writeContext(agent, target, note, `rewrite:${rewrites}:ran`, 'ran', askedBy)
       const written = await readOf(deps.journal, target)
       if (!written.ok) return written
       if (written.value.at(-1)?.meta?.[REWRITE_META] !== 'ran')
@@ -1380,6 +1394,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
   /** Stops the turn of the conversation and holds the runs of its checks. */
   function stopWork(conversation: Conversation, by: Stopper) {
     background(runner.stop(conversation.id, by))
+    background(channels.stoppedReply(conversation))
     const { owner } = conversation
     // What it and its checks asked of the person leaves their devices.
     const held = checks ? checks.stop(conversation.id) : Promise.resolve()
@@ -1853,6 +1868,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const doing = await channels.doingIn(channel, place)
       return doing.filter(({ asks }) => asks.length > 0).map(({ agentId }) => agentId)
     },
+    cardHeldIn: (channel) => channels.cardHeldIn(channel),
     async answerAway(conversationId, writer, seen) {
       const keeper = await channels.keeperOf(conversationId)
       if (!keeper.ok) return keeper
@@ -2565,12 +2581,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return wakeAgent(agent.value, { source: { kind: 'person' }, input: { type: 'resume' } })
     },
 
-    async setTimer(personId, agentId, request, setBy = 'person', askers = []) {
+    async setTimer(personId, agentId, request, setBy = 'person', askers = [], read = []) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
       const planned = plan(request, deps.now())
       if ('error' in planned) return fail({ _tag: 'InvalidTimer', reason: planned.error })
-      const asker = askerOfLater(askers)
+      const asker = askerOfLater(askers, read)
       if ('error' in asker) return fail({ _tag: 'InvalidTimer', reason: asker.error })
       const timer = {
         id: `timer-${deps.newId()}`,

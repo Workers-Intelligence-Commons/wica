@@ -150,6 +150,11 @@ export type ChannelNowView = {
   readonly working: readonly string[]
   /** Those whose request waits for the person each one belongs to. */
   readonly waiting: readonly string[]
+  /**
+   * The one asked for the card of a Wiconseil cannot be reached (ADR 0107), so nothing says whether it
+   * writes it: another one can be asked an hour after it was.
+   */
+  readonly cardHeld?: true
 }
 
 /** Everyone and everything of others around the person, which no list of theirs holds. */

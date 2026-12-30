@@ -99,6 +99,7 @@ export type AgentConversation = {
   readonly owner: string
   readonly grants: Grants
   readonly askedBy?: readonly string[]
+  readonly begunBy?: readonly string[]
   /** For the seat of an agent in a channel, that agent, whose identity it acts under (ADR 0057). */
   readonly place:
     | { readonly kind: 'seat'; readonly agent: string }
@@ -115,14 +116,15 @@ export type AgentConversation = {
  */
 export function asAgent(agent: AgentConversation): Principal & { readonly kind: 'agent' } {
   const seat = agent.place?.kind === 'seat' ? agent.place : null
+  const { askedBy = [], begunBy = askedBy } = agent
+  const read = askedBy.filter((id) => !begunBy.includes(id))
   return {
     kind: 'agent',
     agentId: seat?.agent ?? agent.id,
     personId: agent.owner,
     ...(seat === null ? {} : { conversationId: agent.id }),
-    ...(agent.askedBy === undefined || agent.askedBy.length === 0
-      ? {}
-      : { askedBy: agent.askedBy }),
+    ...(askedBy.length === 0 ? {} : { askedBy }),
+    ...(read.length === 0 ? {} : { read }),
     rights: AGENT_ACTIONS,
     grants: agent.grants,
   }
