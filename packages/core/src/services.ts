@@ -12,7 +12,7 @@ import { grantable } from './agents/grantable.ts'
 import { filesIn } from './agents/files.ts'
 import { agentRefusal, reachAgentOf, readableBy, reachOf } from './agents/reach.ts'
 import { AGENT_TOOLS, PAGE_MAX, toolsOfOthers } from './agents/tools.ts'
-import { agentServices } from './agents/services.ts'
+import { agentServices, makerWith } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
 import { shownBytes } from './files/shown.ts'
 import { stillHolds } from './auth/access.ts'
@@ -880,19 +880,24 @@ export function wicaServices(options: WicaOptions): Services {
           }
           return [...new Set(named)]
         },
-        async make(personId, { name, instructions, skills, look }) {
+        async make(
+          { principal, proposedBy, person: personId },
+          { name, instructions, skills, look },
+        ) {
+          // One that an agent or a program proposes is no freer than one it makes (ADR 0084).
+          const maker = await makerWith(rights.denyOwn)(proposedBy ?? principal)
+          if (maker instanceof Refusal) return maker
           const own = await agents.agents.list(personId)
           if (!own.ok) return new Refusal('StorageUnavailable')
           const free = freeName(
             name,
             own.value.map(({ title }) => title),
           )
-          const made = await agents.agents.create(personId, {
-            name: free,
-            connectors: [],
-            machines: [],
-            skills,
-          })
+          const made = await agents.agents.create(
+            personId,
+            { name: free, connectors: [], machines: [], skills },
+            maker,
+          )
           if (!made.ok) return agentRefusal(made.failure)
           const { id } = made.value
           // One without what it was made from is not what they accepted.

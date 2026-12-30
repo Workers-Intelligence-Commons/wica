@@ -13,6 +13,7 @@ import {
   quoted,
   quotedList,
   Refusal,
+  seenOnly,
   type Service,
   type ServiceCall,
   text,
@@ -34,8 +35,8 @@ export type GiftServicesOptions = OfferOptions & {
   readonly giveable: (call: ServiceCall, id: unknown) => Promise<Conversation | Refusal>
   /** The names of the services a Wicamarade was given. */
   readonly servicesOf: (agent: Conversation) => Promise<readonly string[] | Refusal>
-  /** Makes a Wicamarade of the person, with nothing connected to it. */
-  readonly make: (personId: string, copied: Copied) => Promise<AgentView | Refusal>
+  /** Makes a Wicamarade of the person who calls, with nothing connected to it. */
+  readonly make: (call: ServiceCall, copied: Copied) => Promise<AgentView | Refusal>
   /** The characters the instructions of a Wicamarade hold at most. */
   readonly instructionsMost: number
   readonly now: () => Date
@@ -44,13 +45,9 @@ export type GiftServicesOptions = OfferOptions & {
 
 const unavailable = () => new Refusal('StorageUnavailable')
 const refusalOf = (found: object | Refusal) => (found instanceof Refusal ? found : null)
-/**
- * What nobody sees in a text, but for the joiners that some scripts and emoji need: whoever takes a
- * copy reads all of what they accept.
- */
-const UNSEEN = /(?![\n\t\u200C\u200D])\p{C}/gu
+/** Whoever takes a copy reads all of what they accept, so nothing they cannot see leaves. */
 const clean = (value: unknown) =>
-  typeof value === 'string' ? value.replaceAll('\r\n', '\n').replaceAll(UNSEEN, '').trim() : ''
+  typeof value === 'string' ? seenOnly(value.replaceAll('\r\n', '\n')).trim() : ''
 const tokenIn = ({ token }: Input) => (typeof token === 'string' ? token : '')
 
 const giverOf = ({ by }: Opened) => (by.username === null ? quoted(by.name) : `@${by.username}`)
@@ -223,12 +220,16 @@ export function giftServices(options: GiftServicesOptions): readonly Service[] {
         if (found instanceof Refusal) return found
         const { name, instructions, needs } = found.gift.parts
         const who = giverOf(found)
+        const skills = found.skills.map((skill) => skill.name)
         return (say) =>
           [
             say('agreements', 'takeCopy', { name: quoted(name), who }),
             instructions === ''
               ? say('agreements', 'takeNoText')
               : say('agreements', 'takeText', { who, text: quoted(instructions) }),
+            ...(skills.length === 0
+              ? []
+              : [say('agreements', 'takeSkills', { skills: quotedList(skills) })]),
             ...(needs.length === 0
               ? []
               : [say('agreements', 'takeNeeds', { needs: quotedList(needs) })]),
@@ -238,7 +239,7 @@ export function giftServices(options: GiftServicesOptions): readonly Service[] {
         const found = await opened(options, tokenIn(input), call.person)
         if (found instanceof Refusal) return found
         const { name, instructions, skills, look } = found.gift.parts
-        return options.make(call.person, {
+        return options.make(call, {
           name,
           instructions,
           look,

@@ -24,7 +24,7 @@ Anyone who has the link reads what it gives, with an account or not. Opening it 
 
 ### Whoever receives it reads the whole text before they accept
 
-The page and the agents' tool show who gives it and the whole text. Once accepted, the text stands where the person's own words would, with no more trust than they have. A skill comes along only when the person may already use it, and the page names no other.
+The page, the agents' tool and the sentence the person accepts show who gives it, the whole text and the skills that come along. A character that draws nothing leaves with no text, but where a script or an emoji needs it. A copy an agent or a program proposes is no freer than one it makes ([ADR 0084](0084-a-person-answers-no-ask-or-yolo-and-only-a-person-widens-it.md)). Once accepted, the text stands where the person's own words would, with no more trust than they have. A skill comes along only when the person may already use it, and the page names no other.
 
 ### A copy is an ordinary Wicamarade of its person
 

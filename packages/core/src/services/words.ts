@@ -41,10 +41,26 @@ export const fieldInAll = ({ options, ...field }: SecretField): SecretField => (
       }),
 })
 
+/**
+ * What draws nothing in a text, but for what some writing needs where it needs it: a joiner in a
+ * script that joins or inside an emoji, and the mark that gives an emoji its colours. Anything else
+ * could carry words to a model that no person sees.
+ */
+const JOINER =
+  /(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})|(?<=(?![\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Default_Ignorable_Code_Point}])[\p{L}\p{M}])[\u200C\u200D]/u
+const COLOURED = /(?<=\p{Extended_Pictographic})\uFE0F|(?<=[0-9#*])\uFE0F(?=\u20E3)/u
+const UNSEEN = new RegExp(
+  `(?!${JOINER.source}|${COLOURED.source}|[\\n\\t])[\\p{C}\\p{Default_Ignorable_Code_Point}]`,
+  'gu',
+)
+
+/** `text` without what nobody sees in it, its lines kept. */
+export const seenOnly = (text: string): string => text.replaceAll(UNSEEN, '')
+
 /** `name` between quotes, on one line, without any quote or invisible character of its own. */
 export const quoted = (name: string): string =>
-  `“${name
-    .replaceAll(/[\p{C}\p{Z}]+/gu, ' ')
+  `“${seenOnly(name.replaceAll(/[\p{C}\p{Z}]+/gu, ' '))
+    .replaceAll(/ {2,}/gu, ' ')
     .replaceAll(/[“”„‟«»"]/gu, '')
     .trim()}”`
 
