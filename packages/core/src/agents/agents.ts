@@ -379,6 +379,13 @@ const answersOnce = () =>
 const givenId = async (personId: string, conversationId: string) =>
   `agent-${(await sha256(`${personId}\n${conversationId}\ngiven`)).slice(0, 32)}`
 
+/**
+ * The identifier of the Wiconseil that `action` starts, the same every time the same person, or the
+ * same agent of theirs, sends it (ADR 0107).
+ */
+const wiconseilId = async (personId: string, by: string | null, action: string) =>
+  `wiconseil-${(await sha256(`${personId}\n${by ?? ''}\n${action}\nwiconseil`)).slice(0, 32)}`
+
 /** The identifier of the house crab's conversation of the person, the same every time. */
 const houseId = async (personId: string) =>
   `house-${(await sha256(`${personId}\nhouse`)).slice(0, 32)}`
@@ -1291,6 +1298,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return found
   }
 
+  /** The Wiconseils being started by this process, by identifier. */
+  const starting = new Map<string, Promise<Result<Conversation, AgentFailure>>>()
+
   /** Makes a channel of `members`, and gives each agent its seat there. */
   async function openChannel(
     personId: string,
@@ -1300,11 +1310,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
     madeBy: string | null,
     askedBy: readonly string[] = [],
     wiconseil?: Wiconseil,
+    channelId = deps.newId(),
   ): Promise<Result<Conversation, AgentFailure>> {
     const organizationId = await membersFor(personId, members, undefined, askedBy)
     if (!organizationId.ok) return organizationId
     const made = await store.createConversation({
-      id: deps.newId(),
+      id: channelId,
       owner: personId,
       organizationId: organizationId.value,
       agent: 'channel',
@@ -2241,20 +2252,45 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const title = change.name?.trim()
       return channels.join(channel.value, added, altered, title ? { title } : {})
     },
-    async startWiconseil(personId, { parts, members, from }) {
+    async startWiconseil(personId, { action, parts, members, from }) {
       // A program writes in no channel, where its words would read as the person's.
       if (from?.kind === 'program') return fail({ _tag: 'Forbidden', conversationId: '' })
       const by = from?.kind === 'agent' ? from.agentId : null
-      const opened = await openChannel(
-        personId,
-        titleOf(parts),
-        [...new Set(members)],
-        false,
-        by,
-        from?.kind === 'agent' ? from.askedBy : [],
-        { asked: null, written: false },
-      )
-      return opened.ok ? channels.say(opened.value, parts, authorOf({ from })) : opened
+      const id = action === undefined ? deps.newId() : await wiconseilId(personId, by, action)
+      const start = async (): Promise<Result<Conversation, AgentFailure>> => {
+        const found = await store.conversation(id)
+        if (!found.ok) return found
+        const question = `question:${id}`
+        if (found.value !== null) {
+          const items = await journalOf(id)
+          if (!items.ok) return items
+          if (found.value.deletedAt !== null || items.value.some((item) => item.id === question))
+            return ok(found.value)
+        }
+        // One that a stop left without its question goes on from there.
+        const opened =
+          found.value === null
+            ? await openChannel(
+                personId,
+                titleOf(parts),
+                [...new Set(members)],
+                false,
+                by,
+                from?.kind === 'agent' ? from.askedBy : [],
+                { asked: null, written: false },
+                id,
+              )
+            : await channels.join(
+                found.value,
+                channelPlace(found.value)?.members ?? [],
+                (place) => place,
+              )
+        return opened.ok ? channels.say(opened.value, parts, authorOf({ from }), question) : opened
+      }
+      // Sent again while the first is still at it, it waits for what that one makes.
+      const started = starting.get(id) ?? start().finally(() => starting.delete(id))
+      starting.set(id, started)
+      return started
     },
     async writeCard(personId, channelId) {
       const channel = await liveChannel(personId, channelId)

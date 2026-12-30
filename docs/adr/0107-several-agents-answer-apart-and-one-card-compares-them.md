@@ -14,17 +14,19 @@ The person chooses at least two agents and writes a question. The Wiconseil is a
 
 It takes no other message, and its agents stay those chosen at the start. To go on, the person writes to one of them in its room or starts another Wiconseil.
 
+Started again under the identifier of a start whose answer was lost, by the same person or the same agent, it gives the Wiconseil already made and asks nobody twice.
+
 ### No agent reads another's answer before the card
 
 What an agent answers is handed to no other agent, and no agent of a Wiconseil can read its messages with a tool. The one that writes the card receives the answers when it is asked for the card, after it gave its own. An agent that started a Wiconseil does not take part in it, and reads it only once the card is written.
 
 ### One of those who answered writes the card
 
-The first chosen of those who answered writes it, in its own conversation there, so that it is one more answer of that agent, with the same model, payer and count of spending. The screen names it before the start and on the card. When it was asked and wrote none, the next one who answered is asked. The card says where they agree and where they disagree, names who thinks what, and does not say who is right.
+The first chosen of those who answered writes it, in its own conversation there, so that it is one more answer of that agent, with the same model, payer and count of spending. The screen names it before the start and on the card. When it was asked and wrote none, the next one who answered is asked. A writer whose request is on its way or has just been queued counts as writing, so that asking twice does not pay for two cards. One on a break, or whose request stayed in the queue too long, does not. The card says where they agree and where they disagree, names who thinks what, and does not say who is right.
 
 ### An agent that does not answer does not hold the card back
 
-Wica asks for the card by itself once all have answered. Before that, whoever may write in the Wiconseil can have it made from the answers given so far, one at least. The card then says who is missing. An answer that comes later is kept and can be read, and the card stays as it was written.
+Wica asks for the card by itself once each one has answered or could not be handed the question. Before that, whoever may write in the Wiconseil can have it made from the answers given so far, one at least. The card then says who is missing. An answer that comes later is kept and can be read, and the card stays as it was written.
 
 ### Whoever may read the card may read the answers
 

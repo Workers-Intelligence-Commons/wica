@@ -19,7 +19,7 @@ import {
   useConversation,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Spoken } from '../composer/Passages.tsx'
 import { useArrival } from '../conversation/arrival.ts'
 import { StopButton } from '../conversation/Awaiting.tsx'
@@ -98,7 +98,7 @@ function CardAndAnswers(props: Room & { readonly turn: ReactNode }) {
   const { info, wiconseil, members, feeds, now, mayWrite } = props
   const { nameOf } = useRooms()
   const { items, isLoading } = useConversation(info.id)
-  const { question, answers, card } = useMemo(
+  const { question, answers, card, unreached } = useMemo(
     () => wiconseilWords(info.id, items),
     [info.id, items],
   )
@@ -208,7 +208,7 @@ function CardAndAnswers(props: Room & { readonly turn: ReactNode }) {
             text={(answers.get(id) ?? []).map((item) => textOf(item.parts)).join('\n\n')}
             answered={answers.has(id)}
             late={card !== null && missing.includes(id)}
-            unreached={items.some((item) => item.id === `unanswered:${question?.id}:${id}`)}
+            unreached={unreached.has(id)}
             works={works(id)}
             waits={waits(id)}
             view={seats.get(id)?.view}
@@ -365,15 +365,23 @@ export function NewWiconseil(props: {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  // Sent again after an answer lost on the way, it starts nothing twice. What was changed since is
+  // another question.
+  const action = useRef({ id: crypto.randomUUID() as string, asked: '' })
   const [first] = chosen
   const ready = question.trim() !== '' && chosen.size > 1
   const start = async () => {
     if (busy || !ready) return
     setBusy(true)
     setFailure(null)
-    const made = await client.startWiconseil({ question: question.trim(), agents: [...chosen] })
+    const body = { question: question.trim(), agents: [...chosen] }
+    const asked = JSON.stringify(body)
+    const id = ['', asked].includes(action.current.asked) ? action.current.id : crypto.randomUUID()
+    action.current = { id, asked }
+    const made = await client.startWiconseil({ ...body, action: id })
     setBusy(false)
     if (!made.ok) return setFailure(describe(made.failure))
+    action.current = { id: crypto.randomUUID(), asked: '' }
     setQuestion('')
     setChosen(new Set())
     props.onClose()

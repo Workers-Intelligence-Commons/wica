@@ -42,7 +42,7 @@ export const wiconseil: Translated<typeof english> = {
   onBreak: 'En pause : il répondra quand tu le relanceras',
   stopped: 'Arrêté avant d’avoir répondu',
   failed: 'N’a pas pu répondre',
-  notReached: 'N’a pas reçu la question',
+  notReached: 'N’a pas pu répondre : la question ne lui est pas parvenue',
   notYet: 'N’a pas répondu',
   readAnswer: 'Lire la réponse de {{name}}',
   closeAnswer: 'Fermer la réponse de {{name}}',

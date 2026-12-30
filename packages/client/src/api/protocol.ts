@@ -1913,6 +1913,8 @@ export type WiconseilView = {
 
 /** A new Wiconseil (ADR 0107): its question, and the agents it asks by id, in the order chosen. */
 export type NewWiconseilBody = {
+  /** Names this start, so that one sent twice counts once. */
+  readonly action?: string
   readonly question: string
   readonly agents: readonly string[]
 }

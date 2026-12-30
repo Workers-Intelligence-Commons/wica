@@ -795,7 +795,10 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Lets the agents of a channel answer each other again, past the limit of their replies. */
     letGoOn: (channelId: string) => call<ConversationView>('POST', apiPaths.goOn(channelId)),
     // Wiconseils (ADR 0107)
-    /** Asks several agents one question, which each answers without the answers of the others. */
+    /**
+     * Asks several agents one question, which each answers without the answers of the others. The same
+     * `action` again gives the Wiconseil it started.
+     */
     startWiconseil: (body: NewWiconseilBody) =>
       call<ConversationView>('POST', apiPaths.wiconseils(), body),
     /** Has the card written from the answers given so far. */
