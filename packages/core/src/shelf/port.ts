@@ -229,7 +229,8 @@ export interface Shelf {
   ): Promise<Result<boolean, ShelfFailure>>
   /**
    * Keeps a file. One the person brought becomes the shelf's; one a call returned stays with the
-   * conversation that names it, and the shelf has a copy of its own.
+   * conversation that names it, and the shelf has a copy of its own, as it does of one that something
+   * else keeps (`shared`), such as the wall of the room.
    */
   keepFile(
     room: string,
@@ -237,6 +238,7 @@ export interface Shelf {
     by: Writer,
     person: string,
     name?: string,
+    shared?: boolean,
   ): Outcome<WholeThing>
   /** Gives it another name, which `askedBy` ask for. */
   rename(id: string, name: string, askedBy: readonly string[]): Outcome<void>

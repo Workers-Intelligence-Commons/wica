@@ -276,6 +276,8 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
     named: number | undefined,
     /** Whose words of the note as it was stay in it, besides those of the call. */
     kept: readonly string[] | null = [],
+    /** Whether it only puts back what its person just took out, which held there before. */
+    back = false,
   ) {
     const current = await store.read(place.root, place.path)
     if (!current.ok) return new Refusal('StorageUnavailable')
@@ -283,6 +285,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       place.root.kind === 'agent' &&
       place.path === GENERAL_NOTE &&
       body.length > GENERAL_NOTE_LIMIT &&
+      !(back && call.principal.kind !== 'agent') &&
       // One already longer, such as an earlier pinned memory, may always be shortened.
       body.length >= (current.value?.text.length ?? 0)
     )
@@ -594,6 +597,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
             'Where the passage starts in the text of the note, in characters counted from 0, when you are not a Wicamarade.',
           ),
           version: number('The version you are changing, when you are not a Wicamarade.'),
+          back: flag('Put back a passage just taken out, when you are not a Wicamarade.'),
         },
         ['path', 'old', 'new'],
       ),
@@ -613,7 +617,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
           if (!Number.isInteger(at) || at < 0 || at > body.length || !body.startsWith(old, at))
             return new Refusal('InvalidRequest', 'This passage is not in the note.')
           const placed = body.slice(0, at) + input.new + body.slice(at + old.length)
-          return save(call, place, placed, undefined, version, askedBy)
+          return save(call, place, placed, undefined, version, askedBy, input.back === true)
         }
         const count = occurrences(body, input.old)
         if (count === 0) return new Refusal('InvalidRequest', 'This passage is not in the note.')

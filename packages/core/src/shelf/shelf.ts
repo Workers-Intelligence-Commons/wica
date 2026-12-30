@@ -462,13 +462,14 @@ export function createShelf(deps: {
       by: Writer,
       person: string,
       name?: string,
+      shared = false,
     ): Outcome<WholeThing> {
       const source = `file:${file.id}`
       const there = await already(room, source)
       if (!there.ok) return there
       if (there.value !== null) return ok(there.value)
       const own =
-        file.origin === 'person' && file.conversationId === room
+        file.origin === 'person' && file.conversationId === room && !shared
           ? ok(file)
           : await files.copy(file, { conversationId: room, person })
       if (!own.ok) return own

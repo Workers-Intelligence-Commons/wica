@@ -16,6 +16,7 @@ import { seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { type Conversation, journalsOf } from '../agents/port.ts'
 import { type Action, askersIn, type Authorization, union, UNKNOWN_ASKER } from '../authz/port.ts'
 import { filesFull, type Files, type StoredFile } from '../files/port.ts'
+import { picturesOf } from '../look/port.ts'
 import {
   flag,
   idOf,
@@ -762,6 +763,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
             writer(call),
             room.owner,
             own.length === 1 && typeof input.name === 'string' ? input.name : undefined,
+            picturesOf(room.look).has(file.id),
           )
           if (!done.ok)
             return refusalOf(

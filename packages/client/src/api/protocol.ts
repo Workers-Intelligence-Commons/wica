@@ -2679,6 +2679,8 @@ export type EditNoteBody = {
   readonly old: string
   readonly new: string
   readonly version: number
+  /** Whether it only puts back a passage just taken out. */
+  readonly back?: boolean
 }
 
 /** A file kept with a conversation (ADR 0072). */

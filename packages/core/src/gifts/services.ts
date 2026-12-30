@@ -44,8 +44,13 @@ export type GiftServicesOptions = OfferOptions & {
 
 const unavailable = () => new Refusal('StorageUnavailable')
 const refusalOf = (found: object | Refusal) => (found instanceof Refusal ? found : null)
+/**
+ * What nobody sees in a text, but for the joiners that some scripts and emoji need: whoever takes a
+ * copy reads all of what they accept.
+ */
+const UNSEEN = /(?![\n\t\u200C\u200D])\p{C}/gu
 const clean = (value: unknown) =>
-  typeof value === 'string' ? value.replaceAll('\0', '').trim() : ''
+  typeof value === 'string' ? value.replaceAll('\r\n', '\n').replaceAll(UNSEEN, '').trim() : ''
 const tokenIn = ({ token }: Input) => (typeof token === 'string' ? token : '')
 
 const giverOf = ({ by }: Opened) => (by.username === null ? quoted(by.name) : `@${by.username}`)

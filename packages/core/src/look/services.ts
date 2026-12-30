@@ -19,7 +19,7 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import type { AgentFailure, Conversation } from '../agents/port.ts'
 import type { Action } from '../authz/port.ts'
-import type { Files, StoredFile } from '../files/port.ts'
+import { type Files, filesFull, type StoredFile } from '../files/port.ts'
 import type { Result } from '../result.ts'
 import {
   idOf,
@@ -154,9 +154,13 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
           name: (await options.nameOf(principal.personId)) ?? 'Someone',
         }
 
-  /** Removes the files the look lets go; one that fails stays named there, for the next change. */
-  async function letGo({ leaving }: Look) {
+  /**
+   * Removes the files the look lets go, but for one that something else names. One that fails stays
+   * named there, for the next change.
+   */
+  async function letGo(agent: Conversation, { leaving }: Look) {
     for (const id of leaving) {
+      if ((await options.named(agent, id)) !== false) continue
       const file = await files.find(id)
       if (file.ok && file.value !== null) await files.remove(file.value)
     }
@@ -183,7 +187,7 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
       }
       const written = await options.write(agent, { ...made, leaving }, look.revision)
       if (written.ok) {
-        await letGo({ ...made, leaving })
+        await letGo(agent, { ...made, leaving })
         return lookView(written.value.look) ?? FIRST_LOOK
       }
       if (written.failure._tag !== 'Stale') return options.refusal(written.failure)
@@ -222,6 +226,8 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
       bytes.value,
     )
     if (copy.ok) return { file: copy.value, made: true }
+    if (copy.failure._tag === 'FilesFull')
+      return filesFull(copy.failure, call.person === agent.owner)
     return copy.failure._tag === 'TooLarge' || copy.failure._tag === 'FilesApart'
       ? new Refusal(copy.failure._tag === 'TooLarge' ? 'FileTooLarge' : 'FilesApart')
       : unavailable()
