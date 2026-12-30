@@ -179,9 +179,10 @@ describe('the model used by default in Settings', () => {
 
     const made = await api(page, 'POST', '/api/agents', { name: 'Default follower' })
     await page.goto(`${wica.url}/a/${made.body.id}`)
-    await expect(page.locator('.wica-model-button-words').innerText()).resolves.toBe(
-      'Calls a tool · Low',
-    )
+    const follows = page.locator('.wica-model-button-words')
+    // It says that it loads the models until it knows them.
+    await follows.filter({ hasNotText: 'Loading the models' }).waitFor()
+    await expect(follows.innerText()).resolves.toBe('Calls a tool · Low')
 
     // Back to what this Wica chooses.
     await page.goto(`${wica.url}/settings/models`)

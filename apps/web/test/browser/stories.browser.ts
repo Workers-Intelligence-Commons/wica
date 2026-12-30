@@ -1416,13 +1416,13 @@ describe('a passage commented on in the message of a room', () => {
         await papers(behind).waitFor({ state: 'detached', timeout: 2000 })
       }))
 
-  test('comes back with its words into a new field when it could not be sent', () =>
+  test('comes back with its words into a new field when Wica refuses it', () =>
     inHall(['Garden'], { width: 1280 }, async ({ page, url, ids }) => {
       await commentIn(page, `${url}/a/${ids['Garden']}`, 'Shorter')
       await page.route('**/messages', async (route) => {
         if (route.request().method() === 'GET') return route.continue()
         await Bun.sleep(4000)
-        await route.abort()
+        await route.fulfill({ status: 403, json: { error: 'Forbidden' } })
       })
       await words(page).press('Enter')
       await page.getByRole('link', { name: 'Home' }).last().click()
