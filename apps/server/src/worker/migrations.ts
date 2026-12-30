@@ -59,6 +59,7 @@ import m0053 from '@workers-intelligence-commons/wica-core/migrations/sqlite/005
 import m0054 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0054_an_answer_for_an_address.sql'
 import m0055 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0055_who_is_in_a_channel.sql'
 import m0056 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0056_together.sql'
+import m0057 from '@workers-intelligence-commons/wica-core/migrations/sqlite/0057_looks_and_copy_links.sql'
 
 export const migrations = {
   journal,
@@ -120,5 +121,6 @@ export const migrations = {
     m0054,
     m0055,
     m0056,
+    m0057,
   },
 }
