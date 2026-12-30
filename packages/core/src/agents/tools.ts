@@ -321,9 +321,9 @@ export type AgentToolsDeps = {
 
 /** The same, when nobody else asked for the turn and words the agent read limit it. */
 const READ_OTHERS =
-  'You read words of someone else since your last answer, so in this turn you read none of the conversations your owner had outside you. Answer now: say so, and that it works once your owner asks you again in a new message.'
+  'You read words of someone else since your last answer, so in this turn you read none of the conversations your owner had outside you. Answer now: say so, and that it works once your owner alone asks you again in a new message.'
 const NOT_OWNERS =
-  'The person who wrote to you is not your owner, so you read none of the conversations your owner had outside you. Answer with what they tell you and what you know.'
+  'Someone other than your owner wrote to you in this turn, so you read none of the conversations your owner had outside you. Answer with what you were told and what you know.'
 
 type Input = Record<string, unknown>
 const isObject = (value: unknown): value is Record<string, unknown> =>

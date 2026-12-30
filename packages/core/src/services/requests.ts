@@ -152,7 +152,7 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
           ? null
           : new Refusal(
               'Forbidden',
-              'You propose a change only when your owner asks for something. Tell the person who wrote to you to ask your owner for it.',
+              'You propose a change only in a turn that your owner alone asks for. Answer whoever asked you: say so, and that your owner can ask you for it in a new message.',
             ),
       input: object(
         {

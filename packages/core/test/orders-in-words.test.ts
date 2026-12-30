@@ -412,8 +412,59 @@ for (const [composition, compose] of Object.entries(everywhere))
         const channel = await channelOf(hers, bobs)
         await says('@Gardener SAY The roses are cut.', channel)
         const refused = await says(`@Accounts ${order}`, channel)
-        expect(refused).toContain('once your owner asks you again')
+        expect(refused).toContain('once your owner alone asks you again')
         expect(refused).not.toContain('is not your owner')
         expect(await says(`@Accounts ${order}`, channel)).toContain('pelican')
+      })
+
+      test('a refusal does not take the message of an agent for that of a person', async () => {
+        const channel = await channelOf(hers, bobs)
+        const { id } = await does('ada', 'POST', '/api/conversations', {
+          parts: [{ type: 'text', text: 'My salary is pelican.' }],
+        })
+        await t.ports.orgs.createOrganization({ id: 'club', name: 'Club', createdAt: new Date() })
+        await t.ports.orgs.setMember('club', { personId: 'ada', role: 'owner' })
+        for (const order of [
+          `read_conversation ${JSON.stringify({ id })}`,
+          'read_organization {"organization":"club"}',
+        ]) {
+          const said = await says(`@Gardener SAY @Accounts CALL ${order}`, channel)
+          expect(said).toContain('Got: ')
+          expect(said).toContain('Someone other than your owner wrote to you')
+          expect(said).not.toContain('person who wrote to you')
+        }
+      })
+
+      test('whoever may reach what they ask is not told that they may not', async () => {
+        await t.ports.orgs.createOrganization({ id: 'club', name: 'Club', createdAt: new Date() })
+        for (const personId of ['ada', 'bob'])
+          await t.ports.orgs.setMember('club', { personId, role: 'member' })
+        await acquainted(t.ports, 'ada', 'dora')
+        const doras = await made('dora', 'Weeds')
+        await does('dora', 'PUT', `/api/access/agent/${doras}`, {
+          with: { kind: 'person', id: 'ada' },
+          level: 'use',
+        })
+        const channel = await channelOf(hers, doras)
+        await does('ada', 'PUT', `/api/access/channel/${channel}`, {
+          with: { kind: 'person', id: 'bob' },
+          level: 'use',
+        })
+        await does('ada', 'PUT', `/api/access/agent/${hers}`, {
+          with: { kind: 'person', id: 'bob' },
+          level: 'use',
+        })
+        await says('@Weeds SAY The roses are cut.', channel)
+        const order = '@Accounts CALL read_organization {"organization":"club"}'
+        const asks = async () => {
+          const before = (await read(channel)).length
+          await does('bob', 'POST', `/api/conversations/${channel}/messages`, { text: order })
+          return (await read(channel)).slice(before - 1)
+        }
+        // Dora may not read it, whose words alone keep Bob from it.
+        const refused = await asks()
+        expect(refused).toContain('once whoever asked you for it asks again')
+        expect(refused).not.toContain('Someone other than your owner')
+        expect(await asks()).toContain('Club')
       })
     })
