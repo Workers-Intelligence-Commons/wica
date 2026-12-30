@@ -29,6 +29,7 @@ import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
 import { useIsGuest, usePeople, useRooms } from '../people/people.ts'
 import { SharedWall, TheirRows } from '../people/SharedWall.tsx'
+import { GiveCopy } from '../people/GiveCopy.tsx'
 import { ShareWindow } from '../people/ShareWindow.tsx'
 import { theirs, useStanding } from '../people/standing.ts'
 import { navigate, pathOf } from '../navigation.ts'
@@ -219,6 +220,7 @@ function WithAgent(props: {
       }}
     />
   )
+  const [copying, setCopying] = useState(false)
   // A phone's top line has no room for a word: sharing is the first row of the menu there.
   const share = (close: () => void) =>
     phone && account ? (
@@ -311,6 +313,13 @@ function WithAgent(props: {
               onClose={() => setDressing(false)}
             />
           )}
+          {owner !== null || !account || reads !== null ? null : (
+            <GiveCopy
+              agent={{ id: info.id, name }}
+              open={copying}
+              onClose={() => setCopying(false)}
+            />
+          )}
           {/* What the person does only sometimes waits in words, and the trash stands last, apart. */}
           {reads !== null || guest ? null : owner !== null ? (
             <Menu label={t('conversation:actionsFor', { name })} tip="down" explain="room-menu">
@@ -329,6 +338,16 @@ function WithAgent(props: {
               {(close) => (
                 <>
                   {share(close)}
+                  {account ? (
+                    <MenuRow
+                      icon="copy"
+                      label={t('conversation:giveACopy')}
+                      onPress={() => {
+                        close()
+                        setCopying(true)
+                      }}
+                    />
+                  ) : null}
                   <MenuRow
                     icon="plug"
                     label={tools ? t('conversation:closeYourTools') : t('conversation:giveItATool')}

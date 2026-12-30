@@ -158,6 +158,8 @@ export const people: Translated<typeof english> = {
   sendRequest: 'Envoyer la demande',
   anotherLink: 'Créer un autre lien',
   linkExplained: 'On peut l’ouvrir sans compte, et on y est tout de suite.',
+  linkIsNotCopy:
+    'C’est avec le tien qu’on parle. Pour en donner un à soi, choisis « En donner une copie », dans le menu de sa pièce.',
   linkLimits: 'Ce Wica limite le nombre de messages que chacun envoie par jour.',
   anyone: 'Toute personne qui a le lien',
   makeLink: 'Créer le lien',
@@ -246,6 +248,61 @@ export const people: Translated<typeof english> = {
   endedExplained:
     'Tu pouvais ouvrir cette conversation par un lien, et ce n’est plus le cas. Demande un nouveau lien à la personne qui te l’a envoyé, ou connecte-toi si elle a partagé avec ton compte.',
   linkClosed: 'Ce lien est fermé',
+
+  // Giving a copy of a Wicamarade by a link.
+  copyNamed: 'Donner une copie de {{name}}',
+  copyAlone:
+    'Ce Wica ne tourne que pour toi, sur cet ordinateur : personne d’autre ne peut ouvrir un lien vers lui. Pour donner une copie d’un Wicamarade, il faut un Wica que plusieurs personnes peuvent ouvrir.',
+  copyLoading: 'Le texte qui partirait arrive',
+  copyExplained:
+    'Ce n’est pas un partage. La personne qui ouvre le lien fait un Wicamarade à elle, qui vit ensuite à part du tien. Elle ne parle jamais avec le tien, et ne reçoit ni ses notes, ni ses conversations, ni ses accès. Pour parler ensemble avec le tien, partage-le plutôt.',
+  copyName: 'Le nom avec lequel il part',
+  copyAbout: 'À quoi il sert',
+  copyAboutHint:
+    'Une phrase, que la personne qui ouvre le lien lit en premier. Tu peux la laisser vide.',
+  copyText: 'Le texte exact qui part',
+  copyTextHint:
+    'Ce sont les consignes qu’il suit aujourd’hui. Elles peuvent contenir des choses privées sur toi : enlève-les ici. Le tien ne change pas.',
+  copyNeeds: 'Il marche mieux avec',
+  copyNeedsHint: 'Seuls ces noms partent. Rien de ce qui est à toi n’est connecté à la copie.',
+  copySkills:
+    'Ses compétences ne partent avec lui que pour les personnes qui peuvent déjà s’en servir.',
+  copyLook:
+    'La tenue de son crabe, son mur et les objets de sa salle partent avec lui. L’image que tu y as accrochée ne part pas.',
+  copyLeaves:
+    'Toute personne qui a le lien lit ce texte et peut faire une copie. Ce que tu changes plus tard dans le tien ne part pas.',
+  makeCopyLink: 'Créer le lien',
+  copyLinkOf: 'Un lien donne une copie de {{name}}',
+  copyLinkSince:
+    'Créé le {{date}}. Une fois le lien coupé, les copies déjà faites restent aux personnes qui les ont faites.',
+  seeCopyText: 'Voir le texte',
+  hideCopyText: 'Cacher le texte',
+  cutCopyLink: 'Couper le lien',
+  copyLinksExplained:
+    'Ces liens donnent une copie d’un de tes Wicamarades aux personnes qui les ouvrent. Un lien coupé ne donne plus rien.',
+
+  // The page of such a link.
+  offerTitle: 'Faire de {{name}} ton Wicamarade',
+  offerWho: '{{name}} (@{{username}})',
+  offerFrom:
+    '{{who}} te donne un Wicamarade tout prêt. Tu en fais un à toi : tu ne parles pas avec le sien, et cette personne ne voit rien du tien.',
+  offerAbout: 'À quoi il sert',
+  offerText: 'Ce qu’il va suivre',
+  offerTextHint:
+    '{{name}} a écrit ce texte, et ton Wicamarade va le suivre. Lis-le en entier avant d’accepter. Tu pourras le changer plus tard.',
+  offerNoText: 'Aucune consigne : c’est toi qui lui diras quoi faire.',
+  offerNeeds: 'Il marche mieux avec',
+  offerSkills: 'Il vient avec ces compétences, dont tu peux déjà te servir',
+  offerYours:
+    'Rien n’est connecté ni permis quand tu acceptes : tu le choisis plus tard. Il répond avec ton modèle, à tes frais.',
+  takeCopy: 'Faire le mien',
+  signToTakeCopy: 'Me connecter d’abord',
+  offerUnread: 'Ce Wicamarade n’a pas pu être lu',
+  offerCrowded: 'Trop de liens ont été essayés d’ici. Réessaie dans quelques minutes.',
+  offerClosed:
+    'La personne qui l’a envoyé l’a fermé, ou il manque un bout de l’adresse. Demande-lui un nouveau lien. Une copie que tu as déjà faite reste à toi.',
+
+  // A link that opened a conversation.
   linkClosedExplained:
     'La personne qui l’a envoyé l’a fermé, ou il manque un bout de l’adresse. Demande-lui un nouveau lien, ou connecte-toi si elle a partagé avec ton compte.',
 }

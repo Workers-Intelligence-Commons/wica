@@ -90,6 +90,12 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.put('/agents/:agent/budget', serve('set_agent_budget'))
   app.put('/agents/:agent/wake-limit', serve('set_agent_wake_limit'))
   app.post('/agents/:agent/put-away', serve('put_away_agent'))
+  // The links that give a copy of a Wicamarade (ADR 0109).
+  app.post('/agents/:agent/copies', serve('make_copy_link', 201))
+  app.get('/copies', serve('list_copy_links'))
+  app.delete('/copies/:link', serve('cut_copy_link'))
+  app.post('/copies/read', serve('read_copy_link'))
+  app.post('/copies/taken', serve('take_copy', 201))
 
   app.get('/shared', serve('list_shared_with_me'))
   app.get('/access/:kind/:id', serve('read_access', 200, thingShared))

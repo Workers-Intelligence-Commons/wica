@@ -98,6 +98,7 @@ export const shell: Translated<typeof english> = {
   tabSignIn: 'Connexion',
   tabModelSignIn: 'Connexion à un modèle',
   tabComeIn: 'Entrer',
+  tabCopy: 'Un Wicamarade à faire tien',
   tabSpending: 'Dépenses',
   tabBank: 'Une banque',
   tabPair: 'Relier une machine',

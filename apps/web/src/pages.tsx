@@ -16,6 +16,7 @@ import { Trash } from './screens/Trash.tsx'
 import { HouseAgain } from './setup/Setup.tsx'
 import { NewWicamarade } from './newcomer/NewWicamarade.tsx'
 import { ContactsScreen } from './people/ContactsScreen.tsx'
+import { CopyScreen } from './people/CopyScreen.tsx'
 import { LinkScreen } from './people/LinkScreen.tsx'
 import { PersonScreen } from './people/PersonScreen.tsx'
 import { SpendingScreen } from './spending/SpendingScreen.tsx'
@@ -131,6 +132,12 @@ export function EnterPage() {
 export function LinkPage() {
   const route = useRoute()
   return route.page === 'link' ? <LinkScreen /> : <NotFoundPage />
+}
+
+/** The page the link of a copy opens, the same whether a session is open or not. */
+export function CopyPage() {
+  const route = useRoute()
+  return route.page === 'copy' ? <CopyScreen /> : <NotFoundPage />
 }
 
 /** Someone's page. */

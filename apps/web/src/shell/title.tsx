@@ -39,6 +39,8 @@ export function pageName(route: Route, names: RoomNames = () => undefined): stri
     case 'enter':
     case 'link':
       return say('shell:tabComeIn')
+    case 'copy':
+      return say('shell:tabCopy')
     case 'person':
       return `@${route.username}`
     case 'contacts':

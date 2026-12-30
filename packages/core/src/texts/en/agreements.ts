@@ -67,6 +67,21 @@ export const agreements = {
   closeLink_other:
     'Close the link to {{name}}. The {{count}} people who came by it can no longer open it.',
 
+  // Giving a copy of a Wicamarade
+  copyLinkTo:
+    'Make a link that gives a copy of {{agent}}, named {{name}}. Anyone with the link can make a Wicamarade of their own from it. They never talk with yours, and get none of its notes, conversations or access.',
+  copyAbout: 'They read that it is for this: {{about}}.',
+  copyText: 'This text leaves as its instructions: {{text}}.',
+  copyNoText: 'No instructions leave with it.',
+  copyNeeds: 'They read that it works better with {{needs}}.',
+  cutCopyLink:
+    'Cut the link that gives a copy of {{name}}. Copies already made stay with whoever made them.',
+  takeCopy:
+    'Make a Wicamarade of your own from {{name}}, which {{who}} gives. No service and no computer is connected to it, and it runs on your model, at your cost.',
+  takeText: 'It follows these instructions, which {{who}} wrote: {{text}}.',
+  takeNoText: 'It comes with no instructions.',
+  takeNeeds: 'It works better with {{needs}}.',
+
   // Connecting a service
   serviceAt: '{{name}} at {{host}}',
   connectBoth: 'Connect {{service}} and give it to {{agent}}',

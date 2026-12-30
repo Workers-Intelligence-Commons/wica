@@ -97,6 +97,7 @@ export const shell = {
   tabSignIn: 'Sign in',
   tabModelSignIn: 'Model sign-in',
   tabComeIn: 'Come in',
+  tabCopy: 'A Wicamarade to make yours',
   tabSpending: 'Spending',
   tabBank: 'A bank',
   tabPair: 'Pair a machine',

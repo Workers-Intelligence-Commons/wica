@@ -2604,6 +2604,7 @@ export const fixedFirstSegments = [
   'pair',
   'enter',
   'open',
+  'copy',
   'contacts',
   'spending',
   'new',
@@ -3061,6 +3062,14 @@ export const apiPaths = {
     `${API_PREFIX}/admin/sign-up/requests/${segment(email)}/${answer}`,
   /** Opens what a link leads to, for anyone who has it (ADR 0087). */
   openLink: () => '/auth/links',
+  /** Reads what a link that gives a copy of a Wicamarade holds, for anyone who has it (ADR 0109). */
+  copyOffer: () => '/auth/copies',
+  /** The links by which the person gives a copy of one of their Wicamarades. */
+  copyLinksOf: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/copies`,
+  copyLinks: () => `${API_PREFIX}/copies`,
+  copyLink: (id: string) => `${API_PREFIX}/copies/${segment(id)}`,
+  /** Makes the person's own copy. */
+  copyTaken: () => `${API_PREFIX}/copies/taken`,
   /** Someone, by their username. */
   someone: (username: string) => `${API_PREFIX}/people/${segment(username)}`,
   contacts: () => `${API_PREFIX}/contacts`,

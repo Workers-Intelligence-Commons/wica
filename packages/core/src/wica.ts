@@ -8,6 +8,7 @@ import type { Server } from '@modelcontextprotocol/server'
 import { Hono } from 'hono'
 import { agentsRoutes } from './agents/routes.ts'
 import { linkRoutes } from './links/open.ts'
+import { copyRoutes } from './gifts/open.ts'
 import { agentStreamRights } from './api/rights.ts'
 import { apiRoutes } from './api/routes.ts'
 import { wicaMcpRoutes } from './wica-mcp/routes.ts'
@@ -26,7 +27,7 @@ import { reachOf } from './agents/reach.ts'
 import { fileRoutes } from './files/routes.ts'
 
 import { connectorRoutes } from './connectors/routes.ts'
-import { callerOfProgram, knownOf, shownOf, wicaServices } from './services.ts'
+import { callerOfProgram, knownOf, offersOf, shownOf, wicaServices } from './services.ts'
 import { serviceEntry, callerNamed } from './services/port.ts'
 import { modelRoutes } from './models/routes.ts'
 import { LOOPBACK_CALLBACK_PATH } from './models/sign-in.ts'
@@ -237,6 +238,10 @@ export function createWica(options: WicaOptions): Hono {
       orgs: ports.orgs,
       now,
     }),
+  )
+  app.route(
+    '/auth/copies',
+    copyRoutes({ ...offersOf(options), tries: ports.auth.tries, authenticator, guests, now }),
   )
   return app.route('/', routes)
 }

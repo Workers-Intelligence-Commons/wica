@@ -36,6 +36,7 @@ import type { SettingAdministration, SettingStore } from './settings/port.ts'
 import type { ContactStore } from './contacts/port.ts'
 import type { LinkStore } from './links/port.ts'
 import type { ButtonStore } from './buttons/port.ts'
+import type { GiftStore } from './gifts/port.ts'
 import type { CallStore, Services } from './services/port.ts'
 import type { ModelAccess, ModelAccessStore } from './models/port.ts'
 import type { MachineStore } from './machines/port.ts'
@@ -56,6 +57,8 @@ export type WicaPorts = {
   readonly links: LinkStore
   /** The buttons of people, each of which sends a request of theirs (ADR 0100). */
   readonly buttons: ButtonStore
+  /** The links that give a copy of a Wicamarade (ADR 0109). */
+  readonly gifts: GiftStore
   /** What may go ahead without asking a person (ADR 0084). */
   readonly permissions: PermissionStore
   /** What each agent is given of what its person may use (ADR 0084). */

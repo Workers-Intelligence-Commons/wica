@@ -264,6 +264,7 @@ export const conversation = {
   closeYourTools: 'Close your tools',
   giveItATool: 'Give it a tool',
   itsSettings: 'Its settings',
+  giveACopy: 'Give a copy of it',
   writeTo: 'Write to {{name}}',
   quickQuestion: 'Quick question',
   titleOfTheConversation: 'Title of the conversation',

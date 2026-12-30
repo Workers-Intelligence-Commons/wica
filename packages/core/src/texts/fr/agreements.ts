@@ -69,6 +69,21 @@ export const agreements: Translated<typeof english> = {
   closeLink_other:
     'Fermer le lien vers {{name}}. Les {{count}} personnes qui sont venues par ce lien ne peuvent plus l’ouvrir.',
 
+  // Giving a copy of a Wicamarade
+  copyLinkTo:
+    'Créer un lien qui donne une copie de {{agent}}, nommée {{name}}. Toute personne qui a le lien peut en faire un Wicamarade à elle. Elle ne parle jamais avec le tien, et ne reçoit ni ses notes, ni ses conversations, ni ses accès.',
+  copyAbout: 'Elle lit à quoi il sert : {{about}}.',
+  copyText: 'Ce texte part comme consignes : {{text}}.',
+  copyNoText: 'Aucune consigne ne part avec.',
+  copyNeeds: 'Elle lit qu’il marche mieux avec {{needs}}.',
+  cutCopyLink:
+    'Couper le lien qui donne une copie de {{name}}. Les copies déjà faites restent aux personnes qui les ont faites.',
+  takeCopy:
+    'Faire un Wicamarade à toi à partir de {{name}}, que donne {{who}}. Aucun service ni aucun ordinateur n’y est connecté, et il tourne sur ton modèle, à tes frais.',
+  takeText: 'Il suit ces consignes, écrites par {{who}} : {{text}}.',
+  takeNoText: 'Il vient sans consignes.',
+  takeNeeds: 'Il marche mieux avec {{needs}}.',
+
   // Connecting a service
   serviceAt: '{{name}} à l’adresse {{host}}',
   connectBoth: 'Connecter {{service}} et le donner à {{agent}}',

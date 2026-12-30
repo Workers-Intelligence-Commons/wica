@@ -483,6 +483,7 @@ export const addressOf = (link: RoomLinkView) =>
 function ByLink(props: Shown) {
   const t = useWords()
   const { shared, access } = props
+  const { owner } = useStanding(shared.id)
   const client = useWicaClient()
   const busy = useBusy()
   const [level, setLevel] = useState<'see' | 'use'>('use')
@@ -524,6 +525,9 @@ function ByLink(props: Shown) {
       ) : (
         <>
           <P>{t('people:linkExplained')}</P>
+          {shared.kind === 'agent' && owner === null ? (
+            <Help>{t('people:linkIsNotCopy')}</Help>
+          ) : null}
           <Part title={t('people:whatYouAllow')}>
             <Levels
               kind={shared.kind}

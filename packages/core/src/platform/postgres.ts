@@ -12,6 +12,7 @@ import { accessStore } from '../authz/adapters/access.ts'
 import { contactStore } from '../contacts/adapters/store.ts'
 import { linkStore } from '../links/adapters/store.ts'
 import { buttonStore } from '../buttons/adapters/store.ts'
+import { giftStore } from '../gifts/adapters/store.ts'
 import type { WicaPorts } from '../wica.ts'
 import { postgresConnectorStore } from '../connectors/adapters/postgres/store.ts'
 import { postgresModelAccessStore } from '../models/adapters/postgres/store.ts'
@@ -64,6 +65,7 @@ export function postgresPorts(
     contacts: contactStore(db),
     links: linkStore(db),
     buttons: buttonStore(db),
+    gifts: giftStore(db),
     ...readyStores(
       { permissions: permissionStore(db), grants: grantStore(db) },
       once(() => bringEarlierPermissions(earlier)),

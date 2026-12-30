@@ -9,6 +9,7 @@ import { useWords } from '../language/i18n.ts'
 import { LinkButton } from '../Link.tsx'
 import { AgentResources } from '../rooms/Grants.tsx'
 import { LiveCrab } from '../rooms/Avatar.tsx'
+import { CopyLinks } from '../people/GiveCopy.tsx'
 import { Payer } from '../spending/Payer.tsx'
 import { Empty, P, Row, Stack } from '../ui/kit.tsx'
 import { Description, Fold } from './frame.tsx'
@@ -46,6 +47,7 @@ export function Wicamarades(props: { readonly opened: string | null }) {
           </Fold>
         ))
       )}
+      <CopyLinks />
     </Stack>
   )
 }
