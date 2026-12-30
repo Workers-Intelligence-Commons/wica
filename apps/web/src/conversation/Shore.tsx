@@ -3,6 +3,7 @@
 // says what happens when the person writes, and thinks a silly thought in a bubble the screen
 // reader leaves out, since it says nothing the person needs. The house crab never stands here.
 
+import { upperFirst } from '../language/format.ts'
 import { useWords } from '../language/i18n.ts'
 import { Crab, type Pause, ShoreScene } from '@workers-intelligence-commons/wica-crab'
 import { Button } from '@workers-intelligence-commons/components'
@@ -11,8 +12,6 @@ import { useWears } from '../rooms/looks.tsx'
 import { useYolo } from '../rooms/yolo.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { drawn, thoughtsOf } from './shore-words.ts'
-
-const upperFirst = (words: string) => words.charAt(0).toLocaleUpperCase() + words.slice(1)
 
 export function Shore(props: {
   /** The Wicamarade, whose crab stands at the shore. */
