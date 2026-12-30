@@ -65,6 +65,11 @@ const FIELDS: Record<GrantedKind, string> = {
 }
 
 let calls = 0
+const everyId = async (t: Whole) => {
+  const all = await t.wica.agents.list('ada')
+  if (!all.ok) throw new Error('no list')
+  return new Set(all.value.map(({ id }) => id))
+}
 /** Every way an agent has to make another conversation that acts, with or without an agent. */
 const WAYS: Readonly<Record<string, (t: Whole, asked: object) => Promise<string>>> = {
   async create_agent(t, asked) {
@@ -75,6 +80,26 @@ const WAYS: Readonly<Record<string, (t: Whole, asked: object) => Promise<string>
     if (!started.ok) throw new Error('no conversation')
     const named = { conversation: started.value.id, name: `Given ${calls}` }
     return made(t, 'give_conversation_agent', { ...named, ...asked })
+  },
+  async take_copy(t) {
+    const link = await t.wica.services.byPerson(ada, 'make_copy_link', {
+      agent: t.agent,
+      name: `Copied ${calls}`,
+      instructions: '',
+    })
+    const { id: linkId, token } = link as { readonly id: string; readonly token: string }
+    const input = { token }
+    const had = await everyId(t)
+    const caller = await t.caller(t.agent, `m${calls++}`)
+    const asked = await t.wica.services.call(caller, 'propose_change', { tool: 'take_copy', input })
+    if (asked.type !== 'waiting') throw new Error(`take_copy: ${JSON.stringify(asked)}`)
+    // The person accepts it, and it is still this agent that brought it.
+    expect(await t.wica.services.decide(ada, caller, { answer: 'allow' })).toEqual({})
+    const id = [...(await everyId(t))].find((it) => !had.has(it))
+    if (id === undefined) throw new Error('take_copy made nothing')
+    // One Wicamarade has only so many links at once.
+    await t.wica.services.byPerson(ada, 'cut_copy_link', { link: linkId })
+    return id
   },
   async start_conversation(t) {
     return made(t, 'start_conversation', { title: `Started ${calls}` })

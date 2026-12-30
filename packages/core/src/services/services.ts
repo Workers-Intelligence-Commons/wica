@@ -694,7 +694,7 @@ export function createServices({
     principal: Principal,
     name: string,
     input: unknown,
-    from: CallOrigin = {},
+    from: CallOrigin & Pick<ServiceCall, 'proposedBy'> = {},
   ): Promise<unknown> {
     if (!byHand(principal, name)) return new Refusal('Forbidden')
     const service = all.get(name)
@@ -735,10 +735,13 @@ export function createServices({
     origin: CallOrigin | undefined,
   ): Promise<Answered | Refusal> {
     const { tool, input } = record.input as { readonly tool: string; readonly input?: Input }
+    const proposer = await callerOf(record)
+    if (proposer === null) return new Refusal('UnknownRequest')
     const started = await calls.move(record, ['waiting'], { status: 'running' }, now())
     if (!started.ok) return unavailable()
     if (!started.value) return new Refusal('UnknownRequest')
-    const result = await asPersonDoes(principal, tool, { ...input, ...secrets }, origin)
+    const from = { ...origin, proposedBy: proposer.principal }
+    const result = await asPersonDoes(principal, tool, { ...input, ...secrets }, from)
     if (result instanceof Refusal) {
       await calls.move(record, ['running'], { status: 'waiting' }, now())
       return result

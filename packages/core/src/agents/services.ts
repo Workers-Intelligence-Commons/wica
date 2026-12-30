@@ -29,6 +29,7 @@ import {
   GRANTED_KINDS,
   type Grants,
   grantsGive,
+  type Rights,
   rightsOf,
   askersFor,
   askersIn,
@@ -325,6 +326,26 @@ const messageIn = ({ text: said, parts, ...rest }: Input): SendBody | null =>
 
 const nameOf = (items: readonly GrantableView[], id: string) =>
   quotedAmong(items.find((item) => item.id === id) ?? { id, name: id }, items)
+
+/**
+ * Who makes a conversation with a call, whose limits it starts with (ADR 0084); `undefined` for the
+ * person, in Wica's interface or in their editor.
+ */
+export const makerWith =
+  (denyOwn: Rights['denyOwn']) =>
+  async (principal: Principal): Promise<Maker | undefined | Refusal> => {
+    if (principal.kind === 'agent') return { kind: 'agent', conversationId: principal.agentId }
+    if (isInterface(principal) || isEditor(principal)) return undefined
+    let grants: Grants = EVERY_GRANT
+    for (const kind of GRANTED_KINDS) {
+      const refused = await denyOwn(principal, KINDS[kind].use)
+      if (refused?.error === 'StorageUnavailable') return refused
+      // Talking to an agent uses its model, so a program that may talk needs no right of its own.
+      const talks = kind === 'model' && (await denyOwn(principal, 'conversation.talk')) === null
+      if (refused && !talks) grants = { ...grants, [kind]: [] }
+    }
+    return { kind: 'program', program: principal.program, grants }
+  }
 
 export function agentServices(options: AgentServicesOptions): readonly Service[] {
   const { agents, authorization, log } = options
@@ -767,23 +788,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     return wider ? invalid(NOT_THEIRS) : null
   }
 
-  /**
-   * Who makes a conversation with this call, whose limits it starts with; `undefined` for the
-   * person, in Wica's interface or in their editor.
-   */
-  const makerOf = async (principal: Principal): Promise<Maker | undefined | Refusal> => {
-    if (principal.kind === 'agent') return { kind: 'agent', conversationId: principal.agentId }
-    if (isInterface(principal) || isEditor(principal)) return undefined
-    let grants: Grants = EVERY_GRANT
-    for (const kind of GRANTED_KINDS) {
-      const refused = await denyOwn(principal, KINDS[kind].use)
-      if (refused?.error === 'StorageUnavailable') return refused
-      // Talking to an agent uses its model, so a program that may talk needs no right of its own.
-      const talks = kind === 'model' && (await denyOwn(principal, 'conversation.talk')) === null
-      if (refused && !talks) grants = { ...grants, [kind]: [] }
-    }
-    return { kind: 'program', program: principal.program, grants }
-  }
+  const makerOf = makerWith(denyOwn)
 
   /** Makes an agent with `make`, and says what it asked for and did not get from its maker. */
   const making = async (

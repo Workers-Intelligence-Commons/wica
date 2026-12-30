@@ -80,6 +80,7 @@ export const agreements = {
     'Make a Wicamarade of your own from {{name}}, which {{who}} gives. No service and no computer is connected to it, and it runs on your model, at your cost.',
   takeText: 'It follows these instructions, which {{who}} wrote: {{text}}.',
   takeNoText: 'It comes with no instructions.',
+  takeSkills: 'It comes with these skills, which you can already use: {{skills}}.',
   takeNeeds: 'It works better with {{needs}}.',
 
   // Connecting a service

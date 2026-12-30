@@ -98,6 +98,11 @@ export type ServiceCall = {
    * someone agreed to it and `principal` therefore acts as the owner alone (ADR 0082).
    */
   readonly askedBy?: readonly string[]
+  /**
+   * The agent or the program that proposed the change the person accepted, while `principal` is the
+   * person: what it makes this way is no freer than itself (ADR 0084).
+   */
+  readonly proposedBy?: Principal
   /** Wica's own address, when a request of the interface brought the call. */
   readonly address?: string
   /** That request itself, for what only it tells, such as that its browser went away. */

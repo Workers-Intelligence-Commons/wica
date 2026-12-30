@@ -82,6 +82,7 @@ export const agreements: Translated<typeof english> = {
     'Faire un Wicamarade à toi à partir de {{name}}, que donne {{who}}. Aucun service ni aucun ordinateur n’y est connecté, et il tourne sur ton modèle, à tes frais.',
   takeText: 'Il suit ces consignes, écrites par {{who}} : {{text}}.',
   takeNoText: 'Il vient sans consignes.',
+  takeSkills: 'Il vient avec ces compétences, dont tu peux déjà te servir : {{skills}}.',
   takeNeeds: 'Il marche mieux avec {{needs}}.',
 
   // Connecting a service
