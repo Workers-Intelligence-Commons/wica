@@ -31,7 +31,10 @@ export const notes = sqliteTable(
   ],
 )
 
-/** The version of each note each conversation last read or wrote. */
+/**
+ * The version of each note each version of a conversation last read or wrote. `reader` is the
+ * conversation, and `path` also says which of its versions (`readPath`).
+ */
 export const noteReads = sqliteTable(
   'note_reads',
   {

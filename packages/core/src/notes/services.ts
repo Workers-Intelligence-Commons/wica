@@ -23,7 +23,7 @@ import {
   text,
 } from '../services/port.ts'
 import type { Scripts } from '../scripts/port.ts'
-import { type Note, type NoteRoot, type NoteStore, sameRoot } from './port.ts'
+import { type Note, type NoteReader, type NoteRoot, type NoteStore, sameRoot } from './port.ts'
 import { type SearchedLine, searchLines } from './search.ts'
 
 /** The note every conversation of an agent starts with, at the root of its own notes. */
@@ -51,8 +51,6 @@ export type NoteServicesOptions = {
   readonly agentsOf: (personId: string) => Promise<readonly Conversation[]>
   /** The name of a person, `null` for one who has no account any more. */
   readonly nameOf: (personId: string) => Promise<string | null>
-  /** The journal a conversation shows now, which reads and writes are kept for. */
-  readonly journalOf: (conversation: Conversation) => string
 }
 
 /** Where a path leads: the root, the path under it, and how the caller wrote the root. */
@@ -203,10 +201,17 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
     }
   }
 
-  /** The reader of the calling agent's conversation, whose reads let it write; `null` otherwise. */
-  async function readerOf(call: ServiceCall): Promise<string | null> {
-    const agent = await callingAgent(call)
-    return agent === null ? null : options.journalOf(agent)
+  /**
+   * The version of the conversation the calling agent is in, whose reads let it write; `null` for a
+   * person or a program. In a channel it is the agent's seat, whose words are not those of its own
+   * conversation (ADR 0057).
+   */
+  async function readerOf(call: ServiceCall): Promise<NoteReader | Refusal | null> {
+    if (call.principal.kind !== 'agent') return null
+    const { agentId, conversationId = agentId } = call.principal
+    const conversation = await options.conversation(conversationId)
+    if (conversation === null) return new Refusal('StorageUnavailable')
+    return { room: conversationId, branch: conversation.branch }
   }
 
   /** Whether the call changes only notes of the agent that calls, which pass as its own. */
@@ -295,6 +300,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         `Your instructions hold at most ${GENERAL_NOTE_LIMIT} characters, since every conversation reads them. Keep the rest in other notes.`,
       )
     const reader = await readerOf(call)
+    if (reader instanceof Refusal) return reader
     let expected: number | null = current.value?.version ?? null
     if (reader !== null) {
       const read = await store.readVersion(reader, place.root, place.path)
@@ -536,6 +542,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         if (!found.ok) return new Refusal('StorageUnavailable')
         if (found.value === null) return notFound()
         const reader = await readerOf(call)
+        if (reader instanceof Refusal) return reader
         if (reader !== null) {
           const kept = await store.markRead(reader, place.root, place.path, found.value.version)
           if (!kept.ok) return new Refusal('StorageUnavailable')

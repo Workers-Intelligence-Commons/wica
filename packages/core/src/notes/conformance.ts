@@ -3,7 +3,7 @@ import { withCast } from '../known-rows.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresNoteStore } from './adapters/postgres/store.ts'
 import { sqliteNoteStore } from './adapters/sqlite/store.ts'
-import type { NoteRoot, NoteStore } from './port.ts'
+import type { NoteReader, NoteRoot, NoteStore } from './port.ts'
 
 type OpenStore = () => Promise<{ store: NoteStore; close: () => Promise<void> }>
 
@@ -181,13 +181,34 @@ export function noteStoreConformance(bare: ConformanceDatabases): void {
 
       test('keeps the version of a note each reader last read', async () => {
         const { store, close } = await open()
-        expect(value(await store.readVersion('c1', garden, 'a.md'))).toBeNull()
-        value(await store.markRead('c1', garden, 'a.md', 1))
-        value(await store.markRead('c1', garden, 'a.md', 3))
-        value(await store.markRead('c2', garden, 'a.md', 2))
-        expect(value(await store.readVersion('c1', garden, 'a.md'))).toBe(3)
-        expect(value(await store.readVersion('c2', garden, 'a.md'))).toBe(2)
-        expect(value(await store.readVersion('c1', ada, 'a.md'))).toBeNull()
+        const first = { room: 'c1', branch: 0 }
+        const other = { room: 'c2', branch: 0 }
+        expect(value(await store.readVersion(first, garden, 'a.md'))).toBeNull()
+        value(await store.markRead(first, garden, 'a.md', 1))
+        value(await store.markRead(first, garden, 'a.md', 3))
+        value(await store.markRead(other, garden, 'a.md', 2))
+        expect(value(await store.readVersion(first, garden, 'a.md'))).toBe(3)
+        expect(value(await store.readVersion(other, garden, 'a.md'))).toBe(2)
+        expect(value(await store.readVersion(first, ada, 'a.md'))).toBeNull()
+        await close()
+      })
+
+      test('keeps apart what each version of a conversation read', async () => {
+        const { store, close } = await open()
+        const [first, second, third] = [0, 1, 2].map((branch) => ({ room: 'c1', branch })) as [
+          NoteReader,
+          NoteReader,
+          NoteReader,
+        ]
+        value(await store.markRead(first, garden, 'a.md', 1))
+        expect(value(await store.readVersion(second, garden, 'a.md'))).toBeNull()
+        value(await store.markRead(second, garden, 'a.md', 1))
+        value(await store.markRead(second, garden, 'a.md', 2))
+        value(await store.markRead(third, garden, '1/a.md', 5))
+        expect(value(await store.readVersion(first, garden, 'a.md'))).toBe(1)
+        expect(value(await store.readVersion(second, garden, 'a.md'))).toBe(2)
+        expect(value(await store.readVersion(third, garden, 'a.md'))).toBeNull()
+        expect(value(await store.readVersion(first, garden, '1/a.md'))).toBeNull()
         await close()
       })
     })
