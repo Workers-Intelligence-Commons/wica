@@ -32,7 +32,7 @@ Whoever owns an agent whose answer was handed over counts among those who ask ([
 
 ### An agent that does not answer does not hold the card back
 
-Wica asks for the card by itself once each one has answered or could not be handed the question. Before that, whoever may write in the Wiconseil can have it made from the answers given so far, one at least. The card then says who is missing. An answer that comes later is kept and can be read, and the card stays as it was written.
+Wica asks for the card by itself once each one has answered or could not be handed the question. One that leaves, because it was erased or because its owner took the access back, is waited for no longer. Before that, whoever may write in the Wiconseil can have it made from the answers given so far, one at least. The card then says who is missing. An answer that comes later is kept and can be read, and the card stays as it was written.
 
 ### Whoever may read the card may read the answers
 

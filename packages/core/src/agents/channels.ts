@@ -1048,6 +1048,23 @@ export function createChannels(deps: ChannelsDeps) {
     }).finally(() => handingCard.delete(request))
   }
 
+  /**
+   * Takes the agent out of the channel, whatever took it away. In a Wiconseil that waited for it
+   * alone, the card is then asked for.
+   */
+  async function takeOut(
+    channel: Conversation,
+    agentId: string,
+  ): Promise<Result<void, AgentFailure>> {
+    const left = await change(channel, (now) => withoutMember(now, agentId))
+    if (!left.ok) return left
+    if (channelPlace(left.value)?.wiconseil === undefined || left.value.deletedAt !== null)
+      return ok(undefined)
+    const asked = await askForCard(left.value, true)
+    // Nobody left can write it, which keeps nobody from leaving.
+    return asked.ok || !isPassing(asked.failure) ? ok(undefined) : asked
+  }
+
   /** Hands the answers to the agent that writes the card, then asks it for the card. */
   async function handCard(
     channel: Conversation,
@@ -1323,6 +1340,7 @@ export function createChannels(deps: ChannelsDeps) {
     welcome,
     say,
     askForCard,
+    takeOut,
     membersOf,
 
     /**

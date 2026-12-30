@@ -275,6 +275,25 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(await card(id)).toBe(1)
     })
 
+    for (const [how, leaves] of Object.entries({
+      'its owner erases it': async () => {
+        await does('bob', 'DELETE', `/api/conversations/${bobs}`)
+        await does('bob', 'DELETE', `/api/trash/${bobs}`)
+      },
+      'its owner takes the access back': () =>
+        does('bob', 'DELETE', `/api/access/agent/${bobs}`, { with: { kind: 'person', id: 'ada' } }),
+    }))
+      test(`the card is asked for by itself once the last awaited one is gone, as ${how}`, async () => {
+        failing.add(bobs)
+        const { id } = (await starts([second, bobs, hers])) as { id: string }
+        await t.settle()
+        expect(cards()).toEqual([])
+        await leaves()
+        await t.settle()
+        expect(cards().map(({ agent }) => agent)).toEqual([second])
+        expect(await card(id)).toBe(1)
+      })
+
     if (composition.includes('apart'))
       test('a writer whose place does not answer may be writing, so no other one is asked', async () => {
         cardless.add(bobs)
