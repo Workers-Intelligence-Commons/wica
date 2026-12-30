@@ -48,6 +48,7 @@ export const look: Translated<typeof english> = {
   places: 'Où poser un objet',
   placeHolds: 'Place {{place}} : {{object}}',
   placeEmpty: 'Place {{place}}, vide',
+  widerOnly: 'Visible sur un écran plus large.',
   objectAt: 'Ce qui va à la place {{place}}',
   plant: 'Plante',
   lamp: 'Lampe',

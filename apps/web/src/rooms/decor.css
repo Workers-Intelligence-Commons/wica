@@ -244,6 +244,11 @@
 }
 #root .wica-stage-number {
   order: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
   min-width: 22px;
   margin-bottom: auto;
   background: var(--paper-raised);
@@ -258,6 +263,61 @@
   background: var(--ink);
   color: var(--paper);
   outline: 1px solid var(--paper);
+}
+/* On a phone the crab, its room and the way back stay in sight over the choices, as small as a finger
+   allows. */
+#root .wica-dressing-top {
+  position: sticky;
+  top: calc(-1 * var(--space-2));
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-6)) 0;
+  padding-bottom: var(--space-2);
+  background: var(--paper-raised);
+}
+#root .wica-dressing-top > .wic-btn {
+  align-self: flex-start;
+  margin-inline: var(--space-6);
+}
+#root .wica-dressing-top > .wica-stage {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) 9px;
+}
+#root .wica-dressing-top .wica-stage-crab {
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 52px;
+}
+#root .wica-dressing-top .wica-stage-crab > svg {
+  width: 48px;
+  height: auto;
+}
+#root .wica-dressing-top .wica-hung {
+  order: -1;
+  height: 26px;
+  margin: 0 0 2px;
+  padding: 1px;
+  border-width: 2px;
+}
+#root .wica-dressing-top .wica-hung > canvas {
+  min-width: 0;
+  max-width: 44px;
+}
+#root .wica-dressing-top .wica-stage-places {
+  flex: 1 1 0;
+}
+#root .wica-dressing-top .wica-stage-place {
+  height: 72px;
+}
+@media (max-height: 520px) {
+  #root .wica-dressing-top {
+    position: static;
+  }
 }
 #root .wica-dressing-back {
   display: flex;
@@ -298,6 +358,14 @@
   font-weight: 700;
   font-size: 16px;
   line-height: 22px;
+  color: var(--ink);
+}
+#root .wica-tiles-note {
+  /* One line, and three once the largest text needs them. */
+  min-height: calc(25px * var(--text-size, 1) + 75px * (var(--text-size, 1) - 1));
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 25px;
   color: var(--ink);
 }
 #root .wica-tiles {
