@@ -78,6 +78,7 @@ import {
 } from './port.ts'
 import { serverAddressProblem, serverBase, serverProvider, sizeServerModels } from './servers.ts'
 import { checkCredential, listModels } from './catalog.ts'
+import { chosenBy } from '../services/port.ts'
 import { calledModel, type Line, type Meter } from '../spending/port.ts'
 import { longPromptOf } from './long-prompts.ts'
 import { wayOf } from './sign-in.ts'
@@ -357,15 +358,24 @@ function accessView(offered: OfferedProvider, info: SecretInfo | undefined): Pro
   }
 }
 
-const serverView = (server: ModelServer, key: boolean): ModelServerView => ({
-  id: server.id,
-  name: server.name,
-  baseUrl: server.baseUrl,
-  api: server.api,
-  machine: server.machineId,
-  key,
-  since: server.createdAt.toISOString(),
+/** Whose the names a server gives are: its own, and those of its models. */
+const nameOfServer = ({ owner }: ModelServer) => ({
+  owner: owner.kind === 'person' ? owner.personId : null,
 })
+
+const serverView = (server: ModelServer, key: boolean): ModelServerView =>
+  chosenBy(
+    {
+      id: server.id,
+      name: server.name,
+      baseUrl: server.baseUrl,
+      api: server.api,
+      machine: server.machineId,
+      key,
+      since: server.createdAt.toISOString(),
+    },
+    nameOfServer(server),
+  )
 
 const modelView = (
   provider: Pick<Provider, 'id' | 'name'>,
@@ -1104,11 +1114,19 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       const models = await serverModels(server, principal)
       // A server that does not answer now, or a machine offline, offers no model for now.
       if (!models.ok) continue
-      for (const model of models.value)
+      for (const model of models.value) {
+        const view = modelView({ id: server.id, name: server.name }, null, model, access)
         paid.push({
           owner: server.owner,
-          view: modelView({ id: server.id, name: server.name }, null, model, access),
+          view: chosenBy(
+            {
+              ...view,
+              provider: chosenBy(view.provider, nameOfServer(server)),
+            },
+            nameOfServer(server),
+          ),
         })
+      }
     }
     const ofWica = (view: ModelView): ListedModel => ({ owner: INSTANCE, view })
     const instance = instanceNow()
@@ -1295,7 +1313,10 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
           defaultReasoning: chosen.value.reasoning,
           defaultLevel: chosen.value.level,
           models: await bankModels(bank.value),
-          bank: { id: bank.value.id, name: bank.value.name },
+          bank: chosenBy(
+            { id: bank.value.id, name: bank.value.name },
+            { owner: bank.value.ownerId },
+          ),
         })
       }
       const paying = everyone

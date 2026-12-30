@@ -19,6 +19,7 @@ import {
 import { type OrgStore, ownVisibility, type Placement } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 import {
+  chosenBy,
   type Input,
   isRecord,
   NOTHING,
@@ -78,18 +79,25 @@ function readPatch(value: unknown): SkillPatchBody | null {
   }
 }
 
-export const skillView = (skill: Skill, manage: boolean): SkillView => ({
-  id: skill.id,
-  name: skill.name,
-  description: skill.description,
-  body: skill.body,
-  owner: ownerView(skill.placement.owner),
-  visibility: skill.placement.visibility,
-  createdBy: skill.createdBy,
-  manage,
-  createdAt: skill.createdAt.toISOString(),
-  updatedAt: skill.updatedAt.toISOString(),
-})
+export const skillView = (skill: Skill, manage: boolean): SkillView =>
+  chosenBy(
+    {
+      id: skill.id,
+      name: skill.name,
+      description: skill.description,
+      body: skill.body,
+      owner: ownerView(skill.placement.owner),
+      visibility: skill.placement.visibility,
+      createdBy: skill.createdBy,
+      manage,
+      createdAt: skill.createdAt.toISOString(),
+      updatedAt: skill.updatedAt.toISOString(),
+    },
+    {
+      owner: skill.placement.owner.kind === 'person' ? skill.placement.owner.personId : null,
+      things: [{ kind: 'skill', id: skill.id, level: 'manage' }],
+    },
+  )
 
 const storeRefusal = (failure: SkillStoreFailure): Refusal =>
   failure._tag === 'NameTaken'

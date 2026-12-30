@@ -18,6 +18,7 @@ import type { ChannelTarget, Conversation } from '../agents/port.ts'
 import { isInterface, type Principal, TEXT_SIZES, THEMES } from '../auth/port.ts'
 import { rightsOf } from '../authz/port.ts'
 import {
+  chosenBy,
   NOTHING,
   object,
   oneOf,
@@ -108,7 +109,9 @@ export function accountServices(options: AccountOptions): readonly Service[] {
     for (const [id, role] of viewer.value.organizations) {
       const organization = await orgs.organization(id)
       if (!organization.ok) return null
-      organizations.push({ id, name: organization.value?.name ?? id, role })
+      organizations.push(
+        chosenBy({ id, name: organization.value?.name ?? id, role }, { owner: null }),
+      )
     }
     return {
       id: person,
