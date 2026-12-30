@@ -15,6 +15,7 @@ import { type GrantedKind, grantsGive, type Rights } from '../authz/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 import {
+  chosenBy,
   flag,
   idOf,
   type Input,
@@ -29,6 +30,7 @@ import {
   type Service,
   type ServiceCall,
   text,
+  type Whose,
 } from '../services/port.ts'
 import { limitsOn, placeOf, type ThingOf } from './deciding.ts'
 import {
@@ -43,7 +45,7 @@ import {
 } from './port.ts'
 
 /** A Connector or a machine an answer may be about. */
-type Named = { readonly id: string; readonly name: string }
+type Named = { readonly id: string; readonly name: string; readonly whose: Whose }
 export type PermissionPlaces = {
   readonly connectors: readonly Named[]
   readonly machines: readonly Named[]
@@ -283,7 +285,7 @@ export function permissionServices(options: PermissionServicesOptions): readonly
     const found = await organizationNamed(level.organizationId)
     return found instanceof Refusal
       ? found
-      : { level: 'organization', name: found.name, on: placeOf(on) }
+      : chosenBy({ level: 'organization', name: found.name, on: placeOf(on) }, { owner: null })
   }
 
   /**
@@ -325,7 +327,7 @@ export function permissionServices(options: PermissionServicesOptions): readonly
     place: Place,
     all: readonly Permission[],
     on: PermissionTarget,
-    name: string | null,
+    named: Named | undefined,
     set: Permission | undefined,
   ): Promise<PermissionView | Refusal> => {
     const without = all.filter((it) => !(sameLevel(it.level, place.level) && sameTarget(it.on, on)))
@@ -335,7 +337,8 @@ export function permissionServices(options: PermissionServicesOptions): readonly
     ])
     if (above instanceof Refusal) return above
     if (holds instanceof Refusal) return holds
-    return { on: placeOf(on), name, answer: set?.answer ?? null, above, holds }
+    const shown = { on: placeOf(on), name: named?.name ?? null, answer: set?.answer ?? null }
+    return chosenBy({ ...shown, above, holds }, named?.whose ?? { owner: null })
   }
 
   const view = async (place: Place, person: string): Promise<PermissionsView | Refusal> => {
@@ -345,9 +348,7 @@ export function permissionServices(options: PermissionServicesOptions): readonly
     const set = all.filter((it) => sameLevel(it.level, place.level))
     const { connectors, machines } = place.places
     const nameAt = ({ connectorId, machineId }: PermissionTarget) =>
-      connectors.find(({ id }) => id === connectorId)?.name ??
-      machines.find(({ id }) => id === machineId)?.name ??
-      null
+      connectors.find(({ id }) => id === connectorId) ?? machines.find(({ id }) => id === machineId)
     const listed: PermissionTarget[] = [
       {},
       ...connectors.map(({ id }) => ({ connectorId: id })),

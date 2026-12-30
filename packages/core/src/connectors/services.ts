@@ -206,8 +206,13 @@ const accountView = (account: ConnectorAccount): ConnectorAccountView => ({
   updatedAt: account.updatedAt.toISOString(),
 })
 
-export const connectorView = (connector: Connector, manage: boolean): ConnectorView =>
-  chosenBy<ConnectorView>(
+export const connectorView = (connector: Connector, manage: boolean): ConnectorView => {
+  const { owner } = connector.placement
+  const whose = {
+    owner: owner.kind === 'person' ? owner.personId : null,
+    things: [{ kind: 'connector' as const, id: connector.id, level: 'manage' as const }],
+  }
+  return chosenBy<ConnectorView>(
     {
       id: connector.id,
       name: connector.name,
@@ -216,17 +221,16 @@ export const connectorView = (connector: Connector, manage: boolean): ConnectorV
       machine: connector.machineId,
       owner: ownerView(connector.placement.owner),
       visibility: connector.placement.visibility,
-      accounts: connector.accounts.map(accountView),
+      accounts: connector.accounts.map((account) =>
+        chosenBy(accountView(account), { ...whose, fields: ['label'] }),
+      ),
       manage,
       createdAt: connector.createdAt.toISOString(),
       updatedAt: connector.updatedAt.toISOString(),
     },
-    {
-      owner:
-        connector.placement.owner.kind === 'person' ? connector.placement.owner.personId : null,
-      things: [{ kind: 'connector', id: connector.id, level: 'manage' }],
-    },
+    whose,
   )
+}
 
 /** The entry as it is offered here: only the sign-ins that work on this Wica (ADR 0064). */
 const catalogView = (entry: CatalogEntry, clients: ConnectorClients): CatalogEntryView => ({

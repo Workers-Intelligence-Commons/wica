@@ -5,13 +5,15 @@ import type { ThingAtLevel } from '../authz/port.ts'
 import { isRecord } from './schema.ts'
 import { nameOnly } from './words.ts'
 
-type Whose = {
+export type Whose = {
   /** The person whose thing it is, or whose own name it is; `null` for an organization or Wica. */
   readonly owner: string | null
   /** What someone else must reach, and how far, to have chosen the name too. */
   readonly things?: readonly ThingAtLevel[]
   /** The names, when they are not in `name` nor `title`. */
   readonly fields?: readonly string[]
+  /** Whose each name is, by its key, where `value` is a map of names; then `owner` says nothing. */
+  readonly each?: Readonly<Record<string, Whose>>
   /** What is read in place of the names, when their first words alone would not do. */
   readonly reads?: string
 }
@@ -35,14 +37,22 @@ const isPlain = (value: unknown): value is Record<string, unknown> => {
   return made === Object.prototype || made === null
 }
 
+/** Whoever hosts this Wica, who is not the reader. */
+const NOBODY = ''
+
 /** Whose the thing or the person that `value` shows is, when its fields say so. */
 function ownerIn(value: Record<string, unknown>): string | null {
-  const { owner, id, username } = value
+  const { owner, id, username, personId } = value
   if (typeof owner === 'string') return owner
   // What an organization has was named by any of its members.
-  if (isRecord(owner)) return typeof owner.id === 'string' ? owner.id : null
+  if (isRecord(owner)) return typeof owner.id === 'string' ? owner.id : NOBODY
+  if (typeof personId === 'string') return personId
   return username !== undefined && typeof id === 'string' ? id : null
 }
+
+/** Whose the name that `value` shows is, as it says or as its fields do; `null` when nothing does. */
+export const whoseIn = (value: object): Whose =>
+  whoseOf(value) ?? { owner: isRecord(value) ? ownerIn(value) : null }
 
 /** The things of `person` in `value` whose name someone else may have chosen. */
 function thingsIn(value: unknown, person: string): readonly ThingAtLevel[] {
@@ -50,7 +60,9 @@ function thingsIn(value: unknown, person: string): readonly ThingAtLevel[] {
   if (!isPlain(value)) return []
   const whose = whoseOf(value)
   return [
-    ...(whose?.owner === person ? (whose.things ?? []) : []),
+    ...[...(whose ? [whose] : []), ...Object.values(whose?.each ?? {})].flatMap((it) =>
+      it.owner === person ? (it.things ?? []) : [],
+    ),
     ...Object.values(value).flatMap((held) => thingsIn(held, person)),
   ]
 }
@@ -67,23 +79,35 @@ export async function namesOfOthers(
 ): Promise<unknown> {
   const things = thingsIn(value, person)
   const open = things.length === 0 ? new Set<string>() : await reached(things, person)
+  const isTheirs = ({ owner, things: named = [] }: Whose) =>
+    owner !== person || named.some((thing) => open.has(keyOf(thing)))
+  const cut = (held: unknown, reads?: string): unknown =>
+    typeof held === 'string'
+      ? (reads ?? nameOnly(held))
+      : Array.isArray(held)
+        ? held.map((one) => cut(one))
+        : held
   const read = (it: unknown, theirs: boolean): unknown => {
     if (Array.isArray(it)) return it.map((one) => read(one, theirs))
     if (!isPlain(it)) return it
     const whose = whoseOf(it)
-    const owner = whose === undefined ? ownerIn(it) : whose.owner
+    const each = whose?.each
+    if (each !== undefined)
+      return Object.fromEntries(
+        Object.entries(it).map(([key, held]) => [
+          key,
+          isTheirs(each[key] ?? { owner: null }) ? cut(held) : held,
+        ]),
+      )
+    const owner = ownerIn(it)
     const others =
-      whose === undefined
-        ? owner === null
-          ? theirs
-          : owner !== person
-        : owner !== person || (whose.things ?? []).some((thing) => open.has(keyOf(thing)))
+      whose === undefined ? (owner === null ? theirs : owner !== person) : isTheirs(whose)
     const names = whose?.fields ?? ['name', 'title']
     return Object.fromEntries(
       Object.entries(it).map(([key, held]) => [
         key,
-        others && names.includes(key) && typeof held === 'string'
-          ? (whose?.reads ?? nameOnly(held))
+        others && names.includes(key) && (typeof held === 'string' || Array.isArray(held))
+          ? cut(held, whose?.reads)
           : read(held, others),
       ]),
     )

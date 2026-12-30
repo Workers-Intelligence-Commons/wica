@@ -6,10 +6,11 @@
 // what it changes outside its own notes waits for its person by default.
 
 import { type Authorization, askersIn, union, UNKNOWN_ASKER } from '../authz/port.ts'
-import { type Conversation, conversationResource } from '../agents/port.ts'
+import { type Conversation, conversationResource, nameOfRoom } from '../agents/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 import {
+  chosenBy,
   flag,
   type Input,
   list,
@@ -47,7 +48,7 @@ export type NoteServicesOptions = {
   /** The conversation of that id, to know an agent and its person. */
   readonly conversation: (id: string) => Promise<Conversation | null>
   /** The person's agents, whose roots a person lists. */
-  readonly agentsOf: (personId: string) => Promise<readonly Pick<Conversation, 'id' | 'title'>[]>
+  readonly agentsOf: (personId: string) => Promise<readonly Conversation[]>
   /** The name of a person, `null` for one who has no account any more. */
   readonly nameOf: (personId: string) => Promise<string | null>
   /** The journal a conversation shows now, which reads and writes are kept for. */
@@ -419,10 +420,12 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         const access: Access = agent === null ? 'write' : 'read'
         const agents = agent === null ? await options.agentsOf(call.person) : [agent]
         const groups = []
-        for (const { id, title } of agents) {
+        for (const it of agents) {
+          const { id, title } = it
           const notes = await notesUnder(call, `agent/${id}/`, access)
           if (notes instanceof Refusal) return notes
-          if (notes !== null) groups.push({ agent: { id, name: title }, notes })
+          if (notes !== null)
+            groups.push({ agent: chosenBy({ id, name: title }, nameOfRoom(it)), notes })
         }
         const shared = await notesUnder(call, 'person/', access)
         if (shared instanceof Refusal) return shared

@@ -42,6 +42,7 @@ import type { OrgStore } from '../orgs/port.ts'
 import { placeOf } from '../permissions/port.ts'
 import type { Result } from '../result.ts'
 import {
+  chosenBy,
   type Agreement,
   type Answered,
   type CallOrigin,
@@ -1949,12 +1950,15 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         // Whoever manages it for its owner sets none of their answers.
         const placed = (answer: typeof yolo) =>
           answer === null || it.owner !== call.person ? null : placeOf(answer)
-        return {
-          allow: placed(yolo),
-          refuse: placed(no),
-          askedBy: await options.askerNames(askedBy),
-          warned: warned.value,
-        } satisfies LastingView
+        return chosenBy(
+          {
+            allow: placed(yolo),
+            refuse: placed(no),
+            askedBy: await options.askerNames(askedBy),
+            warned: warned.value,
+          } satisfies LastingView,
+          { owner: null, fields: ['askedBy'] },
+        )
       }),
     },
 

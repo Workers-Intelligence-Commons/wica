@@ -7,7 +7,7 @@ export type Mentionable = {
   readonly name: string
   readonly owner: string
   readonly ownerName?: string | null | undefined
-  /** What some who write read as its name, which calls it where no whole name does. */
+  /** What some who write read as its name, which calls it too. Of a name and an alias of one length, the name calls. */
   readonly alias?: string | undefined
 }
 
@@ -45,28 +45,36 @@ export function mentionedIn(
 ): readonly string[] {
   const read = plain(withoutQuotes(text))
   const called = new Set<string>()
-  /** Those whose name, as `nameOf` gives it, is the longest that `rest` begins with. */
-  const longest = (rest: string, nameOf: (member: Mentionable) => string) => {
+  /** Those whose name, or alias when no name is as long, is the longest that `rest` begins with. */
+  const longest = (rest: string) => {
     let best: { readonly length: number; readonly all: Mentionable[] } = { length: 0, all: [] }
-    for (const member of among) {
-      const given = nameOf(member)
-      if (given.trim() === '') continue
-      const names = [plain(given.trim()), plain(handleOf(given))]
-      const owner = member.ownerName ? `${plain(member.ownerName)}/` : null
-      const forms = owner === null ? names : [...names, ...names.map((name) => owner + name)]
-      for (const form of forms) {
-        if (form.length < best.length || !rest.startsWith(form) || !ends(rest.slice(form.length)))
-          continue
-        if (form.length > best.length) best = { length: form.length, all: [member] }
-        else if (!best.all.includes(member)) best.all.push(member)
+    for (const nameOf of [
+      ({ name }: Mentionable) => name,
+      ({ alias = '' }: Mentionable) => alias,
+    ]) {
+      const before = best.length
+      for (const member of among) {
+        const given = nameOf(member).trim()
+        if (given === '') continue
+        const names = [plain(given), plain(handleOf(given))]
+        const owner = member.ownerName ? `${plain(member.ownerName)}/` : null
+        const forms = owner === null ? names : [...names, ...names.map((name) => owner + name)]
+        for (const form of forms) {
+          if (!rest.startsWith(form) || !ends(rest.slice(form.length))) continue
+          if (form.length > best.length) best = { length: form.length, all: [member] }
+          else if (
+            form.length === best.length &&
+            best.length > before &&
+            !best.all.includes(member)
+          )
+            best.all.push(member)
+        }
       }
     }
     return best.all
   }
   for (const { index } of read.matchAll(/(?<![\p{L}\p{N}_@/.-])@/gu)) {
-    const rest = read.slice(index + 1)
-    const whole = longest(rest, ({ name }) => name)
-    const all = whole.length > 0 ? whole : longest(rest, ({ alias = '' }) => alias)
+    const all = longest(read.slice(index + 1))
     const one = all.find(({ owner }) => owner === writer) ?? all[0]
     if (one) called.add(one.id)
   }

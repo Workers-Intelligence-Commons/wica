@@ -4,6 +4,7 @@
 import {
   type Language,
   type RequestView,
+  type Wait,
   waitIn,
 } from '@workers-intelligence-commons/wica-client/api'
 import type { Principal } from '../auth/port.ts'
@@ -15,7 +16,8 @@ import type { CallKey, CallRecord, Decision, Service, Services } from './contrac
 import { Refusal, Waiting } from './contract.ts'
 import { namer } from './names.ts'
 import { isRecord, object, text } from './schema.ts'
-import { waitingSeenBy } from './waiting.ts'
+import { waitingSeenBy, waitSeenBy } from './waiting.ts'
+import { chosenBy } from './whose.ts'
 import { PROPOSE_TOOL } from '../permissions/port.ts'
 
 export type RequestServicesOptions = {
@@ -53,18 +55,21 @@ const viewOf = (
   call.wait === null
     ? []
     : [
-        {
-          caller: call.caller,
-          ...(program === null ? {} : { program }),
-          ...(check ? { check } : {}),
-          callId: call.callId,
-          service: call.service,
-          input: waitingSeenBy(principal, call.input, false, (it) => known.value(it)),
-          names,
-          ...(askedBy.length === 0 ? {} : { askedBy }),
-          wait: waitIn(language, call.wait),
-          at: call.createdAt.toISOString(),
-        },
+        chosenBy(
+          {
+            caller: call.caller,
+            ...(program === null ? {} : { program }),
+            ...(check ? { check } : {}),
+            callId: call.callId,
+            service: call.service,
+            input: waitingSeenBy(principal, call.input, false, (it) => known.value(it)),
+            names,
+            ...(askedBy.length === 0 ? {} : { askedBy }),
+            wait: waitSeenBy(principal, waitIn(language, call.wait)) as Wait,
+            at: call.createdAt.toISOString(),
+          },
+          { owner: null, fields: ['askedBy'] },
+        ),
       ]
 
 function decisionOf(value: unknown): Decision | null {
