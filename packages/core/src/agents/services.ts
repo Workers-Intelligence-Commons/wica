@@ -332,13 +332,28 @@ const messageIn = ({ text: said, parts, ...rest }: Input): SendBody | null =>
     parts: parts ?? (typeof said === 'string' && said !== '' ? [{ type: 'text', text: said }] : []),
   })
 
-/** Whether the agent has the thing, which is `item` when its owner may use it now. */
+/** The lists of a call, each under its kind. */
+const grantsIn = (lists: NonNullable<ReturnType<typeof readGrants>>) =>
+  Object.fromEntries(
+    GRANTED_KINDS.flatMap((kind) => {
+      const ids = lists[KINDS[kind].field]
+      return ids === undefined ? [] : [[kind, ids]]
+    }),
+  ) as Partial<Grants>
+
+/**
+ * Whether the agent has the thing, which is `item` when its owner may use it now: having every one
+ * of a kind gives no other, since what comes later was never shown to the person.
+ */
 const has = (
   { grants }: Pick<Conversation, 'grants'>,
   kind: GrantedKind,
   id: string,
   item: GrantableSkillView | undefined,
-) => grantsGive(grants, kind, id, kind === 'skill' && item?.shared !== undefined)
+) =>
+  item === undefined
+    ? (grants[kind] ?? (kind === 'skill' ? grants.shared : undefined))?.includes(id) === true
+    : grantsGive(grants, kind, id, kind === 'skill' && item.shared !== undefined)
 
 /** What the person reads of a skill someone else wrote, before they give it (ADR 0082). */
 const writtenBy = (
@@ -804,27 +819,24 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   }
 
   /**
-   * Why the caller may not give an agent someone shares with them all of these; `null` when they
-   * may, as its owner always does.
+   * Why the caller may not give the agent all of these; `null` when they may. What it has stays, and
+   * the rest is what may be given now. An id of anything else would say nothing to the person, and
+   * give the thing once it is shared with them.
    */
-  const beyondManager = async (agent: Conversation, person: string, wanted: Partial<Grants>) => {
-    if (person === agent.owner) return null
+  const beyond = async (agent: Conversation, person: string, wanted: Partial<Grants>) => {
     const items = await givable(agent, person)
     if (items instanceof Refusal) return items
     const all = await offered(agent.owner)
     if (all instanceof Refusal) return all
     const wider = GRANTED_KINDS.some((kind) => {
+      const { field } = KINDS[kind]
       const ids = wanted[kind]
       if (ids === undefined) return false
-      if (ids === null) return agent.grants[kind] !== null
+      if (ids === null) return person !== agent.owner && agent.grants[kind] !== null
+      const named = (list: readonly GrantableSkillView[], id: string) =>
+        list.find((item) => item.id === id)
       return ids.some(
-        (id) =>
-          !has(
-            agent,
-            kind,
-            id,
-            all[KINDS[kind].field].find((item) => item.id === id),
-          ) && !items[KINDS[kind].field].some((item) => item.id === id),
+        (id) => !has(agent, kind, id, named(all[field], id)) && !named(items[field], id),
       )
     })
     return wider ? invalid(NOT_THEIRS) : null
@@ -1088,11 +1100,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       description:
         'Replace the whole lists of what an agent may use. To change one thing, use give_to_agent or take_from_agent.',
       input: object({ agent: AGENT, ...GRANTS }),
-      async says({ principal }, input) {
+      async says({ principal, person }, input) {
         const agent = await reachAgent(principal, input.agent, 'agent.manage')
         if (agent instanceof Refusal) return agent
         const lists = readGrants(input)
         if (lists === null) return invalid()
+        const refused = await beyond(agent, person, grantsIn(lists))
+        if (refused) return refused
         const resources = await offered(agent.owner)
         if (resources instanceof Refusal) return resources
         const each = GRANTED_KINDS.flatMap((kind) => {
@@ -1124,14 +1138,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       run: withAgent('agent.manage', async (agent, { person }, input) => {
         const lists = readGrants(input)
         if (lists === null) return invalid()
-        const grants = Object.fromEntries(
-          GRANTED_KINDS.flatMap((kind) => {
-            const ids = lists[KINDS[kind].field]
-            return ids === undefined ? [] : [[kind, ids]]
-          }),
-        ) as Partial<Grants>
-        const beyond = await beyondManager(agent, person, grants)
-        if (beyond) return beyond
+        const grants = grantsIn(lists)
+        const refused = await beyond(agent, person, grants)
+        if (refused) return refused
         return given(agents.setGrants(agent.owner, agent.id, grants), agentView)
       }),
     },

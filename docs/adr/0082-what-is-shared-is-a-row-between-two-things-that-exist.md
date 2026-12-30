@@ -38,7 +38,7 @@ The description of a skill stands among the instructions of every agent that may
 
 It is the owner of the skill that counts, not how far it is shared: one that a person shares with a whole organization waits too, because that person still writes it. The skills of the person, of their organizations and of the instance do not wait.
 
-The page on which the person gives it shows its whole text and who wrote it before the button that gives it, and giving it takes nothing else away from the agent. An agent only proposes to give one. It then knows the name of the skill and who wrote it, not its description. The sentence the person accepts holds all three. It does not hold the whole text: it says that the text is not shown there, and where to read it before accepting. Someone who manages the agent for its owner does not give it such a skill. Once the sharing ends the agent no longer uses it.
+The page on which the person gives it shows its whole text and who wrote it before the button that gives it, and giving it takes nothing else away from the agent. An agent only proposes to give one. It then knows the name of the skill and who wrote it, not its description. The sentence the person accepts holds all three. It does not hold the whole text: it says that the text is not shown there, and where to read it before accepting. Nothing that the person may not use now can be given or proposed, whatever its kind, because the person would read only its identifier and the agent would have it once it is shared. Someone who manages the agent for its owner does not give it such a skill. Once the sharing ends the agent no longer uses it.
 
 ### A turn someone else asked for reaches the agent, and nothing more of its owner
 
