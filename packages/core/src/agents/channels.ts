@@ -229,7 +229,10 @@ export type ChannelAuthor =
       readonly askedBy: readonly string[]
     }
 
-const IDLE: SeatDoing = { works: false, asks: [] }
+/** How long what waits in a seat's queue counts as about to be taken: one left there longer failed. */
+const TAKEN_MS = 5 * 60_000
+
+const IDLE: SeatDoing = { works: false, asks: [], queued: false }
 
 const storage = (cause: unknown): Result<never, AgentFailure> =>
   fail({ _tag: 'StorageUnavailable', cause })
@@ -319,6 +322,8 @@ export function createChannels(deps: ChannelsDeps) {
     handing: Extract<Handing, { kind: 'message' }>,
   ): Promise<void> {
     await handed(channel, handing, await deliver(channel, message, author, handing))
+    // It may have found that the last one awaited will not answer.
+    if (channelPlace(channel)?.wiconseil !== undefined) await askForCard(channel, true)
   }
 
   /** The neighbour that keeps the agent or the channel `id`; `null` when it is here or nowhere. */
@@ -737,17 +742,31 @@ export function createChannels(deps: ChannelsDeps) {
   const calledIn = async (place: ChannelPlace, parts: readonly Part[], writer: string) =>
     mentionedIn(ownWords(parts), await membersOf(place), writer)
 
+  /** The requests for a card this process is handing on, which no queue holds yet. */
+  const handingCard = new Set<string>()
+
   /** What the seat of an agent does now, which this place keeps. */
   async function doingOf(id: string): Promise<Result<SeatDoing, AgentFailure>> {
     const seat = await store.conversation(id)
     if (!seat.ok) return seat
     if (seat.value === null) return ok(IDLE)
+    // Read first: what leaves the queue is run by then.
+    const queue = await store.queued(id)
+    if (!queue.ok) return queue
     const running = await store.running([id], deps.now())
     if (!running.ok) return running
     const items = await read(currentJournal(seat.value))
     if (!items.ok) return items
     const asks = waitingCalls(items.value).map(({ callId }) => callId)
-    return ok({ works: running.value.length > 0, asks })
+    // What a break, a request or a failure keeps in the queue may stay there for long.
+    const queued =
+      !seat.value.stopped &&
+      asks.length === 0 &&
+      queue.value.some(
+        ({ input, queuedAt }) =>
+          input.type !== 'context' && deps.now().getTime() - queuedAt.getTime() < TAKEN_MS,
+      )
+    return ok({ works: running.value.length > 0, asks, queued })
   }
 
   /** What each agent of the channel does there now, wherever it is kept. */
@@ -944,7 +963,8 @@ export function createChannels(deps: ChannelsDeps) {
 
   /**
    * Asks one agent of the Wiconseil for the card, from what was answered so far (ADR 0107). By itself,
-   * once `whole`, it does so only when all answered and nobody was asked yet.
+   * once `whole`, it does so only when each one answered or could not be handed the question, and
+   * nobody was asked yet.
    */
   async function askForCard(
     channel: Conversation,
@@ -956,20 +976,24 @@ export function createChannels(deps: ChannelsDeps) {
     const { asked, written } = place.wiconseil
     const items = await read(currentJournal(channel))
     if (!items.ok) return items
-    const { answers, card } = wiconseilWords(channel.id, items.value)
+    const { answers, card, unreached: out } = wiconseilWords(channel.id, items.value)
     // A stop between the card and the mark of it left the mark to make.
     if (card !== null) return written ? ok(channel) : cardWritten(channel)
-    if (whole && (asked !== null || place.members.some((id) => !answers.has(id))))
-      return ok(channel)
+    const awaited = place.members.some((id) => !answers.has(id) && !out.has(id))
+    if (whole && (asked !== null || awaited || answers.size === 0)) return ok(channel)
     if (asked !== null) {
+      if (handingCard.has(cardAsked(channel, place.wiconseil))) return ok(channel)
       const doing = await doingIn(channel, place)
-      if (doing.some(({ agentId, works }) => works && agentId === asked.writer)) return ok(channel)
+      const last = doing.find(({ agentId }) => agentId === asked.writer)
+      if (last?.works || last?.queued) return ok(channel)
     }
     const of = [...answers.keys()]
     const writer = cardWriter(place.members, new Set(of), asked?.writer)
     if (writer === null)
       return fail({ _tag: 'NotOffered', reason: 'Nobody has answered yet: wait for one answer.' })
     const times = (asked?.times ?? 0) + 1
+    const request = `${CARD_ASKED}${channel.id}:${times}`
+    handingCard.add(request)
     return handingOf(channel, async () => {
       const changed = await changeCard(channel, (now, wiconseil) => {
         // Someone else asked for it at the same moment.
@@ -981,12 +1005,12 @@ export function createChannels(deps: ChannelsDeps) {
       if (!changed.ok) return changed
       await handCard(changed.value, {
         kind: 'message',
-        id: `${CARD_ASKED}${channel.id}:${times}`,
+        id: request,
         wake: [writer],
         told: [],
       })
       return changed
-    })
+    }).finally(() => handingCard.delete(request))
   }
 
   /** Hands the answers to the agent that writes the card, then asks it for the card. */
@@ -1195,7 +1219,13 @@ export function createChannels(deps: ChannelsDeps) {
     const message = items.value.find((item) => item.id === said)
     if (message === undefined) return ok(undefined)
     const known = (await names([agentId])).get(agentId)
-    return post(channel.value, notForThem(message, agentId, known ?? 'The Wicamarade', false))
+    const posted = await post(
+      channel.value,
+      notForThem(message, agentId, known ?? 'The Wicamarade', false),
+    )
+    if (posted.ok && channelPlace(channel.value)?.wiconseil !== undefined)
+      await askForCard(channel.value, true)
+    return posted
   }
 
   async function sayReply(seat: Conversation): Promise<Result<void, AgentFailure>> {

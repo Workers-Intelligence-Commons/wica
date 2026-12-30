@@ -48,8 +48,15 @@ export type SeatState = {
   readonly before?: string
 }
 
-/** What a seat does now. `asks`: its calls that wait for a person. */
-export type SeatDoing = { readonly works: boolean; readonly asks: readonly string[] }
+/**
+ * What a seat does now. `asks`: its calls that wait for a person. `queued`: it is about to take what
+ * just came in its queue.
+ */
+export type SeatDoing = {
+  readonly works: boolean
+  readonly asks: readonly string[]
+  readonly queued: boolean
+}
 
 /** What the owner of a channel has every seat there do. */
 export type SeatOrder =

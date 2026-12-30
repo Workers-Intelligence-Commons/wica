@@ -16,6 +16,8 @@ export type WiconseilWords = {
   /** What each agent answered, in the order they first did, by agent. */
   readonly answers: ReadonlyMap<string, readonly Answer[]>
   readonly card: Answer | null
+  /** The agents the question could not be handed to, which will not answer it. */
+  readonly unreached: ReadonlySet<string>
 }
 
 export function wiconseilWords(channelId: string, items: readonly Item[]): WiconseilWords {
@@ -29,7 +31,14 @@ export function wiconseilWords(channelId: string, items: readonly Item[]): Wicon
     if (item.id === cardId(channelId)) card = item
     else answers.set(item.agent, [...(answers.get(item.agent) ?? []), item])
   }
-  return { question, answers, card }
+  // The channel says so of each one, by the message and the agent.
+  const said = question === null ? [] : [`unanswered:${question.id}:`, `unreached:${question.id}:`]
+  const unreached = new Set(
+    items.flatMap(({ id }) =>
+      said.filter((start) => id.startsWith(start)).map((start) => id.slice(start.length)),
+    ),
+  )
+  return { question, answers, card, unreached }
 }
 
 /**

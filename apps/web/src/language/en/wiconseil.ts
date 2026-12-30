@@ -39,7 +39,7 @@ export const wiconseil = {
   onBreak: 'On a break: it answers once you resume it',
   stopped: 'Stopped before it answered',
   failed: 'Could not answer',
-  notReached: 'Did not get the question',
+  notReached: 'Could not answer: the question did not reach it',
   notYet: 'Has not answered',
   readAnswer: 'Read the answer of {{name}}',
   closeAnswer: 'Close the answer of {{name}}',

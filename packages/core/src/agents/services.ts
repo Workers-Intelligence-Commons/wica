@@ -1572,6 +1572,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             { type: 'string' },
             'At least two agents, by id from list_agents, or from list_shared_with_me for one of someone else. The first one also writes the card.',
           ),
+          action: text('Names this start, so that one sent twice counts once.'),
         },
         ['question', 'agents'],
       ),
@@ -1586,7 +1587,12 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const sender = await senderOf(call, { owner: person })
         if (sender instanceof Refusal) return sender
         const parts = [{ type: 'text', text: input.question.trim() }] as const
-        return given(agents.startWiconseil(person, { parts, members, ...sender }), conversationView)
+        const action =
+          typeof input.action === 'string' && input.action !== '' ? { action: input.action } : {}
+        return given(
+          agents.startWiconseil(person, { parts, members, ...action, ...sender }),
+          conversationView,
+        )
       },
     },
     {

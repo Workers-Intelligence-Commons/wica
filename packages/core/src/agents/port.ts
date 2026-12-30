@@ -1242,6 +1242,8 @@ export type NewChannel = {
 
 /** A Wiconseil the person or an agent of theirs starts (ADR 0107). */
 export type NewWiconseil = {
+  /** Names this start: made again under it by the same person, it gives the Wiconseil it made. */
+  readonly action?: string | undefined
   readonly parts: readonly Part[]
   /** The agents it asks, by identifier, in the order chosen; the one that starts it is not one. */
   readonly members: readonly string[]
