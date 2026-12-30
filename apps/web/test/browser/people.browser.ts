@@ -14,7 +14,7 @@ import { installMeasures } from '@workers-intelligence-commons/checks'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 import { PASSWORD, type Someone, startSeveral } from '../e2e/several.ts'
 import { findChromium } from './check.ts'
-import { makesNew, press, ready } from './ready.ts'
+import { atField, makesNew, press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(180_000)
@@ -366,7 +366,8 @@ test('a stranger opens a link, reads, talks, makes an account and keeps everythi
   expect(await problems(guest)).toEqual([])
   await say(guest, 'Et pour trois, combien ça coûterait ?')
   await message(guest, '640 €').waitFor()
-  // What answers is said, and is Ada's to choose.
+  // What answers is said at the field, and is Ada's to choose.
+  await atField(guest)
   await guest.getByRole('note', { name: /Only those who manage it change its model/u }).waitFor()
   expect(await button(guest, /Change the model/u).count()).toBe(0)
   // Accounts are on invitation here, so the guest asks for theirs (ADR 0097).

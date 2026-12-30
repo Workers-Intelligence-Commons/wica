@@ -195,7 +195,31 @@ export function Stories(props: {
     )
     if (!heading) return
     heading.tabIndex = -1
-    heading.focus()
+    heading.focus({ preventScroll: true })
+  }, [at])
+
+  // On a phone the answers stay over the end of what they answer. With large text they would cover
+  // the question itself: the story then begins at its sheet, whose label says who asks, until the
+  // person scrolls.
+  useEffect(() => {
+    const element = box()?.querySelector<HTMLElement>('.wica-story:not(.wica-away)')
+    const sheet = element?.querySelector('.wica-story-sheet')
+    if (!element || !sheet) return
+    let set = 0
+    const begin = () => {
+      const question = sheet.querySelector('.wic-question-text')
+      const answers = sheet.querySelector('.wic-question-actions')
+      if (!question || !answers || element.scrollTop !== set) return
+      if (getComputedStyle(answers).position !== 'sticky') return
+      const covers = answers.getBoundingClientRect().top < question.getBoundingClientRect().bottom
+      if (!covers) return
+      element.scrollTop += sheet.getBoundingClientRect().top - element.getBoundingClientRect().top
+      set = element.scrollTop
+    }
+    // The ways to answer that arrive later make the answers taller.
+    const sizes = new ResizeObserver(begin)
+    sizes.observe(sheet)
+    return () => sizes.disconnect()
   }, [at])
 
   /** Goes on after an answer, unless the person went to another story, or writes in this one. */

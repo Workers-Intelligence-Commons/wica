@@ -1000,6 +1000,7 @@ export function Conversation(props: {
             choice={choice}
             answersWith={answersWith}
             draft={id}
+            folds
             attaches={props.led === undefined}
             speaks={{ room: id, organizationId: null }}
             {...(props.crab === null || props.led !== undefined

@@ -34,6 +34,7 @@ export const rooms = {
   matchOf: '{{at}} of {{all}}',
 
   /** The rows of the menu that arrange the list of rooms. */
+  tidy: 'Tidy',
   favorite: 'Keep it in your favorites',
   unfavorite: 'Take it out of your favorites',
   folder: 'Folder',

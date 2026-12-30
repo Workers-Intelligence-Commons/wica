@@ -31,6 +31,8 @@ export function MenuRow(props: {
   readonly disabled?: boolean
   /** The one in use, in a menu that picks one among several; the menu opens on it. */
   readonly current?: boolean
+  /** Opens other rows in the place of these ones. */
+  readonly opens?: boolean
   readonly onPress: () => void
 }) {
   return (
@@ -42,6 +44,7 @@ export function MenuRow(props: {
     >
       {props.icon === undefined ? null : <Icon name={props.icon} size={16} />}
       {props.label}
+      {props.opens === true ? <Icon name="caret-right" size={16} /> : null}
     </Row>
   )
 }

@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { BrowserContext, Page } from 'playwright-core'
 import { api, everyday, SIZES, sizeWords, tells } from './everyday.ts'
+import { atField } from './ready.ts'
 
 setDefaultTimeout(120_000)
 
@@ -52,6 +53,7 @@ for (const size of SIZES)
     test('is made in one press from a message already sent', async () => {
       await page.goto(`${t.wica.url}/a/${room}`)
       await page.getByRole('button', { name: 'Make a button of this' }).first().click()
+      await atField(page)
       await page.getByRole('list', { name: 'Your buttons' }).waitFor()
       expect(await mine()).toHaveLength(1)
       // It stands at the bottom of the message field, under Send.
@@ -101,6 +103,7 @@ for (const size of SIZES)
 
     test('by the keyboard alone', async () => {
       const before = await taken()
+      await atField(page)
       await button().waitFor()
       await button().focus()
       await page.keyboard.press('Enter')

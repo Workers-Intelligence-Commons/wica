@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { BrowserContext, Page } from 'playwright-core'
 import { api, everyday, SIZES, sizeWords } from './everyday.ts'
-import { press } from './ready.ts'
+import { atField, press } from './ready.ts'
 
 setDefaultTimeout(120_000)
 
@@ -107,6 +107,7 @@ for (const size of SIZES.slice(0, 2))
         .id
       await api(page, 'PATCH', `/api/agents/${room}`, { model: 'wica/demo' })
       await page.goto(`${t.wica.url}/a/${room}`)
+      await atField(page)
       await talk().waitFor()
     })
     afterAll(() => context?.close())
@@ -131,6 +132,7 @@ for (const size of SIZES.slice(0, 2))
         () => document.querySelector('.wica-talk [aria-busy=true]') === null,
       )
       await page.goto(`${t.wica.url}/a/${room}`)
+      await atField(page)
       await talk().waitFor()
       await field().fill('')
       await press(talk())
@@ -155,6 +157,7 @@ for (const size of SIZES.slice(0, 2))
         () => (globalThis as { microphone?: MediaStreamTrack }).microphone?.readyState === 'ended',
       )
       await page.goto(`${t.wica.url}/a/${room}`)
+      await atField(page)
       await talk().waitFor()
       await field().fill('')
     })

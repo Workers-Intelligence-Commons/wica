@@ -25,7 +25,7 @@ import { AGAIN, ANSWER, PROPOSED, QUESTION } from '../e2e/newcomer-model.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 import { installRules } from './rules.ts'
-import { makesWicamarade } from './ready.ts'
+import { makesWicamarade, press as pressReady } from './ready.ts'
 import { installMeasures } from '@workers-intelligence-commons/checks'
 
 setDefaultTimeout(60_000)
@@ -155,7 +155,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
     await page.getByText(`plutôt ${PROPOSED[1]}`).waitFor()
     expect(await name.inputValue()).toBe(PROPOSED[1])
     await page.locator('.wic-composer-field').fill('Appelle-toi plutôt Brioche')
-    await page.getByRole('button', { name: 'Send' }).click()
+    await pressReady(page.getByRole('button', { name: 'Send' }))
     await page
       .getByText('plutôt Brioche. Est-ce')
       .or(page.getByText('plutôt Brioche, et'))
@@ -167,7 +167,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
   test('a question, then asking to see the sheet again, makes nothing', async () => {
     const write = async (text: string) => {
       await page.locator('.wic-composer-field').fill(text)
-      await page.getByRole('button', { name: 'Send' }).click()
+      await pressReady(page.getByRole('button', { name: 'Send' }))
     }
     const name = page.getByRole('textbox', { name: 'Name', exact: true })
     await write('Ça coûte combien ?')

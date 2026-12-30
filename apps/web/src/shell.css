@@ -139,6 +139,10 @@
   gap: var(--space-2);
   text-align: left;
 }
+/* The caret of a row that opens others stands at the end of the row. */
+#root .wic-menu-item > svg:last-child:not(:first-child) {
+  margin-left: auto;
+}
 #root .wica-menu-head {
   font-family: var(--font-gothic);
   font-weight: 800;
@@ -1373,21 +1377,28 @@
   position: static;
 }
 /* Over the top line of the wall, where rooms/wall-slot.tsx measured that nothing is pressed: a
-   toast that comes and goes moves nothing. */
+   toast that comes and goes moves nothing. It ends where the name begins. */
 #root .wica-wall-slot {
   position: absolute;
-  top: var(--space-1);
+  top: 0;
+  min-height: 48px;
   left: var(--slot-left, 0);
   width: var(--slot-width, 50%);
   z-index: 2;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
 }
 #root .wica-wall-slot:not(:has(.wica-toast)) {
   display: none;
 }
 #root .wica-wall-slot .wica-toast {
+  max-width: var(--toast-width, min(calc(420px * var(--text-size, 1)), 100%));
   padding-block: 0;
+}
+#root .wica-wall-slot .wica-toast-text {
+  font-size: calc(14px * var(--toast-text, var(--text-size, 1)));
+  line-height: 1.14;
 }
 #root .wica-wall-actions {
   position: absolute;
@@ -1490,6 +1501,7 @@
   }
   #root .wica-wall-slot {
     position: static;
+    min-height: 0;
     order: 5;
     flex-basis: 100%;
     width: auto;
@@ -1500,6 +1512,9 @@
     max-width: none;
     width: 100%;
     padding-block: var(--space-2);
+  }
+  #root .wica-wall-slot .wica-toast-text {
+    line-height: 1.3;
   }
   #root .wica-find {
     padding-bottom: var(--space-3);
@@ -2504,6 +2519,13 @@
   background: var(--paper-raised);
   clip-path: polygon(0 3%, 100% 0, 99% 100%, 1% 97%);
 }
+/* On a touch screen the paper takes the width of the conversation at most, picture included. */
+@media not (hover: hover) {
+  #root .wic-message-user {
+    box-sizing: border-box;
+    max-width: min(72ch, 100%);
+  }
+}
 /* With a mouse, the edit icon shows when the person points at their message or reaches it; a
    touch screen, which has no pointing, keeps it in sight. */
 @media (hover: hover) {
@@ -3348,6 +3370,35 @@
   font-size: 16px;
   line-height: 24px;
   color: var(--ink);
+}
+/* The field of a room on a phone while nobody is at it (composer/fold.ts): one row, with the
+   microphone at its end. The buttons that come while it records grow toward the field, so that the
+   one that was pressed stays under the finger. */
+#root .wica-folded .wic-composer {
+  padding: var(--space-1) var(--space-4) var(--space-2);
+}
+#root .wica-folded .wic-composer-box {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  padding-block: var(--space-1);
+}
+#root .wica-folded .wic-composer-field {
+  min-height: 44px;
+  padding-block: var(--space-2);
+}
+@supports not (field-sizing: content) {
+  #root .wica-folded .wic-composer-field {
+    height: 44px;
+  }
+}
+#root .wica-folded .wic-composer-actions > :not(.wica-dictate) {
+  display: none;
+}
+#root .wica-folded .wica-dictate {
+  flex-direction: row-reverse;
+}
+#root .wica-folded:has(.wica-dictate-time) .wic-composer-field::placeholder {
+  white-space: nowrap;
 }
 #root .wica-talk {
   display: flex;
@@ -4656,6 +4707,8 @@
   overflow-y: auto;
   display: grid;
   grid-template-columns: 220px minmax(0, 620px);
+  /* A sheet taller than the window keeps its whole height, and scrolls from its first line. */
+  grid-auto-rows: max-content;
   gap: var(--space-8);
   align-content: safe center;
   align-items: center;
@@ -4766,6 +4819,17 @@
     z-index: 1;
     padding-block: var(--space-2);
     background: var(--paper-raised);
+  }
+}
+
+/* A short phone gives the head's room to the story, so that a question in large text is read whole
+   over its answers. */
+@media (max-width: 767px) and (max-height: 700px) {
+  #root .wic-dialog-sheet:has(> * > .wica-stories) > .wic-dialog-head {
+    padding-block: var(--space-1) 0;
+  }
+  #root .wica-stories-slot:not(:has(.wica-toast)) {
+    display: none;
   }
 }
 

@@ -27,3 +27,13 @@ export async function makesWicamarade(page: Page) {
   await door.or(menu).first().waitFor()
   await ((await door.count()) > 0 ? press(door) : makesNew(page, 'New Wicamarade'))
 }
+
+/** Goes to the message field of a room, which on a phone then shows its model, files and buttons. */
+export async function atField(page: Page) {
+  await press(page.locator('.wica-room-body .wica-composer .wic-composer-field'))
+  await page.waitForFunction(() => document.querySelector('.wica-folded') === null)
+  await ready(page)
+}
+
+/** Opens "Tidy" in the menu of a room that is open: favorites, folder and hiding. */
+export const tidies = (page: Page) => press(page.getByRole('button', { name: 'Tidy', exact: true }))

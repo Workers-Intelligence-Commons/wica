@@ -46,13 +46,13 @@ import { lookIn } from '../rooms/looks.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { BornCrab, bornHere } from '../newcomer/Birth.tsx'
 import { RoomTray } from '../rooms/Tools.tsx'
-import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
+import { Menu, MenuRow } from '../ui/Menu.tsx'
 import { Page, PageBody, Row } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { classes, WebView } from '../ui/web.ts'
 import { NewAgent } from './NewAgent.tsx'
 import { ChannelRoom } from './ChannelRoom.tsx'
-import { ArrangeRows } from '../rooms/Arrange.tsx'
+import { RoomRows } from '../rooms/Arrange.tsx'
 import { WorksFor } from './WorksFor.tsx'
 import { DeleteButton, InTrash } from './Trash.tsx'
 
@@ -338,7 +338,12 @@ function WithAgent(props: {
           ) : (
             <Menu label={t('conversation:actionsFor', { name })} tip="down" explain="room-menu">
               {(close) => (
-                <>
+                <RoomRows
+                  id={info.id}
+                  arranged={agent ?? info}
+                  close={close}
+                  trash={<DeleteButton row close={close} id={info.id} name={name} />}
+                >
                   {share(close)}
                   {account ? (
                     <MenuRow
@@ -373,10 +378,7 @@ function WithAgent(props: {
                     }}
                   />
                   {stopped ? null : pause(close)}
-                  <ArrangeRows id={info.id} arranged={agent ?? info} close={close} />
-                  <MenuRule />
-                  <DeleteButton row close={close} id={info.id} name={name} />
-                </>
+                </RoomRows>
               )}
             </Menu>
           )}
@@ -442,7 +444,12 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
             explain="room-menu"
           >
             {(close) => (
-              <>
+              <RoomRows
+                id={info.id}
+                arranged={conversations.find((c) => c.id === info.id) ?? info}
+                close={close}
+                trash={<DeleteButton row close={close} id={info.id} name={title} />}
+              >
                 <Rename
                   row
                   label={t('conversation:titleOfTheConversation')}
@@ -463,14 +470,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
                     close()
                   }}
                 />
-                <ArrangeRows
-                  id={info.id}
-                  arranged={conversations.find((c) => c.id === info.id) ?? info}
-                  close={close}
-                />
-                <MenuRule />
-                <DeleteButton row close={close} id={info.id} name={title} />
-              </>
+              </RoomRows>
             )}
           </Menu>
         )

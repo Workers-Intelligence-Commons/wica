@@ -112,7 +112,7 @@ const FIRST: Record<NewcomerLanguage, readonly [question: string, ...answers: st
     'Pensar nas coisas comigo',
   ],
   nl: [
-    'Hallo. Ik heb nog geen naam. Wat wilt u dat ik voor u doe?',
+    'Hallo. Ik heb nog geen naam. Wat wil je dat ik voor je doe?',
     'Me helpen met mijn papieren',
     'Mijn afspraken bijhouden',
     'Met mij aan een project werken',
