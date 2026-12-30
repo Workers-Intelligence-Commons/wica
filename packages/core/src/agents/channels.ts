@@ -772,6 +772,18 @@ export function createChannels(deps: ChannelsDeps) {
   /** The requests for a card this process is handing on, which no queue holds yet. */
   const handingCard = new Set<string>()
 
+  /**
+   * Whether the seat finished a reply that its channel has not taken yet: it is sent again by itself,
+   * so asking anyone for the same thing meanwhile would pay for it twice.
+   */
+  const holdsReply = ({ place, owner }: Conversation, items: readonly Item[]): boolean => {
+    if (place?.kind !== 'seat' || place.owes === undefined) return false
+    if (deps.now().getTime() - Date.parse(place.owes) >= OWED_MS) return false
+    if (isUnderWay(items, owner) || waitsForCall(items)) return false
+    const end = items.findLast((item) => item.kind === 'text' || cutsTurn(item))
+    return end !== undefined && !cutsTurn(end) && end.at >= place.owes
+  }
+
   /** What the seat of an agent does now, which this place keeps; `seen` as `waitingCalls` reads it. */
   async function doingOf(
     id: string,
@@ -796,7 +808,11 @@ export function createChannels(deps: ChannelsDeps) {
         ({ input, queuedAt }) =>
           input.type !== 'context' && deps.now().getTime() - queuedAt.getTime() < TAKEN_MS,
       )
-    return ok({ works: running.value.length > 0, asks, queued })
+    return ok({
+      works: running.value.length > 0,
+      asks,
+      queued: queued || holdsReply(seat.value, items.value),
+    })
   }
 
   /** What each agent of the channel does there now, wherever it is kept. */
