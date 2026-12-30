@@ -120,14 +120,14 @@ export function linkServices(options: LinkServicesOptions): readonly Service[] {
           return (say) => say('agreements', 'linkToBank', { name: quoted(made.thing.name) })
         const reach = await options.reachOf(made.id)
         if (!reach.ok) return unavailable()
-        const { name } = made.thing
+        const name = quoted(made.thing.name)
         return (say, language) => {
           const who = say('agreements', 'anyoneWithLink')
           const gives = [
             sharingWords(who, name, made.level, reach.value, language),
             ...paidWords(say, made.bank),
           ].join(' ')
-          return say('agreements', 'linkTo', { name: quoted(name), gives })
+          return say('agreements', 'linkTo', { name, gives })
         }
       },
       async run(call, input) {
