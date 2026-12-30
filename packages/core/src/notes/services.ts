@@ -343,6 +343,16 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
     )
   }
 
+  /** The right to gather: a person's over their shared notes, an agent's over itself. */
+  async function gathering(call: ServiceCall): Promise<Refusal | null> {
+    const agent = await callingAgent(call)
+    if (agent === null) return rightFor('read')(call, {})
+    const resource = conversationResource(agent)
+    const may = await options.authorization.may(call.principal, 'conversation.see', resource)
+    if (!may.ok) return new Refusal('StorageUnavailable')
+    return may.value ? null : new Refusal('Forbidden')
+  }
+
   /** The roots the caller may name, as the list of the top folder gives them. */
   async function roots(call: ServiceCall) {
     const agent = await callingAgent(call)
@@ -399,7 +409,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       name: 'gather_notes',
       direct: true,
       kind: 'read',
-      right: rightFor('read', 'folder'),
+      right: gathering,
       description:
         'List every note kept about the person, whatever its folder, without its text: yours, and those all their Wicamarades share. The person gets those of each of their Wicamarades that they may change. Read the ones you need with read_note.',
       input: object({}),
