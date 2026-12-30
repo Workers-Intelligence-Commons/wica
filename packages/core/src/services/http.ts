@@ -18,6 +18,8 @@ export const CALL_HEADER = 'x-wica-call'
 type C = Context<AuthorizedEnv>
 
 export type ServiceEntry = {
+  /** Whether this Wica has the service: some need what a deployment may not give. */
+  readonly has: (name: string) => boolean
   /** A route that answers what the service gives back, with `status` when it did it. */
   readonly serve: (
     name: string,
@@ -100,6 +102,7 @@ export function serviceEntry(
     return Object.assign(handler, { [SERVED]: name })
   }
   return {
+    has: (name) => services.all.has(name),
     reach,
     serve: (name, status = 200, as = undefined) =>
       reach(

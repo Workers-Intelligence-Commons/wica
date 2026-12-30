@@ -66,7 +66,7 @@ const ofProgram = ({ program, ...input }: Input): Input => ({
 
 export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   const { authenticator, log, rights } = options
-  const { serve, reach } = options.entry
+  const { has, serve, reach } = options.entry
   const notificationsPage = options.notificationsPage ?? interfacePages.notifications
   const app = new Hono<AuthorizedEnv>()
   app.use(authenticated(authenticator))
@@ -135,7 +135,8 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.post('/seen', serve('mark_seen'))
   // The notes (ADR 0058), each named by its path, its root first.
   app.get('/notes', serve('list_notes'))
-  app.get('/notes/search', serve('search_notes', 200, noteSearch))
+  // Without an engine of scripts, nobody searches the notes.
+  if (has('search_notes')) app.get('/notes/search', serve('search_notes', 200, noteSearch))
   app.get('/notes/note', serve('read_note', 200, lines))
   app.put('/notes/note', serve('save_note'))
   app.patch('/notes/note', serve('edit_note'))
