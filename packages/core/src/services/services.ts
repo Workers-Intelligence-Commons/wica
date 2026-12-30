@@ -9,10 +9,11 @@ import { isEditor, isInterface, type Principal } from '../auth/port.ts'
 import {
   asPerson,
   askersIn,
-  isLimitedByReading,
+  readIn,
   type CountAnswer,
   type GiveBackAnswer,
   type Rights,
+  type ThingAtLevel,
   union,
 } from '../authz/port.ts'
 import type { Placement } from '../orgs/port.ts'
@@ -45,6 +46,7 @@ import {
   Waiting,
   WithSecret,
 } from './contract.ts'
+import { namesOfOthers } from './whose.ts'
 import { canonical, untilOf } from './schema.ts'
 import { SERVICE_META } from './tools.ts'
 
@@ -78,6 +80,8 @@ export type ServicesDeps = {
     kind: ManagedKind,
     id: string,
   ) => Promise<Result<Placement | null, { readonly _tag: string }>>
+  /** Which of these things of `owner`, by `keyOf`, someone else reaches that far (ADR 0082). */
+  readonly reached: (things: readonly ThingAtLevel[], owner: string) => Promise<ReadonlySet<string>>
   readonly now: () => Date
   readonly newId: () => string
 }
@@ -127,13 +131,16 @@ const deny = ({ error, reason }: Refusal): PermissionAnswer => ({
   decidedBy: 'wica',
 })
 
-/** What an agent reads when whoever asked for its turn may not reach what it called for. */
-const NOT_THEIRS =
-  'The person who wrote to you is not your owner, and may not reach this themself. In this turn you use your own conversation, your notes, your shelf and the tools your owner gave you. Do what you can with these, and tell them to ask your owner for the rest.'
+/** Whether it is refused for the right alone, with nothing else said. */
+const isBare = (it: Refusal | null) => it?.error === 'Forbidden' && it.reason === undefined
 
-/** The same, when nobody else asked for the turn and words the agent read limit it. */
+/** What an agent reads when someone who asked for its turn may not reach what it called for. */
+const NOT_THEIRS =
+  'Someone other than your owner wrote to you in this turn and may not reach this, so it was not done. In this turn you use your own conversation, your notes, your shelf and the tools your owner gave you. Do what you can with these, then answer: say that it was not done, and that it works once someone who may reach it asks you again in a new message.'
+
+/** The same, when only someone whose words the agent read may not. */
 const READ_OTHERS =
-  'You read words of someone else since your last answer, and they may not reach this, so it was not done in this turn. Do what you can without it, then answer: say that it was not done and why, and that it works once your owner asks you again in a new message.'
+  'You read words of someone else since your last answer, and they may not reach this, so it was not done in this turn. Do what you can without it, then answer: say that it was not done and why, and that it works once whoever asked you for it asks again in a new message.'
 
 /** The caller, asked by `person` as well as by whoever asked it. */
 const askedToo = (caller: Caller, person: string): Caller =>
@@ -282,6 +289,7 @@ export function createServices({
   manage,
   ofTools = {},
   placementOf,
+  reached,
   now,
   newId,
 }: ServicesDeps): Services {
@@ -323,14 +331,32 @@ export function createServices({
 
   /** `null` when the caller has the right the service needs, or the refusal. */
   const unfit = async (service: Service, call: ServiceCall, input: Input) => {
-    const refusal =
+    const refusedTo = async (principal: Principal) =>
       typeof service.right === 'function'
-        ? await service.right(call, input)
-        : await rights.denyOwn(call.principal, service.right)
-    const bare = refusal?.error === 'Forbidden' && refusal.reason === undefined
-    return bare && askersIn(call.principal).length > 0
-      ? new Refusal('Forbidden', isLimitedByReading(call.principal) ? READ_OTHERS : NOT_THEIRS)
-      : refusal
+        ? service.right({ ...call, principal }, input)
+        : rights.denyOwn(principal, service.right)
+    const { principal } = call
+    const refusal = await refusedTo(principal)
+    if (principal.kind !== 'agent' || !isBare(refusal)) return refusal
+    const askers = askersIn(principal)
+    // What the agent may not do for its owner either is not refused because of anyone.
+    if (askers.length === 0 || isBare(await refusedTo({ ...principal, askedBy: [] })))
+      return refusal
+    const each = await Promise.all(
+      askers.map(async (id) => isBare(await refusedTo({ ...principal, askedBy: [id] }))),
+    )
+    const onlyRead = askers.every((id, i) => !each[i] || readIn(principal).includes(id))
+    return new Refusal('Forbidden', onlyRead && each.includes(true) ? READ_OTHERS : NOT_THEIRS)
+  }
+
+  /** What the service gave, as its caller reads it: an agent reads the names others chose cut. */
+  const readBy = async ({ principal }: ServiceCall, done: unknown): Promise<unknown> => {
+    if (principal.kind !== 'agent') return done
+    if (done instanceof Refusal || done instanceof Waiting || done instanceof Ran) return done
+    const cut = (value: unknown) => namesOfOthers(value, principal.personId, reached)
+    return done instanceof WithSecret
+      ? new WithSecret(await cut(done.shown), done.secret)
+      : cut(done)
   }
 
   /**
@@ -344,11 +370,11 @@ export function createServices({
     const { modelAnswers = false } = service
     const answers =
       typeof modelAnswers === 'function' ? await modelAnswers(call, input) : modelAnswers
-    if (!answers) return service.run(call, input)
+    if (!answers) return readBy(call, await service.run(call, input))
     const counted = await countAnswer(call.principal)
     if (!counted.ok) return unavailable()
     if (!counted.value) return new Refusal('DailyLimitReached', 'Come back tomorrow, or sign in.')
-    const done = await service.run(call, input)
+    const done = await readBy(call, await service.run(call, input))
     if (done instanceof Refusal && done.error !== 'StorageUnavailable')
       await giveBackAnswer?.(call.principal)
     return done
@@ -907,7 +933,8 @@ export function createServices({
       const waits = answer.answer === 'pending' || fields.length > 0
       // Reading again changes nothing, so a read that passes is not kept.
       if (service.kind === 'read' && !waits) {
-        const result = await service.run(callOf(caller, way), given)
+        const call = callOf(caller, way)
+        const result = await readBy(call, await service.run(call, given))
         if (result instanceof Ran) return { type: 'ran', tool: result.tool }
         if (result instanceof Refusal) return refused(result)
         if (result instanceof Waiting) throw new Error(`${service.name} reads, so it never waits`)

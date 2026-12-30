@@ -51,8 +51,10 @@ import {
   type SharedKind,
   type Principal,
   rightsOf,
+  sharedThatFar,
   UNKNOWN_ASKER,
 } from './authz/port.ts'
+import { keyOf } from './services/whose.ts'
 import { roomWith } from './services/rooms.ts'
 import { agentView, conversationView } from './agents/views.ts'
 import { aroundServices } from './around/services.ts'
@@ -1289,6 +1291,22 @@ export function wicaServices(options: WicaOptions): Services {
       return true
     },
     ...(agents ? { ofTools: toolsOfOthers(agents.agents) } : {}),
+    async reached(things, owner) {
+      const open = new Set((await sharedThatFar(ports.access, things)).map(keyOf))
+      // The Wicamarades of others write in a channel too, without its being shared with their people.
+      for (const thing of things) {
+        if (thing.kind !== 'channel' || thing.level === 'manage' || open.has(keyOf(thing))) continue
+        const channel = await agents?.agents.find(thing.id)
+        const place = channel?.ok ? channel.value?.place : null
+        const members =
+          place?.kind === 'channel'
+            ? await Promise.all(place.members.map((id) => agents?.agents.look(id)))
+            : [undefined]
+        if (members.some((it) => !it?.ok || (it.value !== null && it.value.owner !== owner)))
+          open.add(keyOf(thing))
+      }
+      return open
+    },
     async placementOf(kind, id) {
       if (kind !== 'machine') {
         const found = await (kind === 'skill' ? ports.skills : ports.connectors).get(id)

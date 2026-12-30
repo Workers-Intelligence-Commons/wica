@@ -8,6 +8,7 @@ import type { OrgStore, Visibility } from '../orgs/port.ts'
 import type { PeopleStore, Principal } from '../auth/port.ts'
 import { ok, type Result } from '../result.ts'
 import {
+  chosenBy,
   idOf,
   type Input,
   isRecord,
@@ -152,6 +153,18 @@ const isLevel = (value: unknown): value is AccessLevel =>
   (ACCESS_LEVELS as readonly unknown[]).includes(value)
 
 type Named = { readonly kind: SharedKind; readonly id: string; readonly thing: SharedThing }
+
+/** The name of a thing, with who may have chosen it. */
+const nameOfThing = ({ kind, id, thing }: Named) => {
+  const { owner } = thing.resource.placement
+  return chosenBy(
+    { name: thing.name },
+    {
+      owner: owner.kind === 'person' ? owner.personId : null,
+      things: [{ kind, id, level: 'manage' }],
+    },
+  )
+}
 
 /** Whether the call only gives up what is shared with its own caller, who then needs no right. */
 const leaves = ({ principal }: ServiceCall, to: AccessTo) =>
@@ -467,7 +480,7 @@ export function accessServices(options: AccessServicesOptions): readonly Service
         ])
         if (seen === null) return unavailable()
         return {
-          name: found.thing.name,
+          ...nameOfThing(found),
           access: given.value.map(accessView),
           people: [...seen.values()],
           links: open.value.map((link) =>

@@ -1,6 +1,13 @@
 // What keeps who each thing is shared with (ADR 0082).
 
-import type { Access, AccessTo, Reaching, SharedKind } from '../access-rows.ts'
+import {
+  ACCESS_LEVELS,
+  type Access,
+  type AccessLevel,
+  type AccessTo,
+  type Reaching,
+  type SharedKind,
+} from '../access-rows.ts'
 import type { Audience } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
@@ -82,4 +89,36 @@ export interface AccessStore {
   ): Promise<Result<readonly { readonly kind: SharedKind; readonly id: string }[], AccessFailure>>
   /** Forgets the folders of shelves that are gone, and who they were shared with. */
   forgetFolders(ids: readonly string[]): Promise<Result<void, AccessFailure>>
+}
+
+const rank = (level: AccessLevel) => ACCESS_LEVELS.indexOf(level)
+
+/** A thing that can be shared, and how far someone must reach it. */
+export type ThingAtLevel = {
+  readonly kind: SharedKind
+  readonly id: string
+  readonly level: AccessLevel
+}
+
+/**
+ * Those of `things` shared with someone that far, or further; all of them when that cannot be read,
+ * since what they decide is what is not trusted.
+ */
+export async function sharedThatFar<T extends ThingAtLevel>(
+  access: Pick<AccessStore, 'ofAll'>,
+  things: readonly T[],
+): Promise<readonly T[]> {
+  const kinds = [...new Set(things.map(({ kind }) => kind))]
+  const given = new Map(
+    await Promise.all(
+      kinds.map(async (kind) => {
+        const ids = things.filter((it) => it.kind === kind).map(({ id }) => id)
+        return [kind, await access.ofAll(kind, [...new Set(ids)])] as const
+      }),
+    ),
+  )
+  return things.filter(({ kind, id, level }) => {
+    const found = given.get(kind)
+    return !found?.ok || (found.value.get(id) ?? []).some((it) => rank(it.level) >= rank(level))
+  })
 }

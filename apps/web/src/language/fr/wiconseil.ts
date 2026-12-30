@@ -26,7 +26,7 @@ export const wiconseil: Translated<typeof english> = {
   wroteNone: '{{name}} n’a pas écrit la fiche.',
   notReachable: '{{name}} doit écrire la fiche, mais reste injoignable pour l’instant.',
   anotherLater:
-    'Il est peut-être en train de l’écrire. S’il reste injoignable, tu pourras la faire écrire par un autre une heure après cette demande.',
+    'Il est peut-être en train de l’écrire. S’il reste injoignable, tu pourras redemander la fiche une heure après cette demande.',
   writeNow: 'Faire la fiche maintenant',
   fromThose: '{{name}} l’écrit à partir des réponses déjà données. La fiche dit qui manque.',
   withoutWaiting:

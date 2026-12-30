@@ -79,6 +79,7 @@ beforeEach(async () => {
     countAnswer: async () => ok(true),
     manage: async () => false,
     placementOf: async () => ({ ok: true, value: null }),
+    reached: async () => new Set<string>(),
     callerOf: async ({ caller: from, callId }) => (from === 'agent:a1' ? caller(callId) : null),
     permissions: deciding({ store: { reaching: async () => ok(set) } }),
     services: [

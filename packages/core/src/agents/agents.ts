@@ -257,6 +257,8 @@ export type AgentsDeps = {
   readonly languageOf: (personId: string) => Promise<Language>
   /** The username of each of the people who has one (ADR 0085). */
   readonly usernames: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>
+  /** Those of these agents someone else than their owner may manage, and so rename (ADR 0082). */
+  readonly managed: (agents: readonly string[]) => Promise<ReadonlySet<string>>
   /** Whether one of the two people blocked the other (ADR 0085). */
   readonly apart: (one: string, other: string) => Promise<boolean>
   /** The rooms others share with the person, whose marks are the person's own too (ADR 0075). */
@@ -631,6 +633,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     instructionsOf: generalNote,
     personName: deps.personName,
     usernames: deps.usernames,
+    managed: deps.managed,
     apart: deps.apart,
     async mayTalk(personId, agent) {
       const may = await mayTalkTo([personId], agent)

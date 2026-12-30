@@ -179,6 +179,8 @@ export const reasons = {
     'Un Wiconseil pose une seule question à ceux choisis au début : lances-en un autre, ou écris à l’un d’eux dans sa pièce.',
   'Nobody has answered yet: wait for one answer.':
     'Personne n’a encore répondu : attends une réponse.',
+  'Whoever answered is no longer here, and none of the others has answered: nobody can write the card.':
+    'Ceux qui ont répondu ne sont plus là, et aucun des autres n’a répondu : personne ne peut écrire la fiche.',
   'Give the question.': 'Écris la question.',
   'Choose at least two agents.': 'Choisis au moins deux Wicamarades.',
   '"after" and "limit" must be whole numbers.':

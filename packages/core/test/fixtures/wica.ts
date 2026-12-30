@@ -124,6 +124,7 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
     languageOf: async () => 'en' as const,
     personName: async (personId) => personId,
     usernames: async () => new Map(),
+    managed: async () => new Set<string>(),
     apart: async () => false,
     sharedRooms: async () => ok(new Set<string>()),
     authorization: ports.authorization,

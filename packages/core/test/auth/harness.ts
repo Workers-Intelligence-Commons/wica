@@ -152,6 +152,7 @@ export async function testWica(
     countAnswer: async () => ok(true),
     manage: async () => false,
     placementOf: async () => ok(null),
+    reached: async () => new Set<string>(),
     permissions: deciding({ store: permissions }),
     now,
     newId: () => crypto.randomUUID(),

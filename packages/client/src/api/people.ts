@@ -152,7 +152,7 @@ export type ChannelNowView = {
   readonly waiting: readonly string[]
   /**
    * The one asked for the card of a Wiconseil cannot be reached (ADR 0107), so nothing says whether it
-   * writes it: another one can be asked an hour after it was.
+   * writes it: the card can be asked for again an hour after that.
    */
   readonly cardHeld?: true
 }

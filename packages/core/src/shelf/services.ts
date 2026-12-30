@@ -13,11 +13,12 @@ import type {
 import { changesBetween } from '@workers-intelligence-commons/wica-client/merge'
 import { readPlace } from '@workers-intelligence-commons/wica-client/passage'
 import { seatId } from '@workers-intelligence-commons/wica-client/protocol'
-import { type Conversation, journalsOf } from '../agents/port.ts'
+import { type Conversation, conversationResource, journalsOf } from '../agents/port.ts'
 import { type Action, askersIn, type Authorization, union, UNKNOWN_ASKER } from '../authz/port.ts'
 import { filesFull, type Files, type StoredFile } from '../files/port.ts'
 import { picturesOf } from '../look/port.ts'
 import {
+  chosenBy,
   flag,
   idOf,
   type Input,
@@ -224,41 +225,66 @@ const settled = async (done: Promise<{ ok: true } | { ok: false; failure: ShelfF
   return result.ok ? null : refusalOf(result.failure)
 }
 
+/** Whose the name of a thing is, and who else may have chosen it: whoever writes in its room. */
+const nameOf = (room: Conversation, { id, kind, folder }: Thing) => {
+  const shared = conversationResource(room).sharedAs
+  const within = kind === 'folder' ? id : folder
+  return {
+    owner: room.owner,
+    things: [
+      ...(shared ? [{ ...shared, level: 'use' as const }] : []),
+      ...(within === null ? [] : [{ kind: 'folder' as const, id: within, level: 'use' as const }]),
+    ],
+  }
+}
+
 /** A thing as its caller reads it in a list: a Wicamarade reads only what tells it something. */
-const listed = (call: ServiceCall, thing: Thing) => {
+const listed = (call: ServiceCall, room: Conversation, thing: Thing) => {
   const view = viewOf(thing)
   const open = thing.openedAt === null ? {} : { open: true }
   if (!isAgent(call)) return { ...view, ...open }
   const { id, kind, name, folder, version, by, excerpt, file, updatedAt, takenAt } = view
-  return {
-    id,
-    kind,
-    name,
-    ...open,
-    ...(folder === null ? {} : { folder }),
-    ...(version === 0 ? {} : { version }),
-    ...(excerpt === '' ? {} : { begins: excerpt }),
-    ...(file === null ? {} : { type: file.mediaType, bytes: file.size }),
-    changedBy: saidBy(call, by),
-    changed: updatedAt,
-    ...(takenAt === null ? {} : { takenOff: takenAt }),
-  }
+  return chosenBy(
+    {
+      id,
+      kind,
+      name,
+      ...open,
+      ...(folder === null ? {} : { folder }),
+      ...(version === 0 ? {} : { version }),
+      ...(excerpt === '' ? {} : { begins: excerpt }),
+      ...(file === null ? {} : { type: file.mediaType, bytes: file.size }),
+      changedBy: saidBy(call, by),
+      changed: updatedAt,
+      ...(takenAt === null ? {} : { takenOff: takenAt }),
+    },
+    nameOf(room, thing),
+  )
 }
 /** What a change of a text gives back. */
-const saved = (call: ServiceCall, thing: WholeThing, twice: boolean, joined: boolean) =>
+const saved = (
+  call: ServiceCall,
+  room: Conversation,
+  thing: WholeThing,
+  twice: boolean,
+  joined: boolean,
+) =>
   isAgent(call)
-    ? {
-        id: thing.id,
-        name: thing.name,
-        version: thing.version,
-        ...(twice
-          ? {
-              note: 'Someone changed the same words meanwhile, so both versions are in the text now, one after the other. Read it and settle with the person which ones stay.',
-            }
-          : joined
-            ? { note: 'What someone else wrote in it meanwhile is kept with yours.' }
-            : {}),
-      }
+    ? chosenBy(
+        {
+          id: thing.id,
+          name: thing.name,
+          version: thing.version,
+          ...(twice
+            ? {
+                note: 'Someone changed the same words meanwhile, so both versions are in the text now, one after the other. Read it and settle with the person which ones stay.',
+              }
+            : joined
+              ? { note: 'What someone else wrote in it meanwhile is kept with yours.' }
+              : {}),
+        },
+        nameOf(room, thing),
+      )
     : ({ ...contentOf(thing), text: thing.body ?? '', twice } satisfies SavedTextView)
 
 export function shelfServices(options: ShelfServicesOptions): readonly Service[] {
@@ -367,7 +393,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
           }
           things = holding
         }
-        return { things: things.map((thing) => listed(call, thing)) }
+        return { things: things.map((thing) => listed(call, room, thing)) }
       },
     },
     {
@@ -389,7 +415,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
         const found = await thingOf(call, input.thing, see)
         if (found instanceof Refusal) return found
         const { thing } = found
-        const head = isAgent(call) ? listed(call, thing) : contentOf(thing)
+        const head = isAgent(call) ? listed(call, found.room, thing) : contentOf(thing)
         if (thing.kind === 'text') {
           if (input.version !== undefined) {
             const old = await shelf.version(thing.id, Number(input.version))
@@ -418,7 +444,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
             ...head,
             holds: all.value
               .filter((it) => it.folder === thing.id && it.takenAt === null)
-              .map((it) => listed(call, it)),
+              .map((it) => listed(call, found.room, it)),
           }
         }
         const words = await wordsOf(thing)
@@ -468,7 +494,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
             folder: typeof input.folder === 'string' ? input.folder : null,
             ...action,
           })
-          return made.ok ? saved(call, made.value, false, false) : refusalOf(made.failure)
+          return made.ok ? saved(call, room, made.value, false, false) : refusalOf(made.failure)
         }
         const found = await thingOf(call, input.thing, talk)
         if (found instanceof Refusal) return found
@@ -486,7 +512,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
         const done = await shelf.save(found.thing.id, { by, text: input.text, from, ...action })
         if (!done.ok) return refusalOf(done.failure)
         const { thing, twice } = done.value
-        return saved(call, thing, twice, thing.body !== input.text)
+        return saved(call, found.room, thing, twice, thing.body !== input.text)
       },
     },
     {
@@ -521,7 +547,9 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
           every: input.every === true,
           ...(place === null ? {} : { place }),
         })
-        return done.ok ? saved(call, done.value.thing, false, false) : refusalOf(done.failure)
+        return done.ok
+          ? saved(call, found.room, done.value.thing, false, false)
+          : refusalOf(done.failure)
       },
     },
     {
@@ -559,7 +587,9 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
         const found = await thingOf(call, input.thing, talk)
         if (found instanceof Refusal) return found
         const done = await shelf.bringBack(found.thing.id, Number(input.version), writer(call))
-        return done.ok ? saved(call, done.value.thing, false, false) : refusalOf(done.failure)
+        return done.ok
+          ? saved(call, found.room, done.value.thing, false, false)
+          : refusalOf(done.failure)
       },
     },
     {
@@ -595,7 +625,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
             return refusalOf(moved.failure)
           }
         }
-        return listed(call, made.value)
+        return listed(call, room, made.value)
       },
     },
     {
@@ -669,7 +699,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
             askedBy: options.askedForPage(items, shownIn.owner, callId) ?? [UNKNOWN_ASKER],
             ...page,
           })
-          return kept.ok ? listed(call, kept.value) : refusalOf(kept.failure)
+          return kept.ok ? listed(call, room, kept.value) : refusalOf(kept.failure)
         }
         return new Refusal(
           'InvalidRequest',
@@ -710,7 +740,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
           ...(data === undefined ? {} : { data }),
           askedBy: wordsIn(call),
         })
-        return changed.ok ? listed(call, changed.value) : refusalOf(changed.failure)
+        return changed.ok ? listed(call, found.room, changed.value) : refusalOf(changed.failure)
       },
     },
     {
@@ -770,7 +800,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
               done.failure,
               wordsIn(call).every((id) => id === room.owner),
             )
-          kept.push(listed(call, done.value))
+          kept.push(listed(call, room, done.value))
         }
         return { things: kept }
       },

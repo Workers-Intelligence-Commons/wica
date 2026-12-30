@@ -1959,3 +1959,12 @@ export interface Agents {
    */
   tick(): Promise<Result<Date | null, AgentFailure>>
 }
+
+/** Whose the name of a room is, and who else may have chosen it: those who manage it. */
+export const nameOfRoom = (room: Conversation) => {
+  const shared = conversationResource(room).sharedAs
+  return {
+    owner: room.owner,
+    things: shared ? [{ ...shared, level: 'manage' as const }] : [],
+  }
+}

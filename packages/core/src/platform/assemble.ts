@@ -82,6 +82,7 @@ import {
   endingShares,
   THINGS_RIGHTS,
   whileAllowed,
+  sharedThatFar,
 } from '../authz/port.ts'
 import { type TellRights, tellRights, toldPorts, toldStorage } from './told.ts'
 import { withGrants } from '../grants/given.ts'
@@ -623,6 +624,14 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           return authorization.may(asAgent(found), 'machine.use', machineResource(machine))
         },
         whileAllowed: allowedWhile,
+        async managed(ids) {
+          const things = ids.map((id) => ({
+            kind: 'machine' as const,
+            id,
+            level: 'manage' as const,
+          }))
+          return new Set((await sharedThatFar(ports.access, things)).map(({ id }) => id))
+        },
       },
       askersOf,
     )
@@ -665,6 +674,10 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     async usernames(ids) {
       const found = await names.of(ids)
       return found.ok ? found.value : new Map()
+    },
+    async managed(ids) {
+      const things = ids.map((id) => ({ kind: 'agent' as const, id, level: 'manage' as const }))
+      return new Set((await sharedThatFar(ports.access, things)).map(({ id }) => id))
     },
     async apart(one, other) {
       const between = await ports.contacts.between(one, other)

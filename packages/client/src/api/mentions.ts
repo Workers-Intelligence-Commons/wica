@@ -7,6 +7,8 @@ export type Mentionable = {
   readonly name: string
   readonly owner: string
   readonly ownerName?: string | null | undefined
+  /** What some who write read as its name, which calls it where no whole name does. */
+  readonly alias?: string | undefined
 }
 
 const plain = (text: string) => text.normalize('NFC').toLowerCase()
@@ -43,12 +45,13 @@ export function mentionedIn(
 ): readonly string[] {
   const read = plain(withoutQuotes(text))
   const called = new Set<string>()
-  for (const { index } of read.matchAll(/(?<![\p{L}\p{N}_@/.-])@/gu)) {
-    const rest = read.slice(index + 1)
+  /** Those whose name, as `nameOf` gives it, is the longest that `rest` begins with. */
+  const longest = (rest: string, nameOf: (member: Mentionable) => string) => {
     let best: { readonly length: number; readonly all: Mentionable[] } = { length: 0, all: [] }
     for (const member of among) {
-      if (member.name.trim() === '') continue
-      const names = [plain(member.name.trim()), plain(handleOf(member.name))]
+      const given = nameOf(member)
+      if (given.trim() === '') continue
+      const names = [plain(given.trim()), plain(handleOf(given))]
       const owner = member.ownerName ? `${plain(member.ownerName)}/` : null
       const forms = owner === null ? names : [...names, ...names.map((name) => owner + name)]
       for (const form of forms) {
@@ -58,7 +61,13 @@ export function mentionedIn(
         else if (!best.all.includes(member)) best.all.push(member)
       }
     }
-    const one = best.all.find(({ owner }) => owner === writer) ?? best.all[0]
+    return best.all
+  }
+  for (const { index } of read.matchAll(/(?<![\p{L}\p{N}_@/.-])@/gu)) {
+    const rest = read.slice(index + 1)
+    const whole = longest(rest, ({ name }) => name)
+    const all = whole.length > 0 ? whole : longest(rest, ({ alias = '' }) => alias)
+    const one = all.find(({ owner }) => owner === writer) ?? all[0]
     if (one) called.add(one.id)
   }
   return among.flatMap(({ id }) => (called.has(id) ? [id] : []))

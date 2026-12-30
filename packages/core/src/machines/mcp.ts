@@ -5,6 +5,7 @@
 import { Server } from '@modelcontextprotocol/server'
 import { MACHINE_TOOLS } from '../protocol/index.ts'
 import type { WhileAllowed } from '../authz/port.ts'
+import { nameOnly } from '../services/port.ts'
 import type { Visibility } from '../orgs/port.ts'
 import { fail, type Result } from '../result.ts'
 import type {
@@ -21,7 +22,7 @@ import type {
 
 const MACHINE = {
   type: 'string',
-  description: "The machine's name or identifier, as list_machines gives it",
+  description: "The machine's identifier, as list_machines gives it; its whole name does too",
 }
 
 type Tool = {
@@ -75,7 +76,7 @@ export const MACHINES_MCP_TOOLS: readonly Tool[] = [
   {
     name: 'list_machines',
     description:
-      "Lists the person's machines: their names, whether they are online, and what they run.",
+      "Lists the person's machines: their identifiers and names, whether they are online, and what they run.",
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
   },
@@ -122,6 +123,11 @@ export type MachinesMcpContext = {
   readonly mayUse?: (
     machine: Pick<Machine, 'id' | 'owner' | 'visibility'>,
   ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
+  /**
+   * Those of these machines someone else than their owner may manage, and so rename. An agent reads
+   * their names, and those of the machines of others, only as names (ADR 0082); absent, whole.
+   */
+  readonly managed?: (machines: readonly string[]) => Promise<ReadonlySet<string>>
   /** Stops a call that runs once `mayUse` says no; absent, a call that began runs to its end. */
   readonly whileAllowed?: WhileAllowed
 }
@@ -219,10 +225,14 @@ export async function callMachinesTool(
       const found = await deps.links.online(id)
       return found.ok && found.value
     }
+    const managed = await context.managed?.(machinesUsed.value.map(({ id }) => id))
     const listed = await Promise.all([
       ...machinesUsed.value.map(async (m) => ({
         id: m.id,
-        name: m.name,
+        name:
+          managed === undefined || (m.owner === context.owner && !managed.has(m.id))
+            ? m.name
+            : nameOnly(m.name),
         online: await online(m.id),
         lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
         description: m.description,
