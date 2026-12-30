@@ -76,6 +76,8 @@ export const hall = {
   shared: 'Shared with you',
   shares: '{{who}}, {{handle}}, shares {{name}} with you. {{what}}',
   writeInstead: 'Write to {{name}} instead',
+  writeInsteadShort: 'Write instead',
+  inYourWords: 'Answer in words',
   answerInWords: 'Answer {{name}} in your words',
   readsOnceAnswered: '{{name}} reads it once you answer with a button here.',
   notSentTo: 'Not sent to {{name}}. {{why}}',

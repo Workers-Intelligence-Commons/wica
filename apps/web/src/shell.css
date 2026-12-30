@@ -4717,6 +4717,18 @@
     order: -1;
     flex: 1 0 100%;
   }
+  #root .wica-stories-foot > .wica-story-folded {
+    order: 0;
+    flex: none;
+  }
+  /* The answers stay in sight whatever the length of what they answer. */
+  #root .wica-story-sheet .wic-question-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding-block: var(--space-2);
+    background: var(--paper-raised);
+  }
 }
 
 /* What has just come takes no press for a moment (ui/replaced.ts), and shows it. */

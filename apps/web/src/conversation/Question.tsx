@@ -118,11 +118,14 @@ export function Approval(props: {
     reveal(field)
     reveal(field?.closest('.wic-question')?.querySelector('.wic-question-actions'))
   }, [refusing])
-  // More ways to answer make the sheet taller, so its buttons come into view again.
+  // More ways to answer make the sheet taller, so its buttons come into view again. In a story on a
+  // phone they never leave it, and the story stays at its beginning.
   const body = useRef<unknown>(null)
   const ways = joint !== undefined || lasting !== undefined
   useEffect(() => {
-    if (ways) reveal((body.current as HTMLElement | null)?.closest('.wic-question'))
+    const sheet = (body.current as HTMLElement | null)?.closest('.wic-question')
+    const answers = sheet?.querySelector('.wic-question-actions')
+    if (ways && !(answers && getComputedStyle(answers).position === 'sticky')) reveal(sheet)
   }, [ways])
   return (
     <Sheet
