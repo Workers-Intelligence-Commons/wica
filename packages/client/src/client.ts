@@ -150,6 +150,8 @@ import {
   type TextVersionView,
   type ThingContentView,
   type ThingView,
+  type EditNoteBody,
+  type GatheredNotesView,
   type NoteHeadView,
   type NoteView,
   type NotesView,
@@ -933,6 +935,11 @@ export function createWicaClient(options: WicaClientOptions) {
         text,
         ...(version === undefined ? {} : { version }),
       }),
+    /** The notes of all the person's agents that they may change, without their text (ADR 0111). */
+    gatheredNotes: () => call<GatheredNotesView>('GET', apiPaths.gatheredNotes()),
+    /** Changes one passage of a note; `NoteChanged` when it is at another version. */
+    editNote: (path: string, body: EditNoteBody) =>
+      call<NoteHeadView>('PATCH', apiPaths.note(), { path, ...body }),
     newWebhook: (agentId: string) =>
       call<{ token: string; url: string }>('POST', apiPaths.webhook(agentId), {}),
     setBudget: (agentId: string, cap: Cap | null) =>

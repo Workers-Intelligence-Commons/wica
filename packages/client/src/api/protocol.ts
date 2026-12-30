@@ -2622,6 +2622,25 @@ export type NotesView = {
   readonly folders: readonly (string | { readonly folder: string; readonly what: string })[]
 }
 
+/**
+ * The notes a person may have changed (ADR 0111), those of each of their agents, then those all of
+ * them read, whose `agent` is `null`.
+ */
+export type GatheredNotesView = {
+  readonly groups: readonly {
+    readonly agent: { readonly id: string; readonly name: string } | null
+    readonly notes: readonly NoteHeadView[]
+  }[]
+}
+
+/** The passage `old` of a note, which starts at the character `at`, replaced in one version of it. */
+export type EditNoteBody = {
+  readonly at: number
+  readonly old: string
+  readonly new: string
+  readonly version: number
+}
+
 /** A file kept with a conversation (ADR 0072). */
 export type FileView = {
   readonly id: string
@@ -2825,6 +2844,7 @@ export const apiPaths = {
     `${API_PREFIX}/agents/${segment(agentId)}/timers/${segment(timerId)}/restore`,
   notes: () => `${API_PREFIX}/notes`,
   note: () => `${API_PREFIX}/notes/note`,
+  gatheredNotes: () => `${API_PREFIX}/notes/gathered`,
   webhook: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/webhook`,
   budget: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/budget`,
   wakeLimit: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/wake-limit`,

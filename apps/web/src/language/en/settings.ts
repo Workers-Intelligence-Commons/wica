@@ -548,4 +548,40 @@ export const settings = {
   notifyHere: 'Notify me here',
   thisDevice: 'This device',
   addedOn: 'Added on {{date}}',
+
+  // What the Wicamarades know, a passage of their notes at a time.
+  knownTitle: 'What Wicamarades know',
+  knownExplained:
+    'Your Wicamarades write down what they need to remember, about you and your work. Here is all of it. You can correct a passage, or make them forget it at once.',
+  knownPast:
+    '“Forget” takes a passage out of the notes, not out of your past conversations: a Wicamarade can still find it again there. A conversation already open may also still have it.',
+  knownLoading: 'Loading what your Wicamarades know',
+  knownNoteLoading: 'Loading a note',
+  knownNothing: 'Your Wicamarades have not noted anything yet.',
+  knownBy_one: '{{who}}, {{count}} note',
+  knownBy_other: '{{who}}, {{count}} notes',
+  knownByAll: 'All your Wicamarades',
+  knownByAllWhat: 'Each of your Wicamarades can read these notes.',
+  knownWithout: 'No notes yet: {{names}}.',
+  knownInstructions: 'Who it is and how it behaves',
+  knownEmpty: 'This note is empty.',
+  knownRest: 'Show the rest',
+  knownRestOf: 'Show the rest: {{name}}',
+  knownChanged:
+    'This note changed since you opened it, so nothing was erased or corrected. Here it is as it is now.',
+  knownUnsaved: 'Your correction was not saved, because its passage changed. You had written:',
+  knownLost:
+    'The note changed since, so this forgotten passage can no longer go back where it was. It said:',
+  forget: 'Forget',
+  forgetThis: 'Forget: {{words}}',
+  forgetWith_one: 'Forget, with the {{count}} passage under it: {{words}}',
+  forgetWith_other: 'Forget, with the {{count}} passages under it: {{words}}',
+  forgetUnder_one: 'with {{count}} under it',
+  forgetUnder_other: 'with {{count}} under it',
+  forgotten: 'Forgotten',
+  undoForget: 'Undo',
+  undoForgetThis: 'Undo, put back: {{words}}',
+  correct: 'Correct',
+  correctThis: 'Correct: {{words}}',
+  correctWords: 'This passage',
 } as const

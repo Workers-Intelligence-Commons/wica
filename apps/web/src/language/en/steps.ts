@@ -364,6 +364,8 @@ export const steps = {
   compact_conversation_doing: 'Shortening the conversation',
   list_notes_done: 'Looked through its notes',
   list_notes_doing: 'Looking through its notes',
+  gather_notes_done: 'Looked through all the notes about you',
+  gather_notes_doing: 'Looking through all the notes about you',
   search_notes_done: 'Searched its notes',
   search_notes_doing: 'Searching its notes',
   read_note_done: 'Read a note',

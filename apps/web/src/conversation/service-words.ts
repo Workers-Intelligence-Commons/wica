@@ -159,6 +159,7 @@ export const SERVICE_WORDS = saidIn({
   restore_agent_timer: { icon: 'calendar-blank' },
   postpone_agent_timer: { icon: 'calendar-blank' },
   list_notes: { icon: 'notebook', does: 'reads' },
+  gather_notes: { icon: 'notebook', does: 'reads' },
   search_notes: { icon: 'notebook', does: 'searches' },
   read_note: { icon: 'notebook', does: 'reads' },
   save_note: { icon: 'notebook' },

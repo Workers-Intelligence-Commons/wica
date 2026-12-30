@@ -26,6 +26,7 @@ import { Programs } from '../settings/Programs.tsx'
 import { Appearance } from '../settings/Appearance.tsx'
 import { Connectors } from '../settings/Connectors.tsx'
 import { Description, failureText, Loaded, type Scope } from '../settings/frame.tsx'
+import { Known } from '../settings/Known.tsx'
 import { Machines } from '../settings/Machines.tsx'
 import { Members } from '../settings/Members.tsx'
 import { Models } from '../settings/Models.tsx'
@@ -416,6 +417,8 @@ function Section(props: {
           return <YourPermissions />
         case 'programs':
           return <Programs />
+        case 'known':
+          return <Known />
         case 'data':
           return <YourData singlePerson={context.singlePerson} signedInAt={account.signedInAt} />
       }

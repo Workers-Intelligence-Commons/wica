@@ -1,5 +1,5 @@
-// The notes as services (ADR 0058): six small tools, the same for a person and for their agents,
-// that list, search, read, write, edit and move Markdown notes. A path names its root first:
+// The notes as services (ADR 0058): small tools, the same for a person and for their agents, that
+// list, gather, search, read, write, edit and move Markdown notes. A path names its root first:
 // `own/` for the agent that calls, `agent/<id>/` for one of the person's agents, `person/` for the
 // person's shared notes, `organization/<id>/` for an organization's and `instance/` for the
 // instance's. An agent writes a note only at the version it read in the same conversation, and
@@ -277,17 +277,19 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
     /** Whose words of the note as it was stay in it, besides those of the call. */
     kept: readonly string[] | null = [],
   ) {
+    const current = await store.read(place.root, place.path)
+    if (!current.ok) return new Refusal('StorageUnavailable')
     if (
       place.root.kind === 'agent' &&
       place.path === GENERAL_NOTE &&
-      body.length > GENERAL_NOTE_LIMIT
+      body.length > GENERAL_NOTE_LIMIT &&
+      // One already longer, such as an earlier pinned memory, may always be shortened.
+      body.length >= (current.value?.text.length ?? 0)
     )
       return new Refusal(
         'InvalidRequest',
         `Your instructions hold at most ${GENERAL_NOTE_LIMIT} characters, since every conversation reads them. Keep the rest in other notes.`,
       )
-    const current = await store.read(place.root, place.path)
-    if (!current.ok) return new Refusal('StorageUnavailable')
     const reader = await readerOf(call)
     let expected: number | null = current.value?.version ?? null
     if (reader !== null) {
@@ -322,6 +324,20 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       if (!marked.ok) return new Refusal('StorageUnavailable')
     }
     return shown(place, written.value)
+  }
+
+  /**
+   * The notes under `folder` that are not in the trash, or `null` where the caller has no such
+   * access to them.
+   */
+  async function notesUnder(call: ServiceCall, folder: string, access: Access) {
+    const place = await placeOf(call, folder, access)
+    if (place instanceof Refusal) return place.error === 'StorageUnavailable' ? place : null
+    const found = await store.list(place.root, '')
+    if (!found.ok) return new Refusal('StorageUnavailable')
+    return Promise.all(
+      found.value.filter(({ path }) => !path.startsWith(TRASH)).map((note) => shown(place, note)),
+    )
   }
 
   /** The roots the caller may name, as the list of the top folder gives them. */
@@ -374,6 +390,32 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
           else folders.add(`${place.prefix}${folder}${rest.slice(0, slash + 1)}`)
         }
         return { notes, folders: [...folders] }
+      },
+    },
+    {
+      name: 'gather_notes',
+      direct: true,
+      kind: 'read',
+      right: rightFor('read', 'folder'),
+      description:
+        'List every note kept about the person, whatever its folder, without its text: yours, and those all their Wicamarades share. The person gets those of each of their Wicamarades that they may change. Read the ones you need with read_note.',
+      input: object({}),
+      run: async (call) => {
+        const agent = await callingAgent(call)
+        // What a person gathers, they may also have forgotten: a note they only read stays in its room.
+        const access: Access = agent === null ? 'write' : 'read'
+        const agents = agent === null ? await options.agentsOf(call.person) : [agent]
+        const groups = []
+        for (const { id, title } of agents) {
+          const notes = await notesUnder(call, `agent/${id}/`, access)
+          if (notes instanceof Refusal) return notes
+          if (notes !== null) groups.push({ agent: { id, name: title }, notes })
+        }
+        const shared = await notesUnder(call, 'person/', access)
+        if (shared instanceof Refusal) return shared
+        // `null` for the notes that all the agents of the person read.
+        if (shared !== null) groups.push({ agent: null, notes: shared })
+        return { groups }
       },
     },
     ...(scripts === undefined
@@ -548,6 +590,10 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
           old: text('The exact passage to replace.'),
           new: text('What takes its place.'),
           every: flag('Replace every occurrence of the passage.'),
+          at: number(
+            'Where the passage starts in the text of the note, in characters counted from 0, when you are not a Wicamarade.',
+          ),
+          version: number('The version you are changing, when you are not a Wicamarade.'),
         },
         ['path', 'old', 'new'],
       ),
@@ -559,15 +605,25 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         const found = await store.read(place.root, place.path)
         if (!found.ok) return new Refusal('StorageUnavailable')
         if (found.value === null) return notFound()
-        const count = occurrences(found.value.text, input.old)
+        const { text: body, version, askedBy } = found.value
+        if (typeof input.version === 'number' && input.version !== version)
+          return new Refusal('NoteChanged', 'This note changed meanwhile. Read it again.')
+        if (typeof input.at === 'number') {
+          const { at, old } = input
+          if (!Number.isInteger(at) || at < 0 || at > body.length || !body.startsWith(old, at))
+            return new Refusal('InvalidRequest', 'This passage is not in the note.')
+          const placed = body.slice(0, at) + input.new + body.slice(at + old.length)
+          return save(call, place, placed, undefined, version, askedBy)
+        }
+        const count = occurrences(body, input.old)
         if (count === 0) return new Refusal('InvalidRequest', 'This passage is not in the note.')
         if (count > 1 && input.every !== true)
           return new Refusal(
             'InvalidRequest',
             `This passage is in the note ${count} times. Give a longer passage, or ask to replace every occurrence.`,
           )
-        const changed = found.value.text.split(input.old).join(input.new)
-        return save(call, place, changed, undefined, found.value.version, found.value.askedBy)
+        const changed = body.split(input.old).join(input.new)
+        return save(call, place, changed, undefined, version, askedBy)
       },
     },
     {

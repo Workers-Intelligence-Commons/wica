@@ -365,6 +365,8 @@ export const steps: Translated<typeof english> = {
   compact_conversation_doing: 'Raccourcir la conversation',
   list_notes_done: 'A parcouru ses notes',
   list_notes_doing: 'Parcourir ses notes',
+  gather_notes_done: 'A parcouru toutes les notes sur toi',
+  gather_notes_doing: 'Parcourir toutes les notes sur toi',
   search_notes_done: 'A cherché dans ses notes',
   search_notes_doing: 'Chercher dans ses notes',
   read_note_done: 'A lu une note',

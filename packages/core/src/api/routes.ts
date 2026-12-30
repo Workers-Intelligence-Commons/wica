@@ -135,6 +135,8 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.post('/seen', serve('mark_seen'))
   // The notes (ADR 0058), each named by its path, its root first.
   app.get('/notes', serve('list_notes'))
+  // Those of every agent of the person, to have a passage forgotten (ADR 0111).
+  app.get('/notes/gathered', serve('gather_notes'))
   // Without an engine of scripts, nobody searches the notes.
   if (has('search_notes')) app.get('/notes/search', serve('search_notes', 200, noteSearch))
   app.get('/notes/note', serve('read_note', 200, lines))
