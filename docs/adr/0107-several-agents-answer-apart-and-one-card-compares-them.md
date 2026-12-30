@@ -1,6 +1,6 @@
 # 0107. Several agents answer one question apart, and one card compares their answers
 
-Status: followed, 2026-12-30. No check holds it yet.
+Status: enforced in part, 2026-12-30, by tests, on one server and with each person's agents apart, that no agent receives or reads with a tool what another answered before the card, that a start sent again and a card asked for several times each give one, that the card is written from all the answers by the first chosen of those who gave one, and that one that fails or cannot be reached does not hold it back. No check holds what the card says, since that is the model's, nor what the screen shows.
 
 ## Context
 

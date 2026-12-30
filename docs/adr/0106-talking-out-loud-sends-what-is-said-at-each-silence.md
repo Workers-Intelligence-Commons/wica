@@ -1,6 +1,6 @@
 # 0106. Talking out loud with an agent sends what is said at each silence
 
-Status: followed, 2026-12-30. No microphone and no real provider was tried yet. It replaces the section "What is dictated is corrected before it is sent" of [ADR 0103](0103-the-voice-has-two-parts-each-paid-like-a-call-to-a-model.md) while a person talks out loud, and only then.
+Status: enforced in part, 2026-12-30, by tests on sounds made for them, that a pause of two seconds inside a sentence does not end it, that a silence, a steady noise and knocks send nothing, that a sentence leaves without the silence around it, and that what a press cuts is given back instead of sent. No check holds the rest, and no real microphone and no real provider was tried yet. It replaces the section "What is dictated is corrected before it is sent" of [ADR 0103](0103-the-voice-has-two-parts-each-paid-like-a-call-to-a-model.md) while a person talks out loud, and only then.
 
 ## Context
 

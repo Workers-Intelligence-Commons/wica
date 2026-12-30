@@ -1,6 +1,6 @@
 # 0105. A message written without a network waits on the device, and leaves once, in order, as the person who wrote it
 
-Status: followed, 2026-12-30.
+Status: enforced in part, 2026-12-30, by tests that a message sent again is taken once in the whole thread, every branch and the queue included, that only its writer sends it, that it answers no request its writer had not seen, in a conversation and in a channel, on one server and with each person's agents apart, and that a device sends its messages in the order they were written and keeps the words of a refused one. No check holds the opening of the interface without a network, nor the sign-out without one.
 
 ## Context
 
