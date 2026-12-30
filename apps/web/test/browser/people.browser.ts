@@ -370,11 +370,20 @@ test('a stranger opens a link, reads, talks, makes an account and keeps everythi
   await guest.getByRole('note', { name: /Only those who manage it change its model/u }).waitFor()
   expect(await button(guest, /Change the model/u).count()).toBe(0)
   // Accounts are on invitation here, so the guest asks for theirs (ADR 0097).
-  await guest.getByText('Ask an administrator for an account to keep this conversation').waitFor()
+  const keep = button(guest, 'Keep this conversation')
+  await keep.waitFor()
   expect(await problems(guest)).toEqual([])
+  // One line, so that the conversation keeps the screen, on a low phone too.
+  await guest.setViewportSize({ width: 360, height: 640 })
+  const heightOf = async (what: string) => (await guest.locator(what).boundingBox())!.height
+  expect(await heightOf('.wica-keep')).toBeLessThanOrEqual(64)
+  expect(await heightOf('.wic-messages')).toBeGreaterThan(130)
+  await press(keep)
   await guest.getByRole('textbox', { name: 'Your email address' }).fill('lou@example.org')
   await press(button(guest, 'Ask for an account'))
   await guest.getByRole('status').filter({ hasText: 'lou@example.org' }).waitFor()
+  await press(button(guest, 'Close'))
+  await button(guest, 'See your request').waitFor()
   await ada.goto(wica.url)
   await press(button(ada, 'Open it'))
   await ada.getByText('lou@example.org would like an account on this Wica.').first().waitFor()

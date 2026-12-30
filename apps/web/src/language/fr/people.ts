@@ -37,7 +37,7 @@ export const people: Translated<typeof english> = {
   requestGone: 'Cette demande n’attend plus de réponse.',
   accountWaits:
     'Tu as demandé un compte avec {{email}}. Une personne qui administre ce Wica doit l’accepter, et tu peux continuer ici en attendant.',
-  accountYes: 'Ton compte est accepté. Crée-le avec {{email}} pour garder ce que tu as ici.',
+  accountYes: 'Ton compte est accepté.',
   accountNo:
     'Ta demande de compte n’a pas été acceptée. Tu peux en refaire une à partir du {{date}}.',
   createAccount: 'Créer un compte',
@@ -46,6 +46,11 @@ export const people: Translated<typeof english> = {
   yourEmail: 'Ton adresse email',
   askAccount: 'Demander un compte',
   haveAccount: 'J’ai déjà un compte',
+  yourAccount: 'Un compte à toi',
+  askExplained:
+    'Une personne qui administre ce Wica lit ta demande. Avec un compte, tu gardes ce que tu as ici.',
+  seeRequest: 'Voir ta demande',
+  readAnswer: 'Lire la réponse',
 
   contacts: 'Contacts',
   contactsAlone:
@@ -237,6 +242,7 @@ export const people: Translated<typeof english> = {
   signIn: 'Se connecter',
   yourConversations: 'Tes conversations',
   whereTo: 'Où veux-tu aller ?',
+  keepWith: 'Garder cette conversation',
   keepCreate: 'Crée un compte pour garder cette conversation',
   keepAsk: 'Demande un compte pour garder cette conversation',
   comeIn: 'Entrer',
