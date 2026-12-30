@@ -89,12 +89,14 @@ export const seenOnly = (text: string): string =>
 /** How much of a name someone else chose a model reads: enough for a name, and no sentence. */
 const NAME_WORDS = 2
 const NAME_LETTERS = 24
+/** A word: a capital after a small letter begins another, so that joining words hides none. */
+const WORD = /[\p{L}\p{N}](?:(?!(?<=\p{Ll}\p{M}*)\p{Lu})[\p{L}\p{M}\p{N}'’])*/gu
 /** How many characters of it are written without spaces, where a few make a sentence. */
 const NAME_SIGNS = 6
 /** The same where one of them is a word. */
 const NAME_IDEOGRAMS = 4
 const UNSPACED =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Hangul}]/u
 const IDEOGRAM = /\p{Script=Han}/u
 /** The characters as they are read: a letter goes with the marks on it. */
 const CHARACTERS = new Intl.Segmenter('und', { granularity: 'grapheme' })
@@ -110,8 +112,13 @@ export function nameOnly(name: string): string {
     /^[^]*?[\p{L}\p{N}]{3,}[^\n.!?…:;,()[\]{}<>|/\\"“”«»—–\u0964\u3001\u3002]*/u.exec(
       seenOnly(name),
     ) ?? []
-  const words = begins.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’&]*/gu) ?? []
-  const letters = [...CHARACTERS.segment(words.slice(0, NAME_WORDS).join(' '))]
+  const words = [...begins.matchAll(WORD)].slice(0, NAME_WORDS)
+  const [first, last] = [words[0], words.at(-1)]
+  if (first === undefined || last === undefined) return ''
+  const short = begins
+    .slice(first.index, last.index + last[0].length)
+    .replaceAll(/[^\p{L}\p{M}\p{N}'’]+/gu, ' ')
+  const letters = [...CHARACTERS.segment(short)]
   let kept = ''
   let signs = 0
   let ideograms = 0
