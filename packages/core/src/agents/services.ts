@@ -332,6 +332,9 @@ const messageIn = ({ text: said, parts, ...rest }: Input): SendBody | null =>
     parts: parts ?? (typeof said === 'string' && said !== '' ? [{ type: 'text', text: said }] : []),
   })
 
+const itemOf = (items: readonly GrantableSkillView[], id: string) =>
+  items.find((item) => item.id === id)
+
 /** The lists of a call, each under its kind. */
 const grantsIn = (lists: NonNullable<ReturnType<typeof readGrants>>) =>
   Object.fromEntries(
@@ -833,10 +836,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       const ids = wanted[kind]
       if (ids === undefined) return false
       if (ids === null) return person !== agent.owner && agent.grants[kind] !== null
-      const named = (list: readonly GrantableSkillView[], id: string) =>
-        list.find((item) => item.id === id)
       return ids.some(
-        (id) => !has(agent, kind, id, named(all[field], id)) && !named(items[field], id),
+        (id) => !has(agent, kind, id, itemOf(all[field], id)) && !itemOf(items[field], id),
       )
     })
     return wider ? invalid(NOT_THEIRS) : null

@@ -85,6 +85,15 @@ test('taking one machine keeps what every machine starts out of reach until all 
     }),
   ).not.toHaveProperty('error')
   expect(await refusal('remove_local_server')).toBe('Forbidden')
+  // The other one stays, and the one taken is given back by itself.
+  const has = async () => {
+    const found = await t.wica.agents.find(t.agent)
+    return found.ok ? found.value?.grants.machine : null
+  }
+  expect(await has()).toEqual(['desktop'])
+  const back = { agent: t.agent, kind: 'machine', resource: 'laptop' }
+  await t.wica.services.byPerson(ada, 'give_to_agent', back)
+  expect((await has())?.toSorted()).toEqual(['desktop', 'laptop'])
   await give(null)
   expect(await refusal('remove_local_server')).toBe('done')
 })
