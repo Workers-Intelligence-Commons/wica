@@ -991,6 +991,13 @@ export function createChannels(deps: ChannelsDeps) {
     const id = isCard ? cardId(channel.id) : said.id
     const present = await read(currentJournal(channel))
     if (!present.ok) return present
+    // What it answers was changed since, or is in a branch no longer shown: it answers nothing here.
+    if (
+      !isCard &&
+      said.answers !== undefined &&
+      !present.value.some((item) => item.id === said.answers)
+    )
+      return ok(undefined)
     if (!present.value.some((item) => item.id === id)) {
       const done = await say(channel, parts, { kind: 'agent', agentId, trust, askedBy }, id)
       if (!done.ok) return done
