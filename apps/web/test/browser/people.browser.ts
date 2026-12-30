@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { installMeasures } from '@workers-intelligence-commons/checks'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
-import { type Someone, startSeveral } from '../e2e/several.ts'
+import { PASSWORD, type Someone, startSeveral } from '../e2e/several.ts'
 import { findChromium } from './check.ts'
 import { press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
@@ -132,6 +132,73 @@ test('someone asks for a contact by an exact username; once accepted, sharing ta
   await joel.getByText('Of @nour').waitFor()
   await say(joel, 'Bonjour')
   await message(joel, 'J’ai bien lu ton message').waitFor()
+})
+
+test('a link gives a copy with its look but no image, to someone who signs in from it', async () => {
+  const { nour, joel } = wica.people
+  const from = await wica.agent('nour', 'Potager')
+  const page = await as('nour', room(from), 360)
+  await field(page).waitFor()
+  // The image is a file of the room, which does not leave it.
+  await page.evaluate(async (agent) => {
+    const canvas = new OffscreenCanvas(4, 4)
+    canvas.getContext('2d')!.fillRect(0, 0, 4, 4)
+    const { id } = await (
+      await fetch(`/api/conversations/${agent}/files?name=sea.png`, {
+        method: 'POST',
+        headers: { 'content-type': 'image/png' },
+        body: await canvas.convertToBlob(),
+      })
+    ).json()
+    await fetch(`/api/agents/${agent}/look/picture`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ file: id, words: 'The sea' }),
+    })
+  }, from)
+  await nour.call('PATCH', `/api/agents/${from}/look/crab`, { hat: 'tophat' })
+  await page.locator('.wica-hung').first().waitFor({ state: 'attached' })
+  const { token } = await nour.call<{ token: string }>('POST', `/api/agents/${from}/copies`, {
+    name: 'Potager',
+    instructions: 'Water on Monday.',
+  })
+
+  const copied = async () => {
+    const { agents } = await joel.call<{
+      agents: { id: string; name: string; look: { wears: object; room: { picture: unknown } } }[]
+    }>('GET', '/api/agents')
+    return agents.find(({ name }) => name === 'Potager')!
+  }
+
+  await page.goto(`${wica.url}/copy#${token}`)
+  await page.getByText(/^This is your own link/u).waitFor()
+
+  const guest = await anyone(360)
+  await guest.goto(`${wica.url}/copy#${token}`)
+  await guest.getByText('Water on Monday.').waitFor()
+  expect(await problems(guest)).toEqual([])
+  await press(button(guest, 'Sign in first'))
+  await guest.getByRole('textbox', { name: 'Email' }).fill(joel.email)
+  await guest.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await press(guest.getByRole('button', { name: 'Sign in', exact: true }))
+  await press(button(guest, 'Make my own'))
+  // A password was typed, so the way in without one is offered once, before the room.
+  await press(button(guest, 'Not now'))
+  await field(guest).waitFor()
+  expect(new URL(guest.url()).pathname).toBe(`/${joel.id}/${(await copied()).id}`)
+  const made = await copied()
+  expect(made.look.wears).toEqual({ hat: 'tophat' })
+  expect(made.look.room.picture).toBeNull()
+})
+
+test('a long word of someone else does not widen a shared room on a phone', async () => {
+  await known('nour', 'ines')
+  const shared = await wica.agent('nour', 'Outils')
+  await wica.share('nour', 'agent', shared, 'ines', 'use')
+  await wica.say('nour', shared, 'abcdefghijklmnopqrstuvwxyz'.repeat(3))
+  const ines = await as('ines', room(shared), 360)
+  await ines.getByText('abcdefghijklmnopqrstuvwxyz').first().waitFor()
+  expect(await problems(ines)).toEqual([])
 })
 
 test('on a phone, the window that shares opens on the level chosen before', async () => {

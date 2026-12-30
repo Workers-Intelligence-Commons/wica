@@ -130,3 +130,45 @@ for (const size of SIZES)
       await sent().getByText('home.txt').waitFor()
     })
   })
+
+for (const size of SIZES.slice(0, 2))
+  // The limit on what one person keeps (ADR 0110).
+  test(`one too many says why where it was sent, and leaves nothing behind, ${sizeWords(size)}`, async () => {
+    const { context, page } = await t.open(size)
+    // The field of the design system keeps the words by a promise that fails, which nothing catches.
+    page.removeAllListeners('pageerror')
+    const limit = (personFilesMb: number | null) =>
+      api(page, 'PUT', '/api/admin/instance/settings/limits', { personFilesMb })
+    try {
+      await limit(1)
+      const { id } = await api(page, 'POST', '/api/agents', { name: `Full ${size.width}` })
+      await page.goto(`${t.wica.url}/a/${id}`)
+      const field = page.getByRole('textbox', { name: 'Message', exact: true })
+      await field.fill('Look at these')
+      const choosing = page.waitForEvent('filechooser')
+      await page.getByRole('button', { name: 'Add a photo or a file' }).click()
+      await (
+        await choosing
+      ).setFiles([
+        { name: 'small.txt', mimeType: 'text/plain', buffer: Buffer.alloc(1000, 'a') },
+        { name: 'large.txt', mimeType: 'text/plain', buffer: Buffer.alloc(1_500_000, 'a') },
+      ])
+      await page.getByRole('button', { name: 'Send', exact: true }).click()
+      await page
+        .getByText(/“large\.txt”: .*MB/u)
+        .first()
+        .waitFor()
+      expect(await t.problems(page, size, 'full')).toEqual([])
+      // The message waits in its field, and the file that was already given is taken back.
+      expect(await field.inputValue()).toBe('Look at these')
+      const { files } = await api<{ files: unknown[] }>(
+        page,
+        'GET',
+        `/api/conversations/${id}/files`,
+      )
+      expect(files).toEqual([])
+    } finally {
+      await limit(null)
+      await context.close()
+    }
+  })
