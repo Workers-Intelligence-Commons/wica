@@ -790,7 +790,7 @@ export function createServices({
       return result instanceof WithSecret ? result.secret : result
     },
 
-    async proposal(person, name, input) {
+    async proposal(person, name, input, proposedBy) {
       const service = all.get(name)
       if (!service?.says || (service.kind !== 'permission' && !service.gives))
         return new Refusal(
@@ -800,7 +800,7 @@ export function createServices({
       const principal = asPerson(person)
       const found = await read({ principal }, service, input)
       if (found instanceof Refusal) return found
-      const call: ServiceCall = { principal, person }
+      const call: ServiceCall = { principal, person, ...(proposedBy ? { proposedBy } : {}) }
       if (service.kind !== 'permission') {
         const gives = await service.gives?.(call, found.given)
         if (gives instanceof Refusal) return gives

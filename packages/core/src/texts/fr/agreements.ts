@@ -80,6 +80,8 @@ export const agreements: Translated<typeof english> = {
     'Couper le lien qui donne une copie de {{name}}. Les copies déjà faites restent aux personnes qui les ont faites.',
   takeCopy:
     'Faire un Wicamarade à toi à partir de {{name}}, que donne {{who}}. Aucun service ni aucun ordinateur n’y est connecté, et il tourne sur ton modèle, à tes frais.',
+  takeCopyFor:
+    'Faire un Wicamarade à partir de {{name}}, que donne {{who}}. Il travaille pour {{organization}}, comme celui qui le propose, et ce qu’il dépense y est compté. Aucun service ni aucun ordinateur n’y est connecté.',
   takeText: 'Il suit ces consignes, écrites par {{who}} : {{text}}.',
   takeNoText: 'Il vient sans consignes.',
   takeSkills: 'Il vient avec ces compétences, dont tu peux déjà te servir : {{skills}}.',

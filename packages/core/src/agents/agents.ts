@@ -904,7 +904,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return ok({
       limits: found.value,
       madeBy: found.value.id,
-      handed: handedOn(held.value),
+      handed: handedOn(held.value, maker.copies),
       maker: found.value,
     })
   }

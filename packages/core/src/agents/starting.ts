@@ -22,6 +22,12 @@ export const withinMaker = (maker: Limits, asked: Grants): Limits => ({
 /**
  * What the maker's own answers become for what it makes (ADR 0084). A Wicamarade hands on every one
  * of its own. A program hands on those that hold it back: one that lets it go ahead is for it alone.
+ * So does a Wicamarade to a copy (ADR 0109), as someone else wrote what that one follows.
  */
-export const handedOn = (permissions: readonly Permission[]): readonly Permission[] =>
-  permissions.filter(({ level, answer }) => level.kind !== 'program' || answer !== 'yolo')
+export const handedOn = (
+  permissions: readonly Permission[],
+  toCopy = false,
+): readonly Permission[] =>
+  permissions.filter(
+    ({ level, answer }) => (level.kind !== 'program' && !toCopy) || answer !== 'yolo',
+  )

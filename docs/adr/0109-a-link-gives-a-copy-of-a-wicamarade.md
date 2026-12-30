@@ -1,6 +1,6 @@
 # 0109. A link gives a copy of a Wicamarade, from a text its owner read before it left
 
-Status: enforced in part, 2026-12-30, by the conformance suite of the store of these links, on each database, and by tests that a copy holds no note, conversation, access, file or image of the one it comes from, that what leaves is the text its owner gave, whatever changes after, that only the owner makes a link and an agent only proposes one, and that a cut link, a block and the erasing of the Wicamarade each close it. A browser check holds that the page shows the text before the person accepts, and that someone who signs in from the link comes back to it.
+Status: enforced in part, 2026-12-30, by the conformance suite of the store of these links, on each database, and by tests that a copy holds no note, conversation, access, file or image of the one it comes from, that what leaves is the text its owner gave, whatever changes after, that only the owner makes a link and an agent only proposes one, and that a copy an agent on YOLO proposes is not on YOLO, that a cut link, a block and the erasing of the Wicamarade each close it. A browser check holds that the page shows the text before the person accepts, and that someone who signs in from the link comes back to it.
 
 ## Context
 
@@ -24,7 +24,7 @@ Anyone who has the link reads what it gives, with an account or not. Opening it 
 
 ### Whoever receives it reads the whole text before they accept
 
-The page, the agents' tool and the sentence the person accepts show who gives it, the whole text and the skills that come along. A character that draws nothing leaves with no text, but where a script or an emoji needs it. A copy an agent or a program proposes is no freer than one it makes ([ADR 0084](0084-a-person-answers-no-ask-or-yolo-and-only-a-person-widens-it.md)). Once accepted, the text stands where the person's own words would, with no more trust than they have. A skill comes along only when the person may already use it, and the page names no other.
+The page, the agents' tool and the sentence the person accepts show who gives it, the whole text and the skills that come along. A character that draws nothing leaves with no text, but where a script or an emoji needs it. A copy an agent or a program proposes has the limits of whoever proposes it on what it may use, and the permission answers that hold it back. It takes none of those that let it go ahead without asking ([ADR 0084](0084-a-person-answers-no-ask-or-yolo-and-only-a-person-widens-it.md)), since someone else wrote what the copy follows. When the agent that proposes it works for an organization, the copy works for the same one, and the sentence the person accepts says so. Once accepted, the text stands where the person's own words would, with no more trust than they have. A skill comes along only when the person may already use it, and the page names no other.
 
 ### A copy is an ordinary Wicamarade of its person
 

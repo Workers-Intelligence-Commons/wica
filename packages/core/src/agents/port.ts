@@ -23,7 +23,12 @@ import type {
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 /** Who makes a conversation, when it is not the person in Wica's interface or in their editor. */
 export type Maker =
-  | { readonly kind: 'agent'; readonly conversationId: string }
+  | {
+      readonly kind: 'agent'
+      readonly conversationId: string
+      /** It makes a copy someone else wrote (ADR 0109), which takes no answer that lets it go ahead. */
+      readonly copies?: true
+    }
   /** `program` is the key or the client it comes in with; `grants`, what its credential may use. */
   | { readonly kind: 'program'; readonly program: string | undefined; readonly grants: Grants }
 

@@ -35,6 +35,8 @@ export type GiftServicesOptions = OfferOptions & {
   readonly giveable: (call: ServiceCall, id: unknown) => Promise<Conversation | Refusal>
   /** The names of the services a Wicamarade was given. */
   readonly servicesOf: (agent: Conversation) => Promise<readonly string[] | Refusal>
+  /** The name of the organization a copy would work for, that of whoever proposes it; `null` for none. */
+  readonly placeOf: (call: ServiceCall) => Promise<string | null | Refusal>
   /**
    * Makes a Wicamarade of the person who calls, with nothing connected to it: the same one each time they send
    * the same `action`.
@@ -236,12 +238,20 @@ export function giftServices(options: GiftServicesOptions): readonly Service[] {
           return new Refusal('InvalidRequest', 'Take the copy without `action`.')
         const found = await opened(options, tokenIn(input), call.person)
         if (found instanceof Refusal) return found
+        const place = await options.placeOf(call)
+        if (place instanceof Refusal) return place
         const { name, instructions, needs } = found.gift.parts
         const who = giverOf(found)
         const skills = found.skills.map((skill) => skill.name)
         return (say) =>
           [
-            say('agreements', 'takeCopy', { name: quoted(name), who }),
+            place === null
+              ? say('agreements', 'takeCopy', { name: quoted(name), who })
+              : say('agreements', 'takeCopyFor', {
+                  name: quoted(name),
+                  who,
+                  organization: quoted(place),
+                }),
             instructions === ''
               ? say('agreements', 'takeNoText')
               : say('agreements', 'takeText', { who, text: quoted(instructions) }),

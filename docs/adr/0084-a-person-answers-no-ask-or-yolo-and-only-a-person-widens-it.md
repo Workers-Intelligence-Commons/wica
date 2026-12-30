@@ -50,7 +50,7 @@ Whether a service, a skill or a machine is for one person, an organization or ev
 
 Removing a thing follows the answers, even when others had it, because it is a change of the thing. So does removing a passkey or a password.
 
-An agent that makes another one passes on its own answers, never wider ones. An agent made by a program receives only what that program is refused or asked about.
+An agent that makes another one passes on its own answers, never wider ones. To a copy of an agent someone else gives ([ADR 0109](0109-a-link-gives-a-copy-of-a-wicamarade.md)), it passes on only those that hold it back. An agent made by a program receives only what that program is refused or asked about.
 
 When someone uses an agent that is not theirs, a person agrees to the calls that wait, never an agent ([ADR 0082](0082-what-is-shared-is-a-row-between-two-things-that-exist.md) says which person). Someone who manages an agent for its owner can make it do less without asking, and never more.
 
