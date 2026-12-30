@@ -46,15 +46,24 @@ export type People = {
   readonly met: ReadonlyMap<string, AroundView['agents'][number]>
 }
 
+/** The name Wica gives whoever comes by a link, which only the interface can translate. */
+const GUEST = 'Guest' // no translation: the name as Wica stores it
+const named = (person: PersonView): PersonView =>
+  person.username === null && person.name === GUEST
+    ? { ...person, name: say('shell:guest') }
+    : person
+
 export function peopleIn(view: AroundView | null): People {
-  const byId = new Map([...(view?.people ?? []), ...(view ? [view.me] : [])].map((p) => [p.id, p]))
-  const personOf = (id: string, name?: string) => byId.get(id) ?? GONE(id, name)
+  const byId = new Map(
+    [...(view?.people ?? []), ...(view ? [view.me] : [])].map((p) => [p.id, named(p)]),
+  )
+  const personOf = (id: string, name?: string) => byId.get(id) ?? named(GONE(id, name))
   const byName = (ids: readonly string[] | undefined) =>
     (ids ?? []).map((id) => personOf(id)).toSorted((a, b) => a.name.localeCompare(b.name))
   const blocked = new Set(view?.blocked)
   return {
     known: view !== null,
-    me: view?.me ?? null,
+    me: view === null ? null : named(view.me),
     personOf,
     contacts: byName(view?.contacts.filter((id) => !blocked.has(id))),
     asked: byName(view?.asked),

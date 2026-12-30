@@ -403,7 +403,7 @@ export function RoomList(props: {
         quiet
         explain="quick-question"
       >
-        <Icon name="chat-circle-dots" size={20} />
+        <Icon name="note-pencil" size={20} />
         <WebText style={classes('wica-row-title')}>{t('shell:quickQuestion')}</WebText>
       </RoomRow>
     </WebView>
@@ -504,7 +504,7 @@ export function RoomList(props: {
                       current={c.id === current}
                       explain="quick-question"
                     >
-                      <Icon name="chat-circle-dots" size={20} />
+                      <Icon name="note-pencil" size={20} />
                       <WebView style={classes('wica-row-text')}>
                         <WebText style={classes('wica-row-title')}>
                           {c.title || t('common:untitled')}

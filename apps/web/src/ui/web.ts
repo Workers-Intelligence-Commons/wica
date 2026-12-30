@@ -43,6 +43,8 @@ export type WebTextProps = Omit<TextProps, 'role'> &
     /** Makes the text a link to this address. */
     readonly href?: string
     readonly hrefAttrs?: { readonly target?: '_blank'; readonly rel?: string }
+    /** The element of the page, on the web. */
+    readonly ref?: Ref<unknown>
   }
 
 export type WebViewProps = Omit<ViewProps, 'role'> &

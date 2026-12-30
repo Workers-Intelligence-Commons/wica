@@ -116,7 +116,7 @@ function MessageRow(props: {
         current={false}
       >
         {agent === undefined ? (
-          <Icon name={isQuestion ? 'chat-circle-dots' : 'users'} size={20} />
+          <Icon name={isQuestion ? 'note-pencil' : 'users'} size={20} />
         ) : (
           <Avatar id={id} />
         )}
@@ -182,7 +182,7 @@ export function SearchDialog(props: { readonly open: boolean; readonly onClose: 
             ))}
             {[
               ...gathered.map((row) => ({ row, icon: 'users' as const })),
-              ...questions.map((row) => ({ row, icon: 'chat-circle-dots' as const })),
+              ...questions.map((row) => ({ row, icon: 'note-pencil' as const })),
             ]
               .slice(0, FOUND_AT_MOST)
               .map(({ row, icon }) => (

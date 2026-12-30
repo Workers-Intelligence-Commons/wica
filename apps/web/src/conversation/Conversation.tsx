@@ -104,6 +104,7 @@ import { Versions } from './Versions.tsx'
 import { reveal, useEndInSight } from './in-sight.ts'
 import { pressedByKey } from '../ui/keep-focus.ts'
 import { RanBefore } from './RanBefore.tsx'
+import { BornWith } from './BornWith.tsx'
 import { keepSent, notReadYet, type Sent, sentOf } from './kept.ts'
 import { UnsentMessage } from './UnsentMessage.tsx'
 import {
@@ -1225,6 +1226,7 @@ export function EntryView(props: {
         </Message>
       )
     case 'wake':
+      if (entry.birth) return <BornWith words={entry.text} replier={props.replier} />
       return entry.ran === undefined ? (
         <Empty>{entry.text}</Empty>
       ) : (

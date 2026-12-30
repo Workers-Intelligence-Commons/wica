@@ -192,7 +192,7 @@ export function Room(props: {
               {props.figure ? (
                 props.figure(phone ? 48 : 88)
               ) : props.crab === null ? (
-                <Icon name={props.icon ?? 'chat-circle-dots'} size={24} />
+                <Icon name={props.icon ?? 'note-pencil'} size={24} />
               ) : (
                 // On a painted wall the crab keeps a paper of its own, or its piece of that ink would vanish.
                 <LiveCrab id={props.crab} size={phone ? 48 : 88} scrap={painted !== ''} />

@@ -10,6 +10,7 @@ export const conversation = {
   wokenServer: 'Woken by a notification from {{server}}.',
   pageSent: 'The page sent: {{words}}',
   wokenBackground: 'Woken by the end of a background call.',
+  knewFromTheStart: 'What it knew from the start',
   madeToKnow: 'Made to know this: {{words}}',
   answeredWith: 'Answered: {{answer}}',
   answered: 'Answered.',

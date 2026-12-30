@@ -328,7 +328,7 @@ describe('Wica on a phone', () => {
     const name = await page.getByRole('heading', { level: 1, name: 'Papers' }).boundingBox()
     const shown = await toast(page).boundingBox()
     expect(shown!.y).toBeGreaterThanOrEqual(name!.y + name!.height)
-    await page.getByRole('button', { name: 'Open the back room' }).click()
+    await page.getByRole('button', { name: 'Open the shelf and more' }).click()
     const sheet = await page.locator('.wica-dock-open').boundingBox()
     expect(sheet).toEqual({ x: 0, y: 0, width: 360, height: 860 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -379,7 +379,7 @@ describe('the whole conversation in the back room', () => {
       await page.getByText('You said: How many units did this use?').waitFor({ timeout: 15_000 })
       await page.getByText('This answer comes from the demonstration model').waitFor()
       await page
-        .getByRole('button', { name: 'Open the back room' })
+        .getByRole('button', { name: 'Open the shelf and more' })
         .click()
         .catch(() => undefined)
       await page.getByRole('tab', { name: 'The whole conversation, to copy or download' }).click()

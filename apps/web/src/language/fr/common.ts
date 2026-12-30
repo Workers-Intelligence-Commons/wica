@@ -3,6 +3,8 @@ import type { Translated } from '../texts.ts'
 
 export const common: Translated<typeof english> = {
   cancel: 'Annuler',
+  kilobytes: '{{size}} Ko',
+  megabytes: '{{size}} Mo',
   close: 'Fermer',
   tryAgain: 'Réessayer',
   chooseOne: 'Choisis',

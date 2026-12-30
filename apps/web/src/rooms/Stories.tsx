@@ -55,6 +55,7 @@ import {
 import { answerStep } from './steps.ts'
 import { WaitingSheet } from './WaitingSheet.tsx'
 import { calledFor } from './Errand.tsx'
+import { lettersOf } from '../ui/word-width.ts'
 
 /** How long an answered story says so before the next one comes. */
 const ANSWERED_MS = 1200
@@ -335,7 +336,12 @@ function StorySheet(props: {
             <LiveCrab id={agent.id} size={180} />
           </WebView>
         )}
-        <WebText role="heading" aria-level={3} style={classes('wica-story-name')}>
+        <WebText
+          ref={lettersOf(name)}
+          role="heading"
+          aria-level={3}
+          style={classes('wica-story-name')}
+        >
           {name}
         </WebText>
         {!isTalk(story) || seatOf(story)?.channel === null ? null : (

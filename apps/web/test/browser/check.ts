@@ -158,7 +158,7 @@ async function checkPopovers(page: Page, name: string, width: number, rail: bool
  * button, which opens it as a sheet.
  */
 async function openDock(page: Page) {
-  const button = page.getByRole('button', { name: 'Open the back room' })
+  const button = page.getByRole('button', { name: 'Open the shelf and more' })
   if (await button.isVisible()) await button.click()
   else await page.getByRole('tab').first().click()
   await page.getByRole('tabpanel').waitFor()

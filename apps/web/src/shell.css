@@ -3054,13 +3054,14 @@
   position: absolute;
   top: 22px;
   left: 50%;
-  max-width: calc(120px * var(--text-size, 1));
+  max-width: calc(130px * var(--text-size, 1));
   transform: translateX(-50%) rotate(var(--tilt-1));
   padding: 1px var(--space-2);
   background: var(--paper);
   font-family: var(--font-gothic);
   font-weight: 800;
-  font-size: 15px;
+  /* As large as its longest word lets it, down to 11px: a word is not broken in its middle. */
+  font-size: calc(var(--text-size, 1) * clamp(11px, 114px / (var(--letters, 1) * 0.66), 15px));
   line-height: 20px;
   color: var(--ink);
   /* A long name takes a second line before it is cut. */
@@ -3168,6 +3169,7 @@
     max-width: none;
     background: transparent;
     padding: 0;
+    font-size: 15px;
     order: 2;
   }
   #root .wica-door-crab {
@@ -3291,6 +3293,20 @@
 }
 #root .wica-attached-words > .wica-attached-size {
   margin-left: 0;
+}
+/* The name of a file that was sent opens it: it is as high as a finger, and clear of the size. */
+#root .wica-sent-file-line > .wica-attached-words {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+#root .wica-sent-file-line > .wica-attached-words > a {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
 }
 #root .wica-dropping .wic-composer-box {
   outline: 3px dashed var(--ochre);
@@ -4651,6 +4667,7 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  container-type: inline-size;
 }
 #root .wica-story-crab > svg {
   max-width: 100%;
@@ -4658,8 +4675,13 @@
 #root .wica-story-name {
   font-family: var(--font-gothic);
   font-weight: 800;
-  font-size: 32px;
-  line-height: 38px;
+  /* As large as its longest word lets it: a word is not broken in its middle. */
+  font-size: clamp(
+    18px,
+    calc((100cqi - var(--beside, 0px)) / (var(--letters, 1) * 0.66)),
+    calc(32px * var(--text-size, 1))
+  );
+  line-height: 1.2;
   max-width: 100%;
   color: var(--ink);
   text-align: center;
@@ -4714,8 +4736,12 @@
   #root .wica-story-name {
     flex: 1 1 auto;
     max-width: calc(100% - 84px);
-    font-size: 24px;
-    line-height: 30px;
+    --beside: 84px;
+    font-size: clamp(
+      18px,
+      calc((100cqi - var(--beside)) / (var(--letters, 1) * 0.66)),
+      calc(24px * var(--text-size, 1))
+    );
     text-align: left;
   }
   #root .wica-stories-foot {
