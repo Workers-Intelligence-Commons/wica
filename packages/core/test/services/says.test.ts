@@ -374,12 +374,16 @@ test('giving a skill someone else wrote says who wrote it and what it is for', a
     })
   await skill('hers', 'ada')
   await skill('his', 'bob')
-  const theirs = '@bob wrote “his” and may change it. This is its description: “For his.”.'
+  const theirs =
+    '@bob wrote “his” and may change it. This is its description: “For his.”. Its whole text is not shown here: to read it before you accept, open Settings, then Wicamarades, then “Vie perso”, and press “his”.'
   const give = (resource: string) => ({ agent: t.agent, kind: 'skill', resource })
   expect(await said(t, 'give_to_agent', give('his'))).toEndWith(theirs)
   expect(await said(t, 'give_to_agent', give('hers'))).not.toContain('wrote')
   const lists = (skills: readonly string[] | null) => ({ agent: t.agent, skills })
   expect(await said(t, 'set_agent_grants', lists(['hers', 'his']))).toEndWith(theirs)
   expect(await said(t, 'set_agent_grants', lists(null))).toContain('only what you gave it')
+  // One it has already is not given again, and its page would take it back at a press.
+  await t.wica.services.byPerson(ada, 'give_to_agent', give('his'))
+  expect(await said(t, 'set_agent_grants', lists(['hers', 'his']))).not.toContain('wrote')
   await t.close()
 })

@@ -197,7 +197,7 @@ export const agreements: Translated<typeof english> = {
   none: 'aucun accès',
   grants: 'Changer ce que {{agent}} peut utiliser, et rien d’autre. {{each}}.',
   writtenBy:
-    '{{who}} a écrit {{skill}} et peut la modifier. En voici la description : {{description}}.',
+    '{{who}} a écrit {{skill}} et peut la modifier. En voici la description : {{description}}. Son texte entier n’est pas montré ici : pour le lire avant d’accepter, ouvre Réglages, puis Wicamarades, puis {{agent}}, et appuie sur {{skill}}.',
   giveToAgent: 'Laisser {{agent}} utiliser {{thing}} {{name}}.',
   takeFromAgent: 'Empêcher {{agent}} d’utiliser {{thing}} {{name}}.',
   newAddress:

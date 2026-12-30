@@ -341,10 +341,15 @@ const has = (
 ) => grantsGive(grants, kind, id, kind === 'skill' && item?.shared !== undefined)
 
 /** What the person reads of a skill someone else wrote, before they give it (ADR 0082). */
-const writtenBy = (item: GrantableSkillView | undefined, say: Say): string =>
-  item?.shared === undefined
+const writtenBy = (
+  agent: Pick<Conversation, 'title' | 'grants'>,
+  item: GrantableSkillView | undefined,
+  say: Say,
+): string =>
+  item?.shared === undefined || has(agent, 'skill', item.id, item)
     ? ''
     : ` ${say('agreements', 'writtenBy', {
+        agent: quoted(agent.title),
         skill: quoted(item.name),
         who:
           item.shared.by.username === null
@@ -1114,7 +1119,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           say('agreements', 'grants', {
             agent: quoted(agent.title),
             each: each.map((it) => it(say)).join(say('agreements', 'separator')),
-          }) + skills.map((it) => writtenBy(it, say)).join('')
+          }) + skills.map((it) => writtenBy(agent, it, say)).join('')
       },
       run: withAgent('agent.manage', async (agent, { person }, input) => {
         const lists = readGrants(input)
@@ -1140,7 +1145,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       async says(call, input) {
         const one = await oneGrant(call, input)
         if (one instanceof Refusal) return one
-        return (say) => say('agreements', 'giveToAgent', one.said(say)) + writtenBy(one.item, say)
+        return (say) =>
+          say('agreements', 'giveToAgent', one.said(say)) + writtenBy(one.agent, one.item, say)
       },
       async run(call, input) {
         const one = await oneGrant(call, input)
