@@ -8,6 +8,7 @@ import { type Authorization, type KindRights, type Principal, rightsOf } from '.
 import type { PeopleStore } from '../auth/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import {
+  chosenBy,
   type Input,
   list,
   NOTHING,
@@ -180,17 +181,22 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
         }
         return {
           machines: await Promise.all(
-            machines.map(async ({ item: m, erase }) => ({
-              id: m.id,
-              name: m.name,
-              suite: m.suite,
-              online: await online(m.id),
-              lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
-              description: m.description,
-              visibility: m.visibility,
-              owner: { id: m.owner, name: owners.get(m.owner) ?? null },
-              erase,
-            })),
+            machines.map(async ({ item: m, erase }) =>
+              chosenBy(
+                {
+                  id: m.id,
+                  name: m.name,
+                  suite: m.suite,
+                  online: await online(m.id),
+                  lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
+                  description: m.description,
+                  visibility: m.visibility,
+                  owner: { id: m.owner, name: owners.get(m.owner) ?? null },
+                  erase,
+                },
+                { owner: m.owner, things: [{ kind: 'machine', id: m.id, level: 'manage' }] },
+              ),
+            ),
           ),
           ...(options.computer ? { thisComputer: options.computer.view() } : {}),
         }

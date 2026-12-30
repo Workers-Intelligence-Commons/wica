@@ -12,17 +12,35 @@ import {
   type Authorization,
   modelAccessId,
   type Resource,
+  type SharedKind,
 } from '../authz/port.ts'
 import { connectorResource, type ConnectorStore } from '../connectors/port.ts'
 import { type MachineStore, machineResource } from '../machines/port.ts'
 import type { ModelAccess } from '../models/port.ts'
 import type { OrgStore, Owner } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
+import { chosenBy, nameOnly } from '../services/port.ts'
 import { type SkillStore, skillResource } from '../skills/port.ts'
 
 /** The resources as the person chooses among them, by name. */
-const named = (items: readonly { id: string; name: string }[]): GrantableView[] =>
-  items.map(({ id, name }) => ({ id, name })).toSorted((a, b) => a.name.localeCompare(b.name))
+const listed = <T extends { readonly id: string; readonly name: string }>(
+  kind: SharedKind,
+  items: readonly T[],
+  ownerOf: (item: T) => Owner,
+): GrantableView[] =>
+  items
+    .map((item) => {
+      const { id, name } = item
+      const owner = ownerOf(item)
+      return chosenBy(
+        { id, name },
+        {
+          owner: owner.kind === 'person' ? owner.personId : null,
+          things: [{ kind, id, level: 'manage' }],
+        },
+      )
+    })
+    .toSorted((a, b) => a.name.localeCompare(b.name))
 
 export type GrantableDeps = {
   readonly authorization: Authorization
@@ -97,14 +115,27 @@ export function grantable(
       if (!reached.ok) return fail({ _tag: 'StorageUnavailable', cause: reached.failure })
       for (const { owner, provider } of reached.value) {
         const id = modelAccessId(owner, provider.id)
-        accesses.set(id, { id, name: `${provider.name}, ${whose(owner, personId)}` })
+        const of = whose(owner, personId)
+        accesses.set(
+          id,
+          chosenBy(
+            { id, name: `${provider.name}, ${of}` },
+            {
+              owner: owner.kind === 'person' ? owner.personId : null,
+              reads: `${nameOnly(provider.name)}, ${of}`,
+            },
+          ),
+        )
       }
     }
 
     return ok({
-      connectors: named(usableConnectors),
-      machines: named(usableMachines),
-      skills: named(usableSkills),
+      connectors: listed('connector', usableConnectors, ({ placement }) => placement.owner),
+      machines: listed('machine', usableMachines, ({ owner }) => ({
+        kind: 'person',
+        personId: owner,
+      })),
+      skills: listed('skill', usableSkills, ({ placement }) => placement.owner),
       models: [...accesses.values()].toSorted((a, b) => a.name.localeCompare(b.name)),
     })
   }

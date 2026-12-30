@@ -6,9 +6,15 @@ import type {
   MessagesFoundView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { around, wordsOf } from '@workers-intelligence-commons/wica-client/said'
-import { type Conversation, conversationResource, currentJournal } from '../agents/port.ts'
+import {
+  type Conversation,
+  conversationResource,
+  currentJournal,
+  nameOfRoom,
+} from '../agents/port.ts'
 import type { Rights } from '../authz/port.ts'
 import {
+  chosenBy,
   idOf,
   number,
   object,
@@ -42,18 +48,22 @@ const readIn = (conversation: Conversation) => [
 
 const viewOf = (
   { room, journal, item, at, by, sender, text: said }: FoundMessage,
-  title: string,
+  of: Conversation,
   words: readonly string[],
-): FoundMessageView => ({
-  conversation: room,
-  title,
-  journal,
-  message: item,
-  at,
-  by,
-  sender,
-  text: around(said, words),
-})
+): FoundMessageView =>
+  chosenBy<FoundMessageView>(
+    {
+      conversation: room,
+      title: of.title,
+      journal,
+      message: item,
+      at,
+      by,
+      sender,
+      text: around(said, words),
+    },
+    nameOfRoom(of),
+  )
 
 export function saidServices(options: SaidServicesOptions): readonly Service[] {
   const { search, rights } = options
@@ -112,7 +122,7 @@ export function saidServices(options: SaidServicesOptions): readonly Service[] {
             may = answer
             allowed.set(room.id, may)
           }
-          if (may) messages.push(viewOf(message, room.title, words))
+          if (may) messages.push(viewOf(message, room, words))
         }
         return { messages, more: found.value.more } satisfies MessagesFoundView
       },

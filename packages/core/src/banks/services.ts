@@ -17,6 +17,7 @@ import type { Conversation } from '../agents/port.ts'
 import type { Knowing } from '../contacts/port.ts'
 import type { Result } from '../result.ts'
 import {
+  chosenBy,
   type Input,
   idOf,
   NOTHING,
@@ -556,7 +557,10 @@ export function bankServices(options: BankServicesOptions): readonly Service[] {
         const left = await store.left(bank.id, room.owner, now())
         if (!left.ok) return unavailable()
         return {
-          bank: { id: bank.id, name: bank.name, left: dollars(left.value?.own ?? 0) },
+          bank: chosenBy(
+            { id: bank.id, name: bank.name, left: dollars(left.value?.own ?? 0) },
+            { owner: bank.personId },
+          ),
           gone: false,
         } satisfies PayerView
       },

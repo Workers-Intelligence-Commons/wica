@@ -105,6 +105,7 @@ export async function agentsFixture(options: {
       personName: async (personId) => personId,
       languageOf: async () => 'en',
       usernames: async () => new Map(),
+      managed: async () => new Set<string>(),
       apart: async () => false,
       sharedRooms: async () => ok(new Set<string>()),
       permissions: deciding({ store: permissions }),

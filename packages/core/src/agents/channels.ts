@@ -191,6 +191,8 @@ export type ChannelsDeps = {
   readonly personName: (personId: string) => Promise<string>
   /** The username of each of the people who has one, which tells two agents of one name apart. */
   readonly usernames: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>
+  /** Those of these agents someone else than their owner may manage, and so rename (ADR 0082). */
+  readonly managed: (agents: readonly string[]) => Promise<ReadonlySet<string>>
   /** Whether one of the two blocked the other, whose agents then read nothing of each other. */
   readonly apart: (one: string, other: string) => Promise<boolean>
   /** Whether the person may talk to the agent (ADR 0082). */
@@ -615,7 +617,7 @@ export function createChannels(deps: ChannelsDeps) {
       agent === null
         ? 'agent'
         : (readBy(members, owner).find(({ id }) => id === agent.id)?.name ??
-          (agent.owner === owner ? agent.title : nameOnly(agent.title) || 'Wicamarade'))
+          (nameOnly(agent.title) || 'Wicamarade'))
     const writes =
       author.kind === 'agent' ? agent?.owner : (author.someone?.personId ?? channel.owner)
     for (const agentId of [...to.wake, ...to.told]) {
@@ -771,10 +773,12 @@ export function createChannels(deps: ChannelsDeps) {
     }
     const owners = await deps.usernames([...new Set(members.map(({ owner }) => owner))])
     const short = namesApart(members, 'Wicamarade')
+    const managed = await deps.managed(members.map(({ id }) => id))
     return members.map((member, i) => ({
       ...member,
       ownerName: owners.get(member.owner),
       alias: short[i] as string,
+      managed: managed.has(member.id),
     }))
   }
 
@@ -1672,12 +1676,15 @@ function authorOf(channel: Conversation, item: Item): ChannelAuthor {
 /** What a model reads as the name of a person or an agent that is not its own person's. */
 const calledBy = (name: string) => nameOnly(name) || 'someone'
 
-/** A member of a channel, whose `alias` is what the agents of others read as its name. */
-type Member = Mentionable & { readonly alias: string }
+/**
+ * A member of a channel. `alias` is what the agents of others read as its name, and those of its
+ * owner too once it is `managed` by someone else, who may have chosen the name.
+ */
+type Member = Mentionable & { readonly alias: string; readonly managed: boolean }
 
 /** The members of a channel under the names the agents of `reader` read (ADR 0082). */
 const readBy = (members: readonly Member[], reader: string | null): readonly Member[] =>
-  members.map((it) => (it.owner === reader ? it : { ...it, name: it.alias }))
+  members.map((it) => (it.owner === reader && !it.managed ? it : { ...it, name: it.alias }))
 
 /** What a seat needs to know of its channel. */
 const namedChannel = (channel: Conversation) => ({

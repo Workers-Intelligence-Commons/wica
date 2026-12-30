@@ -31,6 +31,7 @@ import { type OrgStore, ownVisibility, type Placement, sameOwner } from '../orgs
 import { secretWithheldReason } from '../machines/port.ts'
 import type { SecretRef, Secrets } from '../secrets/port.ts'
 import {
+  chosenBy,
   fieldInAll,
   givesOthers,
   type Input,
@@ -205,19 +206,27 @@ const accountView = (account: ConnectorAccount): ConnectorAccountView => ({
   updatedAt: account.updatedAt.toISOString(),
 })
 
-export const connectorView = (connector: Connector, manage: boolean): ConnectorView => ({
-  id: connector.id,
-  name: connector.name,
-  url: connector.url,
-  catalogId: connector.catalogId,
-  machine: connector.machineId,
-  owner: ownerView(connector.placement.owner),
-  visibility: connector.placement.visibility,
-  accounts: connector.accounts.map(accountView),
-  manage,
-  createdAt: connector.createdAt.toISOString(),
-  updatedAt: connector.updatedAt.toISOString(),
-})
+export const connectorView = (connector: Connector, manage: boolean): ConnectorView =>
+  chosenBy<ConnectorView>(
+    {
+      id: connector.id,
+      name: connector.name,
+      url: connector.url,
+      catalogId: connector.catalogId,
+      machine: connector.machineId,
+      owner: ownerView(connector.placement.owner),
+      visibility: connector.placement.visibility,
+      accounts: connector.accounts.map(accountView),
+      manage,
+      createdAt: connector.createdAt.toISOString(),
+      updatedAt: connector.updatedAt.toISOString(),
+    },
+    {
+      owner:
+        connector.placement.owner.kind === 'person' ? connector.placement.owner.personId : null,
+      things: [{ kind: 'connector', id: connector.id, level: 'manage' }],
+    },
+  )
 
 /** The entry as it is offered here: only the sign-ins that work on this Wica (ADR 0064). */
 const catalogView = (entry: CatalogEntry, clients: ConnectorClients): CatalogEntryView => ({

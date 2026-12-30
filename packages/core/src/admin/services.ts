@@ -35,6 +35,7 @@ import {
 import { ok, type Result } from '../result.ts'
 import { dollars } from '../spending/port.ts'
 import {
+  chosenBy,
   idOf,
   type Input,
   NOTHING,
@@ -69,21 +70,29 @@ const spendingView = (limit: Limit | undefined, spent: number): SpendingView => 
   spent,
 })
 
-const organizationView = (organization: Organization) => ({
-  id: organization.id,
-  name: organization.name,
-  createdAt: organization.createdAt.toISOString(),
-})
+const organizationView = (organization: Organization) =>
+  chosenBy(
+    {
+      id: organization.id,
+      name: organization.name,
+      createdAt: organization.createdAt.toISOString(),
+    },
+    { owner: null },
+  )
 
 /** A member with the name of their account. */
 const has = (all: readonly Person[], id: string) => all.some((it) => it.id === id)
 
-const memberView = (member: Member, accounts: ReadonlyMap<string, Person>): MemberView => ({
-  personId: member.personId,
-  name: accounts.get(member.personId)?.name ?? '',
-  role: member.role,
-  until: member.until?.toISOString() ?? null,
-})
+const memberView = (member: Member, accounts: ReadonlyMap<string, Person>): MemberView =>
+  chosenBy(
+    {
+      personId: member.personId,
+      name: accounts.get(member.personId)?.name ?? '',
+      role: member.role,
+      until: member.until?.toISOString() ?? null,
+    },
+    { owner: member.personId },
+  )
 
 const INSTANCE: Resource = { kind: 'instance' }
 const organization = (id: string): Resource => ({ kind: 'organization', id })
@@ -360,11 +369,16 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         return {
           ...organizationView(found.value),
           members: members.value.map((member) => memberView(member, accounts)),
-          setAside: aside.value.map(({ personId, until }) => ({
-            personId,
-            name: accounts.get(personId)?.name ?? '',
-            until: until.toISOString(),
-          })),
+          setAside: aside.value.map(({ personId, until }) =>
+            chosenBy(
+              {
+                personId,
+                name: accounts.get(personId)?.name ?? '',
+                until: until.toISOString(),
+              },
+              { owner: personId },
+            ),
+          ),
         }
       },
     },

@@ -13,6 +13,7 @@ import {
   type CountAnswer,
   type GiveBackAnswer,
   type Rights,
+  type ThingAtLevel,
   union,
 } from '../authz/port.ts'
 import type { Placement } from '../orgs/port.ts'
@@ -45,6 +46,7 @@ import {
   Waiting,
   WithSecret,
 } from './contract.ts'
+import { namesOfOthers } from './whose.ts'
 import { canonical, untilOf } from './schema.ts'
 import { SERVICE_META } from './tools.ts'
 
@@ -78,6 +80,8 @@ export type ServicesDeps = {
     kind: ManagedKind,
     id: string,
   ) => Promise<Result<Placement | null, { readonly _tag: string }>>
+  /** Which of these things of `owner`, by `keyOf`, someone else reaches that far (ADR 0082). */
+  readonly reached: (things: readonly ThingAtLevel[], owner: string) => Promise<ReadonlySet<string>>
   readonly now: () => Date
   readonly newId: () => string
 }
@@ -282,6 +286,7 @@ export function createServices({
   manage,
   ofTools = {},
   placementOf,
+  reached,
   now,
   newId,
 }: ServicesDeps): Services {
@@ -333,6 +338,16 @@ export function createServices({
       : refusal
   }
 
+  /** What the service gave, as its caller reads it: an agent reads the names others chose cut. */
+  const readBy = async ({ principal }: ServiceCall, done: unknown): Promise<unknown> => {
+    if (principal.kind !== 'agent') return done
+    if (done instanceof Refusal || done instanceof Waiting || done instanceof Ran) return done
+    const cut = (value: unknown) => namesOfOthers(value, principal.personId, reached)
+    return done instanceof WithSecret
+      ? new WithSecret(await cut(done.shown), done.secret)
+      : cut(done)
+  }
+
   /**
    * Does what the service does, for a caller who has the right it needs. An answer of a model is
    * counted before, so that several at once cannot pass the limit, and given back when the service
@@ -344,11 +359,11 @@ export function createServices({
     const { modelAnswers = false } = service
     const answers =
       typeof modelAnswers === 'function' ? await modelAnswers(call, input) : modelAnswers
-    if (!answers) return service.run(call, input)
+    if (!answers) return readBy(call, await service.run(call, input))
     const counted = await countAnswer(call.principal)
     if (!counted.ok) return unavailable()
     if (!counted.value) return new Refusal('DailyLimitReached', 'Come back tomorrow, or sign in.')
-    const done = await service.run(call, input)
+    const done = await readBy(call, await service.run(call, input))
     if (done instanceof Refusal && done.error !== 'StorageUnavailable')
       await giveBackAnswer?.(call.principal)
     return done
@@ -907,7 +922,8 @@ export function createServices({
       const waits = answer.answer === 'pending' || fields.length > 0
       // Reading again changes nothing, so a read that passes is not kept.
       if (service.kind === 'read' && !waits) {
-        const result = await service.run(callOf(caller, way), given)
+        const call = callOf(caller, way)
+        const result = await readBy(call, await service.run(call, given))
         if (result instanceof Ran) return { type: 'ran', tool: result.tool }
         if (result instanceof Refusal) return refused(result)
         if (result instanceof Waiting) throw new Error(`${service.name} reads, so it never waits`)

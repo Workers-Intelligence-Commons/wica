@@ -14,38 +14,44 @@ import {
   type Check,
   type Conversation,
   currentJournal,
+  nameOfRoom,
   type NotificationSettings,
   type Timer,
   wiconseilOf,
 } from '../agents/port.ts'
+import { chosenBy } from '../services/port.ts'
 
 /**
  * An agent as the API shows it, from its conversation, which the routes of agents reach only when
  * it has an agent: its webhook's secret stays on Wica.
  */
-export const agentView = (agent: Conversation): AgentView => ({
-  id: agent.id,
-  kind: 'agent',
-  madeBy: agent.madeBy,
-  name: agent.title,
-  instructions: agent.instructions,
-  model: agent.model,
-  reasoning: agent.reasoning,
-  organizationId: agent.organizationId,
-  toolMode: agent.toolMode,
-  stopped: agent.stopped,
-  hasWebhook: agent.webhookToken !== null,
-  connectors: agent.grants.connector ?? [],
-  machines: agent.grants.machine,
-  skills: agent.grants.skill,
-  models: agent.grants.model,
-  ...arrangedOf(agent),
-  journal: currentJournal(agent),
-  ...threadOf(agent),
-  ...lookOf(agent),
-  createdAt: agent.createdAt.toISOString(),
-  deletedAt: agent.deletedAt?.toISOString() ?? null,
-})
+export const agentView = (agent: Conversation): AgentView =>
+  chosenBy<AgentView>(
+    {
+      id: agent.id,
+      kind: 'agent',
+      madeBy: agent.madeBy,
+      name: agent.title,
+      instructions: agent.instructions,
+      model: agent.model,
+      reasoning: agent.reasoning,
+      organizationId: agent.organizationId,
+      toolMode: agent.toolMode,
+      stopped: agent.stopped,
+      hasWebhook: agent.webhookToken !== null,
+      connectors: agent.grants.connector ?? [],
+      machines: agent.grants.machine,
+      skills: agent.grants.skill,
+      models: agent.grants.model,
+      ...arrangedOf(agent),
+      journal: currentJournal(agent),
+      ...threadOf(agent),
+      ...lookOf(agent),
+      createdAt: agent.createdAt.toISOString(),
+      deletedAt: agent.deletedAt?.toISOString() ?? null,
+    },
+    nameOfRoom(agent),
+  )
 
 /** What its crab wears and its room holds (ADR 0108), once someone chose something. */
 const lookOf = ({ look }: Conversation) => {
@@ -67,41 +73,52 @@ export const threadOf = (conversation: Conversation) => ({
 })
 
 /** A conversation, with an agent or none, as the API shows it. */
-export const conversationView = (conversation: Conversation): ConversationView => ({
-  id: conversation.id,
-  title: conversation.title,
-  agent: conversation.agent,
-  organizationId: conversation.organizationId,
-  model: conversation.model,
-  reasoning: conversation.reasoning,
-  stopped: conversation.stopped,
-  ...arrangedOf(conversation),
-  ...(conversation.place?.kind === 'channel'
-    ? {
-        members: conversation.place.members,
-        between: conversation.place.between,
-        held: conversation.place.held !== null,
-        ...wiconseilOf(conversation.place),
-      }
-    : {}),
-  journal: currentJournal(conversation),
-  ...threadOf(conversation),
-  ...lookOf(conversation),
-  ...(sheetView(conversation.sheet) === null ? {} : { sheet: sheetView(conversation.sheet)! }),
-  createdAt: conversation.createdAt.toISOString(),
-  deletedAt: conversation.deletedAt?.toISOString() ?? null,
-})
+export const conversationView = (conversation: Conversation): ConversationView =>
+  chosenBy<ConversationView>(
+    {
+      id: conversation.id,
+      title: conversation.title,
+      agent: conversation.agent,
+      organizationId: conversation.organizationId,
+      model: conversation.model,
+      reasoning: conversation.reasoning,
+      stopped: conversation.stopped,
+      ...arrangedOf(conversation),
+      ...(conversation.place?.kind === 'channel'
+        ? {
+            members: conversation.place.members,
+            between: conversation.place.between,
+            held: conversation.place.held !== null,
+            ...wiconseilOf(conversation.place),
+          }
+        : {}),
+      journal: currentJournal(conversation),
+      ...threadOf(conversation),
+      ...lookOf(conversation),
+      ...(sheetView(conversation.sheet) === null ? {} : { sheet: sheetView(conversation.sheet)! }),
+      createdAt: conversation.createdAt.toISOString(),
+      deletedAt: conversation.deletedAt?.toISOString() ?? null,
+    },
+    nameOfRoom(conversation),
+  )
+
+/** Who asked for something is named only when they are someone else. */
+const ASKER = { owner: null, fields: ['askedBy'] }
 
 /** `askedBy`: the name of who asked for it, when that is not the agent's owner. */
-export const timerView = (timer: Timer, askedBy: string | null): TimerView => ({
-  id: timer.id,
-  setBy: timer.setBy,
-  note: timer.note,
-  nextAt: timer.nextAt.toISOString(),
-  everyMs: timer.everyMs,
-  movedFrom: timer.movedFrom?.toISOString() ?? null,
-  askedBy,
-})
+export const timerView = (timer: Timer, askedBy: string | null): TimerView =>
+  chosenBy<TimerView>(
+    {
+      id: timer.id,
+      setBy: timer.setBy,
+      note: timer.note,
+      nextAt: timer.nextAt.toISOString(),
+      everyMs: timer.everyMs,
+      movedFrom: timer.movedFrom?.toISOString() ?? null,
+      askedBy,
+    },
+    ASKER,
+  )
 
 /** When a timer that changed fires, without its note, which may hold a secret Wica hides. */
 export const timerMoment = (timer: Timer): TimerMoment => ({
@@ -116,16 +133,19 @@ export const checkView = (
   // A run that is held goes on at the next time, as a new one would begin.
   const state =
     run !== null && run.state !== 'held' ? run.state : nextAt === null ? 'stopped' : 'scheduled'
-  return {
-    id,
-    note,
-    askedBy,
-    script,
-    everyMs,
-    state,
-    nextAt: state === 'scheduled' ? (nextAt?.toISOString() ?? null) : null,
-    last: last && { ...last, at: last.at.toISOString() },
-  }
+  return chosenBy<CheckView>(
+    {
+      id,
+      note,
+      askedBy,
+      script,
+      everyMs,
+      state,
+      nextAt: state === 'scheduled' ? (nextAt?.toISOString() ?? null) : null,
+      last: last && { ...last, at: last.at.toISOString() },
+    },
+    ASKER,
+  )
 }
 
 /**
