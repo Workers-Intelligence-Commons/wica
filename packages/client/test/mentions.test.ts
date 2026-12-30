@@ -56,3 +56,22 @@ test('a reply quotes how the message began, without what it quoted, and wakes on
   expect(answerTo('@Jardin come')).toBe('> @Jardin come\n\n')
   expect(mentionedIn(`${answerTo('@Jardin come', '@Lou')}yes`, all)).toEqual(['lou'])
 })
+
+test('the longest name calls, whole or cut, and the whole one where both are as long', () => {
+  const marie = { id: 'marie', name: 'Marie', owner: 'ada', alias: 'Marie' }
+  const curie = {
+    id: 'curie',
+    name: 'Marie Curie de la recherche',
+    owner: 'bob',
+    alias: 'Marie Curie',
+  }
+  const analyst = { id: 'analyst', name: 'Data Analyst', owner: 'bob', alias: 'Data Analyst' }
+  const second = { id: 'second', name: 'Data Analyst Pro', owner: 'ada', alias: 'Data Analyst 415' }
+  const there = [second, marie, curie, analyst]
+  expect(mentionedIn('@Marie Curie, what is left?', there)).toEqual(['curie'])
+  expect(mentionedIn('@Marie, what is left?', there)).toEqual(['marie'])
+  expect(mentionedIn('@Data Analyst 415', there)).toEqual(['second'])
+  expect(mentionedIn('@Data-Analyst', [{ ...second, alias: 'Data Analyst' }, analyst])).toEqual([
+    'analyst',
+  ])
+})
