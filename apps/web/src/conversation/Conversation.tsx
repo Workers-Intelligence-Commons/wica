@@ -105,7 +105,15 @@ import { pressedByKey } from '../ui/keep-focus.ts'
 import { RanBefore } from './RanBefore.tsx'
 import { keepSent, notReadYet, type Sent, sentOf } from './kept.ts'
 import { UnsentMessage } from './UnsentMessage.tsx'
-import { dropUnsent, keepUnsent, onTaken, useLeaving, useUnsent, waitsIn } from './unsent.ts'
+import {
+  dropUnsent,
+  keepUnsent,
+  onTaken,
+  unsentBy,
+  useLeaving,
+  useUnsent,
+  waitsIn,
+} from './unsent.ts'
 
 /**
  * What the house crab holds up in an empty conversation: in a Wicamarade's room, the way to learn
@@ -978,9 +986,12 @@ export function Conversation(props: {
                       onSend={async (text) => {
                         const after = conversation.items.at(-1)?.id ?? null
                         const taken = await sendWords(text)
-                        return taken.ok ? { ok: true, value: { text, after } } : taken
+                        if (!taken.ok) return taken
+                        const { id: message } = taken.value
+                        const waited = unsentBy(message) !== undefined
+                        return { ok: true, value: { id: message, text, after, waited } }
                       }}
-                      came={(said) => cameOf(said, conversation.items, turns, view)}
+                      came={(said) => cameOf(said, id, conversation.items, turns, view)}
                     />
                   ),
                 })}

@@ -75,6 +75,7 @@ export const composer: Translated<typeof english> = {
   asksOnTheScreen: '{{who}} demande quelque chose. Réponds à l’écran.',
   couldNotAnswer: '{{who}} n’a pas pu répondre. La conversation dit pourquoi.',
   theMicrophoneStopped: 'Le micro s’est arrêté.',
+  theMessageWasTakenBack: 'Le message a été annulé avant de partir.',
   anotherAnswerIsRead: 'Une autre réponse est lue à voix haute.',
 
   // voice/Listen.tsx
