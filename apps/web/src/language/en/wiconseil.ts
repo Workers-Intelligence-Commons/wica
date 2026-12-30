@@ -21,6 +21,9 @@ export const wiconseil = {
   writesOnceAll: '{{name}} writes the card once they have all answered.',
   isWriting: '{{name}} is writing the card.',
   wroteNone: '{{name}} did not write the card.',
+  notReachable: '{{name}} was asked for the card, and cannot be reached for now.',
+  anotherLater:
+    'It may still be writing it. If it stays out of reach, you can have another one write the card an hour after that request.',
   writeNow: 'Make the card now',
   fromThose: '{{name}} writes it from the answers given so far. The card says who is missing.',
   withoutWaiting:

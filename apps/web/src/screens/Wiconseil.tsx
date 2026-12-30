@@ -130,6 +130,8 @@ function CardAndAnswers(props: Room & { readonly turn: ReactNode }) {
     writer !== null &&
     !writes &&
     (waits(writer) || (seats.has(writer) && !tookCard(seats.get(writer)?.feed)))
+  // Its place does not answer, and asking another one does nothing yet.
+  const held = writer !== null && !writes && !delayed && now?.cardHeld === true
   const next = cardWriter(members, new Set(answers.keys()), writer)
   const missing = members.filter((id) => asked !== null && !asked.of.includes(id))
   const busy = members.some((id) => works(id) || waits(id))
@@ -172,11 +174,15 @@ function CardAndAnswers(props: Room & { readonly turn: ReactNode }) {
                 {writes || delayed
                   ? t('wiconseil:isWriting', { name: named(writer!) })
                   : writer !== null
-                    ? t('wiconseil:wroteNone', { name: named(writer) })
+                    ? t(held ? 'wiconseil:notReachable' : 'wiconseil:wroteNone', {
+                        name: named(writer),
+                      })
                     : t('wiconseil:answered', { count: answers.size, all: members.length })}
               </P>
             </WebView>
-            {writes ? null : next === null ? (
+            {writes ? null : held ? (
+              <Help>{t('wiconseil:anotherLater')}</Help>
+            ) : next === null ? (
               <Help>{t('wiconseil:noOneYet')}</Help>
             ) : (
               <>

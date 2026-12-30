@@ -327,6 +327,28 @@ for (const [composition, compose] of Object.entries(everywhere))
       })
 
     if (composition.includes('apart'))
+      test('a writer whose place stays silent is waited for an hour, which the page can say', async () => {
+        cardless.add(bobs)
+        const { id } = (await starts([bobs, second])) as { id: string }
+        await t.settle()
+        const held = async () =>
+          (await does('ada', 'GET', `/api/conversations/${id}/now`)).cardHeld === true
+        expect(await held()).toBe(false)
+        t.apart?.failing((path) => (path.endsWith('/doing') ? 'lost' : undefined))
+        expect(await held()).toBe(true)
+        await t.later(50)
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards()).toHaveLength(1)
+        await t.later(11)
+        expect(await held()).toBe(false)
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards().map(({ agent }) => agent)).toEqual([bobs, second])
+        expect(await card(id)).toBe(1)
+      })
+
+    if (composition.includes('apart'))
       test('a writer whose place never took the request leaves its turn, even while it is silent', async () => {
         t.apart?.failing((path) =>
           path.endsWith('/hand') && questions().length > 1 ? 'lost' : undefined,

@@ -149,6 +149,8 @@ export type Wiconseil = {
     readonly times: number
     readonly writer: string
     readonly of: readonly string[]
+    /** When that was; absent for one an older version asked. */
+    readonly at?: string
   } | null
   readonly written: boolean
 }
@@ -1506,6 +1508,11 @@ export interface Agents {
   workingIn(channel: Conversation): Promise<Result<readonly string[], AgentFailure>>
   /** The agents of the channel whose request there waits for a person. */
   waitingIn(channel: Conversation): Promise<readonly string[]>
+  /**
+   * Whether nobody else can be asked for the card of the Wiconseil yet: the place of the one asked
+   * does not answer, so nothing says whether it writes the card (ADR 0107).
+   */
+  cardHeldIn(channel: Conversation): Promise<boolean>
   /**
    * Has the sentence of `writer` answer what the seat `conversationId`, which another place keeps,
    * asks (ADR 0082, 0096), when it waited in what they had `seen` (ADR 0105).

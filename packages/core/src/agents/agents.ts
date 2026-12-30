@@ -1868,6 +1868,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const doing = await channels.doingIn(channel, place)
       return doing.filter(({ asks }) => asks.length > 0).map(({ agentId }) => agentId)
     },
+    cardHeldIn: (channel) => channels.cardHeldIn(channel),
     async answerAway(conversationId, writer, seen) {
       const keeper = await channels.keeperOf(conversationId)
       if (!keeper.ok) return keeper

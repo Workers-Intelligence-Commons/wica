@@ -1020,6 +1020,29 @@ export function createChannels(deps: ChannelsDeps) {
     }))
 
   /**
+   * Whether the one asked for the card may be writing it when its place does not answer: for as long
+   * as anything is waited for, and unless its place never took the request.
+   */
+  const isAwaited = (channel: Conversation, wiconseil: Wiconseil, items: readonly Item[]) => {
+    const { asked } = wiconseil
+    if (asked?.at === undefined) return false
+    if (deps.now().getTime() - Date.parse(asked.at) >= OWED_MS) return false
+    const givenUp = `unreached:${cardAsked(channel, wiconseil)}:${asked.writer}`
+    return !items.some(({ id }) => id === givenUp)
+  }
+
+  /** Whether nobody else can be asked for the card yet, as nothing says whether it is being written. */
+  async function cardHeldIn(channel: Conversation): Promise<boolean> {
+    const place = channelPlace(channel)
+    const { asked, written } = place?.wiconseil ?? { asked: null, written: false }
+    if (!place?.wiconseil || asked === null || written || elsewhere === undefined) return false
+    const items = await read(currentJournal(channel))
+    if (!items.ok || !isAwaited(channel, place.wiconseil, items.value)) return false
+    const doing = await doingIn(channel, { ...place, members: [asked.writer] })
+    return doing.some(({ known }) => !known)
+  }
+
+  /**
    * Asks one agent of the Wiconseil for the card, from what was answered so far (ADR 0107). By itself,
    * once `whole`, it does so only when each one answered or could not be handed the question, and
    * nobody was asked yet.
@@ -1043,10 +1066,7 @@ export function createChannels(deps: ChannelsDeps) {
       if (handingCard.has(cardAsked(channel, place.wiconseil))) return ok(channel)
       const doing = await doingIn(channel, place)
       const last = doing.find(({ agentId }) => agentId === asked.writer)
-      // One whose place does not answer may be writing it, unless its place never took the request.
-      const request = cardAsked(channel, place.wiconseil)
-      const wasGivenUp = items.value.some(({ id }) => id === `unreached:${request}:${asked.writer}`)
-      const mayWrite = last !== undefined && !last.known && !wasGivenUp
+      const mayWrite = last?.known === false && isAwaited(channel, place.wiconseil, items.value)
       if (last?.works || last?.queued || mayWrite) return ok(channel)
     }
     const of = [...answers.keys()]
@@ -1066,7 +1086,7 @@ export function createChannels(deps: ChannelsDeps) {
       const changed = await changeCard(channel, (now, wiconseil) => {
         // Someone else asked for it at the same moment.
         if ((wiconseil.asked?.times ?? 0) !== times - 1) return now
-        const next = { ...wiconseil, asked: { times, writer, of } }
+        const next = { ...wiconseil, asked: { times, writer, of, at: deps.now().toISOString() } }
         const handing = { id: cardAsked(channel, next), wake: [writer], told: [] }
         return toHand({ ...now, wiconseil: next }, { kind: 'message', ...handing })
       })
@@ -1391,6 +1411,7 @@ export function createChannels(deps: ChannelsDeps) {
     welcome,
     say,
     askForCard,
+    cardHeldIn,
     takeOut,
     membersOf,
 

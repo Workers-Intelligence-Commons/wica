@@ -1256,7 +1256,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'read',
       right: on('conversation.see'),
       description:
-        'Read which agents of a channel work there now, and which wait for an answer of the person they belong to.',
+        'Read which agents of a channel work there now, and which wait for an answer of the person they belong to. `cardHeld`: the one asked for the card of a Wiconseil cannot be reached, so another one is asked only an hour after it was.',
       input: object({ conversation: CONVERSATION }, ['conversation']),
       run: withConversation('conversation.see', async (conversation) => {
         if (conversation.agent !== 'channel')
@@ -1267,6 +1267,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         return {
           working: working.value.filter((id) => !waiting.includes(id)),
           waiting,
+          ...((await agents.cardHeldIn(conversation)) ? { cardHeld: true } : {}),
         } satisfies ChannelNowView
       }),
     },
