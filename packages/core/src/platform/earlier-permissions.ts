@@ -8,6 +8,7 @@
 import { type SQL, sql } from 'drizzle-orm'
 import { maySendOrWake } from '../auth/programs.ts'
 import type { Rights } from '../authz/port.ts'
+import { acceptAsNow } from '../grants/adapters/store.ts'
 import type { GrantStore } from '../grants/port.ts'
 import { ownerOfKey } from '../orgs/port.ts'
 import type { Permission, PermissionLevel, PermissionStore } from '../permissions/port.ts'
@@ -251,6 +252,7 @@ async function given(common: Database, conversation: EarlierConversation) {
       ])
     }
   }
+  await acceptAsNow(common, conversation.id)
 }
 
 /** The row of an access to models a Wicamarade was given before anything was connected there. */
@@ -413,6 +415,12 @@ export function readyStores(
       warned: permissions.warned,
       warn: permissions.warn,
     } satisfies PermissionStore,
-    grants: { of: after(grants.of), set: after(grants.set) } satisfies GrantStore,
+    grants: {
+      of: after(grants.of),
+      set: after(grants.set),
+      accepted: after(grants.accepted),
+      newer: after(grants.newer),
+      dropUnshared: after(grants.dropUnshared),
+    } satisfies GrantStore,
   }
 }

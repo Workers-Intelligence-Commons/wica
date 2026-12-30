@@ -9,12 +9,18 @@ import {
   skillsKit,
 } from '@workers-intelligence-commons/harness/skills'
 import { ok, type Result } from '../result.ts'
-import { type Skill, type SkillStore, type StorageUnavailable, writtenByAnother } from './port.ts'
+import {
+  type Skill,
+  type SkillStore,
+  type SkillText,
+  type StorageUnavailable,
+  writtenByAnother,
+} from './port.ts'
+
+export type { SkillText } from './port.ts'
 
 /** The longest instructions a skill holds. */
 export const SKILL_BODY_MAX = 100_000
-
-export type SkillText = Pick<Skill, 'name' | 'description' | 'body'>
 
 /** The skill as its `SKILL.md`; a JSON string is a valid YAML scalar. */
 export const skillMarkdown = (skill: SkillText): string =>
@@ -22,6 +28,9 @@ export const skillMarkdown = (skill: SkillText): string =>
 
 /** The folder the harness reads a skill from; its last segment is the skill's name. */
 const location = (skill: Pick<Skill, 'id' | 'name'>) => `skills/${skill.id}/${skill.name}`
+
+/** The one of a skill that comes with Wica. */
+const ownLocation = (s: SkillText) => location({ id: 'wica', name: s.name })
 
 /** Why the skill breaks the Agent Skills format; `null` when it holds. */
 export function skillProblem(skill: SkillText): string | null {
@@ -75,19 +84,19 @@ export function closestSkills(skills: readonly Skill[], personId: string): Skill
 /**
  * The skills of a conversation: their list for the instructions, and the `load_skill` tool, which
  * reads each skill from the storage when the model loads it, so an edit since the conversation
- * opened is what the model reads. `mayUse` is asked on the skill as stored at each load, so a
- * skill made private, or one of an organization the person left, no longer loads. `own` are the
+ * opened is what the model reads. `usable` is asked on the skill as stored at each load, so a
+ * skill made private, or one of an organization the person left, no longer loads, and one someone
+ * else wrote loads as the person accepted it; it answers `null` for one that is not used. `own` are the
  * skills that come with Wica, whose names no other skill takes.
  */
 export function conversationSkills(
   skills: readonly Skill[],
   store: SkillStore,
-  mayUse: (skill: Skill) => Promise<boolean>,
+  usable: (skill: Skill) => Promise<Skill | null>,
   own: readonly SkillText[] = [],
 ): SkillsKit {
   const ownNames = new Set(own.map((s) => s.name))
   const others = skills.filter((s) => !ownNames.has(s.name))
-  const ownLocation = (s: SkillText) => location({ id: 'wica', name: s.name })
   const ownByPath = new Map(own.map((s) => [`${ownLocation(s)}/SKILL.md`, s]))
   const byPath = new Map(others.map((s) => [`${location(s)}/SKILL.md`, s.id]))
   return skillsKit(
@@ -103,9 +112,9 @@ export function conversationSkills(
       if (id === undefined) throw new Error(`this skill has no file ${path}`)
       const found = await store.get(id)
       if (!found.ok) throw new Error("Wica's storage is unavailable")
-      if (found.value === null || !(await mayUse(found.value)))
-        throw new Error('this skill was removed')
-      return skillMarkdown(found.value)
+      const read = found.value === null ? null : await usable(found.value)
+      if (read === null) throw new Error('this skill was removed')
+      return skillMarkdown(read)
     },
   )
 }

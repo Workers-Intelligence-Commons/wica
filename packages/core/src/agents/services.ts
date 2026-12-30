@@ -11,6 +11,7 @@ import {
   type GrantableSkillView,
   type GrantableView,
   type LastingView,
+  type AgentView,
   type ListedAgentView,
   SEEN_ALONE_MAX,
   SEEN_MARKS_MAX,
@@ -66,6 +67,7 @@ import {
   Waiting,
   WithSecret,
 } from '../services/port.ts'
+import type { SkillText } from '../skills/port.ts'
 import { waitingSeenBy } from '../services/port.ts'
 import type { SyncLog } from '../sync/port.ts'
 import { answerState, waitingCalls } from './answer.ts'
@@ -146,6 +148,10 @@ export type AgentServicesOptions = {
     personId: string,
     agents: readonly Conversation[],
   ) => Promise<Result<ReadonlySet<string>, { readonly _tag: string }>>
+  /** The skills of someone else whose new text waits for the person, by agent (ADR 0082). */
+  readonly newTexts: (
+    agentIds: readonly string[],
+  ) => Promise<Result<ReadonlyMap<string, readonly string[]>, { readonly _tag: string }>>
   /** What a person may give their agents, of each kind. */
   readonly grantable: (
     personId: string,
@@ -185,6 +191,11 @@ export type AgentServicesOptions = {
 const NOT_HAD = 'You may not give what you do not have: propose it to the person.'
 const WRITTEN_BY_ANOTHER =
   'Only the person can give an agent a skill that someone else wrote: propose give_to_agent to them.'
+/** Why a skill someone else wrote is not given: what is given is what was shown (ADR 0082). */
+const WHICH_TEXT =
+  'Someone else wrote this skill, so say which text of it is given: read its version in list_what_to_give, then propose give_to_agent with it.'
+const OTHER_TEXT =
+  'The text of this skill changed since that version. Read list_what_to_give again, then propose the version it shows.'
 /** Why a thing cannot be given to an agent. */
 const NOT_THEIRS = 'The person may not use this, so they cannot give it: see list_what_to_give.'
 
@@ -361,11 +372,11 @@ const has = (
 
 /** What the person reads of a skill someone else wrote, before they give it (ADR 0082). */
 const writtenBy = (
-  agent: Pick<Conversation, 'title' | 'grants'>,
+  agent: Pick<Conversation, 'title'>,
   item: GrantableSkillView | undefined,
   say: Say,
 ): string =>
-  item?.shared === undefined || has(agent, 'skill', item.id, item)
+  item?.shared === undefined
     ? ''
     : ` ${say('agreements', 'writtenBy', {
         agent: quoted(agent.title),
@@ -376,6 +387,14 @@ const writtenBy = (
             : `@${item.shared.by.username}`,
         description: quoted(item.shared.description),
       })}`
+
+const withNewTexts = (
+  view: AgentView,
+  newer: ReadonlyMap<string, readonly string[]>,
+): AgentView => {
+  const skills = newer.get(view.id)
+  return skills === undefined ? view : { ...view, newSkillTexts: skills }
+}
 
 const nameOf = (items: readonly GrantableView[], id: string) =>
   quotedAmong(items.find((item) => item.id === id) ?? { id, name: id }, items)
@@ -916,6 +935,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     const items: readonly GrantableSkillView[] = all[KINDS[kind].field]
     const item = items.find((it) => it.id === id)
     const held = has(agent, kind, id, item)
+    const newer = await options.newTexts([agent.id])
+    if (!newer.ok) return unavailable()
+    /** Whether it reads the text as it is now, or a text that never waits. */
+    const upToDate = held && newer.value.get(agent.id)?.includes(id) !== true
     if (!held && !givables[KINDS[kind].field].some((it) => it.id === id)) return invalid(NOT_THEIRS)
     /** What the person reads of the change: the agent and the thing. */
     const said = (say: Say) => ({
@@ -923,9 +946,27 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       thing: say('agreements', kind),
       name: nameOf(items, id),
     })
-    return { agent, kind, id, item, items, held, said }
+    return { agent, kind, id, item, items, held, upToDate, said }
   }
   type OneGrant = Exclude<Awaited<ReturnType<typeof oneGrant>>, Refusal>
+
+  /**
+   * What giving the thing accepts: the text of `version`, when someone else wrote it. It is refused
+   * once the author wrote another, since the person would accept what they were not shown.
+   */
+  const accepting = (
+    { item, upToDate }: OneGrant,
+    { version }: Input,
+  ): ReadonlyMap<string, SkillText> | Refusal | undefined => {
+    if (item?.shared === undefined)
+      return version === undefined ? undefined : invalid('This has no version.')
+    if (version === undefined && upToDate) return undefined
+    if (version === undefined) return invalid(WHICH_TEXT)
+    const { id, name, shared } = item
+    if (version !== shared.version) return new Refusal('Changed', OTHER_TEXT)
+    const { description, body } = shared
+    return upToDate ? undefined : new Map([[id, { name, description, body }]])
+  }
 
   /** The grants of the agent once the one thing is given, or taken away. */
   const regranted = (one: OneGrant, give: boolean): Partial<Grants> => {
@@ -944,14 +985,11 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     return { [kind]: give ? [...kept, id] : kept }
   }
 
-  const GRANT_INPUT = object(
-    {
-      agent: AGENT,
-      kind: oneOf(GRANTED_KINDS, 'What it is; a connector is an outside service such as Notion.'),
-      resource: text('Its id, from list_what_to_give.'),
-    },
-    ['kind', 'resource'],
-  )
+  const GRANT = {
+    agent: AGENT,
+    kind: oneOf(GRANTED_KINDS, 'What it is; a connector is an outside service such as Notion.'),
+    resource: text('Its id, from list_what_to_give.'),
+  }
 
   return [
     {
@@ -964,11 +1002,14 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       async run({ person }) {
         const found = await agents.list(person)
         if (!found.ok) return agentRefusal(found.failure)
-        const yolo = await options.yolo(person, found.value)
-        if (!yolo.ok) return unavailable()
+        const [yolo, newer] = await Promise.all([
+          options.yolo(person, found.value),
+          options.newTexts(found.value.map(({ id }) => id)),
+        ])
+        if (!yolo.ok || !newer.ok) return unavailable()
         return {
           agents: found.value.map((agent): ListedAgentView => ({
-            ...agentView(agent),
+            ...withNewTexts(agentView(agent), newer.value),
             yolo: yolo.value.has(agent.id),
           })),
         }
@@ -980,7 +1021,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       right: onAgent('conversation.see'),
       description: 'Read one agent: its name, its model, what it uses and whether it is stopped.',
       input: object({ agent: AGENT }),
-      run: withAgent('conversation.see', async (agent) => agentView(agent)),
+      run: withAgent('conversation.see', async (agent) => {
+        const newer = await options.newTexts([agent.id])
+        return newer.ok ? withNewTexts(agentView(agent), newer.value) : unavailable()
+      }),
     },
     {
       name: 'create_agent',
@@ -1102,7 +1146,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'read',
       right: 'agent.manage',
       description:
-        'List what the person may give an agent: services (Connectors), machines, skills and accesses to models. A skill with `shared` was written by someone else, and no agent uses it before the person gives it by name.',
+        'List what the person may give an agent: services (Connectors), machines, skills and accesses to models. A skill with `shared` was written by someone else, and no agent uses it before the person gives it by name: propose give_to_agent with its `version`, also when its author wrote a new text and the person has not accepted it yet.',
       input: NOTHING,
       async run({ principal, person }) {
         const all = await offered(person)
@@ -1110,8 +1154,12 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         // An agent reads who wrote a skill, and none of its words before it is given (ADR 0082).
         const skills = all.skills.map(({ shared, ...skill }) => {
           if (shared === undefined) return skill
-          const { name, username } = shared.by
-          return { ...skill, shared: { by: { name: nameOnly(name) || 'Someone', username } } }
+          const { version, by } = shared
+          const { name, username } = by
+          return {
+            ...skill,
+            shared: { by: { name: nameOnly(name) || 'Someone', username }, version },
+          }
         })
         return { ...all, skills }
       },
@@ -1151,12 +1199,16 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           ]
         })
         if (each.length === 0) return invalid('Say what the agent may use.')
-        const skills = resources.skills.filter(({ id }) => lists.skills?.includes(id))
+        // A list has no place for the version of a text, so it proposes none the agent lacks.
+        const unseen = resources.skills.some(
+          (it) => it.shared && lists.skills?.includes(it.id) && !has(agent, 'skill', it.id, it),
+        )
+        if (unseen) return invalid(WHICH_TEXT)
         return (say) =>
           say('agreements', 'grants', {
             agent: quoted(agent.title),
             each: each.map((it) => it(say)).join(say('agreements', 'separator')),
-          }) + skills.map((it) => writtenBy(agent, it, say)).join('')
+          })
       },
       run: withAgent('agent.manage', async (agent, { person }, input) => {
         const lists = readGrants(input)
@@ -1175,18 +1227,31 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       right: onAgent('agent.manage'),
       description:
         'Let an agent use one more service, machine, skill or access to models. The others it has stay.',
-      input: GRANT_INPUT,
+      input: object(
+        {
+          ...GRANT,
+          version: text(
+            'For a skill someone else wrote: the version list_what_to_give shows. Left out for anything else.',
+          ),
+        },
+        ['kind', 'resource'],
+      ),
       async says(call, input) {
         const one = await oneGrant(call, input)
         if (one instanceof Refusal) return one
+        const accepts = accepting(one, input)
+        if (accepts instanceof Refusal) return accepts
+        const written = one.upToDate ? undefined : one.item
         return (say) =>
-          say('agreements', 'giveToAgent', one.said(say)) + writtenBy(one.agent, one.item, say)
+          say('agreements', 'giveToAgent', one.said(say)) + writtenBy(one.agent, written, say)
       },
       async run(call, input) {
         const one = await oneGrant(call, input)
         if (one instanceof Refusal) return one
+        const accepts = accepting(one, input)
+        if (accepts instanceof Refusal) return accepts
         return given(
-          agents.setGrants(one.agent.owner, one.agent.id, regranted(one, true)),
+          agents.setGrants(one.agent.owner, one.agent.id, regranted(one, true), accepts),
           agentView,
         )
       },
@@ -1196,7 +1261,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'permission',
       right: onAgent('agent.manage'),
       description: 'Stop an agent from using one service, machine, skill or access to models.',
-      input: GRANT_INPUT,
+      input: object(GRANT, ['kind', 'resource']),
       async says(call, input) {
         const one = await oneGrant(call, input)
         if (one instanceof Refusal) return one

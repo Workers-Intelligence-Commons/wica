@@ -65,6 +65,13 @@ export const agentSkills = sqliteTable(
     skillId: text('skill_id')
       .notNull()
       .references(() => skills.id, { onDelete: 'cascade' }),
+    /**
+     * What the person accepted of a skill someone else wrote, which the Wicamarade reads in place of
+     * the skill (ADR 0082); `null` for any other skill, read as it is now.
+     */
+    acceptedName: text('accepted_name'),
+    acceptedDescription: text('accepted_description'),
+    acceptedBody: text('accepted_body'),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.skillId] })],
 )

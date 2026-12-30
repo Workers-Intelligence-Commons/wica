@@ -407,6 +407,13 @@
       "when": 1798635275503,
       "tag": "0057_looks_and_copy_links",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798672317153,
+      "tag": "0058_accepted_skills",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 // The conversations of a store with what each one's Wicamarade is given (ADR 0084): the store keeps
 // the conversation, and the grants keep what it has.
 
-import type { AgentStore, Conversation } from '../agents/port.ts'
+import type { AgentStore, Conversation, ConversationChange } from '../agents/port.ts'
 import { EVERY_GRANT, type Grants, NO_GRANT } from '../authz/port.ts'
 import { ok, type Result } from '../result.ts'
 import type { GrantFailure, GrantStore } from './port.ts'
@@ -44,8 +44,12 @@ export function withGrants(store: AgentStore, grants: GrantStore): AgentStore {
     found: Result<Conversation | null, F>,
   ): Promise<Result<Conversation | null, F | GrantFailure>> =>
     found.ok && found.value !== null ? one(ok(found.value)) : found
-  const keep = async (id: string, wanted: Grants): Promise<Result<void, GrantFailure>> => {
-    const kept = await grants.set(id, wanted)
+  const keep = async (
+    id: string,
+    wanted: Grants,
+    accepts?: ConversationChange['accepts'],
+  ): Promise<Result<void, GrantFailure>> => {
+    const kept = await grants.set(id, wanted, accepts)
     return kept.ok || kept.failure._tag === 'StorageUnavailable'
       ? (kept as Result<void, GrantFailure>)
       : { ok: false, failure: { _tag: 'StorageUnavailable', cause: 'what is given is gone' } }
@@ -68,9 +72,9 @@ export function withGrants(store: AgentStore, grants: GrantStore): AgentStore {
     agentsOf: async (...args) => all(await store.agentsOf(...args)),
     seatsOf: async (...args) => all(await store.seatsOf(...args)),
     channelsWith: async (...args) => all(await store.channelsWith(...args)),
-    async updateConversation(id, { grants: wanted, ...change }) {
+    async updateConversation(id, { grants: wanted, accepts, ...change }) {
       if (wanted !== undefined) {
-        const kept = await keep(id, wanted)
+        const kept = await keep(id, wanted, accepts)
         if (!kept.ok) return kept
       }
       return one(await store.updateConversation(id, change))

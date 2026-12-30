@@ -857,15 +857,24 @@ export function createAgents(deps: AgentsDeps): Agents & {
   /**
    * Gives the conversation `grants`. In the fixed mode its tools were listed when its journal
    * opened, so the change rewrites it at the person's next message (ADR 0033); in the other modes the
-   * tools are listed at each call, and only a change of the skills, which its instructions list,
-   * needs a rewrite.
+   * tools are listed at each call, and only a change of the skills, or of a text accepted, which its
+   * instructions list, needs a rewrite.
    */
-  function regrant(conversation: Conversation, grants: Grants) {
+  function regrant(
+    conversation: Conversation,
+    grants: Grants,
+    accepts?: ConversationChange['accepts'],
+  ) {
     const rewrite =
       conversation.toolMode === 'fixed' ||
       conversation.toolsChanged ||
+      accepts !== undefined ||
       !sameSkills(grants, conversation.grants)
-    return store.updateConversation(conversation.id, { grants, toolsChanged: rewrite })
+    return store.updateConversation(conversation.id, {
+      grants,
+      toolsChanged: rewrite,
+      ...(accepts === undefined ? {} : { accepts }),
+    })
   }
 
   /** Refuses an organization the person may not create agents for. */
@@ -1930,7 +1939,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!free.ok) return free
       return store.updateConversation(agentId, { title: title.trim() })
     },
-    async setGrants(personId, agentId, wanted) {
+    async setGrants(personId, agentId, wanted, accepts) {
       const agent = await live(personId, agentId)
       if (!agent.ok) return agent
       if (agent.value.agent === null) return fail({ _tag: 'NotAnAgent', conversationId: agentId })
@@ -1950,8 +1959,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!kept.ok) return kept
       const beside = lists.skill === null && kept.value.length > 0
       const grants: Grants = beside ? { ...lists, shared: kept.value } : lists
-      if (sameGrants(grants, agent.value.grants)) return agent
-      return regrant(agent.value, grants)
+      if (accepts === undefined && sameGrants(grants, agent.value.grants)) return agent
+      return regrant(agent.value, grants, accepts)
     },
     async setModel(personId, conversationId, model, reasoning) {
       const found = await live(personId, conversationId)

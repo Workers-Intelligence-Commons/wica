@@ -126,7 +126,7 @@ test('each field of a change of permission is in its sentence, or is refused', a
       { agent: t.agent, skills: [hello] },
       { agent: t.other, connectors: [], machines: [], skills: [bye], models: [] },
     ],
-    give_to_agent: [grant, { agent: t.other, kind: 'machine', resource: bye }],
+    give_to_agent: [grant, { agent: t.other, kind: 'machine', resource: bye, version: 'another' }],
     open_folder: [{ path: '/home/ada/one' }, { path: '/home/ada/two', write: true }],
     close_folder: [{ path: '/home/ada/one' }, { path: '/home/ada/two' }],
     approve_machine: [{ code: 'K7QF-3MZD' }, { code: 'K7QF-3MZE' }],
@@ -377,14 +377,33 @@ test('giving a skill someone else wrote says who wrote it and what it is for', a
   const theirs =
     '@bob wrote “his” and may change it. This is its description: “For his.”. Its whole text is not shown here: to read it before you accept, open Settings, then Wicamarades, then “Vie perso”, and press “his”.'
   const give = (resource: string) => ({ agent: t.agent, kind: 'skill', resource })
-  expect(await said(t, 'give_to_agent', give('his'))).toEndWith(theirs)
+  const shown = async () => {
+    const { skills } = (await t.wica.services.byPerson(ada, 'list_what_to_give', {})) as {
+      skills: { id: string; shared?: { version: string } }[]
+    }
+    return { ...give('his'), version: skills.find(({ id }) => id === 'his')?.shared?.version }
+  }
+  const first = await shown()
+  expect(await said(t, 'give_to_agent', first)).toEndWith(theirs)
+  // Without the version it was shown at, nobody could say which text is accepted.
+  for (const input of [give('his'), { ...first, version: 'another' }])
+    expect(await sentence(t, 'give_to_agent', input)).toBeInstanceOf(Refusal)
   expect(await said(t, 'give_to_agent', give('hers'))).not.toContain('wrote')
   const lists = (skills: readonly string[] | null) => ({ agent: t.agent, skills })
-  expect(await said(t, 'set_agent_grants', lists(['hers', 'his']))).toEndWith(theirs)
+  const listed = await sentence(t, 'set_agent_grants', lists(['hers', 'his']))
+  expect(listed).toBeInstanceOf(Refusal)
+  expect((listed as Refusal).reason).toContain('give_to_agent')
   expect(await said(t, 'set_agent_grants', lists(null))).toContain('only what you gave it')
   // One it has already is not given again, and its page would take it back at a press.
-  await t.wica.services.byPerson(ada, 'give_to_agent', give('his'))
+  await t.wica.services.byPerson(ada, 'give_to_agent', first)
   expect(await said(t, 'set_agent_grants', lists(['hers', 'his']))).not.toContain('wrote')
+  expect(await said(t, 'give_to_agent', give('his'))).not.toContain('wrote')
+  // A new text of its author is given again, by the sentence of any skill given.
+  await t.ports.skills.update('his', { description: 'For all.' }, at)
+  expect(await sentence(t, 'give_to_agent', first)).toMatchObject({ error: 'Changed' })
+  expect(await said(t, 'give_to_agent', await shown())).toEndWith(
+    theirs.replace('For his.', 'For all.'),
+  )
   await t.close()
 })
 

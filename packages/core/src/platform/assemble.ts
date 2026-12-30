@@ -86,6 +86,7 @@ import {
 } from '../authz/port.ts'
 import { type TellRights, tellRights, toldPorts, toldStorage } from './told.ts'
 import { withGrants } from '../grants/given.ts'
+import { droppingUnshared } from '../grants/unshared.ts'
 import { ofOthers } from '../skills/skills.ts'
 import { agentSkills } from '../skills/tools.ts'
 import { OWN_SKILLS } from '../agents/wicamarade.ts'
@@ -297,7 +298,7 @@ const noBank = ({ _tag }: NoBank): ModelFailed =>
 export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const { now } = options
   const tell = tellRights(options.wake, options.tellElsewhere)
-  const ports = endingShares(toldPorts(options.ports, tell))
+  const ports = endingShares(toldPorts(droppingUnshared(options.ports), tell))
   const newId = options.newId ?? randomId
   const background =
     options.background ??
@@ -745,6 +746,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       store: ports.skills,
       orgs: ports.orgs,
       authorization,
+      grants: ports.grants,
     }),
     services: {
       checked: (agent, journal, tools) =>

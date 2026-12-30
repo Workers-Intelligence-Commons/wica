@@ -117,12 +117,20 @@ export const rooms: Translated<typeof english> = {
   models: 'Modèles',
   waitsFrom: '{{tool}}, de {{who}}',
   pressToRead: '{{tool}}, écrite par {{who}} : appuie pour la lire avant de la donner',
+  hasNewText: '{{tool}}, nouveau texte',
+  pressToReadNew:
+    '{{tool}}, nouveau texte : {{name}} continue avec celui que tu as accepté ; appuie pour lire ce que {{who}} a changé',
   skillToGive: 'Lire {{tool}} avant de la donner',
   skillWrittenBy:
     '{{who}} a écrit cette compétence et peut la modifier. {{name}} ne la suit que si tu la lui donnes.',
+  skillToAccept: 'Lire le nouveau texte de {{tool}} avant de l’accepter',
+  skillChangedBy:
+    '{{who}} a changé cette compétence. {{name}} continue avec le texte que tu as accepté, tant que tu n’as pas accepté celui-ci.',
   skillUsedWhen: 'Quand elle sert :',
   skillText: 'Ce qu’elle dit de faire :',
   giveSkill: 'Donner cette compétence',
+  acceptSkill: 'Accepter le nouveau texte',
+  takeSkillBack: 'La reprendre',
 
   shelf: 'L’étagère',
   shelfWord: 'Étagère',
