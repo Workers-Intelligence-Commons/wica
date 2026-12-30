@@ -174,6 +174,8 @@ export function Files({ settings, reload }: InstanceSection) {
       ) : null}
       <Heading level={3}>{t('instance:largestFile')}</Heading>
       <FileSize settings={settings} reload={reload} />
+      <Heading level={3}>{t('instance:personFilesTitle')}</Heading>
+      <PersonFiles settings={settings} reload={reload} />
       <Confirm
         {...away.props}
         title={t('instance:leaveService')}
@@ -214,6 +216,24 @@ export function FileSize({ settings, reload }: InstanceSection) {
       max={4000}
       value={settings.limits.fileMaxMb}
       save={(fileMaxMb) => client.setServerLimits({ fileMaxMb })}
+      reload={reload}
+    />
+  )
+}
+
+/** What the files of one person may take together (ADR 0110), which nothing limits while it is empty. */
+export function PersonFiles({ settings, reload }: InstanceSection) {
+  const t = useWords()
+  const client = useWicaClient()
+  return (
+    <NumberSetting
+      optional
+      label={t('instance:personFiles')}
+      hint={t('instance:personFilesHint')}
+      min={1}
+      max={1_000_000_000}
+      value={settings.limits.personFilesMb}
+      save={(personFilesMb) => client.setServerLimits({ personFilesMb })}
       reload={reload}
     />
   )

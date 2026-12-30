@@ -15,7 +15,7 @@ import {
 } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import { chunks, type PostgresDatabase } from '../../../storage.ts'
-import type { FileStore, StorageUnavailable, StoredFile } from '../../port.ts'
+import type { Allowance, FileStore, StorageUnavailable, StoredFile } from '../../port.ts'
 import { files } from './schema.ts'
 
 /** What `work` gives, its failure as the port names it. */
@@ -31,11 +31,49 @@ const tried = async <A>(work: () => Promise<A>): Promise<Result<A, StorageUnavai
 const whole = inArray(files.state, ['waiting', 'kept'])
 const noCopyIn = (place: string) => or(isNull(files.copy), ne(files.copy, place))
 
+/** The bytes the files of `person` take, but for the file `but`. */
+async function used(db: PostgresDatabase, person: string, arrivingSince: Date, but?: string) {
+  const [row] = await db
+    .select({ size: sql`coalesce(sum(${files.size}), 0)`.mapWith(Number) })
+    .from(files)
+    .where(
+      and(
+        eq(files.person, person),
+        or(whole, and(eq(files.state, 'arriving'), gt(files.createdAt, arrivingSince))),
+        ...(but === undefined ? [] : [ne(files.id, but)]),
+      ),
+    )
+  return row?.size ?? 0
+}
+
+/**
+ * Does `write` while the file `id` fits `within` (ADR 0110), one file of a person at a time, so that
+ * two that begin at once count each other.
+ */
+async function fitting(
+  db: PostgresDatabase,
+  { person, size, most, arrivingSince }: Allowance,
+  id: string,
+  write: (tx: PostgresDatabase) => Promise<boolean>,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`files:${person}`}, 0))`)
+    return (await used(tx, person, arrivingSince, id)) + size <= most ? write(tx) : false
+  })
+}
+
 export function postgresFileStore(db: PostgresDatabase): FileStore {
   const counted = async (which: SQL | undefined) =>
     (await db.select({ n: count() }).from(files).where(which))[0]?.n ?? 0
   return {
-    insert: (file) => tried(async () => void (await db.insert(files).values(file))),
+    insert: (file, within) =>
+      tried(async () => {
+        const write = async (on: PostgresDatabase) => {
+          await on.insert(files).values(file)
+          return true
+        }
+        return within === undefined ? write(db) : fitting(db, within, file.id, write)
+      }),
     get: (id) =>
       tried(async () => (await db.select().from(files).where(eq(files.id, id)))[0] ?? null),
     of: (conversationIds) =>
@@ -47,21 +85,25 @@ export function postgresFileStore(db: PostgresDatabase): FileStore {
           (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1),
         )
       }),
-    move: (id, { from, before }, to) =>
+    move: (id, { from, before, within }, to) =>
       tried(async () => {
-        const moved = await db
-          .update(files)
-          .set(to)
-          .where(
-            and(
-              eq(files.id, id),
-              inArray(files.state, [...from]),
-              ...(before === undefined ? [] : [lte(files.createdAt, before)]),
-            ),
-          )
-          .returning({ id: files.id })
-        return moved.length > 0
+        const write = async (on: PostgresDatabase) => {
+          const moved = await on
+            .update(files)
+            .set(to)
+            .where(
+              and(
+                eq(files.id, id),
+                inArray(files.state, [...from]),
+                ...(before === undefined ? [] : [lte(files.createdAt, before)]),
+              ),
+            )
+            .returning({ id: files.id })
+          return moved.length > 0
+        }
+        return within === undefined ? write(db) : fitting(db, within, id, write)
       }),
+    used: (person, arrivingSince) => tried(async () => used(db, person, arrivingSince)),
     remove: (id) =>
       tried(
         async () =>

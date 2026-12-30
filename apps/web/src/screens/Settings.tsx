@@ -49,7 +49,7 @@ import {
 } from '../settings/tree.ts'
 import { RegisteredServices } from '../settings/instance/Clients.tsx'
 import { Email } from '../settings/instance/Email.tsx'
-import { Files, FileSize } from '../settings/instance/Files.tsx'
+import { Files, FileSize, PersonFiles } from '../settings/instance/Files.tsx'
 import type { InstanceSection } from '../settings/instance/frame.tsx'
 import { HistorySearch } from '../settings/instance/HistorySearch.tsx'
 import { Limits } from '../settings/instance/Limits.tsx'
@@ -514,6 +514,7 @@ function Section(props: {
                 <>
                   <Limits {...it} />
                   <FileSize {...it} />
+                  <PersonFiles {...it} />
                 </>
               ))}
             </>

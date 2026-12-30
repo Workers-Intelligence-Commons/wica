@@ -81,6 +81,8 @@ const PROXIES_MAX = 10
 const PORTS = { starttls: 587, tls: 465, none: 25 } as const
 /** Above it, one request to an S3 service could not carry a file, nor a ZIP file hold it simply. */
 const LARGEST_FILE_MB = 4000
+/** A thousand terabytes, far more than anyone keeps. */
+const PERSON_FILES_MB = 1_000_000_000
 /** A dollar for each kind of token, until an administrator says what the model costs. */
 
 const wrong = (reason: string) => new Refusal('InvalidRequest', reason)
@@ -330,7 +332,7 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         price: search.price ?? null,
         key: Boolean(search.apiKey),
       },
-      limits: current.limits,
+      limits: { ...current.limits, personFilesMb: current.limits.personFilesMb ?? null },
       visitors:
         administration.visitors === null ? null : { proxy: current.proxy, ...(await seenBy(call)) },
       signIn: signIn && { way: signIn.way, sso: signIn.sso ?? null },
@@ -852,14 +854,19 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       name: 'set_server_limits',
       kind: 'change',
       description:
-        'set how often a Wicamarade may wake by itself a day, how many messages a visitor without an account may send a day, and the largest file kept. What is left out stays.',
+        'set how often a Wicamarade may wake by itself a day, how many messages a visitor without an account may send a day, the largest file kept, and how much the files of one person may take together. What is left out stays.',
       input: object({
         dailyWakes: number('Times a Wicamarade may wake a day, unless it has its own limit.'),
         guestDailyMessages: number('Messages a visitor without an account may send a day.'),
         fileMaxMb: number(`The largest file, in megabytes, from 1 to ${LARGEST_FILE_MB}.`),
+        personFilesMb: {
+          type: ['number', 'null'],
+          description:
+            'What all the files of one person may take together, in megabytes, or null for no limit. A person who already has more keeps their files, and adds none.',
+        },
       }),
       async run(call, input) {
-        const { dailyWakes, guestDailyMessages, fileMaxMb } = input
+        const { dailyWakes, guestDailyMessages, fileMaxMb, personFilesMb } = input
         if (guestDailyMessages !== undefined && !offers.several)
           return new Refusal('NotOffered', 'This Wica has no visitor without an account.')
         const most = 1_000_000
@@ -873,12 +880,25 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
           return wrong(
             `The largest file is a whole number of megabytes from 1 to ${LARGEST_FILE_MB}.`,
           )
+        const unlimited = personFilesMb === null
+        if (
+          personFilesMb !== undefined &&
+          !unlimited &&
+          wholeIn(personFilesMb, 1, PERSON_FILES_MB) === null
+        )
+          return wrong(
+            `What a person may keep is a whole number of megabytes from 1 to ${PERSON_FILES_MB}.`,
+          )
         const given = Object.fromEntries(
-          Object.entries({ dailyWakes, guestDailyMessages, fileMaxMb }).filter(
-            ([, value]) => value !== undefined,
+          Object.entries({ dailyWakes, guestDailyMessages, fileMaxMb, personFilesMb }).filter(
+            ([, value]) => value !== undefined && value !== null,
           ),
         )
-        return changed(call, 'limits', (limits) => ({ ...limits, ...given }))
+        return changed(call, 'limits', ({ personFilesMb: before, ...limits }) => ({
+          ...limits,
+          ...(before === undefined || unlimited ? {} : { personFilesMb: before }),
+          ...given,
+        }))
       },
     }),
     service({

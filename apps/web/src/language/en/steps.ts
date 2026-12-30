@@ -108,6 +108,8 @@ export const steps = {
   sign_out_connector_account_doing: 'Signing out of a service',
   read_account_done: 'Looked at your account',
   read_account_doing: 'Looking at your account',
+  read_file_space_done: 'Looked at the room your files take',
+  read_file_space_doing: 'Looking at the room your files take',
   set_language_done: 'Changed the language',
   set_language_doing: 'Changing the language',
   list_buttons_done: 'Read your buttons',

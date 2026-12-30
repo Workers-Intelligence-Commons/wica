@@ -146,7 +146,7 @@ export function fileStoreConformance(bare: ConformanceDatabases): void {
       test('keeps a record as it was written, once', async () => {
         const { store, close } = await open()
         expect(value(await store.get('a'))).toBeNull()
-        value(await store.insert(file('a')))
+        expect(value(await store.insert(file('a')))).toBe(true)
         expect(value(await store.get('a'))).toEqual(file('a'))
         expect((await store.insert(file('a', { person: 'bob' }))).ok).toBe(false)
         expect(value(await store.get('a'))?.person).toBe('ada')
@@ -188,6 +188,38 @@ export function fileStoreConformance(bare: ConformanceDatabases): void {
           await move('a', { from: ['waiting'], before: at }, { state: 'leaving', name: '' }),
         ).toBe(true)
         expect(value(await store.get('a'))?.name).toBe('')
+        await close()
+      })
+
+      test('lets a person’s files begin only while they fit together', async () => {
+        const { store, close } = await open()
+        const within = { person: 'ada', size: 40, most: 100, arrivingSince: later(-10) }
+        const used = async () => value(await store.used('ada', within.arrivingSince))
+        expect(await used()).toBe(0)
+        // What no longer arrives, leaves or is lost does not count, nor what is someone else's.
+        value(await store.insert(file('cut', { size: 40, createdAt: later(-10) })))
+        value(await store.insert(file('leaving', { size: 40, state: 'leaving' })))
+        value(await store.insert(file('lost', { size: 40, state: 'lost' })))
+        value(await store.insert(file('other', { size: 40, state: 'kept', person: 'bob' })))
+        expect(await used()).toBe(0)
+        const three = await Promise.all(
+          ['a', 'b', 'c'].map(async (id) =>
+            value(await store.insert(file(id, { size: 40 }), within)),
+          ),
+        )
+        expect(three.filter(Boolean)).toHaveLength(2)
+        expect(await used()).toBe(80)
+        const refused = ['a', 'b', 'c'][three.indexOf(false)]!
+        expect(value(await store.get(refused))).toBeNull()
+        // Exactly the limit fits, and a file whose record is there counts once.
+        expect(value(await store.insert(file('d', { size: 40 }), { ...within, most: 120 }))).toBe(
+          true,
+        )
+        expect(value(await store.get('d'))).toEqual(file('d', { size: 40 }))
+        const again = { from: ['arriving', 'leaving'], within: { ...within, most: 120 } } as const
+        expect(value(await store.move('d', again, { state: 'arriving' }))).toBe(true)
+        expect(value(await store.move('leaving', again, { state: 'arriving' }))).toBe(false)
+        expect(value(await store.get('leaving'))?.state).toBe('leaving')
         await close()
       })
 

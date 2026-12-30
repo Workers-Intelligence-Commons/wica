@@ -27,6 +27,7 @@ export type Maker =
 
 export type { AnswerState } from './answer.ts'
 import { type Grants, placed } from '../authz/port.ts'
+import type { FilesFull } from '../files/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Result } from '../result.ts'
 import type { SeenMark } from '../seen/port.ts'
@@ -1159,6 +1160,8 @@ export type AgentFailure =
   | { readonly _tag: 'DailyLimitReached'; readonly reason: string }
   /** The person asked for a test notification just after another. */
   | { readonly _tag: 'TestedJustNow' }
+  /** The person has no room left for the files that would be copied (ADR 0110). */
+  | FilesFull
 
 /**
  * Who writes when it is not the person in Wica's interface: the person in their editor, one of

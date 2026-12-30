@@ -4,8 +4,10 @@
 import { fail, ok, type Result } from '../result.ts'
 import type {
   AddFailure,
+  Allowance,
   Bytes,
   Files,
+  FilesFull,
   FileState,
   FileStore,
   NewFile,
@@ -101,6 +103,8 @@ export function createFiles(deps: {
   readonly now: () => Date
   /** The largest file kept now. */
   readonly maxBytes: () => number
+  /** What the files of one person may take together now (ADR 0110); no limit when absent or `null`. */
+  readonly personMaxBytes?: () => number | null
   /** The one person whose files these are, when each person's agents live apart; absent, everyone's. */
   readonly person?: string
   /** Whether this server reaches another place than the others now (ADR 0080). */
@@ -110,6 +114,27 @@ export function createFiles(deps: {
   /** The store of `place`; one this Wica no longer knows fails as one that does not answer. */
   const at = (place: string): ObjectStore => places.at(place) ?? unknownPlace(place)
   const mine = (file: StoredFile) => person === undefined || file.person === person
+
+  /** The bytes that began before this no longer arrive. */
+  const arrivingSince = () => new Date(now().getTime() - ARRIVAL_MS)
+
+  /** What `file` must fit in; nothing without a limit. */
+  function allowanceFor({ person: of, size }: NewFile): Allowance | undefined {
+    const most = deps.personMaxBytes?.() ?? null
+    if (most === null || of === null) return undefined
+    return { person: of, size, most, arrivingSince: arrivingSince() }
+  }
+
+  /** Why a file that did not fit was refused. */
+  async function full({
+    person: of,
+    size,
+    most,
+    arrivingSince: since,
+  }: Allowance): Promise<{ readonly ok: false; readonly failure: StorageUnavailable | FilesFull }> {
+    const used = await records.used(of, since)
+    return used.ok ? fail({ _tag: 'FilesFull', size, used: used.value, most } as const) : used
+  }
 
   /** Puts the bytes of a file whose record is `arriving`, then says it is whole. */
   async function receive(file: StoredFile, body: Bytes): Promise<Result<StoredFile, AddFailure>> {
@@ -217,8 +242,12 @@ export function createFiles(deps: {
         return fail({ _tag: 'FilesApart' })
       }
       const made = arriving(file, crypto.randomUUID())
-      const inserted = await records.insert(made)
-      return inserted.ok ? receive(made, body) : inserted
+      const within = allowanceFor(made)
+      const inserted = await records.insert(made, within)
+      if (!inserted.ok) return inserted
+      if (inserted.value || within === undefined) return receive(made, body)
+      await body.cancel()
+      return full(within)
     },
     async find(id) {
       const found = await records.get(id)
@@ -243,11 +272,13 @@ export function createFiles(deps: {
     },
     async copy(file, to) {
       const copy = arriving({ ...file, ...to }, await copyId(file.id, to.conversationId))
+      const within = allowanceFor(copy)
       const found = await records.get(copy.id)
       if (!found.ok) return found
       if (found.value === null) {
-        const inserted = await records.insert(copy)
+        const inserted = await records.insert(copy, within)
         if (!inserted.ok) return inserted
+        if (!inserted.value && within !== undefined) return full(within)
       } else {
         if (found.value.state === 'kept') return ok(found.value)
         // It waits again from now, so that no `settle` under way takes it.
@@ -267,11 +298,20 @@ export function createFiles(deps: {
         const { name, createdAt, place } = copy
         const again = await records.move(
           copy.id,
-          { from: ['arriving', 'leaving', 'lost'] },
+          { from: ['arriving', 'leaving', 'lost'], ...(within === undefined ? {} : { within }) },
           { state: 'arriving', name, createdAt, place, copy: null },
         )
         if (!again.ok) return again
-        if (!again.value) return fail({ _tag: 'StorageUnavailable', cause: 'the copy changed' })
+        if (!again.value) {
+          // It did not fit, unless another request changed the record meanwhile.
+          if (within !== undefined) {
+            const refused = await full(within)
+            const { failure } = refused
+            if (failure._tag !== 'FilesFull' || failure.used + failure.size > failure.most)
+              return refused
+          }
+          return fail({ _tag: 'StorageUnavailable', cause: 'the copy changed' })
+        }
       }
       const bytes = await open(file)
       if (!bytes.ok) return bytes
@@ -279,6 +319,12 @@ export function createFiles(deps: {
         return fail({ _tag: 'StorageUnavailable', cause: `the file ${file.id} is gone` })
       const received = await receive(copy, bytes.value)
       return received.ok ? received : fail({ _tag: 'StorageUnavailable', cause: received.failure })
+    },
+    async space(of) {
+      const most = deps.personMaxBytes?.() ?? null
+      if (most === null) return ok(null)
+      const used = await records.used(of, arrivingSince())
+      return used.ok ? ok({ used: used.value, most }) : used
     },
     clear: () =>
       eachDue(['arriving', 'leaving'], (page) =>

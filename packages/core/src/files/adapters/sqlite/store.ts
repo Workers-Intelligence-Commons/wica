@@ -3,6 +3,7 @@ import {
   asc,
   count,
   eq,
+  getTableColumns,
   gt,
   inArray,
   isNotNull,
@@ -14,8 +15,8 @@ import {
   type SQL,
 } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
-import { chunks, type SqliteDatabase } from '../../../storage.ts'
-import type { FileStore, StorageUnavailable, StoredFile } from '../../port.ts'
+import { chunks, rowsFrom, type SqliteDatabase } from '../../../storage.ts'
+import type { Allowance, FileStore, StorageUnavailable, StoredFile } from '../../port.ts'
 import { files } from './schema.ts'
 
 /** What `work` gives, its failure as the port names it. */
@@ -34,8 +35,43 @@ const noCopyIn = (place: string) => or(isNull(files.copy), ne(files.copy, place)
 export function sqliteFileStore(db: SqliteDatabase): FileStore {
   const counted = async (which: SQL | undefined) =>
     (await db.select({ n: count() }).from(files).where(which))[0]?.n ?? 0
+  /** The bytes the files of `person` take, but for the file `but`. */
+  const used = (person: string, arrivingSince: Date, but?: string) =>
+    db
+      .select({ size: sql<number>`coalesce(sum(${files.size}), 0)` })
+      .from(files)
+      .where(
+        and(
+          eq(files.person, person),
+          or(whole, and(eq(files.state, 'arriving'), gt(files.createdAt, arrivingSince))),
+          ...(but === undefined ? [] : [ne(files.id, but)]),
+        ),
+      )
+  /**
+   * That the file `id` fits `within` (ADR 0110). It is part of the statement that writes the file,
+   * since D1 has no transaction and SQLite runs one statement that writes at a time.
+   */
+  const fits = ({ person, size, most, arrivingSince }: Allowance, id: string) =>
+    sql`${used(person, arrivingSince, id)} + ${size} <= ${most}`
   return {
-    insert: (file) => tried(async () => void (await db.insert(files).values(file))),
+    insert: (file, within) =>
+      tried(async () => {
+        if (within === undefined) {
+          await db.insert(files).values(file)
+          return true
+        }
+        const columns = Object.entries(getTableColumns(files))
+        const names = columns.map(([, column]) => sql.identifier(column.name))
+        const values = columns.map(
+          ([key, column]) => sql`${sql.param(file[key as keyof StoredFile], column)}`,
+        )
+        const added = await rowsFrom<{ id: string }>(
+          db,
+          sql`insert into ${files} (${sql.join(names, sql`, `)})
+            select ${sql.join(values, sql`, `)} where ${fits(within, file.id)} returning id`,
+        )
+        return added.length > 0
+      }),
     get: (id) =>
       tried(async () => (await db.select().from(files).where(eq(files.id, id)))[0] ?? null),
     of: (conversationIds) =>
@@ -47,7 +83,7 @@ export function sqliteFileStore(db: SqliteDatabase): FileStore {
           (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1),
         )
       }),
-    move: (id, { from, before }, to) =>
+    move: (id, { from, before, within }, to) =>
       tried(async () => {
         const moved = await db
           .update(files)
@@ -57,11 +93,14 @@ export function sqliteFileStore(db: SqliteDatabase): FileStore {
               eq(files.id, id),
               inArray(files.state, [...from]),
               ...(before === undefined ? [] : [lte(files.createdAt, before)]),
+              ...(within === undefined ? [] : [fits(within, id)]),
             ),
           )
           .returning({ id: files.id })
         return moved.length > 0
       }),
+    used: (person, arrivingSince) =>
+      tried(async () => Number((await used(person, arrivingSince))[0]?.size ?? 0)),
     remove: (id) =>
       tried(
         async () =>

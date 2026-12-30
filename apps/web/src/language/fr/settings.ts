@@ -437,6 +437,12 @@ export const settings: Translated<typeof english> = {
   whatIsInIt:
     'Ton compte, tes conversations avec leurs messages et leurs fichiers, tes compétences, connecteurs, permissions et réglages.',
   downloadMine: 'Télécharger mes données',
+  yourFiles: 'Place pour tes fichiers',
+  yourFilesLoading: 'La place que prennent tes fichiers arrive',
+  filesTake:
+    'Tes fichiers prennent {{used}} Mo sur les {{most}} Mo que ce Wica garde pour chaque personne.',
+  filesRoom:
+    'Pour faire de la place, efface pour de bon des conversations ou des fichiers de tes étagères dont tu n’as plus besoin. Ce qui est dans la corbeille compte encore.',
   accepted: 'Textes que tu as acceptés',
   acceptedLoading: 'Les textes que tu as acceptés arrivent',
   textVersion: 'Version {{version}}',

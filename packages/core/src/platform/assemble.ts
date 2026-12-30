@@ -352,6 +352,10 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const files = createFiles({
     places: live.places,
     maxBytes: () => settings.current().limits.fileMaxMb * 1_000_000,
+    personMaxBytes: () => {
+      const most = settings.current().limits.personFilesMb
+      return most === undefined ? null : most * 1_000_000
+    },
     ...(options.files.person === undefined ? {} : { person: options.files.person }),
     records: ports.files,
     now,

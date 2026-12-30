@@ -1,6 +1,7 @@
 // The files Wica keeps (ADR 0072): their bytes in a store of objects, and what Wica knows of each
 // one in its database.
 
+import { Refusal } from '../refusal.ts'
 import type { Result } from '../result.ts'
 
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
@@ -56,24 +57,47 @@ export type StoredFile = {
   readonly copy: string | null
 }
 
+/**
+ * What the files of a person may take together (ADR 0110). Those kept or waiting count, and those
+ * whose bytes may still be arriving, since they began after `arrivingSince`.
+ */
+export type Allowance = {
+  readonly person: string
+  /** The bytes of the file that begins. */
+  readonly size: number
+  /** The most bytes of all the files of the person, this one included. */
+  readonly most: number
+  readonly arrivingSince: Date
+}
+
 /** The records of the files. */
 export interface FileStore {
-  /** Writes a new record. */
-  insert(file: StoredFile): Promise<Result<void, StorageUnavailable>>
+  /**
+   * Writes a new record, only while the file fits `within` when it is given: `false`, with nothing
+   * written, when it does not. Of several at once, those that would pass it together do not all fit.
+   */
+  insert(file: StoredFile, within?: Allowance): Promise<Result<boolean, StorageUnavailable>>
   get(id: string): Promise<Result<StoredFile | null, StorageUnavailable>>
   /** The files of the conversations, in every state, the oldest first. */
   of(conversationIds: readonly string[]): Promise<Result<StoredFile[], StorageUnavailable>>
   /**
-   * Changes the record when it is in a state of `from`, and older than `before` when it is given.
+   * Changes the record when it is in a state of `from`, older than `before` when it is given, and
+   * fits `within` when it is given, as `insert` counts it, besides the other files of its person.
    * Returns whether it was: of two changes at once, one finds the other's state.
    */
   move(
     id: string,
-    when: { readonly from: readonly FileState[]; readonly before?: Date },
+    when: {
+      readonly from: readonly FileState[]
+      readonly before?: Date
+      readonly within?: Allowance
+    },
     to: Partial<Pick<StoredFile, 'name' | 'createdAt' | 'place' | 'copy'>> & {
       readonly state: FileState
     },
   ): Promise<Result<boolean, StorageUnavailable>>
+  /** The bytes that the files of `person` take, counted as an `Allowance` counts them. */
+  used(person: string, arrivingSince: Date): Promise<Result<number, StorageUnavailable>>
   /** Removes the record of a file that is `leaving`. */
   remove(id: string): Promise<Result<void, StorageUnavailable>>
   /**
@@ -148,8 +172,21 @@ export type NewFile = Pick<
   'person' | 'conversationId' | 'origin' | 'name' | 'mediaType' | 'size'
 >
 
+/** The files of the person would pass what this Wica keeps for each one (ADR 0110), in bytes. */
+export type FilesFull = {
+  readonly _tag: 'FilesFull'
+  /** The size of the file that was refused. */
+  readonly size: number
+  readonly used: number
+  readonly most: number
+}
+
+/** What the files of a person take, and may take, in bytes. */
+export type FilesSpace = { readonly used: number; readonly most: number }
+
 export type AddFailure =
   | StorageUnavailable
+  | FilesFull
   | { readonly _tag: 'TooLarge'; readonly maxBytes: number }
   /** The bytes that came are not as many as was said. */
   | { readonly _tag: 'WrongSize' }
@@ -179,7 +216,9 @@ export interface Files {
   copy(
     file: StoredFile,
     to: { readonly conversationId: string; readonly person: string },
-  ): Promise<Result<StoredFile, StorageUnavailable>>
+  ): Promise<Result<StoredFile, StorageUnavailable | FilesFull>>
+  /** What the files of a person take; `null` while this Wica sets no limit (ADR 0110). */
+  space(person: string): Promise<Result<FilesSpace | null, StorageUnavailable>>
   /** Removes what uploads and removals that stopped half-way left more than a day ago. */
   clear(): Promise<Result<void, StorageUnavailable>>
   /**
@@ -190,4 +229,20 @@ export interface Files {
   settle(
     naming: (conversationId: string) => Promise<Result<Naming, StorageUnavailable>>,
   ): Promise<Result<void, StorageUnavailable>>
+}
+
+/** Whole megabytes, rounded up, so that a file never looks as if it would have fitted. */
+const megabytes = (bytes: number) => Math.ceil(bytes / 1_000_000)
+
+/**
+ * The refusal of a file that did not fit (ADR 0110). What a person keeps is theirs to know, so `own` says
+ * whether it is they who read it.
+ */
+export function filesFull({ size, used, most }: FilesFull, own: boolean): Refusal {
+  return new Refusal(
+    'FilesFull',
+    own
+      ? `This file of ${megabytes(size)} MB does not fit: your files take ${megabytes(used)} MB, and this Wica keeps ${megabytes(most)} MB for each person. Erase for good conversations or files on your shelves that you no longer need, or have an administrator raise the limit.`
+      : 'This file does not fit: the person this conversation belongs to has no room left for it. They can make some, or an administrator can raise the limit.',
+  )
 }

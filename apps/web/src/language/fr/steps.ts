@@ -109,6 +109,8 @@ export const steps: Translated<typeof english> = {
   sign_out_connector_account_doing: 'Se déconnecter d’un service',
   read_account_done: 'A regardé ton compte',
   read_account_doing: 'Regarder ton compte',
+  read_file_space_done: 'A regardé la place que prennent tes fichiers',
+  read_file_space_doing: 'Regarder la place que prennent tes fichiers',
   set_language_done: 'A changé la langue',
   set_language_doing: 'Changer la langue',
   list_buttons_done: 'A lu tes boutons',

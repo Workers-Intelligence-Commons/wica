@@ -88,6 +88,8 @@ export function describe(failure: ClientFailure): string {
       return say('failures:thisFileDoesNotExistAny')
     case 'FileTooLarge':
       return failure.reason ?? say('failures:thisFileIsLargerThanThis')
+    case 'FilesFull':
+      return failure.reason ?? say('failures:thisFileDoesNotFit')
     case 'NoVoice':
       return say('failures:nobodyConnectedAVoiceForThis')
     case 'VoiceFailed':

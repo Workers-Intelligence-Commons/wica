@@ -58,6 +58,7 @@ import {
   type MessagesFoundView,
   type TextSize,
   type ButtonsView,
+  type FileSpaceView,
   type ButtonView,
   type NewAgentConversationBody,
   type WaitingCallView,
@@ -1129,6 +1130,8 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Opens the conversation in which the person makes a new agent by talking with it. */
     openNewAgent: (body: NewAgentConversationBody) =>
       call<LedConversationView>('POST', apiPaths.newAgentConversation(), body),
+    /** What the person's files take, when this Wica limits it. */
+    fileSpace: () => call<FileSpaceView>('GET', apiPaths.myFiles()),
     /** Keeps the theme the person chose, for every device. */
     setTheme: (theme: 'light' | 'dark' | 'system') =>
       call('PUT', apiPaths.theme(), { theme }, none),

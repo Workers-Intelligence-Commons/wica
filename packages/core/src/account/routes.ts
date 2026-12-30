@@ -16,6 +16,7 @@ export function accountRoutes(options: {
   app.use(authenticated(options.authenticator))
   app.get('/', serve('read_account'))
   app.delete('/', serve('delete_my_account'))
+  app.get('/files', serve('read_file_space'))
   app.put('/theme', serve('set_theme'))
   app.put('/language', serve('set_language'))
   app.put('/text-size', serve('set_text_size'))

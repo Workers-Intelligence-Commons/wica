@@ -443,6 +443,11 @@ export const settings = {
   whatIsInIt:
     'Your account, your conversations with their messages and their files, your skills, Connectors, permissions and settings.',
   downloadMine: 'Download my data',
+  yourFiles: 'Room for your files',
+  yourFilesLoading: 'Loading the room your files take',
+  filesTake: 'Your files take {{used}} MB of the {{most}} MB this Wica keeps for each person.',
+  filesRoom:
+    'To make room, erase for good conversations or files on your shelves that you no longer need. What is in the trash still counts.',
   accepted: 'Texts you accepted',
   acceptedLoading: 'Loading the texts you accepted',
   textVersion: 'Version {{version}}',

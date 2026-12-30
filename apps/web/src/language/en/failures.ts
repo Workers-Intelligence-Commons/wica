@@ -89,6 +89,7 @@ export const failures = {
   thisNameIsTakenChooseAnother: 'This name is taken: {{reason}} Choose another one.',
   thisFileDoesNotExistAny: 'This file does not exist any more, or is not yours.',
   thisFileIsLargerThanThis: 'This file is larger than this Wica keeps.',
+  thisFileDoesNotFit: 'There is no room left for this file.',
   nobodyConnectedAVoiceForThis: 'Nobody connected a voice for this conversation.',
   theVoiceDidNotAnswerTry: 'The voice did not answer. Try again.',
   thisServerOfWicaCannotKeep: 'This server of Wica cannot keep files now. Tell who runs this Wica.',

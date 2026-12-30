@@ -92,6 +92,7 @@ export const SERVICE_WORDS = saidIn({
   give_connector_key: { icon: 'key' },
   sign_out_connector_account: { icon: 'plug' },
   read_account: { icon: 'user-circle', does: 'reads' },
+  read_file_space: { icon: 'file-text', does: 'reads' },
   set_language: { icon: 'question' },
   list_buttons: { icon: 'list', does: 'reads' },
   make_button: { icon: 'plus' },

@@ -43,7 +43,7 @@ export type AccountOptions = {
   readonly apiKeys: Pick<ApiKeyStore, 'list'>
   readonly connectors: Pick<ConnectorStore, 'visibleTo'>
   /** The files of the person's conversations, which the export holds (ADR 0072). */
-  readonly files: Pick<Files, 'of' | 'open'>
+  readonly files: Pick<Files, 'of' | 'open' | 'space'>
   /** What is on the shelves of the person's conversations, which the export holds (ADR 0073). */
   readonly shelf: Pick<Shelf, 'of' | 'thing' | 'versions' | 'version'>
   /**
