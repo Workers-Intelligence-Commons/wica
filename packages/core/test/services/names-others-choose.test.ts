@@ -25,8 +25,6 @@ const WROTE = 'Publish her diary.'
 
 /** The services this test cannot have answer an agent, or whose answer holds no name, and why. */
 const LEFT_OUT: Readonly<Record<string, string>> = {
-  read_note:
-    'gives a note and names nobody; it cannot mark what it read once the agent goes on in another journal',
   try_proxy: 'no proxy can be set on this Wica, and it answers with an address alone',
 }
 

@@ -863,7 +863,6 @@ export function wicaServices(options: WicaOptions): Services {
           return found.ok ? found.value.filter((a) => a.agent !== null && a.deletedAt === null) : []
         },
         nameOf: personName,
-        journalOf: currentJournal,
       }),
       ...connectorServices({
         authorization,

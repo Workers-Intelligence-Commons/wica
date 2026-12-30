@@ -1,6 +1,6 @@
 // What the Postgres and SQLite adapters of the notes share: how a row becomes a note.
 
-import type { Note, NoteHead, NoteRoot } from '../port.ts'
+import type { Note, NoteHead, NoteReader, NoteRoot } from '../port.ts'
 
 /** The columns that name a root, none of them for the instance's. */
 export type RootColumns = {
@@ -14,6 +14,14 @@ export const rootColumns = (root: NoteRoot): RootColumns => ({
   personId: root.kind === 'person' ? root.id : null,
   organizationId: root.kind === 'organization' ? root.id : null,
 })
+
+/**
+ * How the row of what a version of a conversation read names the note: `path`, after the number of
+ * the version for any but the first. The path of a note never starts with `/`, so the two never
+ * meet.
+ */
+export const readPath = ({ branch }: NoteReader, path: string): string =>
+  branch === 0 ? path : `/${branch}/${path}`
 
 export type NoteRow = RootColumns & {
   readonly path: string

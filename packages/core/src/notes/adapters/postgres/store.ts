@@ -2,8 +2,8 @@ import { and, asc, eq, notExists, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { fail, ok } from '../../../result.ts'
 import { holds, type PostgresDatabase } from '../../../storage.ts'
-import type { NoteRoot, NoteStore, StorageUnavailable } from '../../port.ts'
-import { type NoteRow, type RootColumns, rootColumns, toHead, toNote } from '../rows.ts'
+import type { NoteReader, NoteRoot, NoteStore, StorageUnavailable } from '../../port.ts'
+import { type NoteRow, type RootColumns, readPath, rootColumns, toHead, toNote } from '../rows.ts'
 import { noteReads, notes } from './schema.ts'
 
 const unavailable = (cause: unknown) =>
@@ -13,8 +13,12 @@ const unavailable = (cause: unknown) =>
 const at = (root: RootColumns, path: string) => and(holds(notes, root), eq(notes.path, path))
 
 /** What `reader` read of the note at `path` of `root`. */
-const read = (reader: string, root: NoteRoot, path: string) =>
-  and(eq(noteReads.reader, reader), holds(noteReads, rootColumns(root)), eq(noteReads.path, path))
+const read = (reader: NoteReader, root: NoteRoot, path: string) =>
+  and(
+    eq(noteReads.reader, reader.room),
+    holds(noteReads, rootColumns(root)),
+    eq(noteReads.path, readPath(reader, path)),
+  )
 
 /** The notes, as another note of the same statement. */
 const taken = alias(notes, 'taken')
@@ -136,7 +140,7 @@ export function postgresNoteStore(db: PostgresDatabase): NoteStore {
         const columns = rootColumns(root)
         const added = await db
           .insert(noteReads)
-          .values({ reader, ...columns, path, version })
+          .values({ reader: reader.room, ...columns, path: readPath(reader, path), version })
           .onConflictDoNothing()
           .returning({ path: noteReads.path })
         if (added.length === 0)

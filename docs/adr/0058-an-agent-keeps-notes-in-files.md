@@ -38,7 +38,7 @@ An agent lists a folder, searches, reads, writes, edits and moves notes. Searchi
 
 Where the files of a machine have the same tool, both take the same shape, so an agent has one way to work with files.
 
-A write fails when it would replace a version of the note that the agent has not read in the same conversation. Two agents, or one agent in two conversations, therefore do not erase each other's work.
+A write fails when it would replace a version of the note that the agent has not read in the same conversation. A version of a conversation that a rewrite made is a conversation of its own here, as is the place of the agent in a channel: neither holds what the agent read elsewhere. Two agents, or one agent in two conversations, therefore do not erase each other's work.
 
 There is no shell over notes. A person asked to allow a command has to understand it, while a tool call says which note it changes. What notes need most from a shell is to find a passage and replace it, and the tools do both.
 

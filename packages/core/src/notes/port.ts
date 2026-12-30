@@ -46,6 +46,17 @@ export type Stale = {
 export type PathTaken = { readonly _tag: 'PathTaken'; readonly path: string }
 
 /** Storage of notes. On failure nothing has changed. */
+/**
+ * Who reads a note to change it: one version of a conversation (ADR 0058, ADR 0061). Another
+ * version of it did not read what this one read.
+ */
+export type NoteReader = {
+  /** The conversation. */
+  readonly room: string
+  /** The number of its version, 0 for the first. */
+  readonly branch: number
+}
+
 export interface NoteStore {
   /** The note at `path`, or `null` when there is none. */
   read(root: NoteRoot, path: string): Promise<Result<Note | null, StorageUnavailable>>
@@ -74,16 +85,16 @@ export interface NoteStore {
   ): Promise<Result<Note, StorageUnavailable | Stale | PathTaken>>
   /** Removes the note at `path`; `false` when there was none. */
   remove(root: NoteRoot, path: string): Promise<Result<boolean, StorageUnavailable>>
-  /** Keeps that `reader`, such as one conversation, read the note at `version`. */
+  /** Keeps that `reader` read the note at `version`. */
   markRead(
-    reader: string,
+    reader: NoteReader,
     root: NoteRoot,
     path: string,
     version: number,
   ): Promise<Result<void, StorageUnavailable>>
   /** The last version of the note `reader` read or wrote, or `null` when it did neither. */
   readVersion(
-    reader: string,
+    reader: NoteReader,
     root: NoteRoot,
     path: string,
   ): Promise<Result<number | null, StorageUnavailable>>
