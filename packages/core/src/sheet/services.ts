@@ -29,7 +29,7 @@ import {
   withStep,
   withSteps,
 } from './sheet.ts'
-import { type Sheet, sheetView } from './port.ts'
+import { type Sheet, sheetSeen, sheetView } from './port.ts'
 
 export type SheetServicesOptions = {
   /** What a person is called. */
@@ -74,6 +74,12 @@ const BEFORE = text('The id of the step it goes before; at the end when left out
 
 const missing = () => new Refusal('UnknownThing', 'No step of this sheet has this id.')
 const noSheet = () => new Refusal('UnknownThing', 'No sheet is on this wall.')
+
+/** The sheet of a room as its services give it. */
+const seen = (sheet: Sheet | null): { readonly sheet: SheetView | null } => {
+  const view = sheetView(sheet)
+  return { sheet: view && sheetSeen(view) }
+}
 
 /** The sheet that hangs on the wall now. */
 const onWall = (sheet: Sheet | null): Sheet | null => (sheet?.takenAt === null ? sheet : null)
@@ -149,7 +155,7 @@ export function sheetServices(options: SheetServicesOptions): readonly Service[]
       if (made instanceof Refusal) return made
       const revision = of.sheet?.revision ?? 0
       const written = await options.write(of, { ...made, revision: revision + 1 }, revision)
-      if (written.ok) return { sheet: sheetView(written.value.sheet) }
+      if (written.ok) return seen(written.value.sheet)
       if (written.failure._tag !== 'Stale') return options.refusal(written.failure)
       of = await room.named(call, input.conversation, talk)
     }
@@ -169,7 +175,7 @@ export function sheetServices(options: SheetServicesOptions): readonly Service[]
       async run(call, input) {
         const of = await room.named(call, input.conversation, see)
         if (of instanceof Refusal) return of
-        return { sheet: sheetView(of.sheet) } satisfies { sheet: SheetView | null }
+        return seen(of.sheet)
       },
     },
     {

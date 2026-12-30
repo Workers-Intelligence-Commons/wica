@@ -9,6 +9,7 @@ import {
   type SecretField,
   SOURCE_LANGUAGE,
 } from '@workers-intelligence-commons/wica-client/api'
+import { UNKNOWN_ASKER } from '../authz/port.ts'
 import { labelIn, type Say, sayIn } from '../texts/port.ts'
 
 /**
@@ -185,6 +186,20 @@ export function quotedAmong(
 
 /** `names`, each between quotes. */
 export const quotedList = (names: readonly string[]): string => names.map(quoted).join(', ')
+
+/**
+ * How a refusal names the people whose words an agent only read (ADR 0082), by their names cut as any
+ * other it reads.
+ */
+export async function writersNamed(
+  people: readonly string[],
+  nameOf: (personId: string) => Promise<string | null>,
+): Promise<string> {
+  const names = await Promise.all(
+    people.map(async (id) => nameOnly((id === UNKNOWN_ASKER ? null : await nameOf(id)) ?? '')),
+  )
+  return [...new Set(names.map((name) => (name === '' ? 'someone else' : quoted(name))))].join(', ')
+}
 
 const DAY = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' })
 const TIME = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone: 'UTC' })

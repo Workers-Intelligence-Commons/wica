@@ -30,7 +30,7 @@ import { bankPlacement } from './banks/port.ts'
 import { bankServices } from './banks/services.ts'
 import { spendingServices } from './spending/services.ts'
 import { createQuotas } from './quotas/quotas.ts'
-import { asAsked, askedForPage } from './agents/asked.ts'
+import { asAsked, askedForPage, writersIn } from './agents/asked.ts'
 import {
   type Agents,
   type Check,
@@ -51,8 +51,10 @@ import {
   placed,
   type SharedKind,
   type Principal,
+  readIn,
   rightsOf,
   sharedThatFar,
+  union,
   UNKNOWN_ASKER,
 } from './authz/port.ts'
 import { chosenBy, keyOf } from './services/whose.ts'
@@ -168,8 +170,18 @@ export const callerOfCheck = (
   agent: Conversation,
   { id: checkId, trust, askedBy: asker }: Pick<Check, 'id' | 'trust' | 'askedBy'>,
   callId: string,
+  /** Who wrote what the script read before this call. */
+  readFrom: readonly string[] = [],
 ): Caller => ({
-  ...callerOfAgent({ ...agent, askedBy: asker === null ? [] : [asker] }, callId, async () => trust),
+  ...callerOfAgent(
+    {
+      ...agent,
+      askedBy: union(asker === null ? [] : [asker], readFrom),
+      begunBy: asker === null ? [] : [asker],
+    },
+    callId,
+    async () => trust,
+  ),
   caller: callerText({ kind: 'check', agentId: agent.id, checkId }),
 })
 
@@ -611,10 +623,16 @@ export function wicaServices(options: WicaOptions): Services {
     if (named.kind === 'agent') {
       const found = await agents?.agents.find(named.agentId)
       if (!agents || !found?.ok || found.value?.owner !== person) return null
+      const asked = await asIn(journalIn(agents), found.value, callId)
+      const { askedBy } = record
       const agent =
-        record.askedBy === null
-          ? await asIn(journalIn(agents), found.value, callId)
-          : { ...found.value, askedBy: record.askedBy }
+        askedBy === null
+          ? asked
+          : {
+              ...found.value,
+              askedBy,
+              begunBy: askedBy.filter((id) => !readIn(asAgent(asked)).includes(id)),
+            }
       return callerOfAgent(agent, callId, async () => 'known')
     }
     if (named.kind === 'check') {
@@ -622,7 +640,7 @@ export function wicaServices(options: WicaOptions): Services {
       const kept = await agents?.agents.checks(person, named.agentId)
       const own = kept?.ok ? kept.value.find(({ id }) => id === named.checkId) : undefined
       return found?.ok && found.value?.owner === person && own
-        ? callerOfCheck(found.value, own, callId)
+        ? callerOfCheck(found.value, own, callId, record.askedBy ?? [])
         : null
     }
     const { program } = named
@@ -1024,6 +1042,10 @@ export function wicaServices(options: WicaOptions): Services {
             ? both.filter((it) => readableBy(principal.agentId, it))
             : both
         },
+        async writersOf(journal, owner) {
+          const items = await itemsIn(agents)(journal)
+          return items && writersIn(items, owner)
+        },
       }),
       ...shelfServices({
         authorization,
@@ -1275,10 +1297,12 @@ export function wicaServices(options: WicaOptions): Services {
                 { ...nameOfRoom(agent.value), fields: ['agent'] },
               )
         },
-        async askedBy(call) {
+        async askersOf(call) {
           const caller = await callerOf(call)
-          return caller === null ? [] : askerNames(askersIn(caller.principal))
+          return caller === null ? [] : askersIn(caller.principal)
         },
+        askerNames,
+        nameOf: personName,
         knownTo: known,
       }),
     )
@@ -1288,6 +1312,7 @@ export function wicaServices(options: WicaOptions): Services {
     giveBackAnswer: giveBackAnswers(ports.auth.guests, now),
     calls: ports.calls,
     rights,
+    nameOf: personName,
     callerOf,
     async approves(principal, { caller }) {
       const named = callerNamed(caller)

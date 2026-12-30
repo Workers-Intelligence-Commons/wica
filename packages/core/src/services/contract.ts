@@ -69,11 +69,14 @@ export class WithSecret {
  * or that it goes on in the background.
  */
 export class Ran {
-  readonly tool: ToolRun
-  constructor(tool: ToolRun) {
+  readonly tool: ReadRun
+  constructor(tool: ReadRun) {
     this.tool = tool
   }
 }
+
+/** What a tool gave, with the people other than the agent's owner who wrote what is in it (ADR 0082). */
+export type ReadRun = ToolRun & { readonly readFrom?: readonly string[] }
 
 /** How an agent's harness asks for a call: what a tool that runs long or asks again needs. */
 export type CallWay = Pick<ToolRequest, 'mode' | 'at' | 'answered'> & {
@@ -98,6 +101,8 @@ export type ServiceCall = {
    * someone agreed to it and `principal` therefore acts as the owner alone (ADR 0082).
    */
   readonly askedBy?: readonly string[]
+  /** Whether the script of a check makes it. */
+  readonly inCheck?: boolean
   /**
    * The agent or the program that proposed the change the person accepted, while `principal` is the
    * person: what it makes this way is no freer than itself (ADR 0084).
@@ -405,10 +410,15 @@ export type Caller = CallKey & {
 
 /** How a call of an agent or a program ended, or what it waits for. */
 export type CallOutcome =
-  | { readonly type: 'done'; readonly value: unknown }
+  | {
+      readonly type: 'done'
+      readonly value: unknown
+      /** The people other than the agent's owner who wrote what is in it (ADR 0082). */
+      readonly readFrom?: readonly string[]
+    }
   | { readonly type: 'refused'; readonly refusal: Refusal }
   | { readonly type: 'waiting'; readonly wait: Wait }
-  | { readonly type: 'ran'; readonly tool: ToolRun }
+  | { readonly type: 'ran'; readonly tool: ReadRun }
 
 /** Who the person saw that a call is for as they agreed to it: an organization, or themselves. */
 export type Agreement = { readonly organizationId: string | null }

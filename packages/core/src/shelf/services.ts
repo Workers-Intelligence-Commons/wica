@@ -33,6 +33,7 @@ import {
   placeOf,
   type Reached,
   roomWith,
+  writtenBy,
 } from '../services/port.ts'
 import { viewOf, writerOf } from './view.ts'
 import {
@@ -359,6 +360,43 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
     return opened.value === null ? new Refusal('UnknownFile') : new Response(opened.value).text()
   }
 
+  /**
+   * Everyone who wrote in the thing. What an earlier Wica kept says it by its versions, without who
+   * asked the Wicamarades that wrote some of them; and a file is the words of the person who put it
+   * there.
+   */
+  async function writersOf(thing: Thing): Promise<readonly string[] | Refusal> {
+    if (thing.askedBy !== null) return thing.askedBy
+    if (thing.kind === 'folder') return []
+    const versions = thing.kind === 'text' ? await shelf.versions(thing.id) : null
+    if (versions?.ok === false) return unavailable()
+    return union(
+      [thing.by, ...(versions?.value ?? []).map(({ by }) => by)]
+        .map(writerOf)
+        .flatMap(({ kind, id }) => (kind === 'person' ? [id] : [])),
+    )
+  }
+  /** `value`, which shows words of the thing, with who wrote them for an agent that reads it. */
+  async function told<T extends object>(
+    call: ServiceCall,
+    thing: Thing,
+    value: T,
+  ): Promise<T | Refusal> {
+    if (!isAgent(call)) return value
+    const writers = await writersOf(thing)
+    return writers instanceof Refusal ? writers : writtenBy(value, writers)
+  }
+  /** The things as a list shows them: by their names, and texts with how they begin. */
+  async function allListed(call: ServiceCall, room: Conversation, things: readonly Thing[]) {
+    const all = await Promise.all(
+      things.map(async (thing) => {
+        const shown = listed(call, room, thing)
+        return thing.excerpt === '' ? shown : told(call, thing, shown)
+      }),
+    )
+    return all.find((it) => it instanceof Refusal) ?? all
+  }
+
   const talk = 'conversation.talk'
   const see = 'conversation.see'
 
@@ -393,7 +431,8 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
           }
           things = holding
         }
-        return { things: things.map((thing) => listed(call, room, thing)) }
+        const shown = await allListed(call, room, things)
+        return shown instanceof Refusal ? shown : { things: shown }
       },
     },
     {
@@ -415,7 +454,12 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
         const found = await thingOf(call, input.thing, see)
         if (found instanceof Refusal) return found
         const { thing } = found
-        const head = isAgent(call) ? listed(call, found.room, thing) : contentOf(thing)
+        const head = await told(
+          call,
+          thing,
+          isAgent(call) ? listed(call, found.room, thing) : contentOf(thing),
+        )
+        if (head instanceof Refusal) return head
         if (thing.kind === 'text') {
           if (input.version !== undefined) {
             const old = await shelf.version(thing.id, Number(input.version))
@@ -440,12 +484,12 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
         if (thing.kind === 'folder') {
           const all = await shelf.of([thing.room])
           if (!all.ok) return unavailable()
-          return {
-            ...head,
-            holds: all.value
-              .filter((it) => it.folder === thing.id && it.takenAt === null)
-              .map((it) => listed(call, found.room, it)),
-          }
+          const holds = await allListed(
+            call,
+            found.room,
+            all.value.filter((it) => it.folder === thing.id && it.takenAt === null),
+          )
+          return holds instanceof Refusal ? holds : { ...head, holds }
         }
         const words = await wordsOf(thing)
         if (words instanceof Refusal) return words
@@ -490,6 +534,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
             room: room.id,
             name: idOf(input.name),
             by,
+            askedBy: wordsIn(call),
             text: input.text,
             folder: typeof input.folder === 'string' ? input.folder : null,
             ...action,
@@ -509,7 +554,13 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
             'InvalidRequest',
             'Read this text first, then give the version you read.',
           )
-        const done = await shelf.save(found.thing.id, { by, text: input.text, from, ...action })
+        const done = await shelf.save(found.thing.id, {
+          by,
+          askedBy: wordsIn(call),
+          text: input.text,
+          from,
+          ...action,
+        })
         if (!done.ok) return refusalOf(done.failure)
         const { thing, twice } = done.value
         return saved(call, found.room, thing, twice, thing.body !== input.text)
@@ -542,6 +593,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
         if (found instanceof Refusal) return found
         const done = await shelf.edit(found.thing.id, {
           by: writer(call),
+          askedBy: wordsIn(call),
           old: input.old,
           new: input.new,
           every: input.every === true,
@@ -586,7 +638,12 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
       async run(call, input) {
         const found = await thingOf(call, input.thing, talk)
         if (found instanceof Refusal) return found
-        const done = await shelf.bringBack(found.thing.id, Number(input.version), writer(call))
+        const done = await shelf.bringBack(
+          found.thing.id,
+          Number(input.version),
+          writer(call),
+          wordsIn(call),
+        )
         return done.ok
           ? saved(call, found.room, done.value.thing, false, false)
           : refusalOf(done.failure)

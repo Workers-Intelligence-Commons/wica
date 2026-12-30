@@ -214,6 +214,8 @@ export function checkWake(
   trust: 'known' | 'untrusted',
   /** Whether it stopped, and the tools whose call was cut short in this run. */
   { stops, unknown }: { readonly stops: boolean; readonly unknown: readonly string[] },
+  /** Who wrote what its script read in this run. */
+  readFrom: readonly string[] = [],
 ): Wake {
   const { id, note, script } = check
   const answer = stops ? 'failed' : unknown.length > 0 ? 'unknown' : 'yes'
@@ -223,7 +225,13 @@ export function checkWake(
       ? ''
       : `Your check ${id} (${note}) was cut short while it called ${unknown.join(', ')}, and the call was not made again. Nobody knows whether it acted: look, and make it yourself only if it did not.\n\n`
   return {
-    source: { kind: 'check', checkId: id, answer, ...askedBy([check.askedBy]) },
+    source: {
+      kind: 'check',
+      checkId: id,
+      answer,
+      ...askedBy([check.askedBy]),
+      ...(readFrom.length === 0 ? {} : { readFrom }),
+    },
     input: {
       type: 'context',
       role: 'user',

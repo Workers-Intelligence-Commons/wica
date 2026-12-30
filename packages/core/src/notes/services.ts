@@ -21,6 +21,7 @@ import {
   type Service,
   type ServiceCall,
   text,
+  writtenBy,
 } from '../services/port.ts'
 import type { Scripts } from '../scripts/port.ts'
 import { type Note, type NoteReader, type NoteRoot, type NoteStore, sameRoot } from './port.ts'
@@ -260,6 +261,9 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       },
       { owner: null, fields: ['writtenFor'] },
     )
+  /** The same where the call reads it, with who wrote it; nothing says it of one kept long ago. */
+  const told = async (place: Place, note: Parameters<typeof shown>[1]) =>
+    writtenBy(await shown(place, note), note.askedBy ?? [])
 
   /** The people other than the owner of these notes whose words the call writes in them. */
   async function wordsOf(call: ServiceCall, root: NoteRoot): Promise<readonly string[]> {
@@ -351,7 +355,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
     const found = await store.list(place.root, '')
     if (!found.ok) return new Refusal('StorageUnavailable')
     return Promise.all(
-      found.value.filter(({ path }) => !path.startsWith(TRASH)).map((note) => shown(place, note)),
+      found.value.filter(({ path }) => !path.startsWith(TRASH)).map((note) => told(place, note)),
     )
   }
 
@@ -406,15 +410,20 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         if (!found.ok) return new Refusal('StorageUnavailable')
         const notes: Awaited<ReturnType<typeof shown>>[] = []
         const folders = new Set<string>()
+        /** Who wrote the notes that the names of the folders come from. */
+        const writers = new Set<string>()
         for (const note of found.value) {
           const rest = note.path.slice(folder.length)
           // The trash shows only when it is the folder asked for.
           if (!folder.startsWith(TRASH) && `${rest}/`.startsWith(TRASH)) continue
           const slash = rest.indexOf('/')
-          if (slash < 0) notes.push(await shown(place, note))
-          else folders.add(`${place.prefix}${folder}${rest.slice(0, slash + 1)}`)
+          if (slash < 0) notes.push(await told(place, note))
+          else {
+            folders.add(`${place.prefix}${folder}${rest.slice(0, slash + 1)}`)
+            for (const id of note.askedBy ?? []) writers.add(id)
+          }
         }
-        return { notes, folders: [...folders] }
+        return writtenBy({ notes, folders: [...folders] }, [...writers])
       },
     },
     {
@@ -488,6 +497,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
                       )
               if (listed === null) return new Refusal('StorageUnavailable')
               let unread = false
+              const writers = new Map<string, readonly string[]>()
               async function* lines(
                 paths: readonly string[],
               ): AsyncGenerator<readonly SearchedLine[]> {
@@ -499,6 +509,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
                     return
                   }
                   const shownPath = `${prefix}${path}`
+                  writers.set(shownPath, note.value?.askedBy ?? [])
                   yield (note.value?.text ?? '')
                     .split('\n')
                     .map((said, i) => ({ path: shownPath, line: i + 1, text: said }))
@@ -520,7 +531,9 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
                   'This search took too long and was stopped. Search with a simpler regular expression, or in fewer notes.',
                 )
               }
-              const matches = searched.found
+              const matches = searched.found.map((line) =>
+                writtenBy(line, writers.get(line.path) ?? []),
+              )
               return { matches, ...(matches.length === MATCHES ? { more: true } : {}) }
             },
           } satisfies Service,
@@ -555,7 +568,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         const from = typeof input.from === 'number' ? input.from : 1
         const to = typeof input.to === 'number' ? input.to : Number.POSITIVE_INFINITY
         return {
-          ...(await shown(place, found.value)),
+          ...(await told(place, found.value)),
           text:
             from === 1 && to === Number.POSITIVE_INFINITY && reader === null
               ? found.value.text

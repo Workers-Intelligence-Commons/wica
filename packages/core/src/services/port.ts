@@ -15,7 +15,7 @@ export {
 export type { Scripted } from './scripted.ts'
 export * from './schema.ts'
 export * from './words.ts'
-export { chosenBy, keyOf, type Whose } from './whose.ts'
+export { chosenBy, keyOf, type Whose, writtenBy } from './whose.ts'
 export { waitingSeenBy } from './waiting.ts'
 export * from './rooms.ts'
 export * from './callers.ts'

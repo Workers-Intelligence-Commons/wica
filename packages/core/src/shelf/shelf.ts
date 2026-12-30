@@ -198,7 +198,7 @@ export function createShelf(deps: {
    */
   async function write(
     id: string,
-    by: Writer,
+    { by, askedBy }: { readonly by: Writer; readonly askedBy: readonly string[] },
     action: string | null,
     next: (current: WholeThing) => Outcome<{ readonly text: string; readonly twice?: boolean }>,
   ): Outcome<Saved> {
@@ -231,7 +231,15 @@ export function createShelf(deps: {
       const changed = await store.change(
         id,
         current.revision,
-        { body: text, excerpt: excerptOf(text), version: version.version, by, updatedAt: at },
+        {
+          body: text,
+          excerpt: excerptOf(text),
+          version: version.version,
+          by,
+          // What was there may still be in it, and an earlier version may come back.
+          askedBy: withWords(current, askedBy),
+          updatedAt: at,
+        },
         { version, without: without.value, action },
       )
       if (changed.ok) return ok({ thing: changed.value, twice })
@@ -356,6 +364,7 @@ export function createShelf(deps: {
       text: Pick<WholeThing, 'room' | 'name' | 'by'> & {
         readonly folder?: string | null
         readonly text: string
+        readonly askedBy: readonly string[]
         readonly action?: string
       },
     ): Outcome<WholeThing> {
@@ -370,12 +379,13 @@ export function createShelf(deps: {
       id: string,
       save: {
         readonly by: Writer
+        readonly askedBy: readonly string[]
         readonly text: string
         readonly from: WrittenFrom
         readonly action?: string
       },
     ) =>
-      write(id, save.by, save.action ?? null, async (current) => {
+      write(id, save, save.action ?? null, async (current) => {
         let was: string
         if ('was' in save.from) was = save.from.was
         else {
@@ -390,13 +400,14 @@ export function createShelf(deps: {
       id: string,
       edit: {
         readonly by: Writer
+        readonly askedBy: readonly string[]
         readonly old: string
         readonly new: string
         readonly every: boolean
         readonly place?: Place
       },
     ) =>
-      write(id, edit.by, null, async (current) => {
+      write(id, edit, null, async (current) => {
         const parts = (current.body ?? '').split(edit.old)
         const times = edit.old === '' ? 0 : parts.length - 1
         if (times > 1 && !edit.every && edit.place !== undefined) {
@@ -411,8 +422,8 @@ export function createShelf(deps: {
         if (times === 0 || (times > 1 && !edit.every)) return fail({ _tag: 'Passage', times })
         return ok({ text: parts.join(edit.new) })
       }),
-    bringBack: (id: string, version: number, by: Writer) =>
-      write(id, by, null, async () => {
+    bringBack: (id: string, version: number, by: Writer, askedBy: readonly string[]) =>
+      write(id, { by, askedBy }, null, async () => {
         const found = await store.version(id, version)
         if (!found.ok) return found
         return found.value === null

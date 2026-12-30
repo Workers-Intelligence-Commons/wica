@@ -37,9 +37,9 @@ export type Thing = {
   readonly version: number
   readonly by: Writer
   /**
-   * Whose words a page holds: those of whoever had it made or changed it since, whoever keeps it.
-   * What it sends is asked by them too (ADR 0082). `null` when nothing says it, as for what is no
-   * page.
+   * Whose words a text or a page holds: those of whoever had it made or changed it since, whoever
+   * keeps it. What an agent does once it read them stays within what they may reach, and what a page
+   * sends is asked by them too (ADR 0082). `null` when nothing says it, as for what is neither.
    */
   readonly askedBy: readonly string[] | null
   readonly excerpt: string
@@ -170,6 +170,8 @@ export interface Shelf {
     text: Pick<WholeThing, 'room' | 'name' | 'by'> & {
       readonly folder?: string | null
       readonly text: string
+      /** Whose words it holds. */
+      readonly askedBy: readonly string[]
       readonly action?: string
     },
   ): Outcome<WholeThing>
@@ -179,6 +181,8 @@ export interface Shelf {
     id: string,
     save: {
       readonly by: Writer
+      /** Whose words it adds. */
+      readonly askedBy: readonly string[]
       readonly text: string
       readonly from: WrittenFrom
       readonly action?: string
@@ -192,6 +196,8 @@ export interface Shelf {
     id: string,
     edit: {
       readonly by: Writer
+      /** Whose words it adds. */
+      readonly askedBy: readonly string[]
       readonly old: string
       readonly new: string
       readonly every: boolean
@@ -199,7 +205,7 @@ export interface Shelf {
     },
   ): Outcome<Saved>
   /** Makes an earlier version the text again, as one more change that can be undone too. */
-  bringBack(id: string, version: number, by: Writer): Outcome<Saved>
+  bringBack(id: string, version: number, by: Writer, askedBy: readonly string[]): Outcome<Saved>
   /** Keeps a page; one kept from the same call is the one already there. */
   keepPage(
     page: Pick<WholeThing, 'room' | 'name' | 'by'> & {

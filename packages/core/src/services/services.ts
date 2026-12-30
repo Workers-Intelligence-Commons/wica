@@ -2,13 +2,15 @@
 // agent or a program is decided here: by the kind of the service, then by the permissions, then
 // by the person, whose answer is kept here and holds for that one call and what it would do.
 
-import { fieldInAll, inOthers, phraseIn } from './words.ts'
+import { fieldInAll, inOthers, phraseIn, writersNamed } from './words.ts'
+import { callerNamed } from './callers.ts'
 import { SOURCE_LANGUAGE } from '@workers-intelligence-commons/wica-client/api'
 import type { PermissionAnswer, ToolRun } from '@workers-intelligence-commons/harness'
 import { isEditor, isInterface, type Principal } from '../auth/port.ts'
 import {
   asPerson,
   askersIn,
+  isLimitedByReading,
   readIn,
   type CountAnswer,
   type GiveBackAnswer,
@@ -46,7 +48,7 @@ import {
   Waiting,
   WithSecret,
 } from './contract.ts'
-import { namesOfOthers } from './whose.ts'
+import { namesOfOthers, writersIn } from './whose.ts'
 import { canonical, untilOf } from './schema.ts'
 import { SERVICE_META } from './tools.ts'
 
@@ -82,6 +84,8 @@ export type ServicesDeps = {
   ) => Promise<Result<Placement | null, { readonly _tag: string }>>
   /** Which of these things of `owner`, by `keyOf`, someone else reaches that far (ADR 0082). */
   readonly reached: (things: readonly ThingAtLevel[], owner: string) => Promise<ReadonlySet<string>>
+  /** What a person is called; `null` when that cannot be read. */
+  readonly nameOf: (personId: string) => Promise<string | null>
   readonly now: () => Date
   readonly newId: () => string
 }
@@ -134,13 +138,21 @@ const deny = ({ error, reason }: Refusal): PermissionAnswer => ({
 /** Whether it is refused for the right alone, with nothing else said. */
 const isBare = (it: Refusal | null) => it?.error === 'Forbidden' && it.reason === undefined
 
+/** The same, for what its caller may not even see, which looks unknown. */
+const isUnseen = (it: Refusal | null) =>
+  isBare(it) || (it !== null && it.error.startsWith('Unknown') && it.reason === undefined)
+
 /** What an agent reads when someone who asked for its turn may not reach what it called for. */
 const NOT_THEIRS =
   'Someone other than your owner wrote to you in this turn and may not reach this, so it was not done. In this turn you use your own conversation, your notes, your shelf and the tools your owner gave you. Do what you can with these, then answer: say that it was not done, and that it works once someone who may reach it asks you again in a new message.'
 
 /** The same, when only someone whose words the agent read may not. */
-const READ_OTHERS =
-  'You read words of someone else since your last answer, and they may not reach this, so it was not done in this turn. Do what you can without it, then answer: say that it was not done and why, and that it works once whoever asked you for it asks again in a new message.'
+const readOthers = (who: string) =>
+  `You read words of ${who} since your last answer, and they may not reach this, so it was not done in this turn. Do what you can without it, then answer: say that it was not done and why, and that it works once whoever asked you for it asks again in a new message. When they do, act on what you read already: reading those words again first would have it refused again.`
+
+/** The same in the script of a check, which nobody can ask again. */
+const readOthersInCheck = (who: string) =>
+  `This script read words of ${who}, and they may not reach this, so it was not done, and it is refused at each run. Make this call before the one that reads those words, or return wake: true, and do it once your owner asks you for it.`
 
 /** The caller, asked by `person` as well as by whoever asked it. */
 const askedToo = (caller: Caller, person: string): Caller =>
@@ -153,7 +165,7 @@ const askedToo = (caller: Caller, person: string): Caller =>
 
 /** A call of an agent or a program, as its service sees it. */
 const callOf = (
-  { principal, callId, asked }: Caller,
+  { caller, principal, callId, asked }: Caller,
   way: CallWay | undefined,
   origin: CallOrigin = {},
 ): ServiceCall => ({
@@ -161,6 +173,7 @@ const callOf = (
   person: principal.personId,
   trust: asked.trust,
   askedBy: askersIn(principal),
+  ...(callerNamed(caller)?.kind === 'check' ? { inCheck: true } : {}),
   ...origin,
   ...(way ? { from: { conversationId: asked.conversationId, callId, way } } : {}),
 })
@@ -246,7 +259,7 @@ const mayAmend = (service: Service | undefined, input: unknown, changes: Input):
 
 /** The kept result of a call, which a repeated call reads again. */
 type Kept =
-  | { readonly value: unknown }
+  | { readonly value: unknown; readonly readFrom?: readonly string[] }
   | { readonly ran: ToolRun }
   | { readonly refused: Pick<Refusal, 'error' | 'reason'> }
 
@@ -255,7 +268,11 @@ const outcomeOf = (kept: Kept): CallOutcome =>
     ? refused(new Refusal(kept.refused.error, kept.refused.reason))
     : 'ran' in kept
       ? { type: 'ran', tool: kept.ran }
-      : { type: 'done', value: kept.value }
+      : { type: 'done', value: kept.value, ...(kept.readFrom ? { readFrom: kept.readFrom } : {}) }
+
+/** `readFrom`, where there is anyone. */
+const readFromIn = (readFrom: ReadonlySet<string>) =>
+  readFrom.size === 0 ? {} : { readFrom: [...readFrom] }
 
 /** The two answers of a call that a change goes with, in every language. */
 const jointInAll = ({ words: { both, alone } }: JointChange) => ({
@@ -290,6 +307,7 @@ export function createServices({
   ofTools = {},
   placementOf,
   reached,
+  nameOf,
   now,
   newId,
 }: ServicesDeps): Services {
@@ -337,23 +355,39 @@ export function createServices({
         : rights.denyOwn(principal, service.right)
     const { principal } = call
     const refusal = await refusedTo(principal)
-    if (principal.kind !== 'agent' || !isBare(refusal)) return refusal
+    // Whoever talks to the agent does not learn that what they may not see is there. Words that were
+    // only read ask for nothing, so there the agent learns what kept it from doing it.
+    const isKept = isLimitedByReading(principal) ? isUnseen : isBare
+    if (principal.kind !== 'agent' || !isKept(refusal)) return refusal
     const askers = askersIn(principal)
     // What the agent may not do for its owner either is not refused because of anyone.
-    if (askers.length === 0 || isBare(await refusedTo({ ...principal, askedBy: [] })))
+    if (askers.length === 0 || isKept(await refusedTo({ ...principal, askedBy: [] })))
       return refusal
     const each = await Promise.all(
-      askers.map(async (id) => isBare(await refusedTo({ ...principal, askedBy: [id] }))),
+      askers.map(async (id) => isKept(await refusedTo({ ...principal, askedBy: [id] }))),
     )
-    const onlyRead = askers.every((id, i) => !each[i] || readIn(principal).includes(id))
-    return new Refusal('Forbidden', onlyRead && each.includes(true) ? READ_OTHERS : NOT_THEIRS)
+    const kept = askers.filter((_, i) => each[i])
+    if (kept.length === 0 || !kept.every((id) => readIn(principal).includes(id)))
+      return new Refusal('Forbidden', NOT_THEIRS)
+    const who = await writersNamed(kept, nameOf)
+    return new Refusal('Forbidden', (call.inCheck ? readOthersInCheck : readOthers)(who))
   }
 
-  /** What the service gave, as its caller reads it: an agent reads the names others chose cut. */
-  const readBy = async ({ principal }: ServiceCall, done: unknown): Promise<unknown> => {
+  /**
+   * What the service gave, as its caller reads it: an agent reads the names others chose cut, and
+   * whoever else wrote what it reads joins `readFrom`.
+   */
+  const readBy = async (
+    { principal }: ServiceCall,
+    done: unknown,
+    readFrom: Set<string>,
+  ): Promise<unknown> => {
     if (principal.kind !== 'agent') return done
     if (done instanceof Refusal || done instanceof Waiting || done instanceof Ran) return done
-    const cut = (value: unknown) => namesOfOthers(value, principal.personId, reached)
+    const cut = (value: unknown) => {
+      for (const id of writersIn(value, principal.personId)) readFrom.add(id)
+      return namesOfOthers(value, principal.personId, reached)
+    }
     return done instanceof WithSecret
       ? new WithSecret(await cut(done.shown), done.secret)
       : cut(done)
@@ -364,17 +398,23 @@ export function createServices({
    * counted before, so that several at once cannot pass the limit, and given back when the service
    * refuses. What the storage failed at may have called one already: it stays counted.
    */
-  const perform = async (service: Service, call: ServiceCall, input: Input): Promise<unknown> => {
+  const perform = async (
+    service: Service,
+    call: ServiceCall,
+    input: Input,
+    /** Whom `readBy` adds to. */
+    readFrom = new Set<string>(),
+  ): Promise<unknown> => {
     const refusal = await unfit(service, call, input)
     if (refusal) return refusal
     const { modelAnswers = false } = service
     const answers =
       typeof modelAnswers === 'function' ? await modelAnswers(call, input) : modelAnswers
-    if (!answers) return readBy(call, await service.run(call, input))
+    if (!answers) return readBy(call, await service.run(call, input), readFrom)
     const counted = await countAnswer(call.principal)
     if (!counted.ok) return unavailable()
     if (!counted.value) return new Refusal('DailyLimitReached', 'Come back tomorrow, or sign in.')
-    const done = await readBy(call, await service.run(call, input))
+    const done = await readBy(call, await service.run(call, input), readFrom)
     if (done instanceof Refusal && done.error !== 'StorageUnavailable')
       await giveBackAnswer?.(call.principal)
     return done
@@ -548,6 +588,7 @@ export function createServices({
   ): Promise<{ readonly outcome: CallOutcome; readonly secret?: unknown }> {
     const given = amended(service, sent, state)
     const { call } = await settled(caller, service, given, way, origin)
+    const readFrom = new Set<string>()
     const done = await perform(
       service,
       {
@@ -556,6 +597,7 @@ export function createServices({
         ...(secrets ? { secrets } : {}),
       },
       given,
+      readFrom,
     )
     const acted = joint ? await withJoint(caller, service, given, done) : done
     const result = unspoken(acted, secrets)
@@ -587,7 +629,10 @@ export function createServices({
           ? {
               refused: { error: result.error, ...(result.reason ? { reason: result.reason } : {}) },
             }
-          : { value: (result instanceof WithSecret ? result.shown : result) ?? null }
+          : {
+              value: (result instanceof WithSecret ? result.shown : result) ?? null,
+              ...readFromIn(readFrom),
+            }
     // A result that could not be kept is still the call's: a repeat then finds it cut short, and
     // never acts twice.
     await calls.move(
@@ -934,11 +979,16 @@ export function createServices({
       // Reading again changes nothing, so a read that passes is not kept.
       if (service.kind === 'read' && !waits) {
         const call = callOf(caller, way)
-        const result = await readBy(call, await service.run(call, given))
+        const readFrom = new Set<string>()
+        const result = await readBy(call, await service.run(call, given), readFrom)
         if (result instanceof Ran) return { type: 'ran', tool: result.tool }
         if (result instanceof Refusal) return refused(result)
         if (result instanceof Waiting) throw new Error(`${service.name} reads, so it never waits`)
-        return { type: 'done', value: result instanceof WithSecret ? result.shown : result }
+        return {
+          type: 'done',
+          value: result instanceof WithSecret ? result.shown : result,
+          ...readFromIn(readFrom),
+        }
       }
       // Going on lets one of two equal requests run; the other finds it kept.
       const joint = waits ? ((await service.joint?.(callOf(caller, way), given)) ?? null) : null

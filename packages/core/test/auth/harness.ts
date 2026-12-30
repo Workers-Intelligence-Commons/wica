@@ -155,6 +155,7 @@ export async function testWica(
     reached: async () => new Set<string>(),
     permissions: deciding({ store: permissions }),
     now,
+    nameOf: async () => null,
     newId: () => crypto.randomUUID(),
   })
   const entry = serviceEntry(services, callerOfProgram)

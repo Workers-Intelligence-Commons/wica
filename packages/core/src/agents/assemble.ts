@@ -33,6 +33,7 @@ import {
   kindOfTool,
   type Lasting,
   NOTHING_LASTS,
+  type ReadRun,
 } from '../services/port.ts'
 import { agreedInWords } from './pass.ts'
 import type { Result } from '../result.ts'
@@ -53,7 +54,7 @@ import {
 import { HOUSE_INSTRUCTIONS } from './house.ts'
 import type { CheckCall, Checks, KeptCalls } from './checks.ts'
 import { NEWCOMER_INSTRUCTIONS } from './newcomer.ts'
-import { asAsked, isForCard } from './asked.ts'
+import { asAsked, isForCard, stampReadFrom } from './asked.ts'
 import { NO_TOOL_FOR_CARD } from './wiconseil.ts'
 import { agentTools } from './tools.ts'
 import type { Shelf } from '../shelf/port.ts'
@@ -75,6 +76,8 @@ export type AssembleDeps = {
   /** Every journal under its own identifier, for the earlier conversations of a thread. */
   readonly journals?: Pick<PromiseJournal, 'read'>
   readonly notifier: Notifier
+  /** What a person is called. */
+  readonly personName: (personId: string) => Promise<string>
   /** Gives new data to the page kept from a call (ADR 0073); absent, no page is kept. */
   readonly keptPage?: Shelf['pageData']
   readonly embeddings?: (agent: Conversation) => Embeddings | null
@@ -173,6 +176,17 @@ export function gatedTools(
       Effect.flatMap(check, (yes) => (yes ? tools.run(request) : Effect.succeed(REFUSED))),
   }
 }
+
+/** `tools`, which note in `readFrom` who wrote what each call gave. */
+const noting = (tools: ToolsPort, readFrom: Map<string, readonly string[]>): ToolsPort => ({
+  ...tools,
+  run: (request) =>
+    Effect.tap(tools.run(request), (run: ReadRun) =>
+      Effect.sync(() => {
+        if (run.readFrom !== undefined) readFrom.set(request.callId, run.readFrom)
+      }),
+    ),
+})
 
 /** A model whose every call fails with `reason`, for when Wica could not choose one; it may next time. */
 const unavailableModel = (reason: string): ModelPort => ({
@@ -373,6 +387,7 @@ export function assemble(deps: AssembleDeps): {
         readJournal,
         ...(deps.journals ? { readJournalAt: (id: string) => deps.journals!.read(id) } : {}),
         notifier: deps.notifier,
+        personName: deps.personName,
         ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
         ...(deps.keptPage ? { keptPage: deps.keptPage } : {}),
         ...(checks
@@ -391,9 +406,9 @@ export function assemble(deps: AssembleDeps): {
         return ownFor(asAsked(agent, items, request.callId)).run(request, signal)
       },
     })
-    /** Who asked for a call of the agent, for the sources that keep what it leaves running. */
+    /** Who began the turn of a call, for the sources that keep what it leaves running. */
     const askersOf = async (callId: string) =>
-      asAsked(agent, await readJournal(agent.id), callId).askedBy ?? []
+      asAsked(agent, await readJournal(agent.id), callId).begunBy ?? []
     const gate = (action: Action, resource: Resource, port: ToolsPort) =>
       toolsFor(deps.authorization, agent, action, resource, port)
     const itself = conversationResource(agent)
@@ -423,8 +438,10 @@ export function assemble(deps: AssembleDeps): {
       const readJournal = (id: string): Promise<readonly Item[]> => journal.read(id)
       const name = await nameOf(agent)
       const tools = toolsOf(agent, journal, name)
+      /** Who wrote what each call gave, which its result keeps as it is written. */
+      const readFrom = new Map<string, readonly string[]>()
       const checked = (port: ToolsPort) =>
-        deps.services ? deps.services.checked(agent, journal, port) : port
+        noting(deps.services ? deps.services.checked(agent, journal, port) : port, readFrom)
       const instructions = [
         isHouse(agent) ? HOUSE_INSTRUCTIONS : '',
         newcomer ? NEWCOMER_INSTRUCTIONS : '',
@@ -442,7 +459,12 @@ export function assemble(deps: AssembleDeps): {
         ),
         tools: checked(tools),
         permissions: permissionsOf(deps, agent, readJournal),
-        journal,
+        journal: {
+          read: readJournal,
+          setMeta: (id, itemId, meta) => journal.setMeta(id, itemId, meta),
+          append: (id, expectedLast, items) =>
+            journal.append(id, expectedLast, stampReadFrom(items, readFrom)),
+        },
         instructions,
         ...(skills
           ? { skills: { instructions: skills.instructions, tools: checked(skills.tools) } }

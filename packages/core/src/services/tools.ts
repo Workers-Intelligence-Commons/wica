@@ -33,6 +33,7 @@ import {
   type Caller,
   type CallWay,
   Ran,
+  type ReadRun,
   type ServiceKind,
   type CallOutcome,
   type Service,
@@ -170,10 +171,12 @@ const said = (value: unknown, isError = false): ToolRun => ({
   ...(isError ? { isError: true } : {}),
 })
 
-function runOf(name: string, outcome: CallOutcome): ToolRun {
+function runOf(name: string, outcome: CallOutcome): ReadRun {
   switch (outcome.type) {
-    case 'done':
-      return said(outcome.value ?? 'Done.')
+    case 'done': {
+      const { value, readFrom } = outcome
+      return { ...said(value ?? 'Done.'), ...(readFrom ? { readFrom } : {}) }
+    }
     case 'refused': {
       const { error, reason } = outcome.refusal
       return said(reason === undefined ? error : `${error}: ${reason}`, true)

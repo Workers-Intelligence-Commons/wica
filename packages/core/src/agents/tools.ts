@@ -19,7 +19,12 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import { asAgent, isLimitedByReading, readIn, union } from '../authz/port.ts'
-import { AGENT_TOOL_META, type ManagersSettle } from '../services/port.ts'
+import {
+  AGENT_TOOL_META,
+  type ManagersSettle,
+  type ReadRun,
+  writersNamed,
+} from '../services/port.ts'
 import {
   type Agents,
   type AgentStore,
@@ -37,6 +42,7 @@ import { toldNotice } from './notices.ts'
 import type { Notifier } from './notifier.ts'
 import { turnStart } from './silence.ts'
 import type { Shelf } from '../shelf/port.ts'
+import { writersIn } from './asked.ts'
 import { askerOfLater, keptSince, plan } from './timers.ts'
 
 export const SEARCH_HISTORY = 'search_history'
@@ -284,6 +290,10 @@ function checkSaid({ id, note, everyMs, nextAt, run, last, script }: Check): str
   return `${id}: a check, every ${everyMs / 60_000} minutes, ${when}, ${answered}: ${note}\nIts script:\n${script}`
 }
 
+/** `run`, with the people other than the owner who wrote what it gives; as it is where nobody did. */
+const readFromAll = (run: ToolRun, people: readonly string[]): ReadRun =>
+  people.length === 0 ? run : { ...run, readFrom: people }
+
 const failed = (what: string) => done(`Could not ${what}: Wica's storage did not answer.`, true)
 
 export type CheckRequest = {
@@ -297,7 +307,12 @@ export type CheckRequest = {
 /** The checks of one agent, for its tools. */
 export type AgentChecks = {
   /** Sets a check and says how its first run ended, in words for the agent. */
-  readonly set: (request: CheckRequest) => Promise<{ readonly ok: boolean; readonly said: string }>
+  readonly set: (request: CheckRequest) => Promise<{
+    readonly ok: boolean
+    readonly said: string
+    /** Who wrote what the first run read, which `said` may hold. */
+    readonly readFrom?: readonly string[]
+  }>
 }
 
 export type AgentToolsDeps = {
@@ -309,6 +324,8 @@ export type AgentToolsDeps = {
    */
   readonly readJournalAt?: (journal: string) => Promise<readonly Item[]>
   readonly notifier: Notifier
+  /** What a person is called. */
+  readonly personName: (personId: string) => Promise<string>
   /** What turns texts into vectors now for this agent; `null` to search by words alone. */
   readonly embeddings?: (agent: Conversation) => Embeddings | null
   /** Gives new data to the page kept from a call (ADR 0073); absent, no page is kept. */
@@ -320,8 +337,8 @@ export type AgentToolsDeps = {
 }
 
 /** The same, when nobody else asked for the turn and words the agent read limit it. */
-const READ_OTHERS =
-  'You read words of someone else since your last answer, so in this turn you read none of the conversations your owner had outside you. Answer now: say so, and that it works once your owner alone asks you again in a new message.'
+const readOthers = (who: string) =>
+  `You read words of ${who} since your last answer, so in this turn you read none of the conversations your owner had outside you. Answer now: say so, and that it works once your owner alone asks you again in a new message. When they do, act on what you read already: reading those words again first would have it refused again.`
 const NOT_OWNERS =
   'Someone other than your owner wrote to you in this turn, so you read none of the conversations your owner had outside you. Answer with what you were told and what you know.'
 
@@ -368,7 +385,10 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
   const names = agentToolNames(agent, deps.checks !== undefined)
   // The questions without an agent are the owner's alone, whoever else asks for the turn (ADR 0082).
   const isOwners = (agent.askedBy ?? []).length === 0
-  const notOwners = isLimitedByReading(asAgent(agent)) ? READ_OTHERS : NOT_OWNERS
+  const read = readIn(asAgent(agent))
+  const who = () => writersNamed(read, deps.personName)
+  const notOwners = async () =>
+    done(isLimitedByReading(asAgent(agent)) ? readOthers(await who()) : NOT_OWNERS, true)
   const specs = names.flatMap((n) => (SPECS[n] ? [SPECS[n]] : []))
 
   /**
@@ -383,7 +403,15 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
     return [...earlier, current]
   }
 
-  async function searchHistory(input: Input): Promise<ToolRun> {
+  /** Who else than the owner wrote in those of the items of one journal that `named` has. */
+  const writers = (items: readonly Item[], named: ReadonlySet<string>) => {
+    const words = writersIn(items, agent.owner)
+    return union(...items.flatMap(({ id }) => (named.has(id) ? [words.get(id) ?? []] : []))).filter(
+      (id) => id !== agent.owner,
+    )
+  }
+
+  async function searchHistory(input: Input): Promise<ReadRun> {
     const query = str(input, 'query') ?? ''
     const limit = num(input, 'limit') ?? 10
     const conversations = await thread()
@@ -397,10 +425,14 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
     if (hits.length === 0) return done('Nothing in the conversations of this thread matches.')
     const where = (id: string) =>
       conversations.length > 1 ? `conversation ${numbered.get(id) ?? conversations.length}, ` : ''
-    return done(hits.map((h) => `[${where(h.id)}${h.at}] (${h.kind}) ${h.text}`).join('\n\n'))
+    const found = new Set(hits.map(({ id }) => id))
+    return readFromAll(
+      done(hits.map((h) => `[${where(h.id)}${h.at}] (${h.kind}) ${h.text}`).join('\n\n')),
+      union(...conversations.map((one) => writers(one, found))),
+    )
   }
 
-  async function readHistory(input: Input): Promise<ToolRun> {
+  async function readHistory(input: Input): Promise<ReadRun> {
     const n = num(input, 'conversation') ?? 0
     const conversations = await thread()
     const items = Number.isInteger(n) ? conversations[n - 1] : undefined
@@ -411,7 +443,10 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       )
     const began = items.find((item) => item.kind !== 'opened')?.at
     const head = `Conversation ${n} of ${conversations.length}${began ? `, begun ${began}` : ''}.`
-    return done(`${head}\n\n${transcript(items) || 'Nothing was said there.'}`)
+    return readFromAll(
+      done(`${head}\n\n${transcript(items) || 'Nothing was said there.'}`),
+      writers(items, told(items)),
+    )
   }
 
   /** Vectors of the query and of every item, embedding the items not stored yet. */
@@ -429,7 +464,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
     return { query: queryVector, items: new Map([...stored.value, ...added]) }
   }
 
-  async function run(request: ToolRequest): Promise<ToolRun> {
+  async function run(request: ToolRequest): Promise<ReadRun> {
     const input = (request.input ?? {}) as Input
     switch (request.tool) {
       case SEARCH_HISTORY:
@@ -481,7 +516,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           new Date(request.at),
         )
         if ('error' in planned) return done(`The timer was not set: ${planned.error}.`, true)
-        const asker = askerOfLater(agent.askedBy, readIn(asAgent(agent)))
+        const asker = askerOfLater(agent.askedBy, read, await who())
         if ('error' in asker) return done(`The timer was not set: ${asker.error}`, true)
         // The call identifier names the timer, so a call run twice sets one timer.
         const id = `timer-${request.callId}`
@@ -501,13 +536,17 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       case SET_CHECK: {
         if (!deps.checks) return done('This Wica runs no check.', true)
         const replaces = str(input, 'replaces')
-        const { ok: isSet, said } = await deps.checks.set({
+        const {
+          ok: isSet,
+          said,
+          readFrom = [],
+        } = await deps.checks.set({
           note: str(input, 'note') ?? '',
           script: str(input, 'script') ?? '',
           everyMinutes: num(input, 'every_minutes') ?? Number.NaN,
           ...(replaces === undefined ? {} : { replaces }),
         })
-        return done(said, !isSet)
+        return readFromAll(done(said, !isSet), readFrom)
       }
       case CURRENT_TIME: {
         // The day of the week goes with the date, since people name days by it.
@@ -521,7 +560,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
         const checks = await deps.store.checksOf(agent.id)
         if (!checks.ok) return failed('list the checks')
         if (timers.value.length + checks.value.length === 0) return done('You have no timer.')
-        return done(
+        const said = done(
           [
             ...timers.value.map((t) => {
               const every = t.everyMs === null ? '' : `, every ${t.everyMs / 60_000} minutes`
@@ -533,6 +572,11 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
             }),
             ...checks.value.map(checkSaid),
           ].join('\n'),
+        )
+        const askers = [...timers.value, ...checks.value].flatMap(({ askedBy }) => askedBy ?? [])
+        return readFromAll(
+          said,
+          union(askers).filter((id) => id !== agent.owner),
         )
       }
       case CANCEL_TIMER: {
@@ -555,7 +599,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       }
       case SEARCH_CONVERSATIONS:
       case SEARCH_THREADS: {
-        if (!isOwners) return done(notOwners, true)
+        if (!isOwners) return notOwners()
         const found = await deps.store.searchConversations(
           agent.owner,
           str(input, 'query') ?? '',
@@ -571,7 +615,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       }
       case READ_CONVERSATION:
       case READ_THREAD: {
-        if (!isOwners) return done(notOwners, true)
+        if (!isOwners) return notOwners()
         const id = str(input, 'id') ?? ''
         const found = await deps.store.conversation(id)
         if (!found.ok) return failed('read the conversation')
@@ -584,7 +628,11 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           found.value.deletedAt !== null
         )
           return done('The person has no conversation without agent with this identifier.', true)
-        return done(transcript(await deps.readJournal(id)) || 'The conversation is empty.')
+        const items = await deps.readJournal(id)
+        return readFromAll(
+          done(transcript(items) || 'The conversation is empty.'),
+          writers(items, told(items)),
+        )
       }
       case SHOW_PAGE: {
         const html = str(input, 'html') ?? ''
@@ -637,6 +685,10 @@ const who = (item: Item) =>
       : item.kind === 'text'
         ? 'Assistant'
         : undefined
+
+/** The items that `transcript` says. */
+const told = (items: readonly Item[]): ReadonlySet<string> =>
+  new Set(items.filter((item) => who(item) !== undefined).map(({ id }) => id))
 
 /** A conversation as plain text, for the agent that reads it. */
 export function transcript(items: readonly Item[]): string {

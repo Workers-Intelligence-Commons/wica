@@ -1,6 +1,7 @@
 // Who asked for the turn of an agent (ADR 0082): the people other than its owner whose words the turn
-// follows, read from the journal, where each item that starts a turn keeps where it comes from. What
-// the turn does afterwards carries them, so the authorization keeps it within what they may reach.
+// follows, read from the journal, where each item that starts a turn keeps where it comes from, and
+// each result of a tool who wrote what it gave. What the turn does afterwards carries them, so the
+// authorization keeps it within what they may reach.
 // Pure.
 
 import {
@@ -14,7 +15,7 @@ import {
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import { union, UNKNOWN_ASKER } from '../authz/port.ts'
 import type { Conversation, WakeSource } from './port.ts'
-import { wakeSourceOf } from './wakes.ts'
+import { isSent, wakeSourceOf } from './wakes.ts'
 import { CARD_ASKED } from './wiconseil.ts'
 
 const NOBODY: readonly string[] = []
@@ -34,8 +35,9 @@ export type Asking = {
   /** Those whose words began it, or joined it since. */
   readonly by: readonly string[]
   /**
-   * Those whose earlier request got no answer, because the turn it began was interrupted or its model
-   * failed: the agent still reads it, and may do it in the next turn, whoever begins that one.
+   * Those whose words the agent only reads: a text of theirs that a tool gave it, or an earlier
+   * request that got no answer, because the turn it began was interrupted or its model failed. The
+   * agent may do what they ask in the next turn, whoever begins that one.
    */
   readonly left: readonly string[]
   /** It writes the card of a Wiconseil, for which no tool is called (ADR 0107). */
@@ -56,8 +58,33 @@ export const allOf = ({ by, left }: Asking): readonly string[] => union(by, left
 /** What begins with `source`, and who asks for it. */
 const asks = (source: WakeSource | undefined, owner: string): Asking => ({
   by: askersOf(source, owner),
-  left: NOBODY,
+  left: (source?.readFrom ?? NOBODY).filter((id) => id !== owner),
   card: source !== undefined && 'said' in source && source.said?.startsWith(CARD_ASKED) === true,
+})
+
+/** Set on the result of a call: the people other than the agent's owner who wrote what it gave. */
+const READ_FROM_META = 'readFrom'
+
+/** `items`, each result of a call with who wrote what it gave, by the identifier of the call. */
+export const stampReadFrom = (
+  items: readonly Item[],
+  readFrom: ReadonlyMap<string, readonly string[]>,
+): readonly Item[] =>
+  readFrom.size === 0
+    ? items
+    : items.map((item) => {
+        if (item.kind !== 'tool_result' && item.kind !== 'tool_outcome') return item
+        const people = readFrom.get(item.callId)
+        return people === undefined
+          ? item
+          : ({ ...item, meta: { ...item.meta, [READ_FROM_META]: people } } as Item)
+      })
+
+const readFromOf = (item: Item, owner: string): Asking => ({
+  by: NOBODY,
+  left: ((item.meta?.[READ_FROM_META] as readonly string[] | undefined) ?? NOBODY).filter(
+    (id) => id !== owner,
+  ),
 })
 
 /** Who asked, at the end of a journal. */
@@ -75,6 +102,8 @@ type Asked = {
   readonly ofCalls: ReadonlyMap<string, Asking>
   /** The calls that have not ended. */
   readonly open: ReadonlySet<string>
+  /** Whose words each item holds, besides those of the owner. */
+  readonly words: ReadonlyMap<string, readonly string[]>
 }
 
 /** Whether what the item says in answer to the agent is someone's words, which the turn follows. */
@@ -100,19 +129,40 @@ function follow(items: readonly Item[], owner: string): Asked {
   const ofCalls = new Map<string, Asking>()
   const open = new Set<string>()
   const scripts = new Map<string, string>()
+  const words = new Map<string, readonly string[]>()
   const from = (item: Item): Asking => asks(wakeSourceOf(item), owner)
   /** What the next words join: the turn under way, or what was left without an answer. */
   const before = () => (goesOn ? turn : left)
-  const joins = (callId: string, words: Asking) => {
-    const all = joined(ofCalls.get(callId) ?? NO_ONE, words)
-    if (words.by.length > 0) ofCalls.set(callId, all)
+  const joins = (callId: string, more: Asking) => {
+    const all = joined(ofCalls.get(callId) ?? NO_ONE, more)
+    if (allOf(more).length > 0) ofCalls.set(callId, all)
     return all
   }
+  /** Whose words the item holds, once it was followed. */
+  const wordsOf = (item: Item): readonly string[] => {
+    switch (item.kind) {
+      case 'message':
+      case 'agent_message':
+      case 'context':
+        return allOf(from(item))
+      // What came before is in it, whoever said it.
+      case 'compacted':
+        return union(...words.values())
+      default:
+        return allOf(('callId' in item ? ofCalls.get(item.callId) : undefined) ?? turn)
+    }
+  }
   for (const item of items) {
+    followed(item)
+    words.set(item.id, wordsOf(item))
+  }
+  return { turn, goesOn, left, ofCalls, open, words }
+
+  function followed(item: Item): void {
     if (cutsTurn(item)) {
       left = joined(left, { ...turn, by: NOBODY, left: allOf(turn) })
       goesOn = false
-      continue
+      return
     }
     switch (item.kind) {
       case 'message':
@@ -159,7 +209,11 @@ function follow(items: readonly Item[], owner: string): Asked {
         break
       case 'tool_result':
       case 'tool_outcome': {
-        const all = joins(item.callId, item.kind === 'tool_outcome' ? from(item) : NO_ONE)
+        const read = readFromOf(item, owner)
+        const all = joins(
+          item.callId,
+          item.kind === 'tool_outcome' ? joined(from(item), read) : read,
+        )
         const script = scripts.get(item.callId)
         if (script !== undefined) {
           // The script goes on with it, so what the script gives back is asked by them too.
@@ -176,7 +230,6 @@ function follow(items: readonly Item[], owner: string): Asked {
         break
     }
   }
-  return { turn, goesOn, left, ofCalls, open }
 }
 
 /** Who asked for the turn that ends the journal. */
@@ -193,6 +246,16 @@ export function askedForCall(
   return asking === undefined ? null : allOf(asking)
 }
 
+/**
+ * Those whose words began the turn that made the call, without those whose words were only read: what
+ * the call waits for, or leaves running, ends with the access of these alone.
+ */
+export const begunForCall = (
+  items: readonly Item[],
+  owner: string,
+  callId: string,
+): readonly string[] => follow(items, owner).ofCalls.get(callId)?.by ?? NOBODY
+
 /** Who asked for any of the turns that made these calls. */
 export function askedForCalls(
   items: readonly Item[],
@@ -201,6 +264,24 @@ export function askedForCalls(
 ): readonly string[] {
   const { ofCalls } = follow(items, owner)
   return union(...calls.map((id) => allOf(ofCalls.get(id) ?? NO_ONE)))
+}
+
+/**
+ * The people whose words each item of a conversation of `owner` holds, by the identifier of the item.
+ * Its owner is one of them but where someone else alone wrote.
+ */
+export function writersIn(
+  items: readonly Item[],
+  owner: string,
+): ReadonlyMap<string, readonly string[]> {
+  const { words } = follow(items, owner)
+  return new Map(
+    items.map((item) => {
+      const source = isSent(item) ? wakeSourceOf(item) : undefined
+      const alone = source?.kind === 'person' && source.someone !== undefined
+      return [item.id, union(words.get(item.id) ?? NOBODY, alone ? NOBODY : [owner])]
+    }),
+  )
 }
 
 /**
@@ -342,7 +423,7 @@ export function waitingForOthers(items: readonly Item[], owner: string, at: Date
   return calls.flatMap((call) => {
     const { callId } = call
     if (call.result === 'final' || call.outcome || call.running) return []
-    const askedBy = askedForCall(items, owner, callId) ?? NOBODY
+    const askedBy = begunForCall(items, owner, callId)
     if (askedBy.length === 0) return []
     const answer: Input | null =
       call.permission === 'pending'

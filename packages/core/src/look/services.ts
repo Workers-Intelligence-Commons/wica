@@ -34,7 +34,7 @@ import {
   text,
 } from '../services/port.ts'
 import { changed, reset, undone } from './look.ts'
-import { FIRST, type Look, lookView, picturesOf } from './port.ts'
+import { FIRST, type Look, lookSeen, picturesOf } from './port.ts'
 
 export type LookServicesOptions = {
   /** What a person is called. */
@@ -123,6 +123,9 @@ function decorated(room: RoomDecor, { wall, objects }: NonNullable<ReturnType<ty
   }
 }
 
+/** The look as the services give it. */
+const seen = (look: Look | null) => lookSeen(look) ?? FIRST_LOOK
+
 export function lookServices(options: LookServicesOptions): readonly Service[] {
   const { files, now } = options
   const manage: Action = 'conversation.manage'
@@ -183,7 +186,7 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
       const look = agent.look ?? FIRST
       const made = await make(look, by, agent)
       if (made instanceof Refusal) return made
-      if (made === look) return lookView(look) ?? FIRST_LOOK
+      if (made === look) return seen(look)
       const leaving = []
       for (const id of made.leaving) {
         const file = await files.find(id)
@@ -192,7 +195,7 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
       const written = await options.write(agent, { ...made, leaving }, look.revision)
       if (written.ok) {
         await letGo(agent, { ...made, leaving })
-        return lookView(written.value.look) ?? FIRST_LOOK
+        return seen(written.value.look)
       }
       if (written.failure._tag !== 'Stale') return options.refusal(written.failure)
     }
@@ -255,7 +258,7 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
       input: object({ agent: AGENT }),
       async run(call, input) {
         const agent = await reached(call, input, see)
-        return agent instanceof Refusal ? agent : (lookView(agent.look) ?? FIRST_LOOK)
+        return agent instanceof Refusal ? agent : seen(agent.look)
       },
     },
     {

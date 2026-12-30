@@ -8,6 +8,7 @@ import {
   type LookView,
   type RoomDecor,
 } from '@workers-intelligence-commons/wica-client/api'
+import { writtenBy } from '../services/port.ts'
 
 /** One state of the look, and who brought it; `null` for the start, which nobody chose. */
 export type LookState = {
@@ -35,6 +36,22 @@ export const lookView = (look: Look | null): LookView | null =>
   look === null || (look.now.changed === null && look.before.length === 0)
     ? null
     : { ...look.now, undoes: look.before.length > 0 }
+
+/**
+ * The same for what an agent may read: the words of its image are those of whoever hung it, when it
+ * is a person. An image a Wicamarade hung does not say who asked it to.
+ */
+export function lookSeen(look: Look | null): LookView | null {
+  const view = lookView(look)
+  const picture = look?.now.room.picture
+  if (look === null || view === null || !picture) return view
+  const states = [...look.before, look.now]
+  const other = states.findLastIndex(
+    ({ room }) => room.picture?.file !== picture.file || room.picture.words !== picture.words,
+  )
+  const by = states[other + 1]?.changed?.by
+  return writtenBy(view, by?.kind === 'person' ? [by.id] : [])
+}
 
 /** The images the look names, now or in what one may go back to. */
 export const picturesOf = (look: Look | null): ReadonlySet<string> =>

@@ -20,6 +20,7 @@ import { type OrgStore, ownVisibility, type Placement } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 import {
   chosenBy,
+  writtenBy,
   type Input,
   isRecord,
   NOTHING,
@@ -79,14 +80,15 @@ function readPatch(value: unknown): SkillPatchBody | null {
   }
 }
 
-export const skillView = (skill: Skill, manage: boolean): SkillView =>
-  chosenBy(
+export const skillView = (skill: Skill, manage: boolean): SkillView => {
+  const { owner } = skill.placement
+  const view = chosenBy(
     {
       id: skill.id,
       name: skill.name,
       description: skill.description,
       body: skill.body,
-      owner: ownerView(skill.placement.owner),
+      owner: ownerView(owner),
       visibility: skill.placement.visibility,
       createdBy: skill.createdBy,
       manage,
@@ -94,10 +96,14 @@ export const skillView = (skill: Skill, manage: boolean): SkillView =>
       updatedAt: skill.updatedAt.toISOString(),
     },
     {
-      owner: skill.placement.owner.kind === 'person' ? skill.placement.owner.personId : null,
+      owner: owner.kind === 'person' ? owner.personId : null,
       things: [{ kind: 'skill', id: skill.id, level: 'manage' }],
     },
   )
+  // Nothing keeps who changed it since: it is the words of whoever has it, and of nobody known where
+  // an organization or this Wica does.
+  return writtenBy(view, owner.kind === 'person' ? [owner.personId] : [])
+}
 
 const storeRefusal = (failure: SkillStoreFailure): Refusal =>
   failure._tag === 'NameTaken'

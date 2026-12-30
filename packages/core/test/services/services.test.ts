@@ -73,6 +73,7 @@ beforeEach(async () => {
   services = createServices({
     calls: sqliteCallStore(db),
     now: () => new Date('2026-12-19T10:00:00Z'),
+    nameOf: async () => null,
     newId: () => crypto.randomUUID(),
     rights: { denyOwn: async () => null },
     approves: async () => false,

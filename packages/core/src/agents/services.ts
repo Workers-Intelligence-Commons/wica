@@ -36,6 +36,7 @@ import {
   readIn,
   askersIn,
   asPerson,
+  union,
 } from '../authz/port.ts'
 import type { ModelAccess } from '../models/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
@@ -65,10 +66,12 @@ import {
   text,
   Waiting,
   WithSecret,
+  writtenBy as wordsBy,
 } from '../services/port.ts'
 import { waitingSeenBy } from '../services/port.ts'
 import type { SyncLog } from '../sync/port.ts'
 import { answerState, waitingCalls } from './answer.ts'
+import { askedForCall, writersIn } from './asked.ts'
 import {
   readAnswer,
   readCap,
@@ -1397,8 +1400,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           .filter((entry) => entry.seq > (after as number))
           .slice(0, Math.min(Math.max(limit as number, 1), READ_LIMIT))
         const last = page.at(-1)?.seq ?? (after as number)
+        const words = writersIn(
+          entries.map((entry) => entry.item as Item),
+          conversation.owner,
+        )
         return {
-          items: page.map((entry) => itemView(entry.seq, entry.item as Item)),
+          items: page.map((entry) => {
+            const view = itemView(entry.seq, entry.item as Item)
+            return 'text' in view && view.kind !== 'failure'
+              ? wordsBy(view, words.get(entry.item.id) ?? [])
+              : view
+          }),
           last,
           more: entries.some((entry) => entry.seq > last),
         }
@@ -1421,9 +1433,15 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           return new Refusal('Forbidden', 'An agent reads a Wiconseil only with its card.')
         const entries = await entriesOf(conversation)
         if (entries === null) return unavailable()
-        return answerState(
-          entries.map((entry) => entry.item as Item),
-          entries.filter((entry) => entry.seq <= (after as number)).length,
+        const items = entries.map((entry) => entry.item as Item)
+        const sent = entries.filter((entry) => entry.seq <= (after as number)).length
+        const state = answerState(items, sent)
+        const words = writersIn(items, conversation.owner)
+        return wordsBy(
+          state,
+          state.status === 'completed'
+            ? union(...items.slice(sent).map(({ id }) => words.get(id) ?? []))
+            : [],
         )
       }),
     },
@@ -1969,12 +1987,18 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const sight = await options.sight(it)
         if (!sight.ok) return unavailable()
         const { tool } = waiting
+        const entries = await entriesOf(it)
+        if (entries === null) return unavailable()
+        const items = entries.map((entry) => entry.item as Item)
         return {
-          call: {
-            input: waitingSeenBy(call.principal, waiting.input, true, (sent) =>
-              shownInput(tool, sent, sight.value),
-            ),
-          },
+          call: wordsBy(
+            {
+              input: waitingSeenBy(call.principal, waiting.input, true, (sent) =>
+                shownInput(tool, sent, sight.value),
+              ),
+            },
+            askedForCall(items, it.owner, input.callId) ?? [],
+          ),
         }
       }),
     },
