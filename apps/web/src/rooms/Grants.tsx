@@ -2,7 +2,8 @@
 // its person chooses for it among those the person may use, and what it does without asking. They
 // sit in Settings, under its name, and a press gives one or takes it back. A Wicamarade that was
 // given nothing of a kind uses all of that kind its person may use, but for a skill someone else wrote:
-// that one waits, and its whole text shows before the button that gives it (ADR 0082).
+// that one waits, and its whole text shows before the button that gives it. A new text of its author
+// waits the same way, while the Wicamarade goes on with the one the person accepted (ADR 0082).
 
 import type { GrantKind } from '@workers-intelligence-commons/wica-client'
 import type { GrantableSkillView } from '@workers-intelligence-commons/wica-client/api'
@@ -43,16 +44,22 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
   const [last, setLast] = useState<string | null>(null)
   const opener = useFocusBack(reading !== null)
   const [busy, setBusy] = useState(false)
-  const press = async (kind: GrantKind, id: string, take: boolean) => {
-    const change = take ? client.takeFromAgent : client.giveToAgent
-    const saved = await change(receiver.id, kind, id)
-    if (!saved.ok) notice({ text: describe(saved.failure), warn: true })
-    else void agent.reload()
-    return saved.ok
+  const press = async (kind: GrantKind, id: string, take: boolean, version?: string) => {
+    const saved = take
+      ? await client.takeFromAgent(receiver.id, kind, id)
+      : await client.giveToAgent(receiver.id, kind, id, version)
+    if (saved.ok) {
+      void agent.reload()
+      return true
+    }
+    notice({ text: describe(saved.failure), warn: true })
+    // Its author wrote another text while the person read: the newest shows in its place.
+    if (saved.failure._tag === 'Changed') await options.reload()
+    return false
   }
-  const give = async (id: string) => {
+  const settle = async (id: string, take: boolean, version?: string) => {
     setBusy(true)
-    if (await press('skill', id, false)) setReading(null)
+    if (await press('skill', id, take, version)) setReading(null)
     setBusy(false)
   }
   if (options.state === 'loading' || agent.state === 'loading')
@@ -62,6 +69,7 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
   if (agent.state === 'failed')
     return <Unread onRetry={agent.reload}>{describe(agent.failure)}</Unread>
   const view = agent.value
+  const hasNewText = (id: string) => view.newSkillTexts?.includes(id) === true
   return (
     <WebView role="region" aria-label={t('rooms:mayUse')} style={classes('wica-tray')}>
       <WebText style={classes('wica-tray-hint')}>
@@ -79,22 +87,26 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
                 const { id, name, shared } = resource
                 const on = usesNow(view, kind, id, shared !== undefined)
                 const waits = shared !== undefined && !on
+                const newer = shared !== undefined && on && hasNewText(id)
+                const reads = waits || newer
                 const who = shared === undefined ? '' : handleOf(shared.by)
                 return (
                   <WebView key={id} role="listitem">
                     <Pressable
                       ref={id === last ? (opener as never) : undefined}
                       role="button"
-                      {...(waits ? { 'aria-expanded': id === reading } : { 'aria-pressed': on })}
+                      {...(reads ? { 'aria-expanded': id === reading } : { 'aria-pressed': on })}
                       aria-label={
-                        on
-                          ? t('rooms:pressToTake', { tool: name, name: receiver.name })
-                          : waits
-                            ? t('rooms:pressToRead', { tool: name, who })
-                            : t('rooms:pressToGive', { tool: name, name: receiver.name })
+                        newer
+                          ? t('rooms:pressToReadNew', { tool: name, name: receiver.name, who })
+                          : on
+                            ? t('rooms:pressToTake', { tool: name, name: receiver.name })
+                            : waits
+                              ? t('rooms:pressToRead', { tool: name, who })
+                              : t('rooms:pressToGive', { tool: name, name: receiver.name })
                       }
                       onPress={() => {
-                        if (!waits) return void press(kind, id, on)
+                        if (!reads) return void press(kind, id, on)
                         setLast(id)
                         setReading(id === reading ? null : id)
                       }}
@@ -102,7 +114,11 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
                     >
                       <Icon name={on ? 'check' : 'plus'} size={16} />
                       <WebText style={classes('wica-tool-name')}>
-                        {waits ? t('rooms:waitsFrom', { tool: name, who }) : name}
+                        {newer
+                          ? t('rooms:hasNewText', { tool: name })
+                          : waits
+                            ? t('rooms:waitsFrom', { tool: name, who })
+                            : name}
                       </WebText>
                     </Pressable>
                   </WebView>
@@ -111,12 +127,14 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
             </WebView>
             {read?.shared === undefined ? null : (
               <SkillToGive
-                key={read.id}
+                key={`${read.id} ${read.shared.version}`}
                 skill={read}
                 shared={read.shared}
                 to={receiver.name}
+                newer={hasNewText(read.id)}
                 busy={busy}
-                onGive={() => void give(read.id)}
+                onGive={() => void settle(read.id, false, read.shared?.version)}
+                onTake={() => void settle(read.id, true)}
                 onClose={() => setReading(null)}
               />
             )}
@@ -128,25 +146,33 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
   )
 }
 
-/** A skill someone else wrote, whole, then the button that gives it. */
+/** A skill someone else wrote, whole, then the button that gives it, or accepts its new text. */
 function SkillToGive(props: {
   readonly skill: GrantableSkillView
   readonly shared: NonNullable<GrantableSkillView['shared']>
   readonly to: string
+  /** The Wicamarade has it, and goes on with the text accepted before. */
+  readonly newer: boolean
   readonly busy: boolean
   readonly onGive: () => void
+  readonly onTake: () => void
   readonly onClose: () => void
 }) {
   const t = useWords()
-  const { skill, shared, to } = props
+  const { skill, shared, to, newer } = props
   const top = useFocusWhenOpen<HTMLElement>(true)
   return (
     <WebView style={{ marginTop: space[3] }}>
-      <Panel label={t('rooms:skillToGive', { tool: skill.name })}>
+      <Panel label={t(newer ? 'rooms:skillToAccept' : 'rooms:skillToGive', { tool: skill.name })}>
         <WebView ref={top as never} tabIndex={-1}>
           <Heading level={3}>{skill.name}</Heading>
         </WebView>
-        <P>{t('rooms:skillWrittenBy', { who: handleOf(shared.by), name: to })}</P>
+        <P>
+          {t(newer ? 'rooms:skillChangedBy' : 'rooms:skillWrittenBy', {
+            who: handleOf(shared.by),
+            name: to,
+          })}
+        </P>
         <Help>{t('rooms:skillUsedWhen')}</Help>
         <WebText style={classes('wica-gifted')} selectable>
           {shared.description}
@@ -160,8 +186,16 @@ function SkillToGive(props: {
             variant="primary"
             busy={props.busy}
             onClick={props.onGive}
-            label={t('rooms:giveSkill')}
+            label={t(newer ? 'rooms:acceptSkill' : 'rooms:giveSkill')}
           />
+          {newer ? (
+            <Button
+              variant="quiet"
+              disabled={props.busy}
+              onClick={props.onTake}
+              label={t('rooms:takeSkillBack')}
+            />
+          ) : null}
           <Button variant="quiet" onClick={props.onClose} label={t('common:cancel')} />
         </Row>
       </Panel>

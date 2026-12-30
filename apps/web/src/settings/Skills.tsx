@@ -178,14 +178,20 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
 const otherOf = ({ owner }: SkillView, { id }: AccountView): string | null =>
   owner.kind === 'person' && owner.id !== id ? owner.id : null
 
-/** Which Wicamarades the person gave the skill to, or that it waits to be given (ADR 0082). */
+/**
+ * Which Wicamarades the person gave the skill to, or that it waits to be given, and those that go on
+ * with the text they accepted while a new one waits (ADR 0082).
+ */
 function GivenTo(props: {
   readonly skill: SkillView
   readonly agents: readonly ListedAgentView[]
 }) {
   const t = useWords()
-  const names = props.agents
-    .filter((agent) => usesNow(agent, 'skill', props.skill.id, true))
+  const { id } = props.skill
+  const using = props.agents.filter((agent) => usesNow(agent, 'skill', id, true))
+  const names = using.map(({ name }) => name)
+  const behind = using
+    .filter(({ newSkillTexts }) => newSkillTexts?.includes(id))
     .map(({ name }) => name)
   return (
     <>
@@ -194,11 +200,14 @@ function GivenTo(props: {
           ? t('settings:skillWaits')
           : t('settings:skillGivenTo', { names: names.join(', ') })}
       </P>
+      {behind.length === 0 ? null : (
+        <P>{t('settings:skillNewText', { names: behind.join(', ') })}</P>
+      )}
       <Row>
         <LinkButton
           look="quiet"
           to={{ page: 'settings', place: { group: 'you', section: 'wicamarades' } }}
-          label={t('settings:chooseWho')}
+          label={t(behind.length === 0 ? 'settings:chooseWho' : 'settings:readNewText')}
         />
       </Row>
     </>

@@ -121,12 +121,20 @@ export const rooms = {
   models: 'Models',
   waitsFrom: '{{tool}}, from {{who}}',
   pressToRead: '{{tool}}, which {{who}} wrote: press to read it before you give it',
+  hasNewText: '{{tool}}, new text',
+  pressToReadNew:
+    '{{tool}}, new text: {{name}} goes on with the one you accepted; press to read what {{who}} changed',
   skillToGive: 'Read {{tool}} before you give it',
   skillWrittenBy:
     '{{who}} wrote this skill and may change it. {{name}} follows it only once you give it.',
+  skillToAccept: 'Read the new text of {{tool}} before you accept it',
+  skillChangedBy:
+    '{{who}} changed this skill. {{name}} goes on with the text you accepted, until you accept this one.',
   skillUsedWhen: 'When it is used:',
   skillText: 'What it says to do:',
   giveSkill: 'Give this skill',
+  acceptSkill: 'Accept the new text',
+  takeSkillBack: 'Take it back',
 
   /** The back room: its tabs and what each one shows. */
   shelf: 'The shelf',

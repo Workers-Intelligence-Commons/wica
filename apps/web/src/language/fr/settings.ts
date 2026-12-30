@@ -479,7 +479,10 @@ export const settings: Translated<typeof english> = {
   skillWaits:
     'Elle attend : aucun de tes Wicamarades ne s’en sert tant que tu ne l’as pas lue et donnée à l’un d’eux.',
   skillGivenTo: 'Tu l’as donnée à : {{names}}.',
+  skillNewText:
+    'Elle a un nouveau texte, qui attend que tu l’aies lu et accepté. Continuent avec celui que tu as accepté : {{names}}.',
   chooseWho: 'Choisir qui s’en sert',
+  readNewText: 'Lire le nouveau texte',
   edit: 'Modifier',
   newSkill: 'Nouvelle compétence',
   removeSkill: 'Retirer une compétence',

@@ -1,5 +1,6 @@
 // A skill someone else wrote, in a real browser (ADR 0082): the pages of the person say that it waits,
-// show its whole text and who wrote it, then give it to one Wicamarade, which keeps the others.
+// show its whole text and who wrote it, then give it to one Wicamarade, which keeps the others. A new
+// text of its author waits there the same way, and only the text that was shown is accepted.
 //
 //   bun test test/browser/skill-given.browser.ts   # in apps/web, after `bun run build`
 
@@ -136,6 +137,38 @@ for (const size of SIZES)
 
       await page.goto(`${wica.url}/settings/skills`)
       await row.getByText('You gave it to: Garden.').waitFor()
+
+      // Its author writes another text, then one more while the person reads.
+      const writes = (body: string) => bob.call('PATCH', `/api/skills/${skill}`, { body })
+      await writes(`The second text.\n\n${'Then write it all down again. '.repeat(40)}`)
+      await page.reload()
+      await row.getByText(/Still on the one you accepted: Garden\./u).waitFor()
+      expect(await problems('new-waits')).toEqual([])
+      await press(row.getByRole('link', { name: 'Read the new text' }))
+      const changed = skills.getByRole('button', { name: /^helper, new text/u })
+      await press(changed)
+      const accept = page.getByRole('button', { name: 'Accept the new text' })
+      const newer = page.getByLabel('Read the new text of helper before you accept it')
+      await newer.getByText(/The second text\./u).waitFor()
+      expect(await newer.innerText()).toContain(`${who} changed this skill.`)
+      expect(await problems('new-read')).toEqual([])
+      await writes('The third text.')
+      await press(accept)
+      await newer.getByText('The third text.').waitFor()
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('helper')
+      expect(await given()).toMatchObject({ newSkillTexts: [skill] })
+      await press(accept)
+      await skills.getByRole('button', { name: /^helper: Garden uses it/u }).waitFor()
+      expect(await given()).not.toHaveProperty('newSkillTexts')
+      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BUTTON')
+
+      // One the person does not want any more is taken back without accepting it.
+      await writes('The fourth text.')
+      await page.reload()
+      await press(changed)
+      await press(page.getByRole('button', { name: 'Take it back', exact: true }))
+      await waiting.waitFor()
+      expect(await given()).not.toHaveProperty('sharedSkills')
     } finally {
       await Promise.all(contexts.map((context) => context.close()))
       await wica.stop()

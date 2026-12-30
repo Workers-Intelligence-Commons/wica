@@ -482,7 +482,10 @@ export const settings = {
   skillWaits:
     'It waits: none of your Wicamarades uses it until you have read it and given it to one.',
   skillGivenTo: 'You gave it to: {{names}}.',
+  skillNewText:
+    'It has a new text, which waits until you have read and accepted it. Still on the one you accepted: {{names}}.',
   chooseWho: 'Choose who uses it',
+  readNewText: 'Read the new text',
   edit: 'Edit',
   newSkill: 'New skill',
   removeSkill: 'Remove a skill',
