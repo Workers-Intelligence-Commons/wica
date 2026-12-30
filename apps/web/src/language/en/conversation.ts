@@ -232,7 +232,7 @@ export const conversation = {
   itsOwner: 'Its owner',
   anAdminOf: 'An admin of {{name}}',
   writeToEveryone: 'Write to everyone',
-  writeToItOrNameOne: 'Write to it, or name one with @',
+  writeToItOrNameOne: 'Write here, or name someone with @',
   waitsForToAnswerIt: '{{name}} waits for {{owner}} to answer it.',
   isAnswering: '{{name}} is answering',
   sentToEveryoneNoWicamaradeWakes: 'Sent to everyone. No Wicamarade wakes without its @.',

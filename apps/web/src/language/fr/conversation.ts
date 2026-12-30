@@ -235,7 +235,7 @@ export const conversation: Translated<typeof english> = {
   itsOwner: 'Son propriétaire',
   anAdminOf: 'Un admin de {{name}}',
   writeToEveryone: 'Écrire à tout le monde',
-  writeToItOrNameOne: 'Écris-lui, ou nomme quelqu’un avec @',
+  writeToItOrNameOne: 'Écris ici, ou nomme quelqu’un avec @',
   waitsForToAnswerIt: '{{name}} attend que {{owner}} lui réponde.',
   isAnswering: '{{name}} répond',
   sentToEveryoneNoWicamaradeWakes:
