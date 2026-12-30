@@ -17,6 +17,7 @@ import {
   versionsOf,
 } from '@workers-intelligence-commons/wica-client'
 import {
+  messageParts,
   type Resource,
   useAction,
   useAgents,
@@ -71,7 +72,7 @@ import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { programOf, senderLabel } from './another.ts'
 import { readButtons } from '../buttons/own.ts'
 import { MakeButton, RoomButtons } from '../buttons/OwnButtons.tsx'
-import { type Attached, give } from '../composer/attached.ts'
+import { type Attached, give, nameOf, tried } from '../composer/attached.ts'
 import { SentFiles } from './SentFiles.tsx'
 import { cameOf } from '../voice/came.ts'
 import { Listen } from '../voice/Listen.tsx'
@@ -465,6 +466,9 @@ export function Conversation(props: {
   const sendWords = async (text: string, attached: readonly Attached[] = []) => {
     const { model, reasoning } = sentChoice(choice)
     const after = conversation.items.at(-1)?.id ?? null
+    const seen = [conversation.items, ...(feeds ?? []).map((feed) => feed.items)].flatMap(
+      (items) => items.at(-1)?.id ?? [],
+    )
     // Only words wait for the network. In a talk that a crab of Wica leads, they answer the sheet
     // that shows, so they stay in the field.
     const waits =
@@ -477,9 +481,7 @@ export function Conversation(props: {
             text,
             after,
             branch: thread.journal,
-            seen: [conversation.items, ...(feeds ?? []).map((feed) => feed.items)].flatMap(
-              (items) => items.at(-1)?.id ?? [],
-            ),
+            seen,
             ...(model === undefined ? {} : { model }),
             ...(reasoning === undefined ? {} : { reasoning }),
           }
@@ -498,19 +500,36 @@ export function Conversation(props: {
       return given
     }
     const files = given.value
+    // Files do not wait: they stay in the field with their words, for the person to send again.
+    const parts = messageParts(text, files)
+    const named =
+      writer === null || files.length === 0
+        ? undefined
+        : await nameOf(client, id, parts, { after, branch: thread.journal })
     const taken = await send.run(
       text,
       reasoning,
       model,
       sheet.current ?? undefined,
       files,
-      waits && {
-        id: waits.id,
-        as: waits.person,
-        seen: waits.seen,
-        keep: () => keepUnsent({ ...waits, lost: true }),
-      },
+      waits !== undefined
+        ? {
+            id: waits.id,
+            as: waits.person,
+            seen: waits.seen,
+            keep: () => keepUnsent({ ...waits, lost: true }),
+          }
+        : named && writer !== null
+          ? {
+              id: named.id,
+              ...(named.again ? { again: named.again } : {}),
+              as: writer,
+              seen,
+              keep: () => false,
+            }
+          : undefined,
     )
+    if (named !== undefined) tried(id, parts, named, taken)
     if (!taken.ok) return taken
     if (taken.value.waits) {
       end.toEnd()
@@ -518,7 +537,7 @@ export function Conversation(props: {
     }
     setSent((before) => [
       ...before,
-      { id: taken.value.id, text, after, branch: thread.journal, files },
+      { id: taken.value.id, text, after, branch: thread.journal, ...named?.stood, files },
     ])
     end.toEnd()
     return taken
