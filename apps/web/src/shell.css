@@ -2519,6 +2519,13 @@
   background: var(--paper-raised);
   clip-path: polygon(0 3%, 100% 0, 99% 100%, 1% 97%);
 }
+/* On a touch screen the paper takes the width of the conversation at most, picture included. */
+@media not (hover: hover) {
+  #root .wic-message-user {
+    box-sizing: border-box;
+    max-width: min(72ch, 100%);
+  }
+}
 /* With a mouse, the edit icon shows when the person points at their message or reaches it; a
    touch screen, which has no pointing, keeps it in sight. */
 @media (hover: hover) {
