@@ -122,14 +122,14 @@
   margin-left: auto;
 }
 /* Beside a calendar, the right of the wall is kept clear so that the calendar never comes under the
-   actions. While no toast is there, what stands along the wall, lower than the actions, has it. */
-#root .wica-wall:has(> .wica-planned):has(> .wica-decor):not(:has(.wica-toast)) > .wica-wall-right {
+   actions. What stands along the wall, lower than the actions, has it. */
+#root .wica-wall:has(> .wica-planned):has(> .wica-decor) > .wica-wall-right {
   min-width: 0;
 }
-#root .wica-wall:has(> .wica-planned):not(:has(.wica-toast)) > .wica-decor {
+#root .wica-wall:has(> .wica-planned) > .wica-decor {
   min-width: 108px;
 }
-#root .wica-wall:has(> .wica-planned):has(.wica-share-it):not(:has(.wica-toast)) > .wica-decor {
+#root .wica-wall:has(> .wica-planned):has(.wica-share-it) > .wica-decor {
   min-width: 188px;
 }
 /* The search takes the wall for itself while it is open. */
@@ -141,7 +141,7 @@
 }
 @container room (max-width: 720px) {
   #root .wica-wall > .wica-decor.wica-decor,
-  #root .wica-wall:has(> .wica-planned):not(:has(.wica-toast)) > .wica-decor.wica-decor {
+  #root .wica-wall:has(> .wica-planned) > .wica-decor.wica-decor {
     min-width: 0;
   }
   #root .wica-decor {

@@ -14,13 +14,13 @@ import { BARE_ROOM, type RoomDecor } from '@workers-intelligence-commons/wica-cl
 import type { IconName } from '@workers-intelligence-commons/icons'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { ToastSlot } from '../notices.tsx'
 import type { Route } from '../navigation.ts'
 import { IconButton, IconLink } from '../ui/IconButton.tsx'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { type ExplanationKey, explains } from '../explain/explanations.ts'
 import { LiveCrab } from './Avatar.tsx'
+import { WallSlot } from './wall-slot.tsx'
 import { Decor } from './Decor.tsx'
 import { useInks } from './looks.tsx'
 import { ShelfContext } from '../shelf/place.ts'
@@ -222,9 +222,7 @@ export function Room(props: {
             {props.planned}
             <Decor decor={decor} />
             <WebView style={classes('wica-wall-right')}>
-              <WebView style={classes('wica-wall-slot')}>
-                <ToastSlot />
-              </WebView>
+              <WallSlot />
               <WebView style={classes('wica-wall-actions')}>
                 {searchable ? (
                   <IconButton

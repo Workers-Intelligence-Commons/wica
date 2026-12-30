@@ -1372,10 +1372,22 @@
   /* The actions it holds are placed against the wall, not against it. */
   position: static;
 }
+/* Over the top line of the wall, where rooms/wall-slot.tsx measured that nothing is pressed: a
+   toast that comes and goes moves nothing. */
 #root .wica-wall-slot {
-  min-height: 40px;
+  position: absolute;
+  top: var(--space-1);
+  left: var(--slot-left, 0);
+  width: var(--slot-width, 50%);
+  z-index: 2;
   display: flex;
   justify-content: flex-end;
+}
+#root .wica-wall-slot:not(:has(.wica-toast)) {
+  display: none;
+}
+#root .wica-wall-slot .wica-toast {
+  padding-block: 0;
 }
 #root .wica-wall-actions {
   position: absolute;
@@ -1477,17 +1489,17 @@
     gap: 0;
   }
   #root .wica-wall-slot {
+    position: static;
     order: 5;
     flex-basis: 100%;
-    min-height: 0;
+    width: auto;
     justify-content: stretch;
-  }
-  #root .wica-wall-slot:has(.wica-toast) {
     margin-bottom: var(--space-3);
   }
   #root .wica-wall-slot .wica-toast {
     max-width: none;
     width: 100%;
+    padding-block: var(--space-2);
   }
   #root .wica-find {
     padding-bottom: var(--space-3);
