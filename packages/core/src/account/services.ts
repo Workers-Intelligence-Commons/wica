@@ -27,6 +27,7 @@ import {
 } from '../services/port.ts'
 import { FRESH_SIGN_IN_MINUTES } from './erasure.ts'
 import type { Bytes } from '../files/port.ts'
+import type { NoteRoot } from '../notes/port.ts'
 import type { AccountOptions } from './port.ts'
 import { type ZipEntry, zipped } from './zip.ts'
 
@@ -169,6 +170,100 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       })
     }
     return things
+  }
+
+  /** The notes of the person and of their agents, whole; `null` when one could not be read. */
+  const notesOf = async (person: string, agentIds: readonly string[]) => {
+    const roots: NoteRoot[] = [
+      { kind: 'person', id: person },
+      ...agentIds.map((id) => ({ kind: 'agent', id }) as const),
+    ]
+    const notes = []
+    for (const root of roots) {
+      const heads = await options.notes.list(root, '')
+      if (!heads.ok) return null
+      for (const { path } of heads.value) {
+        const found = await options.notes.read(root, path)
+        if (!found.ok) return null
+        // Erased or moved since the list was read.
+        if (found.value === null) continue
+        const { text, links, updatedAt } = found.value
+        notes.push({
+          agentId: root.kind === 'agent' ? root.id : null,
+          path,
+          text,
+          links,
+          updatedAt: updatedAt.toISOString(),
+        })
+      }
+    }
+    return notes
+  }
+  /** What the agents of the person planned and watch for; `null` when it could not be read. */
+  const plansOf = async (person: string, agentIds: readonly string[]) => {
+    const timers = []
+    const checks = []
+    for (const agentId of agentIds) {
+      const [planned, watched] = await Promise.all([
+        agents.timers(person, agentId),
+        agents.checks(person, agentId),
+      ])
+      if (!planned.ok || !watched.ok) return null
+      for (const { id, note, nextAt, everyMs } of planned.value)
+        timers.push({ id, agentId, note, nextAt: nextAt.toISOString(), everyMs })
+      for (const { id, note, script, everyMs, createdAt } of watched.value)
+        checks.push({ id, agentId, note, script, everyMs, createdAt: createdAt.toISOString() })
+    }
+    return { timers, checks }
+  }
+  /** What else is the person's own, without any key or token; `null` when it could not be read. */
+  const belongingsOf = async (person: string) => {
+    const owner = { kind: 'person', personId: person } as const
+    const [gifts, machines, endpoints, servers, defaultModel, banks] = await Promise.all([
+      options.gifts.of(person),
+      options.machines.machines(person),
+      options.machines.endpoints(person),
+      options.models.servers(owner),
+      options.models.defaultModel(owner),
+      options.banks.of(person),
+    ])
+    if (!gifts.ok || !machines.ok || !endpoints.ok || !servers.ok || !defaultModel.ok || !banks.ok)
+      return null
+    return {
+      // Whoever has the token of a link makes a copy by it.
+      copyLinks: gifts.value.map(({ id, agentId, parts, createdAt }) => ({
+        id,
+        agentId,
+        ...parts,
+        createdAt: createdAt.toISOString(),
+      })),
+      machines: machines.value.map(({ id, name, description, visibility, createdAt }) => ({
+        id,
+        name,
+        description,
+        visibility,
+        createdAt: createdAt.toISOString(),
+      })),
+      machineServers: endpoints.value.map(({ id, name, url, createdAt }) => ({
+        id,
+        name,
+        url,
+        createdAt: createdAt.toISOString(),
+      })),
+      modelServers: servers.value.map(({ id, name, baseUrl, api, machineId, createdAt }) => ({
+        id,
+        name,
+        baseUrl,
+        api,
+        machineId,
+        createdAt: createdAt.toISOString(),
+      })),
+      defaultModel: defaultModel.value,
+      banks: banks.value.map(({ personId: _person, createdAt, ...bank }) => ({
+        ...bank,
+        createdAt: createdAt.toISOString(),
+      })),
+    }
   }
 
   /** Only a sign-in of the last minutes deletes the account, so an open session found cannot. */
@@ -382,12 +477,18 @@ export function accountServices(options: AccountOptions): readonly Service[] {
         )
           return unavailable()
         const rooms = everything.value.map(({ id }) => id)
-        const [files, shown, shelf] = await Promise.all([
+        // A seat has the notes of its agent, and a conversation without agent has none.
+        const own = everything.value.filter(({ agent }) => agent === 'agent').map(({ id }) => id)
+        const [files, shown, shelf, notes, plans, belongings] = await Promise.all([
           options.files.of(rooms),
           options.shownFiles(person),
           shelvesOf(rooms),
+          notesOf(person, own),
+          plansOf(person, own),
+          belongingsOf(person),
         ])
         if (!files.ok || !shown.ok || shelf === null) return unavailable()
+        if (notes === null || plans === null || belongings === null) return unavailable()
         const conversations = []
         for (const agent of everything.value) {
           const journals = []
@@ -415,6 +516,9 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           consents: accepted.value.map((a) => ({ ...a, acceptedAt: a.acceptedAt.toISOString() })),
           conversations,
           shelf,
+          notes,
+          ...plans,
+          ...belongings,
           buttons: buttons.value,
           notificationSettings,
           permissions: permissions.value,
