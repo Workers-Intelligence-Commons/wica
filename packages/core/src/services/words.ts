@@ -41,21 +41,50 @@ export const fieldInAll = ({ options, ...field }: SecretField): SecretField => (
       }),
 })
 
+/** The scripts whose letters change with a joiner between them. */
+const JOINING = [
+  'Arabic',
+  'Syriac',
+  'Mongolian',
+  'Devanagari',
+  'Bengali',
+  'Gurmukhi',
+  'Gujarati',
+  'Oriya',
+  'Tamil',
+  'Telugu',
+  'Kannada',
+  'Malayalam',
+  'Sinhala',
+]
+  .map((script) => String.raw`\p{Script=${script}}`)
+  .join('')
 /**
  * What draws nothing in a text, but for what some writing needs where it needs it: a joiner in a
- * script that joins or inside an emoji, and the mark that gives an emoji its colours. Anything else
- * could carry words to a model that no person sees.
+ * script that joins or inside an emoji, the mark that gives an emoji its colours, and the letters
+ * that make the flag of a region. Anything else could carry words to a model that no person sees.
  */
-const JOINER =
-  /(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})|(?<=(?![\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Default_Ignorable_Code_Point}])[\p{L}\p{M}])[\u200C\u200D]/u
-const COLOURED = /(?<=\p{Extended_Pictographic})\uFE0F|(?<=[0-9#*])\uFE0F(?=\u20E3)/u
+const KEPT = [
+  String.raw`(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})`,
+  String.raw`(?<=(?!\p{Default_Ignorable_Code_Point})[${JOINING}])[\u200C\u200D]`,
+  String.raw`(?<=\p{Extended_Pictographic})\uFE0F`,
+  String.raw`(?<=[0-9#*])\uFE0F(?=\u20E3)`,
+  String.raw`(?<=\u{1F3F4}[\u{E0061}-\u{E007A}]{0,6})[\u{E0061}-\u{E007A}\u{E007F}]`,
+  // The signs of numbers and verses in Arabic, which draw though they format.
+  String.raw`[\u0600-\u0605\u06DD\u08E2]`,
+  String.raw`[\n\t]`,
+].join('|')
 const UNSEEN = new RegExp(
-  `(?!${JOINER.source}|${COLOURED.source}|[\\n\\t])[\\p{C}\\p{Default_Ignorable_Code_Point}]`,
+  String.raw`(?!${KEPT})[\p{C}\p{Default_Ignorable_Code_Point}\u2800]`,
   'gu',
 )
 
-/** `text` without what nobody sees in it, its lines kept. */
-export const seenOnly = (text: string): string => text.replaceAll(UNSEEN, '')
+/** `text` without what nobody sees in it, its lines kept, with one kind of space. */
+export const seenOnly = (text: string): string =>
+  text
+    .replaceAll(/\r\n?|[\u2028\u2029]/gu, '\n')
+    .replaceAll(/\p{Zs}/gu, ' ')
+    .replaceAll(UNSEEN, '')
 
 /** `name` between quotes, on one line, without any quote or invisible character of its own. */
 export const quoted = (name: string): string =>

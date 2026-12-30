@@ -96,6 +96,19 @@ for (const on of ['sqlite', 'postgres'] as const)
       expect(await said(id)).toEqual(['Sell the car?', 'Sell it.', 'Sell it.', 'They agree.'])
     })
 
+    test('a card its channel did not take is not paid for again when the person asks for it', async () => {
+      const written = () => asked.some((it) => it.startsWith('card'))
+      fails = (what) => 'appends' in what && !what.appends.includes(':') && written()
+      const id = await wiconseil()
+      expect(await said(id)).toHaveLength(3)
+      fails = () => false
+      value(await t.wica.agents.writeCard('ada', id))
+      await t.settle()
+      await restarted(5)
+      expect(await said(id)).toEqual(['Sell the car?', 'Sell it.', 'Sell it.', 'They agree.'])
+      expect(asked.filter((it) => it.startsWith('card'))).toHaveLength(1)
+    })
+
     test('a card nobody was handed the request of is written once', async () => {
       fails = (what) => 'queues' in what && what.queues.key?.includes('card-asked') === true
       const id = await wiconseil()
