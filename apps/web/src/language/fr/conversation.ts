@@ -269,6 +269,7 @@ export const conversation: Translated<typeof english> = {
   closeYourTools: 'Fermer tes outils',
   giveItATool: 'Lui donner un outil',
   itsSettings: 'Ses réglages',
+  giveACopy: 'En donner une copie',
   writeTo: 'Écris à {{name}}',
   quickQuestion: 'Question rapide',
   titleOfTheConversation: 'Titre de la conversation',

@@ -50,7 +50,7 @@ import {
   UNKNOWN_ASKER,
 } from './authz/port.ts'
 import { roomWith } from './services/rooms.ts'
-import { conversationView } from './agents/views.ts'
+import { agentView, conversationView } from './agents/views.ts'
 import { aroundServices } from './around/services.ts'
 import { usernames } from './contacts/people.ts'
 import { contactServices } from './contacts/services.ts'
@@ -69,9 +69,11 @@ import { MACHINE_TOOLS, MACHINES_SERVER } from './machines/tools.ts'
 import { INSTANCE_PROVIDER } from './models/port.ts'
 import { fail, ok, type Result } from './result.ts'
 import { skillServices } from './skills/services.ts'
-import { noteServices } from './notes/services.ts'
+import { GENERAL_NOTE, GENERAL_NOTE_LIMIT, noteServices } from './notes/services.ts'
 import { folderResource } from './shelf/port.ts'
 import { buttonServices } from './buttons/services.ts'
+import type { OfferOptions } from './gifts/offer.ts'
+import { giftServices } from './gifts/services.ts'
 import { saidServices } from './said/services.ts'
 import { sheetServices } from './sheet/services.ts'
 import { shelfServices } from './shelf/services.ts'
@@ -263,6 +265,54 @@ export function reachOfRoom({ ports, agents }: WicaOptions): AccessServicesOptio
     }
     return ok({ tools, yolo })
   }
+}
+
+/** How the link of a copy is read, by its page as by the agents (ADR 0109). */
+export function offersOf({ ports, now }: Pick<WicaOptions, 'ports' | 'now'>): OfferOptions {
+  const { authorization } = ports
+  const names = usernames({ store: ports.contacts, people: ports.auth.people, now })
+  return {
+    store: ports.gifts,
+    async giver(personId) {
+      const [found, named] = await Promise.all([
+        ports.auth.people.get(personId),
+        names.of([personId]),
+      ])
+      if (!found.ok || !named.ok) return null
+      return { name: found.value?.name || 'Someone', username: named.value.get(personId) ?? null }
+    },
+    async usable(personId, skills) {
+      const kept = []
+      for (const id of skills) {
+        const skill = await ports.skills.get(id)
+        if (!skill.ok) return null
+        if (skill.value === null) continue
+        const may = await authorization.may(
+          asPerson(personId),
+          'skill.use',
+          skillResource(skill.value),
+        )
+        if (!may.ok) return null
+        if (may.value) kept.push({ id, name: skill.value.name })
+      }
+      return kept
+    },
+    async makes(principal) {
+      const may = await authorization.may(principal, 'agent.create', {
+        kind: 'person',
+        id: principal.personId,
+      })
+      return may.ok ? may.value : null
+    },
+  }
+}
+
+/** A name close to `name` that none of `taken` is: "Garden", then "Garden 2". */
+function freeName(name: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((it) => it.trim().toLowerCase()))
+  let free = name
+  for (let n = 2; used.has(free.toLowerCase()); n++) free = `${name} ${n}`
+  return free
 }
 
 /** The values of the secrets each person may use, which Wica hides in what calls show (ADR 0060). */
@@ -799,6 +849,62 @@ export function wicaServices(options: WicaOptions): Services {
             ? new Refusal('Forbidden', 'An agent makes a button for its own room.')
             : found
         },
+        now,
+        newId,
+      }),
+      ...giftServices({
+        ...offersOf(options),
+        store: ports.gifts,
+        async giveable({ principal, person }, id) {
+          const reach = reachAgentOf(reachOf(agents.agents, rights))
+          const found = await reach(principal, id, 'conversation.see')
+          if (found instanceof Refusal) return found
+          if (found.agent !== 'agent') return new Refusal('NotAnAgent')
+          if (found.deletedAt !== null) return new Refusal('UnknownConversation')
+          if (found.owner !== person)
+            return new Refusal('Forbidden', 'Only its owner gives a copy of a Wicamarade.')
+          const refused = await rights.deny(principal, 'access.manage', conversationResource(found))
+          return refused ?? found
+        },
+        async servicesOf({ grants }) {
+          const named: string[] = []
+          for (const id of grants.connector ?? []) {
+            const found = await ports.connectors.get(id)
+            if (!found.ok) return new Refusal('StorageUnavailable')
+            if (found.value !== null) named.push(found.value.name)
+          }
+          return [...new Set(named)]
+        },
+        async make(personId, { name, instructions, skills }) {
+          const own = await agents.agents.list(personId)
+          if (!own.ok) return new Refusal('StorageUnavailable')
+          const free = freeName(
+            name,
+            own.value.map(({ title }) => title),
+          )
+          const made = await agents.agents.create(personId, {
+            name: free,
+            connectors: [],
+            machines: [],
+            skills,
+          })
+          if (!made.ok) return agentRefusal(made.failure)
+          const { id } = made.value
+          if (instructions === '') return agentView(made.value)
+          // The person read and accepted these words, so they stand where their own would.
+          const note = { path: GENERAL_NOTE, text: instructions, links: [], askedBy: [] }
+          const written = await ports.notes.write(
+            { root: { kind: 'agent', id }, ...note },
+            null,
+            now(),
+          )
+          if (written.ok) return agentView(made.value)
+          // One without what it was made from is not what they accepted.
+          const trashed = await agents.agents.trash(personId, id)
+          if (trashed.ok) await agents.agents.erase(personId, id)
+          return new Refusal('StorageUnavailable')
+        },
+        instructionsMost: GENERAL_NOTE_LIMIT,
         now,
         newId,
       }),

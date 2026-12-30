@@ -57,6 +57,47 @@ export type LinkedKind = LinkOpenedView['kind']
 /** What opening a link leads to. */
 export type LinkOpenedView = { readonly kind: 'agent' | 'channel' | 'bank'; readonly id: string }
 
+/** A link that gives a copy of a Wicamarade (ADR 0109), with everything that leaves by it. */
+export type CopyLinkView = {
+  readonly id: string
+  /** What its address ends with. */
+  readonly token: string
+  /** The Wicamarade it was made from. */
+  readonly agent: string
+  readonly name: string
+  readonly about: string
+  readonly instructions: string
+  readonly needs: readonly string[]
+  readonly since: string
+}
+
+export type CopyLinksView = { readonly links: readonly CopyLinkView[] }
+
+/** What the person lets leave by a link that gives a copy. */
+export type CopyLinkBody = {
+  readonly name: string
+  /** What it is for, in one sentence. */
+  readonly about?: string
+  /** The whole text a copy starts with; empty for none. */
+  readonly instructions: string
+  /** The names of the services it works better with, among those it uses; absent, all of them. */
+  readonly needs?: readonly string[]
+}
+
+/** What a link that gives a copy holds, as whoever opens it reads it. */
+export type CopyOfferView = {
+  readonly name: string
+  readonly about: string
+  readonly instructions: string
+  readonly needs: readonly string[]
+  /** Who gives it. */
+  readonly by: { readonly name: string; readonly username: string | null }
+  /** The skills it uses that the reader may use too, by name. */
+  readonly skills: readonly string[]
+  /** Whether the reader may make their copy now: not while they are not signed in. */
+  readonly takes: boolean
+}
+
 /** What a Wicamarade can reach, as whoever shares it is told before they do. */
 export type ReachView = {
   /** The services and the machines it was given, by name; `null` for every one of its person's. */

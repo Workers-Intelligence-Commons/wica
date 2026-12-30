@@ -5,7 +5,7 @@
 // `/<owner>/c/<conversation>` for a quick question. A person's page is `/@<username>`. Wica serves its own routes under the first
 // segments `fixedFirstSegments` names, and sends the interface the pages it names: `/`,
 // `/new-wicamarade`,
-// `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent`, `/open`, `/contacts`,
+// `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent`, `/open`, `/copy`, `/contacts`,
 // `/spending` and `/enter`.
 
 import { fixedFirstSegments } from '@workers-intelligence-commons/wica-client/api'
@@ -118,6 +118,8 @@ export type Route =
   | { readonly page: 'enter' }
   /** What the link of a room opens, for anyone (ADR 0087); its secret follows the `#` too. */
   | { readonly page: 'link' }
+  /** What the link that gives a copy of a Wicamarade opens, for anyone (ADR 0109). */
+  | { readonly page: 'copy' }
   /** Someone, by their username: what is shared both ways and the channels in common (ADR 0085). */
   | { readonly page: 'person'; readonly username: string }
   /** The person's contacts, and who asks to be one. */
@@ -214,6 +216,8 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
       return { page: 'enter' }
     case 'open':
       return { page: 'link' }
+    case 'copy':
+      return { page: 'copy' }
     case 'contacts':
       return { page: 'contacts' }
     case 'spending':
@@ -331,6 +335,8 @@ function pathAtRoot(route: Route): string {
       return '/enter'
     case 'link':
       return '/open'
+    case 'copy':
+      return '/copy'
     case 'contacts':
       return '/contacts'
     case 'spending':

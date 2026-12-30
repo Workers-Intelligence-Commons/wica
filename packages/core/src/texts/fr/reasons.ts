@@ -116,6 +116,15 @@ export const reasons = {
   'It has too many links. Close one first.': 'Il y a déjà trop de liens. Fermes-en un d’abord.',
   'This link is closed. Ask whoever sent it for a new one.':
     'Ce lien est fermé. Demandes-en un nouveau à la personne qui te l’a envoyé.',
+  'What it is for has at most {{most}} characters.':
+    'Ce à quoi il sert tient en {{most}} caractères au plus.',
+  'Give the text that leaves, or an empty one.': 'Donne le texte qui part, ou un texte vide.',
+  'The instructions have at most {{most}} characters.':
+    'Les consignes font {{most}} caractères au plus.',
+  'Name only services this Wicamarade uses.':
+    'Ne nomme que des services que ce Wicamarade utilise.',
+  'Only its owner gives a copy of a Wicamarade.':
+    'Seule la personne à qui est un Wicamarade en donne une copie.',
   'Come back tomorrow, or sign in.': 'Reviens demain, ou connecte-toi.',
   'Sign in to keep things in this room.': 'Connecte-toi pour garder des choses dans cette pièce.',
 

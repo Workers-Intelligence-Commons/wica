@@ -169,6 +169,10 @@ import type {
   LinkLevel,
   LinkedKind,
   LinkOpenedView,
+  CopyLinkBody,
+  CopyLinksView,
+  CopyLinkView,
+  CopyOfferView,
   RoomLinkView,
   PersonPageView,
   SharedAccessView,
@@ -664,6 +668,16 @@ export function createWicaClient(options: WicaClientOptions) {
       call('DELETE', apiPaths.accessLinks(kind, id, link), undefined, none),
     /** Comes in by a link, as a guest when the browser has nobody signed in. */
     openLink: (token: string) => call<LinkOpenedView>('POST', apiPaths.openLink(), { token }),
+    /** The links by which the person gives a copy of a Wicamarade (ADR 0109). */
+    copyLinks: () => call<CopyLinksView>('GET', apiPaths.copyLinks()),
+    makeCopyLink: (agentId: string, body: CopyLinkBody) =>
+      call<CopyLinkView>('POST', apiPaths.copyLinksOf(agentId), body),
+    /** Cuts it: nobody makes a copy by it any more, and those already made stay. */
+    cutCopyLink: (id: string) => call('DELETE', apiPaths.copyLink(id), undefined, none),
+    /** What a link that gives a copy holds, signed in or not. */
+    copyOffer: (token: string) => call<CopyOfferView>('POST', apiPaths.copyOffer(), { token }),
+    /** Makes the person's own Wicamarade from it. */
+    takeCopy: (token: string) => call<AgentView>('POST', apiPaths.copyTaken(), { token }),
     /** Everyone and everything of others around the person. */
     around: () => call<AroundView>('GET', apiPaths.around()),
     channelNow: (id: string) => call<ChannelNowView>('GET', apiPaths.channelNow(id)),

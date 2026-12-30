@@ -659,3 +659,16 @@
   display: flex;
   flex-direction: column;
 }
+
+/* ---------- A copy of a Wicamarade: the text it follows, whole and as it was written. */
+#root .wica-gifted {
+  padding: var(--space-3) var(--space-4);
+  border-left: 4px solid var(--ochre);
+  background: var(--paper-raised);
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 28px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}

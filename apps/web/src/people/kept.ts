@@ -41,3 +41,34 @@ export function forgetRoom() {
     // Nothing was kept.
   }
 }
+
+const KEPT_COPY = 'wica:kept-copy'
+
+/** Keeps the link of a copy someone read before they signed in (ADR 0109), by what its address holds. */
+export function keepCopy(token: string) {
+  try {
+    localStorage.setItem(KEPT_COPY, JSON.stringify({ token, at: Date.now() }))
+  } catch {
+    // Without a storage, they open the link again.
+  }
+}
+
+/** The link of a copy kept, until `forgetCopy`. */
+export function keptCopy(): string | null {
+  try {
+    const text = localStorage.getItem(KEPT_COPY)
+    if (text === null) return null
+    const kept = JSON.parse(text) as { readonly token: string; readonly at: number }
+    return Date.now() - kept.at < KEPT_MS ? kept.token : null
+  } catch {
+    return null
+  }
+}
+
+export function forgetCopy() {
+  try {
+    localStorage.removeItem(KEPT_COPY)
+  } catch {
+    // Nothing was kept.
+  }
+}

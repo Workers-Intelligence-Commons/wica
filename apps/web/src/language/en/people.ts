@@ -159,6 +159,8 @@ export const people = {
   sendRequest: 'Send the request',
   anotherLink: 'Make another link',
   linkExplained: 'Whoever opens it needs no account, and is there at once.',
+  linkIsNotCopy:
+    'They talk with yours. To give them one of their own, use “Give a copy of it”, in the menu of its room.',
   linkLimits: 'This Wica limits how many messages each of them sends in a day.',
   anyone: 'Anyone with the link',
   makeLink: 'Make the link',
@@ -244,6 +246,56 @@ export const people = {
   endedExplained:
     'You could open this conversation by a link, and this ended. Ask whoever sent it for a new one, or sign in if they shared with your account.',
   linkClosed: 'This link is closed',
+
+  // Giving a copy of a Wicamarade by a link.
+  copyNamed: 'Give a copy of {{name}}',
+  copyAlone:
+    'This Wica runs for you alone, on this computer, so nobody else can open a link to it. To give a copy of a Wicamarade, use a Wica that several people reach.',
+  copyLoading: 'Reading what would leave',
+  copyExplained:
+    'This is not sharing. Whoever opens the link makes a Wicamarade of their own, which then lives apart from yours. They never talk with yours, and get none of its notes, conversations or access. To talk with yours together, share it instead.',
+  copyName: 'The name it leaves with',
+  copyAbout: 'What it is for',
+  copyAboutHint: 'One sentence, which whoever opens the link reads first. You can leave it empty.',
+  copyText: 'The exact text that leaves',
+  copyTextHint:
+    'These are the instructions it follows today. They may hold private things about you: take them out here. Yours does not change.',
+  copyNeeds: 'It works better with',
+  copyNeedsHint: 'Only these names leave. Nothing of yours is connected to the copy.',
+  copySkills: 'Its skills go with it only for those who can already use them.',
+  copyLeaves:
+    'Anyone with the link reads this text and can make a copy. What you change later in yours does not leave.',
+  makeCopyLink: 'Make the link',
+  copyLinkOf: 'A link gives a copy of {{name}}',
+  copyLinkSince: 'Made on {{date}}. Once you cut it, copies already made stay with their owners.',
+  seeCopyText: 'See the text',
+  hideCopyText: 'Hide the text',
+  cutCopyLink: 'Cut the link',
+  copyLinksExplained:
+    'These links give a copy of a Wicamarade of yours to whoever opens them. Cut one, and it gives nothing more.',
+
+  // The page of such a link.
+  offerTitle: 'Make {{name}} yours',
+  offerWho: '{{name}} (@{{username}})',
+  offerFrom:
+    '{{who}} gives you a ready-made Wicamarade. You make one of your own: you do not talk with theirs, and they see nothing of yours.',
+  offerAbout: 'What it is for',
+  offerText: 'What it will follow',
+  offerTextHint:
+    '{{name}} wrote this text, and your Wicamarade will follow it. Read it whole before you accept. You can change it later.',
+  offerNoText: 'No instructions: you tell it what to do.',
+  offerNeeds: 'It works better with',
+  offerSkills: 'It comes with these skills, which you can already use',
+  offerYours:
+    'Nothing is connected or allowed when you accept: you choose that later. It answers with your model, at your cost.',
+  takeCopy: 'Make my own',
+  signToTakeCopy: 'Sign in first',
+  offerUnread: 'This Wicamarade could not be read',
+  offerCrowded: 'Too many links were tried from here. Try again in a few minutes.',
+  offerClosed:
+    'Whoever sent it closed it, or part of its address is missing. Ask them for a new one. A copy you already made is still yours.',
+
+  // A link that opened a conversation.
   linkClosedExplained:
     'Whoever sent it closed it, or part of its address is missing. Ask them for a new one, or sign in if they shared with your account.',
 } as const

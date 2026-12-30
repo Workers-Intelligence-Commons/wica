@@ -37,7 +37,7 @@ import { BanksProvider } from './spending/banks.ts'
 import { AccountRequestsProvider } from './people/account-requests.ts'
 import { GuestEntry, PaidLine, useSigning } from './people/GuestOfBank.tsx'
 import { GuestPages } from './people/GuestPages.tsx'
-import { forgetRoom, keptRoom } from './people/kept.ts'
+import { forgetCopy, forgetRoom, keptCopy, keptRoom } from './people/kept.ts'
 import { usePeople, useRooms } from './people/people.ts'
 import { Shell, withRooms } from './screens/Shell.tsx'
 import { Arrival } from './screens/Arrival.tsx'
@@ -172,6 +172,7 @@ function Session(props: { readonly page: ReactNode }) {
   if (
     route.page === 'enter' ||
     route.page === 'link' ||
+    route.page === 'copy' ||
     route.page === 'sign-in-code' ||
     route.page === 'model-sign-in'
   )
@@ -278,6 +279,7 @@ function Session(props: { readonly page: ReactNode }) {
         <AroundProvider>
           <BanksProvider>
             <BackToKept />
+            <BackToCopy />
             <AccountRequestsProvider>
               <SetupFirst route={route}>
                 <OrganizationProvider>
@@ -537,6 +539,17 @@ function BackToKept() {
         : {}),
     })
   }, [kept, username, notice])
+  return null
+}
+
+/** Leads whoever signed in from the link of a copy back to it (ADR 0109). */
+function BackToCopy() {
+  useEffect(() => {
+    const token = keptCopy()
+    if (token === null) return
+    forgetCopy()
+    location.replace(`${pathOf({ page: 'copy' })}#${token}`)
+  }, [])
   return null
 }
 
