@@ -202,8 +202,11 @@ export interface Files {
   readonly maxBytes: number
   /** Keeps a file. One that fails half-way is removed later by `clear`. */
   add(file: NewFile, body: Bytes): Promise<Result<StoredFile, AddFailure>>
-  /** A whole file, or `null`. */
-  find(id: string): Promise<Result<StoredFile | null, StorageUnavailable>>
+  /**
+   * A whole file, or `null`. Where each person's agents live apart, one of someone else is found
+   * only for `anyone`, by who then asks whether its conversation may be read.
+   */
+  find(id: string, whose?: 'anyone'): Promise<Result<StoredFile | null, StorageUnavailable>>
   /** The whole files of the conversations. */
   of(conversationIds: readonly string[]): Promise<Result<StoredFile[], StorageUnavailable>>
   /** The bytes of a file; `null` when they are gone. */

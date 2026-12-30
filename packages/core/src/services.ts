@@ -1005,7 +1005,9 @@ export function wicaServices(options: WicaOptions): Services {
         nameOf: personName,
         files: agents.files,
         async reads({ principal }, id) {
-          const found = await reachOf(agents.agents, rights)(principal, id, 'conversation.see')
+          // Where people's agents live apart, the room of someone else is in another place.
+          const everywhere = { find: agents.agents.look }
+          const found = await reachOf(everywhere, rights)(principal, id, 'conversation.see')
           if (found instanceof Refusal) return found.error === 'StorageUnavailable' ? found : false
           return principal.kind !== 'agent' || readableBy(principal.agentId, found)
         },

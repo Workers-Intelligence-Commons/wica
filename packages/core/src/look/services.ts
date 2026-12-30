@@ -331,7 +331,7 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
       async run(call, input) {
         const agent = await reached(call, input, manage)
         if (agent instanceof Refusal) return agent
-        const found = await files.find(idOf(input.file))
+        const found = await files.find(idOf(input.file), 'anyone')
         if (!found.ok) return unavailable()
         const asked = found.value
         if (asked === null || asked.conversationId === null) return new Refusal('UnknownFile')

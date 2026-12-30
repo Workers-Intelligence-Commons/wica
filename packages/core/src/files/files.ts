@@ -249,10 +249,12 @@ export function createFiles(deps: {
       await body.cancel()
       return full(within)
     },
-    async find(id) {
+    async find(id, whose) {
       const found = await records.get(id)
       if (!found.ok || found.value === null) return found
-      return ok(isWhole(found.value) && mine(found.value) ? found.value : null)
+      return ok(
+        isWhole(found.value) && (whose === 'anyone' || mine(found.value)) ? found.value : null,
+      )
     },
     async of(conversationIds) {
       const found = await records.of(conversationIds)
