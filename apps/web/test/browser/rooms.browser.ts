@@ -499,6 +499,16 @@ describe('the keyboard alone', () => {
     await page.waitForFunction(
       () => document.activeElement?.getAttribute('aria-label') === 'Message',
     )
+    // The top of the room, with "Share", is the next way past the lists.
+    await page.getByRole('button', { name: 'Go to the message field' }).focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    let presses = 0
+    for (; presses < 10; presses++) {
+      await page.keyboard.press('Tab')
+      if ((await page.locator(':focus').textContent())?.includes('Share')) break
+    }
+    expect(presses).toBeLessThan(10)
     await context.close()
   })
 })
