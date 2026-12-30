@@ -189,7 +189,8 @@ export const agreements = {
     'every one you may use, and of those that other people share with you only what you gave it',
   none: 'none',
   grants: 'Change what {{agent}} may use, and nothing else. {{each}}.',
-  writtenBy: '{{who}} wrote {{skill}} and may change it. This is its description: {{description}}.',
+  writtenBy:
+    '{{who}} wrote {{skill}} and may change it. This is its description: {{description}}. Its whole text is not shown here: to read it before you accept, open Settings, then Wicamarades, then {{agent}}, and press {{skill}}.',
   giveToAgent: 'Let {{agent}} use {{thing}} {{name}}.',
   takeFromAgent: 'Stop {{agent}} from using {{thing}} {{name}}.',
   newAddress:

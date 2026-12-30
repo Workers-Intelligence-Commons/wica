@@ -39,15 +39,16 @@ async function scene() {
     await t.wica.services.byPerson(ada, 'save_note', { path, text: 'Two cats.' })
   for (const path of [`agent/${t.other}/own.md`, 'organization/acme/plans.md'])
     await t.wica.services.byPerson(ada, 'save_note', { path, text: PELICAN })
-  // It was given one of each, and Ada has others.
+  // It was given one of each but an access to models, and Ada has others.
   const given = {
     agent: t.agent,
     connectors: ['connector-mine'],
     machines: ['machine-mine'],
     skills: ['skill-mine'],
-    models: ['server-mine'],
+    models: [],
   }
-  await t.wica.services.byPerson(ada, 'set_agent_grants', given)
+  const { agent: _agent, ...lists } = given
+  expect(await t.wica.services.byPerson(ada, 'set_agent_grants', given)).toMatchObject(lists)
   await t.settle()
   const [asked, theirs, its] = [question, kept, own].map((it) => (it as { id: string }).id)
   return { question: asked ?? '', kept: theirs ?? '', own: its ?? '' }

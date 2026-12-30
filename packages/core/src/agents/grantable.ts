@@ -43,7 +43,7 @@ const listed = <T extends GrantableView>(
 export type GrantableDeps = {
   readonly authorization: Authorization
   readonly orgs: Pick<OrgStore, 'viewer'>
-  readonly machines: Pick<MachineStore, 'machinesFor'>
+  readonly machines: Pick<MachineStore, 'machinesFor' | 'endpoints'>
   readonly skills: Pick<SkillStore, 'visibleTo'>
   readonly connectors: Pick<ConnectorStore, 'visibleTo'>
   readonly models: Pick<ModelAccess, 'reached'>
@@ -90,16 +90,19 @@ export function grantable(
       return kept
     }
 
-    const [machines, skills, connectors] = await Promise.all([
+    // An endpoint is given as a machine is.
+    const [machines, endpoints, skills, connectors] = await Promise.all([
       deps.machines.machinesFor(personId, organizationIds),
+      deps.machines.endpoints(personId),
       deps.skills.visibleTo({ personId, organizationIds }),
       deps.connectors.visibleTo({ personId, organizationIds }),
     ])
     if (!machines.ok) return fail({ _tag: 'StorageUnavailable', cause: machines.failure })
+    if (!endpoints.ok) return fail({ _tag: 'StorageUnavailable', cause: endpoints.failure })
     if (!skills.ok) return fail({ _tag: 'StorageUnavailable', cause: skills.failure })
     if (!connectors.ok) return fail({ _tag: 'StorageUnavailable', cause: connectors.failure })
     const [usableMachines, usableSkills, usableConnectors] = await Promise.all([
-      usable(machines.value, 'machine.use', machineResource),
+      usable([...machines.value, ...endpoints.value], 'machine.use', machineResource),
       usable(skills.value, 'skill.use', skillResource),
       usable(connectors.value, 'connector.use', connectorResource),
     ])

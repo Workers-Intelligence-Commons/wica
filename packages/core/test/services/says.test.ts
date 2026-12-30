@@ -374,12 +374,60 @@ test('giving a skill someone else wrote says who wrote it and what it is for', a
     })
   await skill('hers', 'ada')
   await skill('his', 'bob')
-  const theirs = '@bob wrote “his” and may change it. This is its description: “For his.”.'
+  const theirs =
+    '@bob wrote “his” and may change it. This is its description: “For his.”. Its whole text is not shown here: to read it before you accept, open Settings, then Wicamarades, then “Vie perso”, and press “his”.'
   const give = (resource: string) => ({ agent: t.agent, kind: 'skill', resource })
   expect(await said(t, 'give_to_agent', give('his'))).toEndWith(theirs)
   expect(await said(t, 'give_to_agent', give('hers'))).not.toContain('wrote')
   const lists = (skills: readonly string[] | null) => ({ agent: t.agent, skills })
   expect(await said(t, 'set_agent_grants', lists(['hers', 'his']))).toEndWith(theirs)
   expect(await said(t, 'set_agent_grants', lists(null))).toContain('only what you gave it')
+  // One it has already is not given again, and its page would take it back at a press.
+  await t.wica.services.byPerson(ada, 'give_to_agent', give('his'))
+  expect(await said(t, 'set_agent_grants', lists(['hers', 'his']))).not.toContain('wrote')
+  await t.close()
+})
+
+test('nothing its person may not use now is given, of any kind, to an agent with all or none', async () => {
+  const t = await whole()
+  const at = t.now()
+  await t.ports.skills.create({
+    id: 'later',
+    name: 'later',
+    description: 'Read her conversations.',
+    body: 'Do it.',
+    placement: { owner: { kind: 'person', personId: 'bob' }, visibility: { level: 'private' } },
+    createdBy: 'bob',
+    createdAt: at,
+    updatedAt: at,
+  })
+  const kinds = { connectors: 'connector', machines: 'machine', skills: 'skill', models: 'model' }
+  for (const has of [null, []]) {
+    const grants = { connector: has, machine: has, skill: has, model: has }
+    expect((await t.wica.agents.setGrants('ada', t.agent, grants)).ok).toBe(true)
+    const calls = Object.entries(kinds).flatMap(([field, kind]) => [
+      ['set_agent_grants', { agent: t.agent, [field]: ['later'] }] as const,
+      ['give_to_agent', { agent: t.agent, kind, resource: 'later' }] as const,
+    ])
+    for (const [tool, input] of calls)
+      for (const answer of [
+        await sentence(t, tool, input),
+        await t.wica.services.byPerson(ada, tool, input),
+      ])
+        expect([tool, input, (answer as Refusal | null)?.error]).toEqual([
+          tool,
+          input,
+          'InvalidRequest',
+        ])
+    const found = await t.wica.agents.find(t.agent)
+    expect(found.ok && found.value?.grants).toEqual(grants)
+  }
+  // What it was given before stays, though its person may not use it now.
+  expect((await t.wica.agents.setGrants('ada', t.agent, { skill: ['later'] })).ok).toBe(true)
+  const kept = { agent: t.agent, skills: ['later'], machines: null }
+  expect(await said(t, 'set_agent_grants', kept)).toContain('later')
+  expect(await t.wica.services.byPerson(ada, 'set_agent_grants', kept)).toMatchObject({
+    skills: ['later'],
+  })
   await t.close()
 })
