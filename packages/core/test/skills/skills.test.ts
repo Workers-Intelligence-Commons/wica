@@ -94,12 +94,7 @@ test('skills follow the Agent Skills format', () => {
 })
 
 const TO_ACME = { with: { kind: 'organization', id: 'acme' }, level: 'use' }
-type Api = Awaited<ReturnType<Awaited<ReturnType<typeof setUp>>['person']>>
-/** Saves a skill of the person and shares it with Acme. */
-async function shareWithAcme(api: Api, body: object) {
-  const made = await api('POST', '/api/skills', body)
-  expect((await api('PUT', `/api/access/skill/${made.body?.['id']}`, TO_ACME)).status).toBe(204)
-}
+const ACME = { kind: 'organization', id: 'acme' }
 
 test('a person creates, edits and removes their skills; others see only what is shared with them', async () => {
   const t = await setUp(() => reply('Hi.'))
@@ -195,12 +190,12 @@ test("an agent sees the skills its person may use, and loads one's instructions"
     n === 0 ? callTool('c1', 'load_skill', { name: 'review' }) : reply('Reviewed.'),
   )
   await t.ports.orgs.setMember('acme', { personId: 'ada', role: 'member' })
-  // Sharing a skill with the organization takes an admin of it (ADR 0040).
+  // Giving a skill to the organization takes an admin of it (ADR 0040).
   await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
   const ada = await t.person('ada')
   const bob = await t.person('bob')
   await ada('POST', '/api/skills', { ...skill('review'), body: 'Read every line twice.' })
-  await shareWithAcme(bob, skill('notes'))
+  await bob('POST', '/api/skills', { ...skill('notes'), owner: ACME })
   await bob('POST', '/api/skills', skill('secret-of-bob'))
 
   const agent = await t.wica.agents.create('ada', { name: 'Reviewer' })
@@ -227,11 +222,15 @@ test('a skill the agent may no longer use does not load, though its conversation
     return callTool('c1', 'load_skill', { name: 'notes' })
   })
   await t.ports.orgs.setMember('acme', { personId: 'ada', role: 'member' })
-  // Sharing a skill with the organization takes an admin of it (ADR 0040).
+  // Giving a skill to the organization takes an admin of it (ADR 0040).
   await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
   await t.person('ada')
   const bob = await t.person('bob')
-  await shareWithAcme(bob, { ...skill('notes'), body: 'The notes of Acme.' })
+  await bob('POST', '/api/skills', {
+    ...skill('notes'),
+    body: 'The notes of Acme.',
+    owner: ACME,
+  })
   let left: Promise<unknown> = Promise.resolve()
   hooks.leave = () => {
     left = t.ports.orgs.removeMember('acme', 'ada')

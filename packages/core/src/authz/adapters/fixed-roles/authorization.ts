@@ -475,8 +475,10 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
     // An agent uses only the resources its person gave it.
     if (principal.kind === 'agent') {
       const kind = grantOf(action, resource)
-      if (kind !== null && !grantsGive(principal.grants, kind, (resource as { id: string }).id))
-        return ok(false)
+      const owner = 'placement' in resource ? resource.placement.owner : null
+      const another = owner?.kind === 'person' && owner.personId !== principal.personId
+      const { id } = resource as { readonly id: string }
+      if (kind !== null && !grantsGive(principal.grants, kind, id, another)) return ok(false)
       // What is asked on the person is about their machines as a whole.
       const onMachines = action === 'machine.use' || action === 'machine.manage'
       if (onMachines && resource.kind === 'person' && !givesAny(principal.grants, 'machine'))

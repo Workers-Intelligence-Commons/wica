@@ -32,6 +32,7 @@ import {
   type CountAnswer,
   type Authorization,
   EVERY_GRANT,
+  GRANTED_KINDS,
   type Grants,
   union,
   UNKNOWN_ASKER,
@@ -112,6 +113,7 @@ import {
   type Stopper,
   type Wake,
   type Wiconseil,
+  type StorageUnavailable,
 } from './port.ts'
 import {
   GENERAL_NOTE_HEAD,
@@ -251,6 +253,11 @@ export type AgentsDeps = {
    * each agent receives (ADR 0020).
    */
   readonly authorization: Authorization
+  /** Which of these skills another person than `personId` wrote (ADR 0082). */
+  readonly skillsOfOthers: (
+    personId: string,
+    skills: readonly string[],
+  ) => Promise<Result<readonly string[], StorageUnavailable>>
   /** How a person is called, for the agents of others. */
   readonly personName: (personId: string) => Promise<string>
   /** The language a person reads, which what notifies them is written in (ADR 0098). */
@@ -471,13 +478,19 @@ function journalAt(
 
 /** Whether two grants give the same identifiers of each kind, in any order. */
 function sameGrants(a: Grants, b: Grants): boolean {
-  return (['connector', 'machine', 'skill', 'model'] as const).every((kind) => {
-    const x = a[kind]
-    const y = b[kind]
-    if (x === null || y === null) return x === y
-    return x.length === y.length && x.every((id) => y.includes(id))
-  })
+  return GRANTED_KINDS.every((kind) => sameList(a[kind], b[kind])) && sameSkills(a, b)
 }
+
+const sameSkills = (a: Grants, b: Grants) =>
+  sameList(a.skill, b.skill) && sameList(a.shared ?? [], b.shared ?? [])
+
+function sameList(x: readonly string[] | null, y: readonly string[] | null): boolean {
+  if (x === null || y === null) return x === y
+  return x.length === y.length && x.every((id) => y.includes(id))
+}
+
+/** The limits of a maker, and the skills of other people it hands to nothing it makes. */
+type MakerLimits = Limits & { readonly ofOthers: readonly string[] }
 
 const whoIsKnown = (askers: readonly string[]) => askers.filter((id) => id !== UNKNOWN_ASKER)
 
@@ -773,7 +786,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     personId: string,
     request: NewAgent,
     agent: Conversation['agent'],
-    limits: Limits | null,
+    limits: MakerLimits | null,
     madeBy: string | null = null,
     maker: Pick<Conversation, 'model' | 'reasoning'> | null = null,
   ): Conversation {
@@ -793,7 +806,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return {
       id: deps.newId(),
       owner: personId,
-      ...(limits === null ? asIs : withinMaker(limits, asked)),
+      ...(limits === null ? asIs : withinMaker(limits, asked, limits.ofOthers)),
       agent,
       madeBy,
       place: null,
@@ -844,10 +857,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
   /**
    * Gives the conversation `grants`. In the fixed mode its tools were listed when its journal
    * opened, so the change rewrites it at the person's next message (ADR 0033); in the other modes the
-   * tools are listed at each call, and the change needs no rewrite.
+   * tools are listed at each call, and only a change of the skills, which its instructions list,
+   * needs a rewrite.
    */
   function regrant(conversation: Conversation, grants: Grants) {
-    const rewrite = conversation.toolMode === 'fixed' || conversation.toolsChanged
+    const rewrite =
+      conversation.toolMode === 'fixed' ||
+      conversation.toolsChanged ||
+      !sameSkills(grants, conversation.grants)
     return store.updateConversation(conversation.id, { grants, toolsChanged: rewrite })
   }
 
@@ -865,6 +882,18 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return allowed.value ? ok(undefined) : fail({ _tag: 'NotAMember', organizationId })
   }
 
+  /** The skills of other people among those named to it, or in what its maker has. */
+  async function othersAmong(
+    personId: string,
+    { skill }: Grants,
+    asked: readonly string[] | null,
+  ): Promise<Result<readonly string[], AgentFailure>> {
+    const named = unique([...(skill ?? []), ...(asked ?? [])]) ?? []
+    if (named.length === 0) return ok([])
+    const found = await deps.skillsOfOthers(personId, named)
+    return found.ok ? found : fail({ _tag: 'StorageUnavailable', cause: found.failure.cause })
+  }
+
   /**
    * What limits a conversation made for `organizationId`, once the person may place it there:
    * nothing more when the person makes it, else its maker's limits; and the agent that made it,
@@ -874,10 +903,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
     personId: string,
     organizationId: string | null | undefined,
     maker: Maker | undefined,
+    /** The skills asked for it, by name. */
+    skills: readonly string[] | null = null,
   ): Promise<
     Result<
       {
-        readonly limits: Limits | null
+        readonly limits: MakerLimits | null
         readonly madeBy: string | null
         /** The answers its maker hands on to it (ADR 0084). */
         readonly handed: readonly Permission[]
@@ -900,7 +931,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
           ? ok([])
           : await deps.answers.at({ kind: 'program', personId, program })
       if (!held.ok) return held
-      const limits = { grants: maker.grants, organizationId: organizationId ?? null }
+      const ofOthers = await othersAmong(personId, maker.grants, skills)
+      if (!ofOthers.ok) return ofOthers
+      const limits = {
+        grants: maker.grants,
+        organizationId: organizationId ?? null,
+        ofOthers: ofOthers.value,
+      }
       return ok({ limits, madeBy: null, handed: handedOn(held.value), maker: null })
     }
     const found = await owned(personId, maker.conversationId)
@@ -911,8 +948,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
     if (!placed.ok) return placed
     const held = await deps.answers.at({ kind: 'agent', agentId: selfOf(found.value) })
     if (!held.ok) return held
+    const ofOthers = await othersAmong(personId, found.value.grants, skills)
+    if (!ofOthers.ok) return ofOthers
+    const { grants } = found.value
     return ok({
-      limits: found.value,
+      limits: {
+        grants,
+        organizationId: found.value.organizationId,
+        ofOthers: ofOthers.value,
+      },
       madeBy: found.value.id,
       handed: handedOn(held.value, maker.copies),
       maker: found.value,
@@ -1795,7 +1839,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     neighbour,
 
     async create(personId, request, maker, id) {
-      const started = await limitsFor(personId, request.organizationId, maker)
+      const started = await limitsFor(personId, request.organizationId, maker, request.skills)
       if (!started.ok) return started
       if (started.value.maker !== null && isNewcomer(started.value.maker)) {
         const born = await alreadyBorn(started.value.maker)
@@ -1891,12 +1935,21 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!agent.ok) return agent
       if (agent.value.agent === null) return fail({ _tag: 'NotAnAgent', conversationId: agentId })
       // What an agent was given is its own: what its maker has changes nothing (ADR 0057).
-      const grants = {
-        ...agent.value.grants,
+      const had = agent.value.grants
+      const { shared: named, ...lists } = {
+        ...had,
         ...Object.fromEntries(
           Object.entries(wanted).map(([kind, list]) => [kind, unique(list ?? null)]),
         ),
       } as Grants
+      // Every skill takes the place of a list: those of other people it named stay given.
+      const kept =
+        lists.skill === null && had.skill !== null && wanted.shared === undefined
+          ? await othersAmong(agent.value.owner, had, null)
+          : ok(named ?? [])
+      if (!kept.ok) return kept
+      const beside = lists.skill === null && kept.value.length > 0
+      const grants: Grants = beside ? { ...lists, shared: kept.value } : lists
       if (sameGrants(grants, agent.value.grants)) return agent
       return regrant(agent.value, grants)
     },
@@ -2094,7 +2147,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         request.organizationId === undefined && maker?.kind !== 'agent'
           ? source.value.organizationId
           : request.organizationId
-      const started = await limitsFor(personId, organizationId, maker)
+      const started = await limitsFor(personId, organizationId, maker, request.skills)
       if (!started.ok) return started
       const free = await nameFree(personId, request.name, null)
       if (!free.ok) return free

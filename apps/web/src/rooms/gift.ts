@@ -33,14 +33,16 @@ export function giftTargetOf(
   return { id, name: place.getAttribute(GIFT_NAME) ?? '' }
 }
 
-/** Whether a Wicamarade uses the resource. */
+/** Whether a Wicamarade uses the resource; a skill of `another` person waits to be named (ADR 0082). */
 export function usesNow(
-  agent: Pick<AgentView, 'connectors' | 'machines' | 'skills' | 'models'>,
+  agent: Pick<AgentView, 'connectors' | 'machines' | 'skills' | 'models' | 'sharedSkills'>,
   kind: GrantKind,
   id: string,
+  another = false,
 ): boolean {
   const given = agent[`${kind}s`]
-  return given === null || given.includes(id)
+  if (given !== null) return given.includes(id)
+  return !another || (agent.sharedSkills?.includes(id) ?? false)
 }
 
 /** What the toast says once the list of a Wicamarade changed, or did not need to. */

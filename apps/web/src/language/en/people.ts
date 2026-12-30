@@ -268,7 +268,8 @@ export const people = {
     'These are the instructions it follows today. They may hold private things about you: take them out here. Yours does not change.',
   copyNeeds: 'It works better with',
   copyNeedsHint: 'Only these names leave. Nothing of yours is connected to the copy.',
-  copySkills: 'Its skills go with it only for those who can already use them.',
+  copySkills:
+    'Its skills go with it only for those who can already use them. One that you wrote and share with them waits until they give it to their copy.',
   copyLook:
     'What its crab wears, its wall and the objects in its room go with it. The image you hung there does not.',
   copyLeaves:

@@ -13,11 +13,19 @@ export type Limits = Pick<Conversation, 'grants' | 'organizationId'>
 /** What an agent may spend, and how often it may wake by itself; `null` without its own limit. */
 export type Budget = { readonly cap: Cap | null; readonly dailyWakes: number | null }
 
-/** The limits of what an agent makes: its place, and what is asked within what it has. */
-export const withinMaker = (maker: Limits, asked: Grants): Limits => ({
-  grants: delegate(maker, asked),
-  organizationId: maker.organizationId,
-})
+/**
+ * The limits of what an agent makes: its place, and what is asked within what it has. A skill of
+ * another person is none of it, since the person gave it to the maker alone (ADR 0082).
+ */
+export const withinMaker = (
+  maker: Limits,
+  asked: Grants,
+  ofOthers: readonly string[] = [],
+): Limits => {
+  const grants = delegate(maker, asked)
+  const skill = grants.skill?.filter((id) => !ofOthers.includes(id)) ?? null
+  return { grants: { ...grants, skill }, organizationId: maker.organizationId }
+}
 
 /**
  * What the maker's own answers become for what it makes (ADR 0084). A Wicamarade hands on every one

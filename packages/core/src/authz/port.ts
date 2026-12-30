@@ -66,16 +66,28 @@ export const NO_GRANT: Grants = { connector: [], machine: [], skill: [], model: 
 const both = (x: readonly string[] | null, y: readonly string[] | null) =>
   x === null ? y : y === null ? x : x.filter((id) => y.includes(id))
 
-/** Whether `grants` give the resource `id` of `kind`. */
-export const grantsGive = (grants: Grants, kind: GrantedKind, id: string): boolean => {
+/**
+ * Whether `grants` give the resource `id` of `kind`. Every skill a person may use is not one that
+ * `another` person wrote: its text is theirs, so it is given by name (ADR 0082).
+ */
+export const grantsGive = (
+  grants: Grants,
+  kind: GrantedKind,
+  id: string,
+  another = false,
+): boolean => {
   const ids = grants[kind]
-  return ids === null || ids.includes(id)
+  if (ids !== null) return ids.includes(id)
+  return kind !== 'skill' || !another || (grants.shared?.includes(id) ?? false)
 }
 
 /** Whether `grants` give at least one resource of `kind`. */
 export const givesAny = (grants: Grants, kind: GrantedKind): boolean => grants[kind]?.length !== 0
 
-/** What both grants give: an agent another one makes gets its own within its maker's. */
+/**
+ * What both grants give: an agent another one makes gets its own within its maker's. What was given
+ * by name beside every skill stays with the one it was given to.
+ */
 export const narrower = (a: Grants, b: Grants): Grants => ({
   connector: both(a.connector, b.connector),
   machine: both(a.machine, b.machine),

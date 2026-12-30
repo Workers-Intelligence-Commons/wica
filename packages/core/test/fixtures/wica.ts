@@ -16,6 +16,7 @@ import { accessEndedOn } from '../../src/platform/access.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { createFiles } from '../../src/files/files.ts'
 import { ok } from '../../src/result.ts'
+import { ofOthers } from '../../src/skills/skills.ts'
 import { memoryFiles } from './memory-files.ts'
 import { databases } from '../storage.ts'
 import type { Authorization } from '../../src/authz/port.ts'
@@ -123,6 +124,7 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
     files,
     languageOf: async () => 'en' as const,
     personName: async (personId) => personId,
+    skillsOfOthers: ofOthers(ports.skills),
     usernames: async () => new Map(),
     managed: async () => new Set<string>(),
     apart: async () => false,

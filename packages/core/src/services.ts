@@ -64,7 +64,7 @@ import { linkServices } from './links/services.ts'
 import { connectorResource } from './connectors/port.ts'
 import { machineResource } from './machines/port.ts'
 import { modelResource } from './models/access.ts'
-import { skillResource } from './skills/port.ts'
+import { skillResource, writtenByAnother } from './skills/port.ts'
 import { connectorServices } from './connectors/services.ts'
 import { PAGE_MESSAGE_MAX, pageServices } from './connectors/pages.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
@@ -296,7 +296,8 @@ export function offersOf({ ports, now }: Pick<WicaOptions, 'ports' | 'now'>): Of
       for (const id of skills) {
         const skill = await ports.skills.get(id)
         if (!skill.ok) return null
-        if (skill.value === null) continue
+        // One of another person waits to be given to the copy itself (ADR 0082).
+        if (skill.value === null || writtenByAnother(skill.value, personId)) continue
         const may = await authorization.may(
           asPerson(personId),
           'skill.use',
@@ -1186,6 +1187,7 @@ export function wicaServices(options: WicaOptions): Services {
           skills: ports.skills,
           connectors: ports.connectors,
           models: agents.models,
+          whoIs: offersOf(options).giver,
         }),
         warned: (personId) => ports.permissions.warned(personId),
         yolo: (personId, found) => goingAhead(ports.permissions, personId, found),

@@ -32,13 +32,20 @@ const LISTS = [
 
 type EveryRow = { readonly agent_id: string } & Readonly<Record<string, boolean | number>>
 
+/** What is given one by one: a kind's list, or the skills of others beside every skill (ADR 0082). */
+const namedIn = (grants: Grants, kind: GrantedKind): readonly string[] =>
+  grants[kind] ?? (kind === 'skill' ? (grants.shared ?? []) : [])
+
 export function grantStore(db: PostgresDatabase | SqliteDatabase): GrantStore {
   const lite = 'run' in db
   const bool = (value: boolean) => (lite ? (value ? 1 : 0) : value)
   return {
     async of(agentIds) {
       try {
-        const found = new Map<string, Record<GrantedKind, string[] | null>>()
+        const found = new Map<
+          string,
+          Record<GrantedKind, string[] | null> & { shared?: string[] }
+        >()
         for (const some of chunks([...new Set(agentIds)])) {
           const [every, ...lists] = await Promise.all([
             rowsFrom<EveryRow>(
@@ -63,8 +70,12 @@ export function grantStore(db: PostgresDatabase | SqliteDatabase): GrantStore {
             })
           }
           LISTS.forEach(({ kind }, i) => {
-            for (const { agent_id, thing } of lists[i] ?? [])
-              found.get(agent_id)?.[kind]?.push(thing)
+            for (const { agent_id, thing } of lists[i] ?? []) {
+              const has = found.get(agent_id)
+              if (has === undefined) continue
+              if (has[kind] === null && kind === 'skill') (has.shared ??= []).push(thing)
+              else has[kind]?.push(thing)
+            }
           })
         }
         return ok(found as ReadonlyMap<string, Grants>)
@@ -80,7 +91,7 @@ export function grantStore(db: PostgresDatabase | SqliteDatabase): GrantStore {
           sql`, `,
         )
         for (const { kind, table, thing } of LISTS) {
-          const kept = new Set(grants[kind] ?? [])
+          const kept = new Set(namedIn(grants, kind))
           const held = await rowsFrom<{ thing: string }>(
             db,
             sql`select ${sql.identifier(thing)} as thing from ${sql.identifier(table)} where agent_id = ${agentId}`,
@@ -108,7 +119,7 @@ export function grantStore(db: PostgresDatabase | SqliteDatabase): GrantStore {
             )} returning agent_id`,
         )
         for (const { kind, table, thing, of } of LISTS) {
-          for (const some of chunks([...new Set(grants[kind] ?? [])]))
+          for (const some of chunks([...new Set(namedIn(grants, kind))]))
             await rowsFrom(
               db,
               sql`insert into ${sql.identifier(table)} (agent_id, ${sql.identifier(thing)})

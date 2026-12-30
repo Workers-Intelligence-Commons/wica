@@ -323,6 +323,11 @@ export type AgentView = Arranged & {
    */
   readonly machines: readonly string[] | null
   readonly skills: readonly string[] | null
+  /**
+   * With `skills` at `null`, those of other people it was given: every skill its person may use does
+   * not hold one that someone else shares with them (ADR 0082).
+   */
+  readonly sharedSkills?: readonly string[]
   readonly models: readonly string[] | null
   /** The journal the interface shows and the agent continues, as `journalId` names it. */
   readonly journal: string
@@ -1659,13 +1664,23 @@ export type GrantKind = 'connector' | 'machine' | 'skill' | 'model'
 /** One resource an agent may be given, as its person's picker shows it (ADR 0040). */
 export type GrantableView = { readonly id: string; readonly name: string }
 
+/** A skill the person may give; one that another person wrote comes with what they read first. */
+export type GrantableSkillView = GrantableView & {
+  readonly shared?: {
+    /** Who wrote it. */
+    readonly by: { readonly name: string; readonly username: string | null }
+    readonly description: string
+    readonly body: string
+  }
+}
+
 /**
  * What the agent's person may use of each kind, which they choose from for the agent.
  */
 export type AgentResourcesView = {
   readonly connectors: readonly GrantableView[]
   readonly machines: readonly GrantableView[]
-  readonly skills: readonly GrantableView[]
+  readonly skills: readonly GrantableSkillView[]
   readonly models: readonly GrantableView[]
 }
 

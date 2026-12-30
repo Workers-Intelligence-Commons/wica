@@ -290,6 +290,27 @@ describe('a check', () => {
   })
 })
 
+test('a check loads a skill someone else wrote only once its agent was given it', async () => {
+  await open()
+  const at = t.now()
+  await t.ports.skills.create({
+    id: 'helper',
+    name: 'helper',
+    description: 'Helps.',
+    body: 'The whole text of Bob.',
+    placement: { owner: { kind: 'person', personId: 'bob' }, visibility: { level: 'instance' } },
+    createdBy: 'bob',
+    createdAt: at,
+    updatedAt: at,
+  })
+  await does('set_agent_grants', { agent: t.agent, skills: null })
+  const load = `const read = await tools.load_skill({ name: 'helper' })
+    return { wake: true, prompt: JSON.stringify(read) }`
+  expect(await set(load)).not.toContain('The whole text of Bob.')
+  await does('give_to_agent', { agent: t.agent, kind: 'skill', resource: 'helper' })
+  expect(await set(load, { note: 'again' })).toContain('The whole text of Bob.')
+})
+
 describe('a call of a check that needs the person', () => {
   test('waits for them however long, over a restart, and is made once', async () => {
     await open()

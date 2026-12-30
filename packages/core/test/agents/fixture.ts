@@ -103,6 +103,7 @@ export async function agentsFixture(options: {
           ),
       }),
       personName: async (personId) => personId,
+      skillsOfOthers: async () => ok([]),
       languageOf: async () => 'en',
       usernames: async () => new Map(),
       managed: async () => new Set<string>(),

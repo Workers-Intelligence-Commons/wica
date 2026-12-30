@@ -91,7 +91,7 @@ export function usePeople(): People {
 export const firstNameOf = ({ name }: Pick<PersonView, 'name'>) => name.trim().split(/\s+/u)[0]!
 
 /** How the interface names someone: by their username, or by their name for who has none. */
-export const handleOf = ({ username, name }: PersonView) =>
+export const handleOf = ({ username, name }: Pick<PersonView, 'username' | 'name'>) =>
   username === null ? name : `@${username}`
 
 /** The room as its owner calls it, for someone it is shared with. */

@@ -4,6 +4,7 @@
 
 import type {
   AgentResourcesView,
+  GrantableSkillView,
   GrantableView,
 } from '@workers-intelligence-commons/wica-client/api'
 import {
@@ -20,26 +21,23 @@ import type { ModelAccess } from '../models/port.ts'
 import type { OrgStore, Owner } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import { chosenBy, nameOnly } from '../services/port.ts'
-import { type SkillStore, skillResource } from '../skills/port.ts'
+import { type Skill, type SkillStore, skillResource, writtenByAnother } from '../skills/port.ts'
+
+/** `view` with whose its name is, since who manages the thing may have chosen it too (ADR 0082). */
+const named = <T extends GrantableView>(kind: SharedKind, view: T, owner: Owner): T =>
+  chosenBy(view, {
+    owner: owner.kind === 'person' ? owner.personId : null,
+    things: [{ kind, id: view.id, level: 'manage' }],
+  })
 
 /** The resources as the person chooses among them, by name. */
-const listed = <T extends { readonly id: string; readonly name: string }>(
+const listed = <T extends GrantableView>(
   kind: SharedKind,
   items: readonly T[],
   ownerOf: (item: T) => Owner,
 ): GrantableView[] =>
   items
-    .map((item) => {
-      const { id, name } = item
-      const owner = ownerOf(item)
-      return chosenBy(
-        { id, name },
-        {
-          owner: owner.kind === 'person' ? owner.personId : null,
-          things: [{ kind, id, level: 'manage' }],
-        },
-      )
-    })
+    .map((item) => named(kind, { id: item.id, name: item.name }, ownerOf(item)))
     .toSorted((a, b) => a.name.localeCompare(b.name))
 
 export type GrantableDeps = {
@@ -49,7 +47,11 @@ export type GrantableDeps = {
   readonly skills: Pick<SkillStore, 'visibleTo'>
   readonly connectors: Pick<ConnectorStore, 'visibleTo'>
   readonly models: Pick<ModelAccess, 'reached'>
+  /** How a person is called; `null` when that cannot be read. */
+  readonly whoIs: (personId: string) => Promise<Writer | null>
 }
+
+type Writer = NonNullable<GrantableSkillView['shared']>['by']
 
 type Failed = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 
@@ -129,13 +131,29 @@ export function grantable(
       }
     }
 
+    const read = (skill: Skill, by: Writer | null): GrantableSkillView | null => {
+      const { id, name, description, body } = skill
+      if (!writtenByAnother(skill, personId)) return { id, name }
+      return by && { id, name, shared: { by, description, body } }
+    }
+    const readable = await Promise.all(
+      usableSkills.map(async (skill) => {
+        const { owner } = skill.placement
+        const view = read(skill, owner.kind === 'person' ? await deps.whoIs(owner.personId) : null)
+        return view && named('skill', view, owner)
+      }),
+    )
+    const views = readable.filter((it) => it !== null)
+    if (views.length < readable.length)
+      return fail({ _tag: 'StorageUnavailable', cause: 'who wrote a skill' })
+
     return ok({
       connectors: listed('connector', usableConnectors, ({ placement }) => placement.owner),
       machines: listed('machine', usableMachines, ({ owner }) => ({
         kind: 'person',
         personId: owner,
       })),
-      skills: listed('skill', usableSkills, ({ placement }) => placement.owner),
+      skills: views.toSorted((a, b) => a.name.localeCompare(b.name)),
       models: [...accesses.values()].toSorted((a, b) => a.name.localeCompare(b.name)),
     })
   }

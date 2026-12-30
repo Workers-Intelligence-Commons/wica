@@ -47,6 +47,11 @@ test('a Wicamarade uses what its lists give, and everything where it has no list
   expect(usesNow(agent, 'skill', 'tidy')).toBe(false)
   // No list of a kind means every one of it (ADR 0040).
   expect(usesNow(agent, 'machine', 'desk')).toBe(true)
+  // A skill someone else wrote waits to be given by name (ADR 0082).
+  const every = { ...agent, skills: null, sharedSkills: ['given'] }
+  expect(usesNow(every, 'skill', 'tidy')).toBe(true)
+  expect(usesNow(every, 'skill', 'helper', true)).toBe(false)
+  expect(usesNow(every, 'skill', 'given', true)).toBe(true)
 })
 
 describe('the toast', () => {

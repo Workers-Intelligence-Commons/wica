@@ -17,6 +17,7 @@ export function grantStoreConformance(bare: ConformanceDatabases): void {
   const databases = withCast(bare, {
     machines: Object.fromEntries(['m1', 'm2', ...many].map((id) => [id, 'ada'])),
     endpoints: { e1: 'ada' },
+    skills: { s1: 'ada', s2: 'bob', s3: 'bob' },
   })
   type Opened = { store: GrantStore; close: () => Promise<void> }
   const adapters: Record<string, () => Promise<Opened>> = {
@@ -56,6 +57,21 @@ export function grantStoreConformance(bare: ConformanceDatabases): void {
         )
         value(await store.set('a1', { ...NO_GRANT, machine: many }))
         expect(value(await store.of(['a1'])).get('a1')?.machine).toEqual(many)
+        await close()
+      })
+
+      test('keeps the skills of others beside every skill, until the skills are a list', async () => {
+        const { store, close } = await open()
+        const has = async () => value(await store.of(['a1'])).get('a1')
+        const beside = { ...EVERY_GRANT, shared: ['s2', 's3'] }
+        value(await store.set('a1', beside))
+        expect(await has()).toEqual(beside)
+        value(await store.set('a1', { ...EVERY_GRANT, shared: ['s3', 'gone'] }))
+        expect(await has()).toEqual({ ...EVERY_GRANT, shared: ['s3'] })
+        value(await store.set('a1', { ...EVERY_GRANT, skill: ['s1'], shared: ['s2'] }))
+        expect(await has()).toEqual({ ...EVERY_GRANT, skill: ['s1'] })
+        value(await store.set('a1', EVERY_GRANT))
+        expect(await has()).toEqual(EVERY_GRANT)
         await close()
       })
 

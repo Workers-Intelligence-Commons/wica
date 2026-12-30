@@ -115,6 +115,14 @@ export const rooms: Translated<typeof english> = {
   mayUseHint: 'Appuie sur ce que {{name}} peut utiliser. Ce qui est enfoncé, il s’en sert.',
   skills: 'Compétences',
   models: 'Modèles',
+  waitsFrom: '{{tool}}, de {{who}}',
+  pressToRead: '{{tool}}, écrite par {{who}} : appuie pour la lire avant de la donner',
+  skillToGive: 'Lire {{tool}} avant de la donner',
+  skillWrittenBy:
+    '{{who}} a écrit cette compétence et peut la modifier. {{name}} ne la suit que si tu la lui donnes.',
+  skillUsedWhen: 'Quand elle sert :',
+  skillText: 'Ce qu’elle dit de faire :',
+  giveSkill: 'Donner cette compétence',
 
   shelf: 'L’étagère',
   shelfWord: 'Étagère',

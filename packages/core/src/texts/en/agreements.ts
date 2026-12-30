@@ -185,8 +185,11 @@ export const agreements = {
   skills: 'skills: {{names}}',
   models: 'models: {{names}}',
   everyOne: 'every one you may use',
+  everySkill:
+    'every one you may use, and of those that other people share with you only what you gave it',
   none: 'none',
   grants: 'Change what {{agent}} may use, and nothing else. {{each}}.',
+  writtenBy: '{{who}} wrote {{skill}} and may change it. This is its description: {{description}}.',
   giveToAgent: 'Let {{agent}} use {{thing}} {{name}}.',
   takeFromAgent: 'Stop {{agent}} from using {{thing}} {{name}}.',
   newAddress:

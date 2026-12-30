@@ -39,7 +39,13 @@ export type GrantedKind = 'connector' | 'machine' | 'skill' | 'model'
  * What an agent gets of each kind: the ids its person chose, or `null` for every one its person
  * may use.
  */
-export type Grants = { readonly [K in GrantedKind]: readonly string[] | null }
+export type Grants = { readonly [K in GrantedKind]: readonly string[] | null } & {
+  /**
+   * Beside every skill, those that other people wrote and its person gave it by name (ADR 0082).
+   * Absent without any, and where the skills are a list, which names them too.
+   */
+  readonly shared?: readonly string[]
+}
 
 /** Who a request acts as. */
 export type Principal =

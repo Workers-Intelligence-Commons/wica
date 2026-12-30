@@ -124,7 +124,7 @@ export const settings: Translated<typeof english> = {
   spentOf: '{{spent}} dépensés ce mois-ci, sur {{limit}}',
 
   matesExplained:
-    'Chaque Wicamarade se sert de tout ce dont tu peux te servir, tant que tu n’as pas choisi pour lui ici, et te demande ton accord quand tu l’as décidé. Pour lui donner un outil, va dans sa pièce.',
+    'Chaque Wicamarade se sert de tout ce dont tu peux te servir, sauf d’une compétence écrite par quelqu’un d’autre, tant que tu n’as pas choisi pour lui ici, et te demande ton accord quand tu l’as décidé. Pour lui donner un outil, va dans sa pièce.',
   matesCrab:
     'Le crabe qui t’aide à installer Wica crée des Wicamarades avec toi. Ouvre ta conversation avec lui pour la relire, ou pour en demander d’autres.',
   talkToCrab: 'Parler au crabe',
@@ -475,6 +475,11 @@ export const settings: Translated<typeof english> = {
     'Pas encore de compétence. Écris-en une, ou demande à un Wicamarade de l’écrire pour toi : il te demande avant de l’enregistrer.',
   noSkillShared: '{{organization}} ne partage pas encore de compétence.',
   yoursAlone: 'À toi',
+  skillFrom: 'De {{who}}',
+  skillWaits:
+    'Elle attend : aucun de tes Wicamarades ne s’en sert tant que tu ne l’as pas lue et donnée à l’un d’eux.',
+  skillGivenTo: 'Tu l’as donnée à : {{names}}.',
+  chooseWho: 'Choisir qui s’en sert',
   edit: 'Modifier',
   newSkill: 'Nouvelle compétence',
   removeSkill: 'Retirer une compétence',

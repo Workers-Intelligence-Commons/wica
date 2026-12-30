@@ -8,7 +8,8 @@ import {
   type SkillsKit,
   skillsKit,
 } from '@workers-intelligence-commons/harness/skills'
-import type { Skill, SkillStore } from './port.ts'
+import { ok, type Result } from '../result.ts'
+import { type Skill, type SkillStore, type StorageUnavailable, writtenByAnother } from './port.ts'
 
 /** The longest instructions a skill holds. */
 export const SKILL_BODY_MAX = 100_000
@@ -30,6 +31,22 @@ export function skillProblem(skill: SkillText): string | null {
   const parsed = parseSkill(skillMarkdown(skill), location({ id: 'new', name: skill.name }))
   return parsed instanceof SkillFormatInvalid ? parsed.message : null
 }
+
+/** Which of these skills of `store` another person than `personId` wrote (ADR 0082). */
+export const ofOthers =
+  (store: Pick<SkillStore, 'get'>) =>
+  async (
+    personId: string,
+    skills: readonly string[],
+  ): Promise<Result<readonly string[], StorageUnavailable>> => {
+    const others: string[] = []
+    for (const id of skills) {
+      const skill = await store.get(id)
+      if (!skill.ok) return skill
+      if (skill.value !== null && writtenByAnother(skill.value, personId)) others.push(id)
+    }
+    return ok(others)
+  }
 
 /** How close a skill is to the person: their own first, then their organizations', then all. */
 function rank(skill: Skill, personId: string): number {
