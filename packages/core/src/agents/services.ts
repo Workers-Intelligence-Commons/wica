@@ -844,6 +844,27 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     return wider ? invalid(NOT_THEIRS) : null
   }
 
+  /**
+   * What the owner gives, without what they may not use any more: one thing gone meanwhile, such as
+   * on a page left open, does not stop the others.
+   */
+  const stillGivable = async (agent: Conversation, wanted: Partial<Grants>) => {
+    const all = await offered(agent.owner)
+    if (all instanceof Refusal) return all
+    return Object.fromEntries(
+      GRANTED_KINDS.flatMap((kind) => {
+        const ids = wanted[kind]
+        if (ids === undefined) return []
+        const items: readonly GrantableSkillView[] = all[KINDS[kind].field]
+        const there = (id: string) => {
+          const item = items.find((it) => it.id === id)
+          return item !== undefined || has(agent, kind, id, item)
+        }
+        return [[kind, ids?.filter(there) ?? null]]
+      }),
+    ) as Partial<Grants>
+  }
+
   const makerOf = makerWith(denyOwn)
 
   /** Makes an agent with `make`, and says what it asked for and did not get from its maker. */
@@ -1140,7 +1161,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       run: withAgent('agent.manage', async (agent, { person }, input) => {
         const lists = readGrants(input)
         if (lists === null) return invalid()
-        const grants = grantsIn(lists)
+        const wanted = grantsIn(lists)
+        const grants = person === agent.owner ? await stillGivable(agent, wanted) : wanted
+        if (grants instanceof Refusal) return grants
         const refused = await beyond(agent, person, grants)
         if (refused) return refused
         return given(agents.setGrants(agent.owner, agent.id, grants), agentView)

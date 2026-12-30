@@ -410,17 +410,26 @@ test('nothing its person may not use now is given, of any kind, to an agent with
       ['give_to_agent', { agent: t.agent, kind, resource: 'later' }] as const,
     ])
     for (const [tool, input] of calls)
-      for (const answer of [
-        await sentence(t, tool, input),
-        await t.wica.services.byPerson(ada, tool, input),
+      expect([tool, input, ((await sentence(t, tool, input)) as Refusal | null)?.error]).toEqual([
+        tool,
+        input,
+        'InvalidRequest',
       ])
-        expect([tool, input, (answer as Refusal | null)?.error]).toEqual([
-          tool,
-          input,
-          'InvalidRequest',
-        ])
+    for (const kind of Object.values(kinds)) {
+      const input = { agent: t.agent, kind, resource: 'later' }
+      const answer = await t.wica.services.byPerson(ada, 'give_to_agent', input)
+      expect([kind, (answer as Refusal | null)?.error]).toEqual([kind, 'InvalidRequest'])
+    }
     const found = await t.wica.agents.find(t.agent)
     expect(found.ok && found.value?.grants).toEqual(grants)
+    // The person's own page, left open, may still name what is gone: it is left out.
+    for (const field of Object.keys(kinds))
+      expect(
+        await t.wica.services.byPerson(ada, 'set_agent_grants', {
+          agent: t.agent,
+          [field]: ['later'],
+        }),
+      ).toMatchObject({ [field]: [] })
   }
   // What it was given before stays, though its person may not use it now.
   expect((await t.wica.agents.setGrants('ada', t.agent, { skill: ['later'] })).ok).toBe(true)
