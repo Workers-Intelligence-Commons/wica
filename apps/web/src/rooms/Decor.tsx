@@ -48,12 +48,14 @@ const DRAWN_HEIGHT = 240
  */
 export function Hung({ picture }: { readonly picture: RoomPicture }) {
   const client = useWicaClient()
-  const canvas = useRef<HTMLCanvasElement>(null)
+  const frame = useRef<HTMLElement>(null)
   const [unread, setUnread] = useState(false)
   const { file } = picture
   useEffect(() => {
     let gone = false
     setUnread(false)
+    const canvas = document.createElement('canvas')
+    frame.current?.replaceChildren(canvas)
     void (async () => {
       const read = await client.file(file)
       const image = read.ok
@@ -62,12 +64,11 @@ export function Hung({ picture }: { readonly picture: RoomPicture }) {
             resizeQuality: 'high',
           }).catch(() => null)
         : null
-      const to = canvas.current
       if (!gone && image === null) setUnread(true)
-      if (!gone && image !== null && to !== null) {
-        to.width = image.width
-        to.height = image.height
-        to.getContext('2d')?.drawImage(image, 0, 0)
+      if (!gone && image !== null) {
+        canvas.width = image.width
+        canvas.height = image.height
+        canvas.getContext('2d')?.drawImage(image, 0, 0)
       }
       image?.close()
     })()
@@ -76,8 +77,11 @@ export function Hung({ picture }: { readonly picture: RoomPicture }) {
     }
   }, [client, file])
   return (
-    <WebView style={classes(unread ? 'wica-hung wica-hung-unread' : 'wica-hung')}>
-      <canvas ref={canvas} role="img" aria-label={picture.words} />
-    </WebView>
+    <WebView
+      ref={frame}
+      role="img"
+      aria-label={picture.words}
+      style={classes(unread ? 'wica-hung wica-hung-unread' : 'wica-hung')}
+    />
   )
 }

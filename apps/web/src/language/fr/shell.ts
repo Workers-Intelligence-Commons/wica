@@ -7,6 +7,7 @@ export const shell: Translated<typeof english> = {
   guest: 'Invité',
   toField: 'Aller au champ du message',
   toConversation: 'Aller à la conversation',
+  toWall: 'Aller en haut de la pièce',
   toWaiting: 'Aller à ce qui t’attend',
 
   justMe: 'Juste moi',

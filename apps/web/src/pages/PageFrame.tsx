@@ -99,23 +99,14 @@ const handOver = (frame: HTMLIFrameElement, document: string) =>
 // Whether this browser closes every way out
 
 /**
- * A page that tries to open a direct connection to another computer, with the policy every page
- * gets: it says `closed` when the browser refuses, and `open` when it gathers a way to connect.
+ * A page that looks for direct connections to other computers, with the policy every page gets: it
+ * says `closed` only when the browser has none. One that finds no way to connect, without a network
+ * for example, or fails to try, proves nothing of a page that tries later.
  */
 // no translation: a script.
 const PROBE = `<script>
-const say = (word) => parent.postMessage(word, '*')
-try {
-  if (typeof RTCPeerConnection !== 'function') say('closed')
-  else {
-    const peer = new RTCPeerConnection({ iceServers: [] })
-    peer.createDataChannel('probe')
-    peer.onicecandidate = (event) => say(event.candidate ? 'open' : 'closed')
-    peer.createOffer().then((offer) => peer.setLocalDescription(offer)).catch(() => say('closed'))
-  }
-} catch (error) {
-  say('closed')
-}
+const has = typeof RTCPeerConnection === 'function' || typeof webkitRTCPeerConnection === 'function'
+parent.postMessage(has ? 'open' : 'closed', '*')
 </script>`
 
 /** How long the probe may take; a browser that says nothing by then counts as open. */

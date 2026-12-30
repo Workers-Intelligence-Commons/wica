@@ -1,6 +1,6 @@
 # 0059. One closed frame shows every page that Wica did not write
 
-Status: not yet followed, 2026-12-19. It adds showing a page to the tools that the default rules of [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md) allow.
+Status: enforced, 2026-12-30, by a test that no other part of the interface makes a frame, by tests of the policy of a page, of the addresses it reaches, of what it may call and of the messages it sends, and by browser tests of a page a Connector brought and of one an agent wrote. Two parts are not yet followed: Wica keeps nothing of what a page asks to save, and does not show the person which addresses the page of a Connector reaches. It adds showing a page to the tools that the default rules of [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md) allow.
 
 ## Context
 

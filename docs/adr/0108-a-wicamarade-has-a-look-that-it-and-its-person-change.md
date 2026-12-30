@@ -1,6 +1,6 @@
 # 0108. A Wicamarade has a look, its crab's clothes and its room's decoration, which it and its person change
 
-Status: followed, 2026-12-30. The conformance suite of the agents' store describes how a look is written. Nothing else checks this record yet.
+Status: enforced in part, 2026-12-30, by the conformance suite of the agents' store for how a look is written, and by tests that each change is undone whoever made it, that putting everything back is undone too, that an image taken down stays wherever else it is kept, and that only whoever manages a Wicamarade, and itself, changes its look. A browser check holds that an image hangs and that a change the Wicamarade made says so. No check holds how the decoration is drawn, nor that it gives way to what is read and pressed.
 
 ## Context
 
@@ -26,7 +26,7 @@ Whoever manages a Wicamarade changes its look, and each change is a tool of thei
 
 ### Every change can be undone
 
-Wica keeps what was there before each change, whoever made it, up to a limit. One press undoes the last change, and one press puts everything back to the start. Putting everything back is itself a change, so it can be undone. Undoing cannot.
+Wica keeps what was there before each change, whoever made it, up to a limit. One press undoes the last change, the one the person has before them: when another came meanwhile, nothing is undone and they are told. One press puts everything back to the start. Putting everything back is itself a change, so it can be undone. Undoing cannot.
 
 ### No change is lost
 

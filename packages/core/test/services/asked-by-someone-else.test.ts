@@ -174,7 +174,12 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
   // The same, for one that is cancelled already here, or is not.
   'unseen waits, unseen refused, refused done': ['postpone_agent_timer', 'restore_agent_timer'],
   // What was given to it, and the notes it reads: the rest of the lists stays out.
-  'done -, done -, done -': ['list_connectors', 'list_known_services', 'list_notes'],
+  'done -, done -, done -': [
+    'gather_notes',
+    'list_connectors',
+    'list_known_services',
+    'list_notes',
+  ],
   // Never an agent's own to do, or a change of permission, which only its owner is proposed.
   'refused -, refused -, - -': [
     'accept_account_request',
@@ -196,6 +201,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'confirm_notification_address',
     'create_api_key',
     'credit_bank',
+    'cut_copy_link',
     'disconnect_everything_else',
     'disconnect_program',
     'finish_connector_sign_in',
@@ -227,6 +233,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'set_scim_groups',
     'set_sign_up',
     'start_connector_sign_in',
+    'take_copy',
     'unblock_person',
     'use_setup_token',
     'withdraw_contact_request',
@@ -269,6 +276,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'list_buttons',
     'list_candidates',
     'list_contacts',
+    'list_copy_links',
     'list_endpoints',
     'list_everyones_models',
     'list_model_access',
@@ -289,7 +297,9 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'open_setup_conversation',
     'read_account',
     'read_around',
+    'read_copy_link',
     'read_default_model',
+    'read_file_space',
     'read_instance_limits',
     'read_instance_settings',
     'read_key_credit',
@@ -366,6 +376,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'give_access',
     'give_to_agent',
     'let_agents_go_on',
+    'make_copy_link',
     'make_link',
     'open_folder',
     'open_on_shelf',
@@ -403,6 +414,7 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'read_agent',
     'read_answer',
     'read_conversation_details',
+    'read_look',
     'read_messages',
     'read_sheet',
     'resume_conversation',
@@ -425,17 +437,23 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'arrange_conversation',
     'change_agent',
     'change_conversation',
+    'decorate_room',
+    'dress_crab',
     'put_away_agent',
     'read_access',
     'read_lasting_permission',
     'read_permissions',
     'read_waiting_call',
+    'reset_look',
     'restore_conversation',
     'set_agent_budget',
     'set_agent_timer',
     'set_agent_wake_limit',
+    'take_down_picture',
     'trash_conversation',
   ],
+  // The same, where nobody changed anything yet: the right was given, and there is nothing to undo.
+  'unseen refused, unseen invalid, refused done': ['undo_look'],
   // What erases for good is its owner's alone.
   'unseen refused, unseen refused, - refused': ['erase_from_shelf'],
   // Refused for what it names, which this scene does not hold.
@@ -445,8 +463,8 @@ const COMES: Readonly<Record<string, readonly string[]>> = {
     'erase_conversation',
     'give_conversation_agent',
   ],
-  // It is no channel.
-  'unseen refused, unseen unseen, refused done': ['change_channel'],
+  // It is no channel, and holds no such file.
+  'unseen refused, unseen unseen, refused done': ['change_channel', 'hang_picture'],
   // No such file, no sheet and no Wiconseil is there.
   'unseen unseen, unseen unseen, refused done': [
     'change_step',

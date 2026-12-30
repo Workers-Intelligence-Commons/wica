@@ -46,13 +46,6 @@ function speaksAfter(item: Item, resting: boolean): Stretch['by'] | null {
   return resting ? 'itself' : null
 }
 
-/**
- * What the person reads once the agent reached its daily limit of wake-ups, which counts in UTC.
- * Wica says it, since the agent is not awake to.
- */
-export const limitWords = (limit: number): string =>
-  `Its limit of ${limit} wake-up${limit === 1 ? '' : 's'} a day is reached. A timer that comes due now waits until midnight UTC, when the count starts again. Anything else that would wake it before then is lost. It still answers when you write.`
-
 /** Something the agent said, at its place in the journal, the first item at 1. */
 export type Told = {
   readonly key: string
@@ -60,6 +53,11 @@ export type Told = {
   readonly text: string
   /** Whether it said it with a notification. */
   readonly notified: boolean
+  /**
+   * The daily limit of wake-ups it reached, which Wica tells the person since the agent is not awake
+   * to: `text` is then empty, and the interface says it in the person's language (ADR 0098).
+   */
+  readonly limit?: number
 }
 
 /** One stretch of a conversation: what the agent did after one thing woke it. */
@@ -108,8 +106,8 @@ export function stretchesOf(items: readonly Item[]): readonly Stretch[] {
     const reached = wakeOf(item)
     if (reached?.kind === 'limit') {
       // Wica says it beside what goes on, which it changes nothing of.
-      const text = limitWords(reached.limit ?? 0)
-      const said = [{ key: item.id, place: i + 1, text, notified: false }]
+      const limit = reached.limit ?? 0
+      const said = [{ key: item.id, place: i + 1, text: '', notified: false, limit }]
       stretches.push({ key: item.id, by: 'itself', said, amongThem: false, silent: false })
       continue
     }

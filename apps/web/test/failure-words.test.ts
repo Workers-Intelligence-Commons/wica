@@ -25,6 +25,12 @@ describe('a model failure in the conversation', () => {
     expect(failureWords('400 context_length_exceeded').fix).toBe('none')
   })
 
+  test('begins a sentence with a capital, and has none in the middle of one', () => {
+    const who = 'an admin of Acme'
+    expect(failureWords(SPENDING_STOPS.bankEmpty, undefined, who).todo).toStartWith('An admin of')
+    expect(failureWords(SPENDING_STOPS.bankClosed, undefined, who).todo).toContain(`ask ${who}.`)
+  })
+
   test('tells a limit, a provider down and a lost connection apart', () => {
     expect(
       said('429 {"error":{"type":"rate_limit_error","message":"30,000 input tokens per minute"}}'),

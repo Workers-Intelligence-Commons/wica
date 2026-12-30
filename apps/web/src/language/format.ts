@@ -51,3 +51,6 @@ export const count = numbers()
 const all = perLanguage((locale) => new Intl.ListFormat(locale, { type: 'conjunction' }))
 /** Names in a sentence, such as "Ada, Bob and Cleo". */
 export const listed = (names: readonly string[]): string => all().format(names)
+
+/** Words that begin a sentence, such as "An admin of Acme" for "an admin of Acme". */
+export const upperFirst = (words: string) => words.charAt(0).toLocaleUpperCase() + words.slice(1)

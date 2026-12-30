@@ -21,7 +21,7 @@ import {
 import { Button, MessageList, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { type Attached, give } from '../composer/attached.ts'
+import { type Attached, give, nameOf, tried } from '../composer/attached.ts'
 import { MessageComposer, sentChoice, useChoice } from '../composer/MessageComposer.tsx'
 import { Conversation } from '../conversation/Conversation.tsx'
 import { NEW_DRAFT } from '../conversation/kept.ts'
@@ -529,11 +529,16 @@ export function useStartConversation(organizationId: string | null) {
     const { model, reasoning } = sentChoice(choice)
     const given = await give(client, id, attached)
     if (!given.ok) throw refused(given.failure)
+    const parts = messageParts(text, given.value)
+    const named = attached.length === 0 ? undefined : await nameOf(client, id, parts)
     const sent = await client.send(id, {
-      parts: messageParts(text, given.value),
+      parts,
+      ...(named === undefined ? {} : { id: named.id }),
+      ...(named?.again ? { again: named.again } : {}),
       ...(model === undefined ? {} : { model }),
       ...(reasoning === undefined ? {} : { reasoning }),
     })
+    if (named) tried(id, parts, named, sent)
     if (!sent.ok) throw refused(sent.failure)
     navigate({ page: 'conversation', conversationId: id }, { replace: true })
   }

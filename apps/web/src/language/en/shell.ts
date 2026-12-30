@@ -6,6 +6,7 @@ export const shell = {
   guest: 'Guest',
   toField: 'Go to the message field',
   toConversation: 'Go to the conversation',
+  toWall: 'Go to the top of the room',
   toWaiting: 'Go to what waits for you',
 
   justMe: 'Just me',

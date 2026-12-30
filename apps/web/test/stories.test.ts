@@ -10,6 +10,7 @@ import type {
   SheetStep,
   WicaClient,
 } from '@workers-intelligence-commons/wica-client'
+import { showLanguage } from '../src/language/i18n.ts'
 import { answeredWords, conversationView, type Request } from '../src/conversation/view.ts'
 import { newsOf, placeOfCount, saidIn, seenAtFirst, seenWithoutGap } from '../src/rooms/news.ts'
 import {
@@ -167,6 +168,18 @@ describe('what it chooses to say makes one', () => {
     const view = conversationView([...before, limit()], new Map())
     expect(view.waiting).toBe(true)
     expect(view.entries.at(-1)).toMatchObject({ type: 'wake', text: told })
+  })
+
+  test('when its limit of wake-ups is reached, in the language of the person', () => {
+    showLanguage('fr')
+    try {
+      const reached = { ...limit(), defer: true } as Item
+      expect(texts([said('Plan it'), reply('Yes.'), reached])).toEqual([
+        expect.stringContaining('Sa limite de 3 réveils par jour est atteinte.'),
+      ])
+    } finally {
+      showLanguage('en')
+    }
   })
 
   test('when nobody answered its question in time', () => {

@@ -11,6 +11,7 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import { chosenIn, stretchesOf, type Told } from '@workers-intelligence-commons/wica-client/told'
 import { type ConversationView, writerOf } from '../conversation/view.ts'
+import { say } from '../language/i18n.ts'
 
 export type News = {
   readonly key: string
@@ -18,6 +19,9 @@ export type News = {
   /** The places in the journal of what it says, the first item at 1. */
   readonly places: readonly number[]
 }
+
+const wordsOf = ({ text, limit }: Told) =>
+  limit === undefined ? text : say('conversation:wokenTooMuch', { count: limit })
 
 const placesOf = (said: readonly Told[]) => said.map(({ place }) => place)
 
@@ -91,7 +95,7 @@ export function newsOf(
     const told = chosenIn(stretch)
     const places = placesOf(told)
     if (places.every((place) => isSeen(seen, place))) return []
-    return [{ key: stretch.key, text: told.map(({ text }) => text).join('\n\n'), places }]
+    return [{ key: stretch.key, text: told.map(wordsOf).join('\n\n'), places }]
   })
 }
 

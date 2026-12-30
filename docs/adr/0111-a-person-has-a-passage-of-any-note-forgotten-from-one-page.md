@@ -1,6 +1,6 @@
 # 0111. A person reads what all their agents noted on one page, and has a passage forgotten there at once
 
-Status: followed, 2026-12-30. No check holds it.
+Status: enforced in part, 2026-12-30, by tests on random notes, that forgetting takes only the lines of the passage and that putting back gives the exact text, and by tests that a change made from another version of the note does nothing and that an agent gathers only its own notes and the shared ones. A browser check holds that the page says when a note changed and nothing was erased.
 
 ## Context
 

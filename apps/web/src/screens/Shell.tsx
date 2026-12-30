@@ -67,9 +67,17 @@ function toWhatWaits() {
   focal.focus()
 }
 
+/** The top of the room, whose next control is one Tab away. */
+function toWall() {
+  const wall = document.querySelector<HTMLElement>('.wica-main .wica-wall')
+  if (wall === null) return
+  wall.tabIndex = -1
+  wall.focus()
+}
+
 /**
- * The way past the lists, for a keyboard: to the message field of a room, or to its conversation
- * where there is no field, and to what waits in the hall.
+ * The ways past the lists, for a keyboard: to the message field of a room, or to its conversation
+ * where there is no field, then to the top of the room, and to what waits in the hall.
  */
 function SkipLink(props: { readonly route: Route; readonly writes: boolean }) {
   const t = useWords()
@@ -77,19 +85,26 @@ function SkipLink(props: { readonly route: Route; readonly writes: boolean }) {
   const room = isTalk(props.route)
   if (!room && !(props.route.page === 'home' && waiting)) return null
   return (
-    <Pressable
-      role="button"
-      onPress={room ? (props.writes ? toComposer : toConversation) : toWhatWaits}
-      style={classes('wica-skip wic-focus')}
-    >
-      <WebText>
-        {room
-          ? props.writes
-            ? t('shell:toField')
-            : t('shell:toConversation')
-          : t('shell:toWaiting')}
-      </WebText>
-    </Pressable>
+    <>
+      <Pressable
+        role="button"
+        onPress={room ? (props.writes ? toComposer : toConversation) : toWhatWaits}
+        style={classes('wica-skip wic-focus')}
+      >
+        <WebText>
+          {room
+            ? props.writes
+              ? t('shell:toField')
+              : t('shell:toConversation')
+            : t('shell:toWaiting')}
+        </WebText>
+      </Pressable>
+      {room ? (
+        <Pressable role="button" onPress={toWall} style={classes('wica-skip wic-focus')}>
+          <WebText>{t('shell:toWall')}</WebText>
+        </Pressable>
+      ) : null}
+    </>
   )
 }
 

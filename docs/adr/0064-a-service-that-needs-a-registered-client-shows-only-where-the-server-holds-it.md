@@ -1,6 +1,6 @@
 # 0064. A service that needs a registered client shows only where the server holds that client
 
-Status: not yet followed, 2026-12-22. It replaces the section "Services that need a registered client wait for an administrator" of [ADR 0024](0024-connector-catalog-and-accounts.md). [ADR 0080](0080-the-screen-sets-wica-and-its-variables-only-start-it.md) replaces where the client of a service is given, which is again the screen of the administrators.
+Status: enforced, 2026-12-30, by tests that a service whose client the settings lack does not show and shows once they hold it, and that one that also takes a key shows with the key only until then, and by a browser test of the catalog with and without the clients. It replaces the section "Services that need a registered client wait for an administrator" of [ADR 0024](0024-connector-catalog-and-accounts.md). [ADR 0080](0080-the-screen-sets-wica-and-its-variables-only-start-it.md) replaces where the client of a service is given, which is again the screen of the administrators.
 
 ## Context
 

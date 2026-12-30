@@ -306,6 +306,8 @@ export const messageParts = (text: string, files: readonly Part[]): Part[] => [
  */
 export type KeptMessage = {
   readonly id: string
+  /** It was sent under `id` before, and may have arrived. */
+  readonly again?: true
   readonly as: string
   /** The last items on the screen as it was written, for a try that comes later. */
   readonly seen: readonly string[]
@@ -343,6 +345,7 @@ export function useSend(
           ...(model === undefined ? {} : { model }),
           ...(answers === undefined ? {} : { answers }),
           ...(known === undefined ? {} : { id: known.id, as: known.as }),
+          ...(known?.again ? { again: known.again } : {}),
         },
         known?.seen,
       )

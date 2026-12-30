@@ -563,7 +563,7 @@ export function accessServices(options: AccessServicesOptions): readonly Service
           return (say, language) => {
             const who = called(say, language)
             const gives = [
-              sharingWords(who, thing.name, level, reach.value, language),
+              sharingWords(who, name, level, reach.value, language),
               ...paidWords(say, bank),
               ...asks(say, who),
             ].join(' ')

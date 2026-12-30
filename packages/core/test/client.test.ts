@@ -92,6 +92,8 @@ describe('the client against a single-person instance', () => {
       kind: 'person',
       personId: 'local',
       name: 'Ada',
+      // It names the sign-in, so that signing out ends that one only.
+      signedInAt: expect.any(String),
     })
   })
 
