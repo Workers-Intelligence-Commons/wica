@@ -75,7 +75,8 @@ export function messageWake(parts: Part[], options: SendOptions = {}): Wake {
       },
       input: {
         type: 'agent_message',
-        agent: from.kind === 'program' ? programLabel(from.name) : from.name,
+        // Their name on one line, so that nothing in it reads as words of Wica.
+        agent: from.kind === 'program' ? programLabel(from.name) : quoted(from.name).slice(1, -1),
         trust: trustOf(from),
         parts,
       },
