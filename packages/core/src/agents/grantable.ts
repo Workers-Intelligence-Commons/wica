@@ -21,7 +21,13 @@ import type { ModelAccess } from '../models/port.ts'
 import type { OrgStore, Owner } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import { chosenBy, nameOnly } from '../services/port.ts'
-import { type Skill, type SkillStore, skillResource, writtenByAnother } from '../skills/port.ts'
+import {
+  type Skill,
+  type SkillStore,
+  skillResource,
+  skillVersion,
+  writtenByAnother,
+} from '../skills/port.ts'
 
 /** `view` with whose its name is, since who manages the thing may have chosen it too (ADR 0082). */
 const named = <T extends GrantableView>(kind: SharedKind, view: T, owner: Owner): T =>
@@ -134,15 +140,20 @@ export function grantable(
       }
     }
 
-    const read = (skill: Skill, by: Writer | null): GrantableSkillView | null => {
+    const read = async (skill: Skill, by: Writer | null): Promise<GrantableSkillView | null> => {
       const { id, name, description, body } = skill
       if (!writtenByAnother(skill, personId)) return { id, name }
-      return by && { id, name, shared: { by, description, body } }
+      return (
+        by && { id, name, shared: { by, description, body, version: await skillVersion(skill) } }
+      )
     }
     const readable = await Promise.all(
       usableSkills.map(async (skill) => {
         const { owner } = skill.placement
-        const view = read(skill, owner.kind === 'person' ? await deps.whoIs(owner.personId) : null)
+        const view = await read(
+          skill,
+          owner.kind === 'person' ? await deps.whoIs(owner.personId) : null,
+        )
         return view && named('skill', view, owner)
       }),
     )

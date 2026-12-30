@@ -770,9 +770,17 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Replaces the lists of what an agent may use; those left out stay (ADR 0040). */
     setAgentGrants: (agentId: string, body: AgentGrantsBody) =>
       call<AgentView>('PUT', apiPaths.agentGrants(agentId), body),
-    /** Gives the agent one thing for good, or takes it away for good, whatever ended by itself. */
-    giveToAgent: (agentId: string, kind: GrantKind, id: string) =>
-      call<AgentView>('PUT', apiPaths.agentGrant(agentId, kind, id)),
+    /**
+     * Gives the agent one thing for good, or takes it away for good, whatever ended by itself. A
+     * skill someone else wrote takes the `version` that was shown, and fails with `Changed` when
+     * its author wrote another text since (ADR 0082).
+     */
+    giveToAgent: (agentId: string, kind: GrantKind, id: string, version?: string) =>
+      call<AgentView>(
+        'PUT',
+        apiPaths.agentGrant(agentId, kind, id),
+        version === undefined ? undefined : { version },
+      ),
     takeFromAgent: (agentId: string, kind: GrantKind, id: string) =>
       call<AgentView>('DELETE', apiPaths.agentGrant(agentId, kind, id)),
     // What its crab wears and what its room holds (ADR 0108)

@@ -38,6 +38,7 @@ import type { FilesFull } from '../files/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Result } from '../result.ts'
 import type { SeenMark } from '../seen/port.ts'
+import type { SkillText } from '../skills/port.ts'
 
 /** Days a conversation stays in the trash before Wica erases it (ADR 0027). */
 export const TRASH_DAYS = 30
@@ -375,7 +376,10 @@ export type ConversationChange = Partial<
     | 'grants'
     | 'toolsChanged'
   >
->
+> & {
+  /** With `grants`, what the person accepts of the skills someone else wrote (ADR 0082). */
+  readonly accepts?: ReadonlyMap<string, SkillText>
+}
 
 /** The identifier of the timer that sends a turn's deadline back as a timeout. */
 export const DEADLINE_TIMER = 'deadline'
@@ -1545,6 +1549,8 @@ export interface Agents {
     personId: string,
     agentId: string,
     grants: Partial<Grants>,
+    /** The text the person accepts of skills someone else wrote, by the skill (ADR 0082). */
+    accepts?: ReadonlyMap<string, SkillText>,
   ): Promise<Result<Conversation, AgentFailure>>
   /**
    * Sets the model and thinking level the conversation uses from its next model call (ADR 0065).

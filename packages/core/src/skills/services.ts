@@ -31,12 +31,20 @@ import {
   type ServiceCall,
   text,
 } from '../services/port.ts'
-import { type Skill, type SkillStore, type SkillStoreFailure, skillResource } from './port.ts'
+import type { GrantStore } from '../grants/port.ts'
+import {
+  readAsAccepted,
+  type Skill,
+  type SkillStore,
+  type SkillStoreFailure,
+  skillResource,
+} from './port.ts'
 import { skillProblem } from './skills.ts'
 
 export type SkillServicesOptions = {
   readonly authorization: Authorization
   readonly store: SkillStore
+  readonly grants: Pick<GrantStore, 'accepted'>
   readonly orgs: Pick<OrgStore, 'viewer'>
   readonly now: () => Date
   readonly newId: () => string
@@ -104,8 +112,9 @@ const storeRefusal = (failure: SkillStoreFailure): Refusal =>
     ? new Refusal('NameTaken', 'A skill of the same owner already has this name.')
     : new Refusal(failure._tag)
 
-const answer = (result: Result<Skill, SkillStoreFailure>): SkillView | Refusal =>
-  result.ok ? skillView(result.value, true) : storeRefusal(result.failure)
+/** What an agent is told of a skill whose author wrote a new text: never what it says. */
+const NEW_TEXT =
+  'Its author wrote a new text, which you do not read before the person accepts it. Go on with this one. When the person wants the new one, propose give_to_agent with its version from list_what_to_give.'
 
 const SKILL_ID = text('The id of the skill, from list_skills.')
 const TEXTS = {
@@ -123,6 +132,23 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
     seen,
     placementRefusal,
   } = rightsOf(options.authorization, orgs)
+
+  /** The skill as the caller reads it: an agent, never a text its person did not accept. */
+  const readBy = async (
+    { principal, person }: ServiceCall,
+    skill: Skill,
+    manage: boolean,
+  ): Promise<SkillView | Refusal | null> => {
+    if (principal.kind !== 'agent') return skillView(skill, manage)
+    const accepted = await options.grants.accepted(principal.agentId)
+    if (!accepted.ok) return new Refusal('StorageUnavailable')
+    const read = readAsAccepted(skill, person, accepted.value)
+    return (
+      read && { ...skillView(read.skill, manage), ...(read.newer ? { newText: NEW_TEXT } : {}) }
+    )
+  }
+  const answer = async (call: ServiceCall, result: Result<Skill, SkillStoreFailure>) =>
+    result.ok ? readBy(call, result.value, true) : storeRefusal(result.failure)
 
   const managed = (
     { principal }: ServiceCall,
@@ -144,7 +170,8 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
       description:
         'List the skills the person may use, with the instructions of each and who may use it.',
       input: NOTHING,
-      async run({ principal, person }) {
+      async run(call) {
+        const { principal, person } = call
         const viewer = await orgs.viewer(person)
         if (!viewer.ok) return new Refusal('StorageUnavailable')
         const visible = await store.visibleTo({
@@ -154,9 +181,13 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
         if (!visible.ok) return new Refusal('StorageUnavailable')
         const shown = await seen(principal, SKILLS, visible.value, skillResource)
         if (shown instanceof Refusal) return shown
-        return {
-          skills: shown.map(({ item, manage, erase }) => ({ ...skillView(item, manage), erase })),
+        const skills = []
+        for (const { item, manage, erase } of shown) {
+          const read = await readBy(call, item, manage)
+          if (read instanceof Refusal) return read
+          if (read !== null) skills.push({ ...read, erase })
         }
+        return { skills }
       },
     },
     {
@@ -167,7 +198,8 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
       description:
         "Save a new skill, in the person's private skills unless told otherwise. A skill is a name, a description of when to use it, and instructions in Markdown; conversations that start after it is saved can load it.",
       input: object({ ...TEXTS, owner: OWNER_INPUT }, ['name', 'description', 'body']),
-      async run({ principal, person }, input) {
+      async run(call, input) {
+        const { principal, person } = call
         const given = readNew(input)
         if (given === null) return new Refusal('InvalidRequest')
         const owner = ownerFromView(given.owner ?? { kind: 'person', id: person })
@@ -186,6 +218,7 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
         if (placed) return placed
         const at = now()
         return answer(
+          call,
           await store.create({
             id,
             ...skill,
@@ -215,7 +248,7 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
         }
         const problem = skillProblem(next)
         if (problem) return new Refusal('InvalidRequest', problem)
-        return answer(await store.update(skill.id, next, now()))
+        return answer(call, await store.update(skill.id, next, now()))
       },
     },
     {

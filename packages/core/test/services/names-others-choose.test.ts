@@ -103,13 +103,17 @@ beforeAll(async () => {
       conversation: id,
       title: `${BAD} ${n}`,
     })
+  const { skills } = (await by('ada', 'list_what_to_give', {})) as unknown as {
+    skills: { id: string; shared?: { version: string } }[]
+  }
+  const version = skills.find(({ id }) => id === 'skill-everyones')?.shared?.version
   // Calls wait for Ada, on things others named and with what they wrote.
   for (const [service, input] of [
     [
       'propose_change',
       {
         tool: 'give_to_agent',
-        input: { agent: t.other, kind: 'skill', resource: 'skill-everyones' },
+        input: { agent: t.other, kind: 'skill', resource: 'skill-everyones', version },
       },
     ],
     ['remove_connector', { connector: 'connector-shown' }],

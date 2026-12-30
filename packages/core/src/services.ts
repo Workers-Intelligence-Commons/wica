@@ -847,7 +847,14 @@ export function wicaServices(options: WicaOptions): Services {
     )
   if (agents)
     all.push(
-      ...skillServices({ authorization, store: ports.skills, orgs, now, newId }),
+      ...skillServices({
+        authorization,
+        store: ports.skills,
+        grants: ports.grants,
+        orgs,
+        now,
+        newId,
+      }),
       ...noteServices({
         authorization,
         store: ports.notes,
@@ -1208,6 +1215,7 @@ export function wicaServices(options: WicaOptions): Services {
           whoIs: offersOf(options).giver,
         }),
         warned: (personId) => ports.permissions.warned(personId),
+        newTexts: (agentIds) => ports.grants.newer(agentIds),
         yolo: (personId, found) => goingAhead(ports.permissions, personId, found),
         async nameOf(personId) {
           const found = await ports.auth.people.get(personId)

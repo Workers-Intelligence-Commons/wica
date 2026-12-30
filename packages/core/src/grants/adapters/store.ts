@@ -11,6 +11,7 @@ import {
   rowsFrom,
   type SqliteDatabase,
 } from '../../storage.ts'
+import type { SkillText } from '../../skills/port.ts'
 import type { GrantStore } from '../port.ts'
 
 /** The column that says a Wicamarade has every one of a kind. */
@@ -35,6 +36,38 @@ type EveryRow = { readonly agent_id: string } & Readonly<Record<string, boolean 
 /** What is given one by one: a kind's list, or the skills of others beside every skill (ADR 0082). */
 const namedIn = (grants: Grants, kind: GrantedKind): readonly string[] =>
   grants[kind] ?? (kind === 'skill' ? (grants.shared ?? []) : [])
+
+type TextRow = { readonly id: string } & SkillText
+
+/** Whether the skill `s` belongs to someone else than the person of the room `r` (ADR 0082). */
+const OF_ANOTHER = sql.raw(`s.owner_person_id <> coalesce(r.person_id, '')`)
+/** The row of a skill given, `s` and `r` beside it. */
+const GIVEN = sql.raw(
+  'agent_skills a join skills s on s.id = a.skill_id join rooms r on r.id = a.agent_id',
+)
+
+/** A column of the skill given, as it is now. */
+const now = (column: string) =>
+  sql.raw(`(select s.${column} from skills s where s.id = agent_skills.skill_id)`)
+
+/**
+ * Accepts the skills of other people that the Wicamarade has without anything accepted of them, as
+ * they are now: what a Wica of before gave it.
+ */
+export async function acceptAsNow(
+  db: PostgresDatabase | SqliteDatabase,
+  agentId: string,
+): Promise<void> {
+  await rowsFrom(
+    db,
+    sql`update agent_skills set accepted_name = ${now('name')},
+      accepted_description = ${now('description')}, accepted_body = ${now('body')}
+      where agent_id = ${agentId} and accepted_body is null and exists (
+        select 1 from skills s join rooms r on r.id = agent_skills.agent_id
+        where s.id = agent_skills.skill_id and ${OF_ANOTHER})
+      returning agent_id`,
+  )
+}
 
 export function grantStore(db: PostgresDatabase | SqliteDatabase): GrantStore {
   const lite = 'run' in db
@@ -83,7 +116,62 @@ export function grantStore(db: PostgresDatabase | SqliteDatabase): GrantStore {
         return fail({ _tag: 'StorageUnavailable', cause })
       }
     },
-    async set(agentId, grants) {
+    async accepted(agentId) {
+      try {
+        const rows = await rowsFrom<TextRow>(
+          db,
+          sql`select skill_id as id, accepted_name as name, accepted_description as description,
+            accepted_body as body from agent_skills
+            where agent_id = ${agentId} and accepted_body is not null`,
+        )
+        return ok(new Map(rows.map(({ id, ...text }) => [id, text])))
+      } catch (cause) {
+        return fail({ _tag: 'StorageUnavailable', cause })
+      }
+    },
+    async newer(agentIds) {
+      try {
+        const found = new Map<string, string[]>()
+        for (const some of chunks([...new Set(agentIds)])) {
+          const rows = await rowsFrom<{ agent: string; skill: string }>(
+            db,
+            sql`select a.agent_id as agent, a.skill_id as skill from ${GIVEN}
+              where a.agent_id in (${listed(some)}) and ${OF_ANOTHER}
+                and (a.accepted_body is null or a.accepted_name <> s.name
+                  or a.accepted_description <> s.description or a.accepted_body <> s.body)
+              order by a.skill_id`,
+          )
+          for (const { agent, skill } of rows)
+            found.set(agent, [...(found.get(agent) ?? []), skill])
+        }
+        return ok(found)
+      } catch (cause) {
+        return fail({ _tag: 'StorageUnavailable', cause })
+      }
+    },
+    async dropUnshared(of) {
+      try {
+        const which =
+          'skill' in of ? sql`a.skill_id = ${of.skill}` : sql`r.person_id = ${of.personId}`
+        await rowsFrom(
+          db,
+          sql`delete from agent_skills where (agent_id, skill_id) in (
+            select a.agent_id, a.skill_id from ${GIVEN}
+            where ${which} and ${OF_ANOTHER} and not exists (
+              select 1 from skill_access x where x.skill_id = a.skill_id and (
+                x.person_id = r.person_id
+                or (x.person_id is null and x.organization_id is null)
+                or x.organization_id in (
+                  select organization_id from memberships where person_id = r.person_id
+                  union select organization_id from temporary_roles where person_id = r.person_id))))
+            returning agent_id`,
+        )
+        return ok(undefined)
+      } catch (cause) {
+        return fail({ _tag: 'StorageUnavailable', cause })
+      }
+    },
+    async set(agentId, grants, accepts = new Map()) {
       try {
         const every = KINDS.map((kind) => bool(grants[kind] === null))
         const flags = sql.join(
@@ -118,6 +206,23 @@ export function grantStore(db: PostgresDatabase | SqliteDatabase): GrantStore {
               sql`, `,
             )} returning agent_id`,
         )
+        for (const id of new Set(namedIn(grants, 'skill'))) {
+          const text = accepts.get(id)
+          if (text === undefined) continue
+          await rowsFrom(
+            db,
+            sql`insert into agent_skills
+              (agent_id, skill_id, accepted_name, accepted_description, accepted_body)
+              select r.id, s.id, cast(${text.name} as text), cast(${text.description} as text),
+                cast(${text.body} as text)
+              from skills s join rooms r on r.id = ${agentId} where s.id = ${id} and ${OF_ANOTHER}
+              on conflict (agent_id, skill_id) do update set
+                accepted_name = excluded.accepted_name,
+                accepted_description = excluded.accepted_description,
+                accepted_body = excluded.accepted_body
+              returning agent_id`,
+          )
+        }
         for (const { kind, table, thing, of } of LISTS) {
           for (const some of chunks([...new Set(namedIn(grants, kind))]))
             await rowsFrom(
@@ -127,6 +232,7 @@ export function grantStore(db: PostgresDatabase | SqliteDatabase): GrantStore {
                 where id in (${listed(some)}) on conflict do nothing returning agent_id`,
             )
         }
+        await acceptAsNow(db, agentId)
         return ok(undefined)
       } catch (cause) {
         return namesNothing(cause)

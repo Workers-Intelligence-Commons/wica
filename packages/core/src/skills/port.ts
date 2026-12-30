@@ -22,6 +22,16 @@ export type Skill = {
   readonly updatedAt: Date
 }
 
+/** What a model reads of a skill, and what a person accepts of one someone else wrote. */
+export type SkillText = Pick<Skill, 'name' | 'description' | 'body'>
+
+/** Names exactly this text, so that what a person gives is what they were shown (ADR 0082). */
+export async function skillVersion({ name, description, body }: SkillText): Promise<string> {
+  const text = new TextEncoder().encode(JSON.stringify([name, description, body]))
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', text))
+  return Array.from(digest.slice(0, 16), (it) => it.toString(16).padStart(2, '0')).join('')
+}
+
 /** A skill as the authorization sees it: its owner and its visibility. */
 export function skillResource(skill: Pick<Skill, 'id' | 'placement'>): ReturnType<typeof placed> {
   return placed('skill', skill.id, skill.placement)
@@ -32,6 +42,29 @@ export const writtenByAnother = (
   { placement: { owner } }: Pick<Skill, 'placement'>,
   personId: string,
 ): boolean => owner.kind === 'person' && owner.personId !== personId
+
+/** The skill as an agent of `personId` reads it, and whether a newer text waits for the person. */
+export type SkillRead = { readonly skill: Skill; readonly newer: boolean }
+
+/**
+ * The skill as an agent of the person reads it: one someone else wrote keeps the text the person
+ * `accepted` for that agent, whatever its author writes since (ADR 0082). `null` for one of which
+ * they accepted nothing.
+ */
+export function readAsAccepted(
+  skill: Skill,
+  personId: string,
+  accepted: ReadonlyMap<string, SkillText>,
+): SkillRead | null {
+  if (!writtenByAnother(skill, personId)) return { skill, newer: false }
+  const text = accepted.get(skill.id)
+  if (text === undefined) return null
+  const { name, description, body } = text
+  return {
+    skill: { ...skill, name, description, body },
+    newer: name !== skill.name || description !== skill.description || body !== skill.body,
+  }
+}
 
 /** What can change on a skill; absent fields stay as they are. Its owner never changes. */
 export type SkillPatch = {

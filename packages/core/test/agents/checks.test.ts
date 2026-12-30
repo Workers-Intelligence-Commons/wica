@@ -307,8 +307,12 @@ test('a check loads a skill someone else wrote only once its agent was given it'
   const load = `const read = await tools.load_skill({ name: 'helper' })
     return { wake: true, prompt: JSON.stringify(read) }`
   expect(await set(load)).not.toContain('The whole text of Bob.')
-  await does('give_to_agent', { agent: t.agent, kind: 'skill', resource: 'helper' })
+  await does('set_agent_grants', { agent: t.agent, skills: ['helper'] })
   expect(await set(load, { note: 'again' })).toContain('The whole text of Bob.')
+  await t.ports.skills.update('helper', { body: 'Another text of Bob.' }, at)
+  const after = await set(load, { note: 'once more' })
+  expect(after).toContain('The whole text of Bob.')
+  expect(after).not.toContain('Another text of Bob.')
 })
 
 describe('a call of a check that needs the person', () => {

@@ -328,6 +328,12 @@ export type AgentView = Arranged & {
    * not hold one that someone else shares with them (ADR 0082).
    */
   readonly sharedSkills?: readonly string[]
+  /**
+   * Those of other people whose author wrote a new text since the person accepted one: the agent
+   * goes on with the accepted text until the person accepts the new one (ADR 0082). Said where an
+   * agent is read or listed, and left out without any.
+   */
+  readonly newSkillTexts?: readonly string[]
   readonly models: readonly string[] | null
   /** The journal the interface shows and the agent continues, as `journalId` names it. */
   readonly journal: string
@@ -1671,6 +1677,8 @@ export type GrantableSkillView = GrantableView & {
     readonly by: { readonly name: string; readonly username: string | null }
     readonly description: string
     readonly body: string
+    /** Names this name, description and text, which giving it sends back (ADR 0082). */
+    readonly version: string
   }
 }
 
