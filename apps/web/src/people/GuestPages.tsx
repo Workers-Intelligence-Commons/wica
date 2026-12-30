@@ -171,12 +171,13 @@ function Keep(props: {
   if (!asked && !wasAnswered(items, props.me)) return null
   return (
     <WebView style={classes('wica-keep')}>
+      {/* Said to whoever listens to the page; the button shows the rest their one line. */}
       {asked ? null : (
-        <WebText role="status" style={classes('wica-keep-words')}>
+        <WebText role="status" style={classes('wica-hidden')}>
           {own.value.state === 'closed' ? t('people:keepCreate') : t('people:keepAsk')}
         </WebText>
       )}
-      <AskAccount own={own.value} onAsked={own.reload} onCreate={props.onKeep} />
+      <AskAccount own={own.value} onAsked={own.reload} onCreate={props.onKeep} keeps />
     </WebView>
   )
 }

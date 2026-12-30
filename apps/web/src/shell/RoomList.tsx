@@ -1,15 +1,15 @@
 // The sidebar (the wica-interface skill, "Global things on the outermost layer"): only the rooms
 // of the organization the person is in. Its Wicamarades first, each with its crab, the dot of its
 // presence, what it does now and its unread replies, whoever made it (ADR 0057); then
-// its quick questions (ADR 0023); and at the end, quietly, the ways to a new Wicamarade and to a
-// quick question. A tool dropped on a Wicamarade's row goes to it, as on its door. On a phone the
+// its quick questions (ADR 0023); and at the end, quietly, two rows: "New…", which opens the menu of
+// what can be made (a Wicamarade, a channel, a Wiconseil, a folder), and a quick question. A tool dropped on a Wicamarade's row goes to it, as on its door. On a phone the
 // list is the hall itself, and each row also says the start of the newest reply.
 
 import type { AgentRow, ConversationRow } from '@workers-intelligence-commons/wica-client'
 import { Icon } from '@workers-intelligence-commons/icons'
 import type { ChannelRow as ChannelIndexRow } from '@workers-intelligence-commons/wica-client'
 import { useConversations, useWicaClient } from '@workers-intelligence-commons/wica-react'
-import { Skeleton } from '@workers-intelligence-commons/components'
+import { Popover, Skeleton } from '@workers-intelligence-commons/components'
 import { Fragment, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { Pressable } from 'react-native'
 import { plainText } from '@workers-intelligence-commons/wica-client/said'
@@ -34,6 +34,7 @@ import { NewWiconseil } from '../screens/Wiconseil.tsx'
 import { FolderWindow } from './FolderWindow.tsx'
 import { arrangedList, hiddenWords, type Listed } from './arranged.ts'
 import { IconButton } from '../ui/IconButton.tsx'
+import { MenuRow, MenuRows } from '../ui/Menu.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { inOrganization } from './organization.tsx'
 import { Mates, useMates } from '../people/Face.tsx'
@@ -41,6 +42,73 @@ import { answeringWords, matesWords } from '../people/mates.ts'
 import { useRooms } from '../people/people.ts'
 import { useVisit, VisitorInRow, visitWords } from '../people/Visitor.tsx'
 import { type ExplanationKey, explains } from '../explain/explanations.ts'
+
+/** The row under the list that opens the menu of what can be made. */
+function NewThings(props: {
+  /** Whether the list holds something a folder could take. */
+  readonly folder: boolean
+  readonly onChannel: () => void
+  readonly onWiconseil: () => void
+  readonly onFolder: () => void
+}) {
+  const t = useWords()
+  const row = useRef<unknown>(null)
+  /** Closes the menu, then opens a window, which gives the focus back to the row as it closes. */
+  const from = (close: () => void, open: () => void) => () => {
+    close()
+    ;(row.current as HTMLElement | null)?.focus()
+    open()
+  }
+  return (
+    <Popover
+      label={t('shell:new')}
+      side="above"
+      trigger={(open, toggle) => (
+        <Pressable
+          ref={row as never}
+          role="button"
+          aria-expanded={open}
+          {...explains('new-things')}
+          style={classes('wica-row wica-row-quiet wic-focus')}
+          onPress={toggle}
+        >
+          <Icon name="plus" size={20} />
+          <WebText style={classes('wica-row-title')}>{t('shell:new')}</WebText>
+        </Pressable>
+      )}
+    >
+      {(close) => (
+        <MenuRows>
+          <MenuRow
+            icon="user-circle"
+            label={t('shell:newWicamarade')}
+            onPress={() => {
+              close()
+              navigate({ page: 'new-wicamarade', conversationId: null })
+            }}
+          />
+          <MenuRow
+            icon="users"
+            label={t('shell:newChannel')}
+            onPress={from(close, props.onChannel)}
+          />
+          <MenuRow
+            icon="lightbulb"
+            label={t('wiconseil:start')}
+            onPress={from(close, props.onWiconseil)}
+          />
+          {props.folder ? (
+            <MenuRow
+              icon="list"
+              label={t('shell:newFolder')}
+              onPress={from(close, props.onFolder)}
+            />
+          ) : null}
+        </MenuRows>
+      )}
+    </Popover>
+  )
+}
 
 /** How many quick questions the sidebar lists; the search of the rail finds the others. */
 export const QUICK_QUESTIONS_SHOWN = 8
@@ -323,48 +391,19 @@ export function RoomList(props: {
   // screen stays inside its parent, and a tall request over the list would push both off the screen.
   const adding = mayStart ? (
     <WebView style={classes('wica-side-end')}>
-      <Pressable
-        role="button"
-        {...explains('new-wicamarade')}
-        style={classes('wica-row wica-row-quiet wic-focus')}
-        onPress={() => navigate({ page: 'new-wicamarade', conversationId: null })}
-      >
-        <Icon name="plus" size={20} />
-        <WebText style={classes('wica-row-title')}>{t('shell:newWicamarade')}</WebText>
-      </Pressable>
-      <Pressable
-        role="button"
-        style={classes('wica-row wica-row-quiet wic-focus')}
-        onPress={() => setStartingChannel(true)}
-      >
-        <Icon name="users" size={20} />
-        <WebText style={classes('wica-row-title')}>{t('shell:newChannel')}</WebText>
-      </Pressable>
-      <Pressable
-        role="button"
-        style={classes('wica-row wica-row-quiet wic-focus')}
-        onPress={() => setStartingWiconseil(true)}
-      >
-        <Icon name="lightbulb" size={20} />
-        <WebText style={classes('wica-row-title')}>{t('wiconseil:start')}</WebText>
-      </Pressable>
-      {listed.favorites.length + listed.folders.length + listed.rest.length === 0 ? null : (
-        <Pressable
-          role="button"
-          style={classes('wica-row wica-row-quiet wic-focus')}
-          onPress={() => setFolderOpen(null)}
-        >
-          <Icon name="list" size={20} />
-          <WebText style={classes('wica-row-title')}>{t('shell:newFolder')}</WebText>
-        </Pressable>
-      )}
+      <NewThings
+        folder={listed.favorites.length + listed.folders.length + listed.rest.length > 0}
+        onChannel={() => setStartingChannel(true)}
+        onWiconseil={() => setStartingWiconseil(true)}
+        onFolder={() => setFolderOpen(null)}
+      />
       <RoomRow
         to={{ page: 'conversation', conversationId: null }}
         current={props.route.page === 'conversation' && props.route.conversationId === null}
         quiet
         explain="quick-question"
       >
-        <Icon name="chat-circle-dots" size={20} />
+        <Icon name="note-pencil" size={20} />
         <WebText style={classes('wica-row-title')}>{t('shell:quickQuestion')}</WebText>
       </RoomRow>
     </WebView>
@@ -465,7 +504,7 @@ export function RoomList(props: {
                       current={c.id === current}
                       explain="quick-question"
                     >
-                      <Icon name="chat-circle-dots" size={20} />
+                      <Icon name="note-pencil" size={20} />
                       <WebView style={classes('wica-row-text')}>
                         <WebText style={classes('wica-row-title')}>
                           {c.title || t('common:untitled')}

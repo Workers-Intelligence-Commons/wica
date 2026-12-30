@@ -84,6 +84,8 @@ export type Entry =
       readonly text: string
       /** For the note of the calls that ran before a rewrite: the calls it lists (ADR 0033). */
       readonly ran?: readonly RanCall[]
+      /** What a new Wicamarade was made with, written for it and not for the person. */
+      readonly birth?: true
     }
   | {
       readonly type: 'tool'
@@ -221,13 +223,17 @@ const textOf = (parts: readonly Part[]) =>
     .join('\n')
     .trim()
 
-/** The words a wake-up shows, by its source as Wica recorded it on the item. */
-function wakeText(item: Item, parts: readonly Part[]): string {
-  const source = (
+/** What woke the Wicamarade, as Wica recorded it on the item. */
+const wokenBy = (item: Item) =>
+  (
     item.meta as
       | { wake?: { kind?: string; server?: string; answer?: string; limit?: number } }
       | undefined
   )?.wake
+
+/** The words a wake-up shows, by its source as Wica recorded it on the item. */
+function wakeText(item: Item, parts: readonly Part[]): string {
+  const source = wokenBy(item)
   switch (source?.kind) {
     case 'timer':
       return say('conversation:wokenTimer', { words: textOf(parts) })
@@ -547,7 +553,14 @@ function entryOf(
       if ((item.meta?.['wake'] as { unseen?: boolean } | undefined)?.unseen === true) return null
       // A deferred context, such as the note that an agent's conversation goes on from another,
       // waits for the next model call, and the person sees it in place.
-      return item.role === 'user' ? { type: 'wake', key, text: wakeText(item, item.parts) } : null
+      return item.role === 'user'
+        ? {
+            type: 'wake',
+            key,
+            text: wakeText(item, item.parts),
+            ...(wokenBy(item)?.kind === 'birth' ? { birth: true } : {}),
+          }
+        : null
     }
     case 'reasoning':
       return item.text?.trim()

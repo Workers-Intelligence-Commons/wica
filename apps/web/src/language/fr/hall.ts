@@ -75,6 +75,8 @@ export const hall: Translated<typeof english> = {
   shared: 'Partagé avec toi',
   shares: '{{who}}, {{handle}}, partage {{name}} avec toi. {{what}}',
   writeInstead: 'Écrire plutôt à {{name}}',
+  writeInsteadShort: 'Écrire plutôt',
+  inYourWords: 'Répondre par écrit',
   answerInWords: 'Répondre à {{name}} avec tes mots',
   readsOnceAnswered: '{{name}} le lira quand tu auras répondu avec un bouton ici.',
   notSentTo: 'Pas envoyé à {{name}}. {{why}}',

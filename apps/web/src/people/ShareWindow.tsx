@@ -36,6 +36,7 @@ import { useNotice } from '../notices.tsx'
 import { useBusy } from '../ui/busy.ts'
 import { Choice, Failure, Help, P, Row, submitOnEnter, Unread } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
+import { WindowFoot } from '../ui/WindowFoot.tsx'
 import { Face, NameOf } from './Face.tsx'
 import { useBanks } from '../spending/banks.ts'
 import { PaysForOthers } from '../spending/Payer.tsx'
@@ -441,24 +442,21 @@ function WithPerson(props: Shown) {
         <Levels kind={shared.kind} levels={LEVELS} value={level} onChange={setLevel} />
       </Part>
       {level === 'see' ? null : <Pays shared={shared} bank={bank} onBank={setBank} />}
-      <WebView style={classes('wica-share-act')}>
-        <Says>{sharingWords(called, shared.name, level, access.reach)}</Says>
-        <WebView style={classes('wica-share-button')}>
-          <Button
-            variant="primary"
-            busy={busy.on('share')}
-            disabled={nobody || already}
-            onClick={() => void share()}
-            label={
-              nobody
-                ? t('people:share')
-                : direct
-                  ? t('people:shareWith', { name: called })
-                  : t('people:sendRequest')
-            }
-          />
-        </WebView>
-      </WebView>
+      <WindowFoot says={<Says>{sharingWords(called, shared.name, level, access.reach)}</Says>}>
+        <Button
+          variant="primary"
+          busy={busy.on('share')}
+          disabled={nobody || already}
+          onClick={() => void share()}
+          label={
+            nobody
+              ? t('people:share')
+              : direct
+                ? t('people:shareWith', { name: called })
+                : t('people:sendRequest')
+          }
+        />
+      </WindowFoot>
     </>
   )
 }
@@ -543,27 +541,26 @@ function ByLink(props: Shown) {
             </>
           )}
           <Failure>{failure}</Failure>
-          <WebView style={classes('wica-share-act')}>
-            <Says>{sharingWords(t('people:anyone'), shared.name, level, access.reach)}</Says>
-            <WebView style={classes('wica-share-button')}>
-              <Button
-                variant="primary"
-                busy={busy.on('make')}
-                onClick={() =>
-                  void run('make', async () => {
-                    const made = await client.makeLink(
-                      shared.kind,
-                      shared.id,
-                      level,
-                      bank === null || level === 'see' ? undefined : bank,
-                    )
-                    return made.ok ? { ok: true, value: undefined } : made
-                  })
-                }
-                label={t('people:makeLink')}
-              />
-            </WebView>
-          </WebView>
+          <WindowFoot
+            says={<Says>{sharingWords(t('people:anyone'), shared.name, level, access.reach)}</Says>}
+          >
+            <Button
+              variant="primary"
+              busy={busy.on('make')}
+              onClick={() =>
+                void run('make', async () => {
+                  const made = await client.makeLink(
+                    shared.kind,
+                    shared.id,
+                    level,
+                    bank === null || level === 'see' ? undefined : bank,
+                  )
+                  return made.ok ? { ok: true, value: undefined } : made
+                })
+              }
+              label={t('people:makeLink')}
+            />
+          </WindowFoot>
         </>
       )}
     </>

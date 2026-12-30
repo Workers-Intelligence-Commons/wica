@@ -1,6 +1,8 @@
 // The window where the person dresses a Wicamarade's crab and decorates its room (ADR 0108). Each
 // choice is one press and shows at once. To put an object somewhere, press the place, then the
-// object. What the last change was, who made it, and the two ways back stay at the top.
+// object. What the last change was, who made it, and the two ways back stay at the top. On a phone the
+// crab, the room and "Undo the last change" stay in sight over the choices, and an object the wall of
+// so narrow a screen leaves out says so.
 
 import { Button, Dialog, TextInput } from '@workers-intelligence-commons/components'
 import {
@@ -21,6 +23,7 @@ import {
   partsWorn,
   RoomObject,
 } from '@workers-intelligence-commons/wica-crab'
+import { Icon } from '@workers-intelligence-commons/icons'
 import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { describe } from '../failures.ts'
@@ -28,9 +31,11 @@ import { useWords } from '../language/i18n.ts'
 import { usePeople } from '../people/people.ts'
 import { whenOf } from '../shelf/place.ts'
 import { Failure } from '../ui/kit.tsx'
+import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { Hung, placesOf } from './Decor.tsx'
 import { hangImage } from './hang.ts'
+import { useLeftOut } from './left-out.ts'
 
 type Dressed = {
   readonly id: string
@@ -71,6 +76,8 @@ function Tile(props: {
 
 function Tiles(props: {
   readonly label: string
+  /** What the person should know of what is chosen here; absent where nothing is ever said. */
+  readonly note?: string | null
   /** Why the last thing chosen here did not change. */
   readonly failure: string | null
   readonly children: ReactNode
@@ -80,6 +87,12 @@ function Tiles(props: {
       <WebText style={classes('wica-tiles-label')} aria-hidden>
         {props.label}
       </WebText>
+      {props.note === undefined ? null : (
+        // Its line is kept while it is empty, so that nothing moves under the finger.
+        <WebText role="status" style={classes('wica-tiles-note')}>
+          {props.note}
+        </WebText>
+      )}
       <WebView style={classes('wica-tiles')}>{props.children}</WebView>
       <Failure>{props.failure}</Failure>
     </WebView>
@@ -100,6 +113,8 @@ function Choices({ id, name, look }: Dressed) {
   const { wears, room, changed } = look
   const parts = partsWorn(id, wears)
   const places = placesOf(room)
+  const phone = useLayout() === 'phone'
+  const leftOut = useLeftOut(room)
   const run = async (what: string, change: () => ClientResult<unknown>) => {
     setBusy(what)
     setFailed(null)
@@ -119,54 +134,70 @@ function Choices({ id, name, look }: Dressed) {
     if (by.kind === 'person' && by.id === me?.id) return t('look:byYou', { when })
     return t('look:bySomeone', { name: by.name ?? t('people:someone'), when })
   }
+  const stage = (
+    <WebView
+      role="group"
+      aria-label={t('look:stage')}
+      style={classes(
+        `wica-stage wica-wall-${PALETTES[parts.palette]!.shell}${room.wall === 'paper' ? '' : ` wica-painted wica-painted-${room.wall}`}`,
+      )}
+    >
+      <WebView style={classes('wica-stage-crab')}>
+        <Crab seed={id} wears={wears} size={88} scrap={room.wall !== 'paper'} />
+        {room.picture === null ? null : <Hung picture={room.picture} />}
+      </WebView>
+      <WebView role="group" aria-label={t('look:places')} style={classes('wica-stage-places')}>
+        {places.map(({ place: at, object }) => (
+          <WebPressable
+            key={at}
+            role="button"
+            aria-pressed={at === place}
+            aria-label={
+              object === null
+                ? t('look:placeEmpty', { place: at })
+                : `${t('look:placeHolds', { place: at, object: t(`look:${object}`) })}${
+                    leftOut.has(at) ? `. ${t('look:widerOnly')}` : ''
+                  }`
+            }
+            onPress={() => setPlace(at)}
+            style={classes(
+              `wica-stage-place wic-focus${at === place ? ' wica-stage-place-on' : ''}`,
+            )}
+          >
+            {object === null ? null : <RoomObject name={object} />}
+            <WebText style={classes('wica-stage-number')} aria-hidden>
+              {at}
+              {leftOut.has(at) ? <Icon name="eye-slash" size={16} /> : null}
+            </WebText>
+          </WebPressable>
+        ))}
+      </WebView>
+    </WebView>
+  )
+  const undo = (
+    <Button
+      busy={busy === 'undo'}
+      disabled={!look.undoes}
+      onClick={() => void run('undo', () => client.undoLook(id, changed?.at))}
+      label={t('look:undo')}
+    />
+  )
   return (
     <WebView style={classes('wica-dressing')}>
-      <WebView
-        role="group"
-        aria-label={t('look:stage')}
-        style={classes(
-          `wica-stage wica-wall-${PALETTES[parts.palette]!.shell}${room.wall === 'paper' ? '' : ` wica-painted wica-painted-${room.wall}`}`,
-        )}
-      >
-        <WebView style={classes('wica-stage-crab')}>
-          <Crab seed={id} wears={wears} size={88} scrap={room.wall !== 'paper'} />
-          {room.picture === null ? null : <Hung picture={room.picture} />}
+      {phone ? (
+        <WebView style={classes('wica-dressing-top')}>
+          {stage}
+          {undo}
         </WebView>
-        <WebView role="group" aria-label={t('look:places')} style={classes('wica-stage-places')}>
-          {places.map(({ place: at, object }) => (
-            <WebPressable
-              key={at}
-              role="button"
-              aria-pressed={at === place}
-              aria-label={
-                object === null
-                  ? t('look:placeEmpty', { place: at })
-                  : t('look:placeHolds', { place: at, object: t(`look:${object}`) })
-              }
-              onPress={() => setPlace(at)}
-              style={classes(
-                `wica-stage-place wic-focus${at === place ? ' wica-stage-place-on' : ''}`,
-              )}
-            >
-              {object === null ? null : <RoomObject name={object} />}
-              <WebText style={classes('wica-stage-number')} aria-hidden>
-                {at}
-              </WebText>
-            </WebPressable>
-          ))}
-        </WebView>
-      </WebView>
+      ) : (
+        stage
+      )}
       <WebView style={classes('wica-dressing-back')}>
         <WebText role="status" style={classes('wica-dressing-said')}>
           {said()}
         </WebText>
         <WebView style={classes('wica-dressing-acts')}>
-          <Button
-            busy={busy === 'undo'}
-            disabled={!look.undoes}
-            onClick={() => void run('undo', () => client.undoLook(id, changed?.at))}
-            label={t('look:undo')}
-          />
+          {phone ? null : undo}
           <Button
             variant="quiet"
             busy={busy === 'reset'}
@@ -181,7 +212,11 @@ function Choices({ id, name, look }: Dressed) {
       <WebText role="heading" aria-level={3} style={classes('wica-dressing-title')}>
         {t('look:room')}
       </WebText>
-      <Tiles label={t('look:objectAt', { place })} failure={failureOf('object')}>
+      <Tiles
+        label={t('look:objectAt', { place })}
+        note={leftOut.has(place) ? t('look:widerOnly') : null}
+        failure={failureOf('object')}
+      >
         {[...ROOM_OBJECTS, null].map((object) => (
           <Tile
             key={object}

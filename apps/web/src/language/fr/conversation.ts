@@ -11,6 +11,7 @@ export const conversation: Translated<typeof english> = {
   wokenServer: 'Réveillé par une notification de {{server}}.',
   pageSent: 'La page a envoyé : {{words}}',
   wokenBackground: 'Réveillé par la fin d’un travail en arrière-plan.',
+  knewFromTheStart: 'Ce qu’il savait au départ',
   madeToKnow: 'Créé pour savoir ceci : {{words}}',
   answeredWith: 'Tu as répondu : {{answer}}',
   answered: 'C’est répondu.',
@@ -235,7 +236,7 @@ export const conversation: Translated<typeof english> = {
   itsOwner: 'Son propriétaire',
   anAdminOf: 'Un admin de {{name}}',
   writeToEveryone: 'Écrire à tout le monde',
-  writeToItOrNameOne: 'Écris-lui, ou nomme quelqu’un avec @',
+  writeToItOrNameOne: 'Écris ici, ou nomme quelqu’un avec @',
   waitsForToAnswerIt: '{{name}} attend que {{owner}} lui réponde.',
   isAnswering: '{{name}} répond',
   sentToEveryoneNoWicamaradeWakes:

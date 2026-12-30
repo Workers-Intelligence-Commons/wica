@@ -38,7 +38,7 @@ export const people = {
   requestGone: 'This request no longer waits.',
   accountWaits:
     'You asked for an account with {{email}}. An administrator has to accept it, and you can go on here meanwhile.',
-  accountYes: 'Your account was accepted. Create it with {{email}} to keep what you have here.',
+  accountYes: 'Your account is accepted.',
   accountNo: 'An administrator did not accept your request. You can ask again from {{date}}.',
   createAccount: 'Create an account',
   createMine: 'Create my account',
@@ -46,6 +46,11 @@ export const people = {
   yourEmail: 'Your email address',
   askAccount: 'Ask for an account',
   haveAccount: 'I have an account',
+  yourAccount: 'An account of your own',
+  askExplained:
+    'An administrator of this Wica reads your request. With an account, you keep what you have here.',
+  seeRequest: 'See your request',
+  readAnswer: 'Read the answer',
 
   // Contacts.
   contacts: 'Contacts',
@@ -235,6 +240,7 @@ export const people = {
   signIn: 'Sign in',
   yourConversations: 'Your conversations',
   whereTo: 'Where do you want to go?',
+  keepWith: 'Keep this conversation',
   keepCreate: 'Create an account to keep this conversation',
   keepAsk: 'Ask an administrator for an account to keep this conversation',
   comeIn: 'Come in',

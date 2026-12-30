@@ -14,7 +14,7 @@ import { installMeasures } from '@workers-intelligence-commons/checks'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 import { PASSWORD, type Someone, startSeveral } from '../e2e/several.ts'
 import { findChromium } from './check.ts'
-import { press, ready } from './ready.ts'
+import { makesNew, press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(180_000)
@@ -214,6 +214,9 @@ test('on a phone, the window that shares opens on the level chosen before', asyn
     const chosen = share.getByRole('radio', { checked: true, name: /Use/u })
     await chosen.waitFor()
     expect(await problems(ada)).toEqual([])
+    // What a link gives is a sentence kept in sight with its button, over which the level is one
+    // short scroll away.
+    if (way === 'A link') await chosen.evaluate((it) => it.scrollIntoView({ block: 'center' }))
     // Nothing lies over it, at its top as at its bottom.
     expect(
       await chosen.evaluate((level) => {
@@ -226,6 +229,41 @@ test('on a phone, the window that shares opens on the level chosen before', asyn
     const act = share.getByRole('button', { name: way === 'A link' ? 'Make the link' : 'Share' })
     expect(await act.evaluate((it) => it.getBoundingClientRect().bottom <= innerHeight)).toBe(true)
   }
+})
+
+test('on a phone, what sharing gives is read next to the button that gives it', async () => {
+  const recipes = await wica.agent('ada', 'Recettes')
+  const ada = await as('ada', room(recipes), 360)
+  await ada.setViewportSize({ width: 360, height: 640 })
+  await press(button(ada, /^Actions for/u))
+  await press(ada.getByText('Share', { exact: true }))
+  const share = ada.getByRole('dialog', { name: 'Share Recettes' })
+  const act = share.locator('.wica-share-button button')
+  const says = share.locator('.wica-says')
+  /** Whether the sentence is whole over the button, with nothing between them, both on screen. */
+  const together = async () => {
+    const [words, pressed] = await Promise.all([says.boundingBox(), act.boundingBox()])
+    return (
+      words!.y >= 0 &&
+      pressed!.y >= words!.y + words!.height &&
+      pressed!.y - words!.y - words!.height < 24 &&
+      pressed!.y + pressed!.height <= 640
+    )
+  }
+  await press(share.getByRole('button', { name: 'Samira Kaci, @samira' }))
+  await share.getByRole('button', { name: 'Share with Samira' }).waitFor()
+  expect(await together()).toBe(true)
+  expect(await problems(ada)).toEqual([])
+  await share.getByText('A link', { exact: true }).click()
+  await share.getByRole('button', { name: 'Make the link' }).waitFor()
+  expect(await together()).toBe(true)
+  // With the largest text both would hide the window: the button comes after the sentence, and
+  // whoever scrolls to it has read it.
+  await ada.evaluate(() => document.documentElement.style.setProperty('--text-size', '1.5'))
+  await ada.waitForTimeout(300)
+  await act.scrollIntoViewIfNeeded()
+  const [words, pressed] = await Promise.all([says.boundingBox(), act.boundingBox()])
+  expect(pressed!.y).toBeGreaterThanOrEqual(words!.y + words!.height)
 })
 
 test('each level lets someone do what it says, on the screen too', async () => {
@@ -332,11 +370,20 @@ test('a stranger opens a link, reads, talks, makes an account and keeps everythi
   await guest.getByRole('note', { name: /Only those who manage it change its model/u }).waitFor()
   expect(await button(guest, /Change the model/u).count()).toBe(0)
   // Accounts are on invitation here, so the guest asks for theirs (ADR 0097).
-  await guest.getByText('Ask an administrator for an account to keep this conversation').waitFor()
+  const keep = button(guest, 'Keep this conversation')
+  await keep.waitFor()
   expect(await problems(guest)).toEqual([])
+  // One line, so that the conversation keeps the screen, on a low phone too.
+  await guest.setViewportSize({ width: 360, height: 640 })
+  const heightOf = async (what: string) => (await guest.locator(what).boundingBox())!.height
+  expect(await heightOf('.wica-keep')).toBeLessThanOrEqual(64)
+  expect(await heightOf('.wic-messages')).toBeGreaterThan(130)
+  await press(keep)
   await guest.getByRole('textbox', { name: 'Your email address' }).fill('lou@example.org')
   await press(button(guest, 'Ask for an account'))
   await guest.getByRole('status').filter({ hasText: 'lou@example.org' }).waitFor()
+  await press(button(guest, 'Close'))
+  await button(guest, 'See your request').waitFor()
   await ada.goto(wica.url)
   await press(button(ada, 'Open it'))
   await ada.getByText('lou@example.org would like an account on this Wica.').first().waitFor()
@@ -517,7 +564,7 @@ test('in a channel, two people and a Wicamarade of each: they wake each other, a
   await wica.share('samira', 'agent', week, 'mina', 'use')
   await wica.share('mina', 'agent', trips, 'samira', 'use')
   const mina = await as('mina')
-  await press(button(mina, 'New channel'))
+  await makesNew(mina, 'New channel')
   const made = mina.getByRole('dialog', { name: 'New channel' })
   await made.getByRole('textbox', { name: 'Name' }).fill('Lisbonne')
   await made.getByText('Voyages', { exact: true }).click()

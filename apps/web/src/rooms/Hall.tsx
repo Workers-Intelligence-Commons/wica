@@ -53,6 +53,7 @@ import { inOrganization, useOrganizationPlace } from '../shell/organization.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { movesByItself } from '../ui/keep-focus.ts'
 import { writesByItself } from '../ui/write-into.ts'
+import { lettersOf } from '../ui/word-width.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { CostMeter, useMonthCost } from './Cost.tsx'
 import { HouseCrab } from './HouseCrab.tsx'
@@ -391,7 +392,7 @@ export function Hall(props: {
                   to={{ page: 'conversation', conversationId: c.id }}
                   classNames="wica-row wic-focus"
                 >
-                  <Icon name="chat-circle-dots" size={20} />
+                  <Icon name="note-pencil" size={20} />
                   <WebText style={classes('wica-row-title')}>
                     {c.title || t('common:untitled')}
                   </WebText>
@@ -491,7 +492,7 @@ function Door(props: {
           navigate(to)
         }}
       >
-        <WebText style={classes('wica-door-plate')} aria-hidden>
+        <WebText ref={lettersOf(agent.name)} style={classes('wica-door-plate')} aria-hidden>
           {agent.name}
         </WebText>
         {unread > 0 ? (
@@ -577,7 +578,7 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
               : t('hall:goInto', { place: seatOf(waiting)!.channel!.title })
         }
       >
-        <WebText style={classes('wica-door-plate')} aria-hidden>
+        <WebText ref={lettersOf(agent.name)} style={classes('wica-door-plate')} aria-hidden>
           {agent.name}
         </WebText>
         <WebView style={classes('wica-door-crab')}>

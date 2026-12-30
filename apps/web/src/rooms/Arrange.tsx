@@ -43,7 +43,7 @@ export function ArrangeRows(props: {
   return (
     <>
       <MenuRow
-        icon="sparkle"
+        icon="sun"
         label={favorite === true ? t('rooms:unfavorite') : t('rooms:favorite')}
         onPress={() => {
           void arrange({ favorite: favorite !== true })

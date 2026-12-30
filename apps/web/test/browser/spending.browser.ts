@@ -15,7 +15,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from 'playwrig
 import type { Someone } from '../e2e/several.ts'
 import { startSpending, wasSpent } from '../e2e/spending-scene.ts'
 import { findChromium } from './check.ts'
-import { press, ready } from './ready.ts'
+import { makesWicamarade, press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(180_000)
@@ -261,7 +261,7 @@ test('a stranger opens the link of a bank, makes a Wicamarade by talking, and it
     ])
     expect(await problems(guest)).toEqual([])
     await press(button(guest, 'Back to the conversation'))
-    await press(button(guest, /New Wicamarade/u).first())
+    await makesWicamarade(guest)
     await say(guest, 'Je voudrais de l’aide pour mes papiers.')
     await press(button(guest, 'Un peu tout'))
     await press(button(guest, 'Yes, make it'))

@@ -2,6 +2,8 @@
 
 export const common = {
   cancel: 'Cancel',
+  kilobytes: '{{size}} KB',
+  megabytes: '{{size}} MB',
   close: 'Close',
   tryAgain: 'Try again',
   chooseOne: 'Choose one',

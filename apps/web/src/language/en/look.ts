@@ -45,6 +45,7 @@ export const look = {
   places: 'Where to put an object',
   placeHolds: 'Place {{place}}: {{object}}',
   placeEmpty: 'Place {{place}}, empty',
+  widerOnly: 'Shows only on a wider screen.',
   objectAt: 'What goes in place {{place}}',
   plant: 'Plant',
   lamp: 'Lamp',

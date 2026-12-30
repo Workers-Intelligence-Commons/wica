@@ -15,7 +15,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from 'playwrig
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 import { HERE_MS } from '../../src/ui/person-here.ts'
-import { press, ready } from './ready.ts'
+import { makesWicamarade, press, ready } from './ready.ts'
 
 setDefaultTimeout(60_000)
 const STEP_MS = 15_000
@@ -388,6 +388,8 @@ describe('the stories', () => {
       await told.waitFor()
       await told.getByRole('button').last().click()
       await told.waitFor({ state: 'detached' })
+      // On a phone the field stays folded while the answers wait.
+      await press(button(page, 'Answer in words'))
       await field(page, 'Garden').fill('On Sunday')
       await press(button(page, 'Send'))
       await told.waitFor()
@@ -699,12 +701,12 @@ describe('a press meant for what was on the screen', () => {
     inHall(['Garden'], { width: 360 }, async ({ page, speak }) => {
       await speak('Garden')
       await press(button(page, 'Later'))
-      const make = button(page, 'New Wicamarade').first()
+      const make = button(page, 'New…')
       await make.waitFor()
       await page.touchscreen.tap(...(await centreOf(make)))
       await page.waitForTimeout(500)
       expect(new URL(page.url()).pathname).toBe('/')
-      await press(make)
+      await makesWicamarade(page)
       await page.waitForURL((url) => url.pathname === '/new-wicamarade')
     }))
 

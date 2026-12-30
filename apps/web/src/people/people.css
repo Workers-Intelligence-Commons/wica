@@ -291,7 +291,8 @@
   line-height: 22px;
   color: var(--ink);
 }
-/* The button that shares stays in sight while what is over it scrolls. */
+/* What a window gives and the button that gives it stay in sight while what is over them scrolls
+   (ui/WindowFoot.tsx). */
 #root .wica-share-act {
   position: sticky;
   bottom: calc(-1 * var(--space-6));
@@ -303,6 +304,9 @@
   margin-inline: calc(-1 * var(--space-2));
   padding: var(--space-2) var(--space-2) var(--space-4);
   background: var(--paper-raised);
+}
+#root .wica-share-act-tall {
+  position: static;
 }
 #root .wica-share-button {
   display: flex;
@@ -405,11 +409,16 @@
     font-size: 17px;
     line-height: 23px;
   }
-  /* Only the button stays in sight: the sentence over it would hide what was chosen. */
   #root .wica-share-act {
+    gap: var(--space-2);
+    padding-bottom: var(--space-3);
+  }
+  /* While nothing can be given yet, only the button stays in sight: the sentence over it would hide
+     what is chosen. */
+  #root .wica-share-act:has(> .wica-share-button :disabled) {
     display: contents;
   }
-  #root .wica-share-button {
+  #root .wica-share-act > .wica-share-button:has(:disabled) {
     position: sticky;
     bottom: calc(-1 * var(--space-6));
     z-index: 1;
@@ -588,25 +597,21 @@
   justify-content: space-between;
   gap: var(--space-1) var(--space-4);
   margin: 0 var(--talk-edge);
-  padding: var(--space-2) 0;
+  padding: var(--space-1) 0;
   border-top: 1px solid var(--line);
   animation: wic-paste var(--motion-paste) var(--ease-paste) both;
+}
+@media (max-width: 480px) {
+  /* The largest text keeps the words of the button on its one line. */
+  #root .wica-keep > .wic-btn {
+    padding-inline: 0;
+  }
 }
 #root .wica-keep-words {
   font-family: var(--font-serif);
   font-size: 17px;
   line-height: 24px;
   color: var(--ink);
-}
-
-/* The account a guest asks for: its field and its button side by side while they fit. */
-#root .wica-ask-account {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2) var(--space-3);
-  max-width: 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {

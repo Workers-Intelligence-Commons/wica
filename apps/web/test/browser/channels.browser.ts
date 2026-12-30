@@ -14,7 +14,7 @@ import { installMeasures } from '@workers-intelligence-commons/checks'
 import { type Browser, chromium, type Page } from 'playwright-core'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
-import { press, ready } from './ready.ts'
+import { makesNew, press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(120_000)
@@ -110,7 +110,7 @@ describe('a channel', () => {
       const { context, page, names } = await twoWicamarades(width, dark)
       const [gardener, cook] = names
       await page.goto(wica.url)
-      await page.getByRole('button', { name: 'New channel' }).click()
+      await makesNew(page, 'New channel')
       const dialog = page.getByRole('dialog', { name: 'New channel' })
       await dialog.getByRole('textbox', { name: 'Name' }).fill(`Kitchen garden ${gardener}`)
       await dialog.getByText(gardener, { exact: true }).click()

@@ -13,3 +13,17 @@ export async function press(target: Locator) {
   await ready(target.page())
   await target.click()
 }
+
+/** Opens the menu "New…" under the list of rooms and chooses `what` in it, such as "New channel". */
+export async function makesNew(page: Page, what: string) {
+  await press(page.getByRole('button', { name: 'New…', exact: true }))
+  await press(page.getByRole('dialog', { name: 'New…' }).getByRole('button', { name: what }))
+}
+
+/** Begins a new Wicamarade: at the door of the hall, or in the menu of the list on a phone. */
+export async function makesWicamarade(page: Page) {
+  const door = page.getByRole('button', { name: /^(New Wicamarade|Make your first)/u }).first()
+  const menu = page.getByRole('button', { name: 'New…', exact: true })
+  await door.or(menu).first().waitFor()
+  await ((await door.count()) > 0 ? press(door) : makesNew(page, 'New Wicamarade'))
+}

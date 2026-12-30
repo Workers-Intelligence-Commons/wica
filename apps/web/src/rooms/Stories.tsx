@@ -16,6 +16,7 @@ import type { SeenMark } from '@workers-intelligence-commons/wica-client/api'
 import { Button, Dialog } from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { say, useWords } from '../language/i18n.ts'
 import { MessageComposer, sentChoice, useChoice } from '../composer/MessageComposer.tsx'
 import { describe } from '../failures.ts'
@@ -26,6 +27,7 @@ import { ConnectionLine } from '../shell/ConnectionLine.tsx'
 import { draftOf } from '../conversation/kept.ts'
 import { answeredWords } from '../conversation/view.ts'
 import { replaced, useReplaced } from '../ui/replaced.ts'
+import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { LiveCrab } from './Avatar.tsx'
 import { useInks } from './looks.tsx'
@@ -53,6 +55,7 @@ import {
 import { answerStep } from './steps.ts'
 import { WaitingSheet } from './WaitingSheet.tsx'
 import { calledFor } from './Errand.tsx'
+import { lettersOf } from '../ui/word-width.ts'
 
 /** How long an answered story says so before the next one comes. */
 const ANSWERED_MS = 1200
@@ -333,7 +336,12 @@ function StorySheet(props: {
             <LiveCrab id={agent.id} size={180} />
           </WebView>
         )}
-        <WebText role="heading" aria-level={3} style={classes('wica-story-name')}>
+        <WebText
+          ref={lettersOf(name)}
+          role="heading"
+          aria-level={3}
+          style={classes('wica-story-name')}
+        >
           {name}
         </WebText>
         {!isTalk(story) || seatOf(story)?.channel === null ? null : (
@@ -400,6 +408,15 @@ const takesWords = (story: Talk) =>
   (seatOf(story)?.channel !== null && seatOf(story)?.channel?.wiconseil === undefined) ||
   (story.kind === 'request' && story.request.type === 'question')
 
+/** Whether a story asks the person's leave, which only a button gives (ADR 0096). */
+const asksLeaveOf = (story: Talk) =>
+  story.kind === 'request' &&
+  (story.request.type === 'approval' ||
+    (story.request.type === 'wait' && story.request.wait.for === 'agreement'))
+
+/** Whether a story is a request with its answers under it, which the person presses. */
+const hasAnswers = (story: Talk) => story.kind === 'request'
+
 /** The conversation the person's words for a story go to, and what it runs with. */
 const roomTalkOf = (story: Talk) => {
   const channel = story.kind === 'held' ? story.channel : seatOf(story)?.channel
@@ -431,9 +448,36 @@ function Reply(props: {
   const models = useModels(talk.organizationId ?? undefined)
   const reads = useOnlyReadsFor(talk.organizationId)
   const shared = useStanding(talk.id)
+  const t = useWords()
   const name = nameOf(story)
+  // On a phone the answers of a request take the room of the field, which one press brings back.
+  const phone = useLayout() === 'phone'
+  const [asked, setAsked] = useState(() => draftOf(draftFor(story)) !== '')
+  const box = useRef<unknown>(null)
+  const folds = phone && !asked && !over && hasAnswers(story)
+  const writes = reads === null && (shared.talks || shared.owner === null)
+  if (folds && writes)
+    return (
+      <WebView
+        style={classes(`wica-story-reply wica-story-folded${props.shown ? '' : ' wica-away'}`)}
+      >
+        <Button
+          variant="quiet"
+          onClick={() => {
+            // Drawn at once, so that the field takes the focus within the press: the keyboard of a
+            // phone opens for nothing later.
+            flushSync(() => setAsked(true))
+            ;(box.current as HTMLElement | null)
+              ?.querySelector<HTMLElement>('.wic-composer-field')
+              ?.focus()
+          }}
+          label={asksLeaveOf(story) ? t('hall:writeInsteadShort') : t('hall:inYourWords')}
+        />
+      </WebView>
+    )
   return (
     <WebView
+      ref={box as never}
       style={classes(`wica-composer-quiet wica-story-reply${props.shown ? '' : ' wica-away'}`)}
     >
       {reads !== null ? (
@@ -524,12 +568,10 @@ function Field(props: {
     notice({ text: words, warn: true })
     return new Error(words)
   }
-  const asksLeave =
-    story.kind === 'request' &&
-    !over &&
-    (story.request.type === 'approval' ||
-      (story.request.type === 'wait' && story.request.wait.for === 'agreement'))
-  const words = asksLeave ? t('hall:writeInstead', { name }) : t('hall:answerInWords', { name })
+  const words =
+    !over && asksLeaveOf(story)
+      ? t('hall:writeInstead', { name })
+      : t('hall:answerInWords', { name })
   return (
     <MessageComposer
       label={words}

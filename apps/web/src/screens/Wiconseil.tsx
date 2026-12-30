@@ -39,6 +39,7 @@ import { inOrganization } from '../shell/organization.tsx'
 import { useHasMessageField } from '../shell/message-field.ts'
 import { Failure, Help, P, Row, Stack } from '../ui/kit.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
+import { WindowFoot } from '../ui/WindowFoot.tsx'
 import { MemberBoxes } from './MemberBoxes.tsx'
 
 /** Begins what the journal of whoever writes the card says it was asked by. */
@@ -429,15 +430,18 @@ export function NewWiconseil(props: {
             />
             <WebText style={classes('wica-strong')}>{t('wiconseil:whoTakesPart')}</WebText>
             <MemberBoxes agents={here} chosen={chosen} onChange={setChosen} />
-            <Help>
-              {first === undefined || chosen.size < 2
-                ? t('wiconseil:chooseTwo')
-                : t('wiconseil:willWrite', {
-                    name: here.find(({ id }) => id === first)?.name ?? t('people:aWicamarade'),
-                  })}
-            </Help>
             <Failure>{failure}</Failure>
-            <Row>
+            <WindowFoot
+              says={
+                <Help>
+                  {first === undefined || chosen.size < 2
+                    ? t('wiconseil:chooseTwo')
+                    : t('wiconseil:willWrite', {
+                        name: here.find(({ id }) => id === first)?.name ?? t('people:aWicamarade'),
+                      })}
+                </Help>
+              }
+            >
               <Button
                 variant="primary"
                 busy={busy}
@@ -445,7 +449,7 @@ export function NewWiconseil(props: {
                 onClick={() => void start()}
                 label={t('wiconseil:ask')}
               />
-            </Row>
+            </WindowFoot>
           </>
         )}
       </Stack>

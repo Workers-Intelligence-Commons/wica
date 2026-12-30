@@ -54,7 +54,9 @@ function SentFile(props: { readonly room: string; readonly part: FilePart; reado
       )}
       <WebView style={classes('wica-sent-file-line')}>
         <WebText style={classes('wica-attached-words')}>
-          <OutLink href={client.fileAddress(id)}>{name}</OutLink>
+          <OutLink href={client.fileAddress(id)}>
+            <WebText style={classes('wica-attached-name')}>{name}</WebText>
+          </OutLink>
           {file === null ? null : (
             <WebText style={classes('wica-attached-size')}>{sizeWords(file.size)}</WebText>
           )}

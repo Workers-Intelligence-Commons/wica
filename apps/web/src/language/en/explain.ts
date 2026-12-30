@@ -17,6 +17,7 @@ export const explain = {
   wicamarade: 'A Wicamarade works for you. Go into its room to talk to it.',
   'new-wicamarade':
     'Make a new Wicamarade: tell it what you would like it to do, and it gets a name and a room.',
+  'new-things': 'Make something new: a Wicamarade, a channel, a Wiconseil or a folder.',
   'quick-question': 'A quick question: ask anything, without a Wicamarade.',
   hall: 'Home, the hall: what waits for you first, then the doors of your Wicamarades.',
   pile: 'What waits for you. Open it, or click a crab to begin with its story. Crabs can be thrown.',
