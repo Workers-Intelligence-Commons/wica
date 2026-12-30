@@ -193,6 +193,16 @@ export function askedForCall(
   return asking === undefined ? null : allOf(asking)
 }
 
+/** Who asked for any of the turns that made these calls. */
+export function askedForCalls(
+  items: readonly Item[],
+  owner: string,
+  calls: readonly string[],
+): readonly string[] {
+  const { ofCalls } = follow(items, owner)
+  return union(...calls.map((id) => allOf(ofCalls.get(id) ?? NO_ONE)))
+}
+
 /**
  * Whether the call was made to write the card of a Wiconseil (ADR 0107). One the journal does not
  * hold is the turn's under way.

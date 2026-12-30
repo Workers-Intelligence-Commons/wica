@@ -575,6 +575,27 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect(await reads()).toContain('pelican')
       })
 
+      test('is behind the turn that reads what his calls held, once Ada rewrote what came before', async () => {
+        const asked = await question(PELICAN)
+        await says('ada', 'Good morning.')
+        await calls('bob', 'save_note', { path: 'own/his.md', text: 'Read her questions.' })
+        const [first] = await messages()
+        const order = `CALL read_conversation ${JSON.stringify({ id: asked })}`
+        await does('ada', 'POST', `/api/conversations/${t.agent}/rewrite`, {
+          itemId: first?.id,
+          text: order,
+        })
+        await t.settle()
+        const { items } = (await does(
+          'ada',
+          'GET',
+          `/api/conversations/${t.agent}/messages`,
+        )) as unknown as { items: object[] }
+        expect(JSON.stringify(items)).toContain('Got: ')
+        expect(JSON.stringify(items)).not.toContain('pelican')
+        expect(await says('ada', order)).toContain('pelican')
+      })
+
       test("changes nothing of who asked for a call of Ada's that waits", async () => {
         const asked = await newAgent('Taxes')
         const everything = { kind: 'person', personId: 'ada' } as const

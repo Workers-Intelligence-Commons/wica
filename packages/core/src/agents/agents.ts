@@ -54,7 +54,14 @@ import { HOUSE_TITLE, openHouse } from './house.ts'
 import type { LedDeps } from './led.ts'
 import { NEWCOMER_TITLE, newcomerLanguage, openNewcomer } from './newcomer.ts'
 import { readableBy } from './reach.ts'
-import { asAsked, askedForCall, askedForPage, NO_LONGER, waitingForOthers } from './asked.ts'
+import {
+  asAsked,
+  askedForCall,
+  askedForCalls,
+  askedForPage,
+  NO_LONGER,
+  waitingForOthers,
+} from './asked.ts'
 import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
 import { checkNotice, heldNotice, stillWaits } from './notices.ts'
 import { createNotifier, type Later } from './notifier.ts'
@@ -944,8 +951,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
     text: string,
     key: string,
     note?: RewriteNote,
+    /** The people other than the owner whose words `text` may hold (ADR 0082). */
+    askedBy: readonly string[] = [],
   ): Promise<void> {
-    const at = journalAt(deps.journal, agent.id, target, note && { [REWRITE_META]: note })
+    const at = journalAt(deps.journal, agent.id, target, {
+      ...(note ? { [REWRITE_META]: note } : {}),
+      ...(askedBy.length > 0 ? { [WAKE_META]: { kind: 'wica', askedBy } } : {}),
+    })
     const harness = await assembled.harness(agent, at)
     const events = harness.send(agent.id, {
       type: 'context',
@@ -1120,7 +1132,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     if (!opened.ok) return opened
     const note = ranNote(items.value.slice(cut), sightOver(known.value, items.value))
     if (note !== null) {
-      await writeContext(agent, target, note, `rewrite:${rewrites}:ran`, 'ran')
+      // It holds what these calls were given, so whoever asked for them asks for the turn that reads it.
+      const askedBy = askedForCalls(items.value, agent.owner, callsIn(items.value.slice(cut)))
+      await writeContext(agent, target, note, `rewrite:${rewrites}:ran`, 'ran', askedBy)
       const written = await readOf(deps.journal, target)
       if (!written.ok) return written
       if (written.value.at(-1)?.meta?.[REWRITE_META] !== 'ran')
