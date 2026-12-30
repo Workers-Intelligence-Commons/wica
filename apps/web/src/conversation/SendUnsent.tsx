@@ -7,10 +7,7 @@ import { describe } from '../failures.ts'
 import { useWords } from '../language/i18n.ts'
 import { navigate } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
-import { sendUnsent, useWaitingToLeave } from './unsent.ts'
-
-/** The wait before trying again what Wica did not take for now. */
-const AGAIN_MS = 10_000
+import { sendWaiting } from './unsent.ts'
 
 export function SendUnsent(props: { readonly person: string }) {
   const { person } = props
@@ -18,14 +15,13 @@ export function SendUnsent(props: { readonly person: string }) {
   const client = useWicaClient()
   const connection = useConnection()
   const notice = useNotice()
-  const waiting = useWaitingToLeave(person)
   const isReached = connection !== 'lost'
   useEffect(() => {
-    if (!isReached || waiting === 0) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let isHere = true
-    const go = async () => {
-      const sent = await sendUnsent(client, person, ({ room }) =>
+    if (!isReached) return
+    return sendWaiting({
+      client,
+      person,
+      onRefused: ({ room }) =>
         notice({
           text: t('conversation:aMessageWasNotSent'),
           warn: true,
@@ -34,16 +30,8 @@ export function SendUnsent(props: { readonly person: string }) {
             run: () => navigate({ page: 'conversation', conversationId: room }),
           },
         }),
-      )
-      if (!isHere) return
-      if (sent.end === 'later') timer = setTimeout(() => void go(), AGAIN_MS)
-      if (sent.end === 'signed-out') notice({ text: describe(sent.failure), warn: true })
-    }
-    void go()
-    return () => {
-      isHere = false
-      clearTimeout(timer)
-    }
-  }, [client, person, isReached, waiting, notice, t])
+      onSignedOut: (failure) => notice({ text: describe(failure), warn: true }),
+    })
+  }, [client, person, isReached, notice, t])
   return null
 }
