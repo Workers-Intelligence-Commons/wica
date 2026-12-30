@@ -32,9 +32,13 @@ async function builtInterface(): Promise<Build> {
     path!.slice(base.length),
   )
   const fonts = files.filter((path) => path.startsWith('/_expo/') && path.endsWith('.woff2'))
+  // Streamdown asks for this one only once a reply holds code. Without it the whole reply shows as
+  // its source, and a page opened once has never asked for it.
+  const code = files.filter((path) => /\/highlighted-body-[^/]*\.js$/u.test(path))
+  if (code.length === 0) throw new Error('the build has no file that draws the code of a reply')
   return {
     version: hasher.digest('hex').slice(0, 16),
-    first: [...new Set([...named, ...fonts])].filter((path) => files.includes(path)),
+    first: [...new Set([...named, ...fonts, ...code])].filter((path) => files.includes(path)),
     folders: entries
       .filter((entry) => entry.isDirectory() && join(entry.parentPath, '.') === join(out(), '.'))
       .map(({ name }) => `/${name}/`),

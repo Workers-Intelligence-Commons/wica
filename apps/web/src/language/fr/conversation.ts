@@ -288,6 +288,7 @@ export const conversation: Translated<typeof english> = {
     'Wica n’a pas confirmé ce message, donc il est peut-être arrivé. Il repartira tout seul, et n’arrivera qu’une fois.',
   sendingIt: 'Envoi en cours…',
   notSent: 'Pas envoyé. {{why}}',
+  notSentHere: 'Pas envoyé.',
   cancelTheMessage: 'Annuler',
   putItBackInTheField: 'Remettre dans le champ',
   aMessageWasNotSent: 'Un message n’a pas été envoyé. Il est gardé dans sa conversation.',

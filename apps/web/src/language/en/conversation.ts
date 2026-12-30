@@ -282,6 +282,7 @@ export const conversation = {
     'Wica did not confirm this one, so it may have arrived. It leaves again by itself, and arrives once.',
   sendingIt: 'Sending…',
   notSent: 'Not sent. {{why}}',
+  notSentHere: 'Not sent.',
   cancelTheMessage: 'Cancel',
   putItBackInTheField: 'Back to the field',
   aMessageWasNotSent: 'A message was not sent. It is kept in its conversation.',

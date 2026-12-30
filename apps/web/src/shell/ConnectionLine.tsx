@@ -4,7 +4,7 @@
 
 import { Button } from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
-import { useConnection, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { useConnection, useSession, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { useEffect } from 'react'
 import { useWords } from '../language/i18n.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -29,13 +29,15 @@ export function ConnectionLine() {
   useNetworkEvents()
   const client = useWicaClient()
   const connection = useConnection()
+  // Nothing is kept for whoever is signed out here, and signing out has just forgotten it.
+  const lost = useSession().state === 'ready' ? t('shell:outOfReach') : t('shell:outOfReachOut')
   return (
     <WebView role="status" style={classes('wica-reach')}>
       {connection !== 'ok' ? (
         <WebView style={classes('wica-reach-line')}>
           <Icon name="warning" size={20} />
           <WebText style={classes('wica-reach-words')}>
-            {connection === 'lost' ? t('shell:outOfReach') : t('shell:nothingLive')}
+            {connection === 'lost' ? lost : t('shell:nothingLive')}
           </WebText>
           <Button
             variant="quiet"
