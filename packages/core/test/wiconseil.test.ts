@@ -264,6 +264,20 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(cards()).toEqual([])
     })
 
+    test('once the only one that answered is gone, the refusal says so', async () => {
+      for (const agent of [second, hers]) failing.add(agent)
+      const { id } = (await starts([second, bobs, hers])) as { id: string }
+      await t.settle()
+      await does('bob', 'DELETE', `/api/access/agent/${bobs}`, {
+        with: { kind: 'person', id: 'ada' },
+      })
+      await t.settle()
+      const refused = JSON.stringify(await asksCard(id))
+      expect(refused).toContain('no longer here')
+      expect(refused).not.toContain('Nobody has answered')
+      expect(cards()).toEqual([])
+    })
+
     test('a writer that writes no card leaves its turn to the next one', async () => {
       cardless.add(second)
       const { id } = (await starts([second, bobs])) as { id: string }

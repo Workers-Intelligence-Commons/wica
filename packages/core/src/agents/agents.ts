@@ -1394,6 +1394,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
   /** Stops the turn of the conversation and holds the runs of its checks. */
   function stopWork(conversation: Conversation, by: Stopper) {
     background(runner.stop(conversation.id, by))
+    background(channels.stoppedReply(conversation))
     const { owner } = conversation
     // What it and its checks asked of the person leaves their devices.
     const held = checks ? checks.stop(conversation.id) : Promise.resolve()

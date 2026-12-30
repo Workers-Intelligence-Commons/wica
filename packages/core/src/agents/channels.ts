@@ -1052,7 +1052,13 @@ export function createChannels(deps: ChannelsDeps) {
     const of = [...answers.keys()]
     const writer = cardWriter(place.members, new Set(of), asked?.writer)
     if (writer === null)
-      return fail({ _tag: 'NotOffered', reason: 'Nobody has answered yet: wait for one answer.' })
+      return fail({
+        _tag: 'NotOffered',
+        reason:
+          of.length === 0
+            ? 'Nobody has answered yet: wait for one answer.'
+            : 'Whoever answered is no longer here, and one of those who take part writes the card: wait for an answer of another one.',
+      })
     const times = (asked?.times ?? 0) + 1
     const request = `${CARD_ASKED}${channel.id}:${times}`
     handingCard.add(request)
@@ -1178,6 +1184,15 @@ export function createChannels(deps: ChannelsDeps) {
     await keepSeat(seat.id, ({ owes: _owes, tries: _tries, ...place }) => place)
   }
 
+  /** Has the seat keep no reply its channel did not take, since someone stopped what is said there. */
+  async function stoppedReply(seat: Conversation): Promise<void> {
+    if (seat.place?.kind !== 'seat' || seat.place.owes === undefined) return
+    const running = await store.running([seat.id], deps.now())
+    // The turn it cuts leaves nothing to post, and what waits in the queue is for a later one.
+    if (running.ok && running.value.length === 0) await settled(seat)
+    await keepSeat(seat.id, ({ tries: _tries, ...place }) => place)
+  }
+
   /** Changes where the seat stands, from what is kept now. */
   async function keepSeat(id: string, alter: (place: SeatPlace) => SeatPlace) {
     const seat = await store.conversation(id)
@@ -1199,7 +1214,12 @@ export function createChannels(deps: ChannelsDeps) {
     if (!queue.ok || queue.value.length > 0) return later
     const items = await read(currentJournal(seat))
     if (!items.ok) return soonAgain()
-    if (isUnderWay(items.value, seat.owner) || waitsForCall(items.value)) return later
+    // What waits for the person may wait for good. Their answer has it owe again.
+    if (waitsForCall(items.value)) {
+      await settled(seat)
+      return null
+    }
+    if (isUnderWay(items.value, seat.owner)) return later
     // A reply someone stopped is not posted, as when nothing cuts this place.
     const end = items.value.findLast((item) => item.kind === 'text' || cutsTurn(item))
     if (end === undefined || cutsTurn(end)) {
@@ -1397,6 +1417,7 @@ export function createChannels(deps: ChannelsDeps) {
     sayAs,
     stateOf,
     replied,
+    stoppedReply,
     leaveFrom,
     dropped,
     unanswered,
