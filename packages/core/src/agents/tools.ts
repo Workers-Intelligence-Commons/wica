@@ -15,6 +15,7 @@ import {
   SHOW_PAGE,
   STAY_SILENT,
   UPDATE_PAGE,
+  isCall,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import { union } from '../authz/port.ts'
@@ -595,7 +596,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
         const page = str(input, 'page') ?? ''
         if (!isObject(input.data)) return done('Give the new data as an object.', true)
         const shown = (await deps.readJournal(agent.id)).some(
-          (item) => item.kind === 'tool_call' && item.callId === page && item.tool === SHOW_PAGE,
+          (item) => isCall(item) && item.callId === page && item.tool === SHOW_PAGE,
         )
         const seat = agent.place?.kind === 'seat' ? agent.place : null
         const kept = await deps.keptPage?.(

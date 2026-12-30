@@ -19,7 +19,7 @@ import type {
   ToolAnswerBody,
 } from '@workers-intelligence-commons/wica-client/api'
 
-import { REASONING_LEVELS } from '@workers-intelligence-commons/harness'
+import { REASONING_LEVELS, type ToolMode } from '@workers-intelligence-commons/harness'
 import { isOneAddress } from '../email/port.ts'
 import { parseCap } from '../quotas/port.ts'
 import { type GivenNotificationSettings, MAX_TARGETS, type NewDevice } from './port.ts'
@@ -55,7 +55,8 @@ const isPart = (value: unknown): value is Part =>
 const isReasoning = (value: unknown) =>
   typeof value === 'string' && REASONING_LEVELS.includes(value as ReasoningLevel)
 
-const isToolMode = (value: unknown) => value === 'fixed' || value === 'open'
+const TOOL_MODES: readonly unknown[] = ['fixed', 'open', 'script'] satisfies ToolMode[]
+const isToolMode = (value: unknown) => TOOL_MODES.includes(value)
 
 const nullableText = (value: unknown) => value === null || isName(value)
 
@@ -80,7 +81,7 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
     ...(body.organizationId === undefined
       ? {}
       : { organizationId: body.organizationId as string | null }),
-    ...(body.toolMode === undefined ? {} : { toolMode: body.toolMode as 'fixed' | 'open' }),
+    ...(body.toolMode === undefined ? {} : { toolMode: body.toolMode as ToolMode }),
     ...(body.connectors === undefined ? {} : { connectors: body.connectors as string[] }),
     ...(typeof body.context === 'string' && body.context.trim() !== ''
       ? { context: body.context.trim() }

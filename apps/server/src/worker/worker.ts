@@ -36,7 +36,10 @@ import {
   type Variables,
   wrongStart,
 } from '@workers-intelligence-commons/wica-core/platform/variables'
-import { inPlaceScripts } from '@workers-intelligence-commons/wica-core/platform/scripts'
+import {
+  inPlaceScripts,
+  inPlaceTurnScripts,
+} from '@workers-intelligence-commons/wica-core/platform/scripts'
 import { chosenSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
 import { createSecrets } from '@workers-intelligence-commons/wica-core/platform/secrets'
 import { sqlitePorts } from '@workers-intelligence-commons/wica-core/platform/sqlite'
@@ -63,6 +66,8 @@ const now = () => new Date()
 
 /** Runs the scripts of agents beside Wica: a Worker starts no process, and ends one that computes on. */
 const scripts = inPlaceScripts(() => engine)
+/** Runs the scripts agents call their tools from (ADR 0104), in the same place. */
+const turnScripts = inPlaceTurnScripts({ wasm: engine })
 
 /** Each machine's Durable Object, named by the machine's identifier. */
 const machineObjects = (env: Env): MachineObjects => ({
@@ -269,6 +274,7 @@ export class PersonObject {
       auth: { kind: 'sign-in', signIn: way },
       ...(email ? { email } : {}),
       scripts,
+      turnScripts,
       masterKey,
       instance: instanceAt(url),
       now,

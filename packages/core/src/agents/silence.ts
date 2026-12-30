@@ -3,7 +3,7 @@
 // calls, so Wica reads it from the journal and never guesses it from what the agent wrote. Pure.
 
 import type { Item } from '@workers-intelligence-commons/harness'
-import { STAY_SILENT } from '@workers-intelligence-commons/wica-client/api'
+import { calledTool, isCall, STAY_SILENT } from '@workers-intelligence-commons/wica-client/api'
 
 /**
  * Where the turn that ends the journal began: the last message, the last message of another
@@ -27,5 +27,5 @@ export function choseSilence(items: readonly Item[]): boolean {
   if (items[start]?.kind !== 'agent_message') return false
   return items
     .slice(start + 1)
-    .some((item) => item.kind === 'tool_call' && item.tool === STAY_SILENT)
+    .some((item) => isCall(item) && calledTool(item.tool, item.input).tool === STAY_SILENT)
 }

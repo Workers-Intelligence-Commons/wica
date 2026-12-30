@@ -14,6 +14,7 @@ import {
   type ToolRun,
   type ToolSpec,
   type ToolsPort,
+  type ToolMode,
 } from '@workers-intelligence-commons/harness'
 import {
   calledTool,
@@ -194,7 +195,7 @@ function runOf(name: string, outcome: CallOutcome): ToolRun {
 /** The services as the tools of the agent `callerOf` names for each call. */
 export function serviceTools(options: {
   readonly services: () => Services
-  readonly mode: 'fixed' | 'open'
+  readonly mode: ToolMode
   /** Whether the conversation has an agent, which has the services marked `direct` from the start. */
   readonly withAgent?: boolean
   /** The only services the conversation has, each a tool of its own; absent, it finds every one. */
@@ -211,9 +212,11 @@ export function serviceTools(options: {
         return all()
           .filter(({ name }) => only.includes(name))
           .map(specOf)
-      if (options.mode === 'open')
+      if (options.mode !== 'fixed')
         return [
           FIND,
+          // The texts Wica gives its agents name both, and a script may call either (ADR 0104).
+          ...(options.mode === 'script' ? [USE] : []),
           ...all()
             .filter((service) => !proposed(service))
             .map(specOf),

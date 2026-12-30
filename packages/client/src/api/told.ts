@@ -5,6 +5,7 @@
 
 import type { Item } from '@workers-intelligence-commons/harness'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
+import { isCall } from './calls.ts'
 import { calledTool, STAY_SILENT } from './protocol.ts'
 
 /** The tool an agent reaches the person with, wherever they are. */
@@ -124,7 +125,7 @@ export function stretchesOf(items: readonly Item[]): readonly Stretch[] {
     const place = i + 1
     if (item.kind === 'text' && item.text.trim() !== '')
       now.said.push({ key: item.id, place, text: item.text, notified: false })
-    if (item.kind === 'tool_call') {
+    if (isCall(item)) {
       ended = false
       if (item.tool === ASK_USER_TOOL) asked.add(item.callId)
       const { tool, input } = calledTool(item.tool, item.input)
@@ -153,7 +154,7 @@ export function waitsForPerson(items: readonly Item[], callId: string): boolean 
   let waits = false
   for (const item of items) {
     if (!('callId' in item) || item.callId !== callId) continue
-    if (item.kind === 'tool_call') waits = asks = item.tool === ASK_USER_TOOL
+    if (isCall(item)) waits = asks = item.tool === ASK_USER_TOOL
     else if (item.kind === 'permission')
       waits = item.answer === 'pending' || (item.answer === 'allow' && asks)
     // A question the tool asked while it ran, such as a server's.

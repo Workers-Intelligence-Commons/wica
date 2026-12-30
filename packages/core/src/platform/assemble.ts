@@ -3,6 +3,7 @@
 // quotas around each agent's model, the Machines MCP among each agent's tools, the notification
 // channels, and Wica that serves them.
 
+import type { ScriptMode } from '@workers-intelligence-commons/harness'
 import { SPENDING_STOPS, SOURCE_LANGUAGE } from '@workers-intelligence-commons/wica-client/api'
 import { usernames } from '../contacts/people.ts'
 import { callerText } from '../services/port.ts'
@@ -196,6 +197,8 @@ export type AssembleWicaOptions = {
    * either, agents set no check.
    */
   readonly scripts?: Scripts
+  /** Runs the scripts agents call their tools from (ADR 0104); absent, they call each tool themselves. */
+  readonly turnScripts?: ScriptMode
   /** Told that a check or a notification waits for a moment, on a platform that sets an alarm. */
   readonly scheduled?: () => void
   /** Awaited before a script runs, on a platform that may end everything while one computes. */
@@ -642,6 +645,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const names = usernames({ store: ports.contacts, people: ports.auth.people, now })
   const runtime = agentsRuntime({
     ...(options.elsewhere ? { elsewhere: options.elsewhere } : {}),
+    ...(options.turnScripts ? { turnScripts: options.turnScripts } : {}),
     files,
     knownTo: knownOf(options),
     storage: (changed) => {

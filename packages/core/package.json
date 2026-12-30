@@ -12,6 +12,7 @@
     "./protocol/suites": "./src/protocol/suites/index.ts",
     "./protocol/suites/node": "./src/protocol/suites/node.ts",
     "./scripts/process": "./src/scripts/adapters/process/node/start.ts",
+    "./scripts/process/turns": "./src/scripts/adapters/process/node/turns.ts",
     "./scripts/process/child": "./src/scripts/adapters/process/node/child.ts",
     "./migrations/*": "./migrations/*"
   },

@@ -21,6 +21,7 @@ import { postgresAgentsStorage, postgresPorts } from '../../src/platform/postgre
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { callerOfAgent } from '../../src/services.ts'
 import type { WicaPorts } from '../../src/options.ts'
+import type { ScriptMode } from '@workers-intelligence-commons/harness'
 import type { Scripts } from '../../src/scripts/port.ts'
 import { scriptsHere } from '../scripts/engine.ts'
 import type { Wake } from '../../src/sync/port.ts'
@@ -72,6 +73,8 @@ export async function whole(
     readonly tools?: ToolsPort
     /** Runs the scripts of checks in place of the engine of this process. */
     readonly scripts?: Scripts
+    /** Runs the scripts agents call their tools from (ADR 0104); each tool is called alone when absent. */
+    readonly turnScripts?: ScriptMode
     /** Where it keeps everything; the tables are then read as text on SQLite alone. */
     readonly on?: 'sqlite' | 'postgres'
     /** How many answers a guest may have a day; the usual number when absent. */
@@ -127,6 +130,7 @@ export async function whole(
   const started = (scripts: Scripts = options.scripts ?? scriptsHere()) =>
     assembleWica({
       scripts,
+      ...(options.turnScripts ? { turnScripts: options.turnScripts } : {}),
       ports,
       ...(options.channels ? { channels: () => options.channels ?? [], notifyAfterMs: 0 } : {}),
       agentsStorage,

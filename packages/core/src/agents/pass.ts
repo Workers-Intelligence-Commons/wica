@@ -4,7 +4,7 @@
 
 import type { Item } from '@workers-intelligence-commons/harness'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
-import { calledTool } from '@workers-intelligence-commons/wica-client/api'
+import { calledTool, isCall } from '@workers-intelligence-commons/wica-client/api'
 import { type Agreement, canonical } from '../services/port.ts'
 import { wakeSourceOf } from './wakes.ts'
 
@@ -43,9 +43,9 @@ export function agreedInWords(
   if (answer?.kind !== 'permission') return null
   const source = wakeSourceOf(answer)
   const saw = source?.kind === 'person' ? source.saw : undefined
-  const from = items.findIndex((it) => it.kind === 'tool_call' && it.callId === answer.callId)
+  const from = items.findIndex((it) => isCall(it) && it.callId === answer.callId)
   const sheet = items[from]
-  if (saw === undefined || sheet?.kind !== 'tool_call') return null
+  if (saw === undefined || !isCall(sheet)) return null
   const since = items.slice(from + 1)
   // The sentence and the answer it gives to the call, and nothing else from the person.
   if (since.filter(isTheirs).length !== 2) return null
@@ -53,10 +53,9 @@ export function agreedInWords(
   // Its immediate reply: a question of its own that the person answers since is another matter.
   const next = since.find(
     (it) =>
-      it.kind === 'tool_call' &&
-      (it.tool === ASK_USER_TOOL || calledTool(it.tool, it.input).tool === MAKES),
+      isCall(it) && (it.tool === ASK_USER_TOOL || calledTool(it.tool, it.input).tool === MAKES),
   )
-  if (next?.kind === 'tool_call' && next.callId !== request.callId) return null
+  if (isCall(next) && next.callId !== request.callId) return null
   const { agreed: _, ...showed } = calledTool(sheet.tool, sheet.input).input as Readonly<
     Record<string, unknown>
   >

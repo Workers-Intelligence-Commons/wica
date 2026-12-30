@@ -18,6 +18,7 @@ export function itemText(item: Item): string | null {
     case 'reasoning':
       return item.text ?? null
     case 'tool_call':
+    case 'function_call':
       return `${item.tool} ${JSON.stringify(item.input ?? null)}`
     case 'tool_result':
       return item.receipt ? null : partsText(item.output)

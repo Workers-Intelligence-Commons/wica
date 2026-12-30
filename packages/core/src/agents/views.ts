@@ -174,6 +174,7 @@ export function itemView(seq: number, item: Item): Record<string, unknown> {
     case 'text':
       return { position: seq, kind: 'answer', text: item.text }
     case 'tool_call':
+    case 'function_call':
       return { position: seq, kind: 'tool_call', tool: item.tool, callId: item.callId }
     case 'tool_result':
     case 'tool_outcome':

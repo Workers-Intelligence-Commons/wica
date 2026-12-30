@@ -263,7 +263,10 @@ const NEW_AGENT = {
   name: text('Its name, which no other agent of the person has.'),
   model: MODEL,
   organizationId: text('The organization it works and spends for; the person when left out.'),
-  toolMode: oneOf(['fixed', 'open'], 'Whether its tools may change during its conversation.'),
+  toolMode: oneOf(
+    ['fixed', 'open', 'script'],
+    'How it calls its tools: as they were when its conversation began, by searching them, or from scripts. Leave it out unless the person asks.',
+  ),
   ...GRANTS,
 }
 

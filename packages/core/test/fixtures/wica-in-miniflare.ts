@@ -2,6 +2,7 @@
 // Miniflare, with D1, the Durable Objects of the people and their alarms. What it stores is in a
 // folder, so it can stop in the middle of something, all at once, and start again.
 
+import { RUN_SCRIPT } from '@workers-intelligence-commons/wica-client/api'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -93,7 +94,13 @@ function answer({ text, fromTool }: Told, tools: readonly string[]): Response {
   if (asked === null) return openResponsesStream([openResponsesMessage('Noted.')])
   const [, tool = '', given = ''] = asked
   const input: unknown = JSON.parse(given)
-  const [name, args] = tools.includes(tool) ? [tool, input] : ['use_wica_tool', { tool, input }]
+  // The agents of the real Worker call their tools from scripts (ADR 0104).
+  const script = `return await functions[${JSON.stringify(tool)}](${JSON.stringify(input)})`
+  const [name, args] = tools.includes(tool)
+    ? [tool, input]
+    : tools.includes(RUN_SCRIPT)
+      ? [RUN_SCRIPT, { script }]
+      : ['use_wica_tool', { tool, input }]
   return openResponsesStream([openResponsesCall(crypto.randomUUID(), name, args)])
 }
 

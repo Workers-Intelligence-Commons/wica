@@ -6,6 +6,7 @@ import type { Item, Part } from '@workers-intelligence-commons/harness'
 import { type Sight, shownInput } from './shown.ts'
 
 /** The key of the item metadata that marks the notes of a rewrite, for the interface. */
+import { isCall } from '@workers-intelligence-commons/wica-client/api'
 export { REWRITE_META } from '@workers-intelligence-commons/wica-client/api'
 
 /** Which note of a rewrite an item is: the opening of the new journal, or the calls that ran. */
@@ -63,7 +64,7 @@ export function ranCalls(items: readonly Item[], sight: Sight): string[] {
   }
   const lines: string[] = []
   for (const item of items) {
-    if (item.kind !== 'tool_call' || allowed.get(item.callId) !== true) continue
+    if (!isCall(item) || allowed.get(item.callId) !== true) continue
     const outcome = outcomes.get(item.callId)
     if (outcome === undefined) continue
     const input = short(JSON.stringify(shownInput(item.tool, item.input ?? null, sight)))

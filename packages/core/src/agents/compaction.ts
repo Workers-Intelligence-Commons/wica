@@ -12,6 +12,7 @@ import type {
   ModelRequest,
   ViewEntry,
 } from '@workers-intelligence-commons/harness'
+import { scriptOfCalls } from '@workers-intelligence-commons/wica-client/api'
 import { Effect, Stream } from 'effect'
 
 /**
@@ -71,6 +72,14 @@ const isModelItem = (item: Item): item is ModelItem =>
   item.kind === 'tool_result' ||
   item.kind === 'tool_outcome'
 
+/** `items` as far as the model reads them: what the calls of a script received went to the script. */
+function readByModel(items: readonly Item[]): ModelItem[] {
+  const ofScripts = scriptOfCalls(items)
+  return items
+    .filter(isModelItem)
+    .filter((item) => item.kind !== 'tool_result' || !ofScripts.has(item.callId))
+}
+
 const isOutput = (item: Item | undefined) =>
   item?.kind === 'text' || item?.kind === 'reasoning' || item?.kind === 'tool_call'
 
@@ -89,13 +98,18 @@ export type Range = { readonly from: string; readonly to: string }
  * when nothing lies there.
  */
 export function requestedRange(items: readonly Item[], callId: string): Range | undefined {
-  const call = items.findIndex((i) => i.kind === 'tool_call' && i.callId === callId)
+  // A script that asks for it is part of the response that wrote the script.
+  const asked = scriptOfCalls(items).get(callId) ?? callId
+  const call = items.findIndex((i) => i.kind === 'tool_call' && i.callId === asked)
   if (call < 0) return undefined
   let start = call
   while (start > 0 && isOutput(items[start - 1])) start--
   const last = items.findLast((i): i is ItemOf<'compacted'> => i.kind === 'compacted')
   const after = last === undefined ? 0 : items.findIndex((i) => i.id === last.to) + 1
-  const range = items.slice(after, start).filter(isModelItem)
+  const range = readByModel(items).filter((item) => {
+    const at = items.indexOf(item)
+    return at >= after && at < start
+  })
   const from = range[0]
   const to = range.at(-1)
   return from && to ? { from: from.id, to: to.id } : undefined
@@ -120,9 +134,11 @@ export function summaryRequest(options: {
   const to = items.findIndex((i) => i.id === range.to)
   const view: ViewEntry[] = [
     ...(last ? [{ kind: 'summary', text: last.summary } as const] : []),
-    ...items
-      .slice(from, to + 1)
-      .filter(isModelItem)
+    ...readByModel(items)
+      .filter((item) => {
+        const at = items.indexOf(item)
+        return at >= from && at <= to
+      })
       .map(seen),
     {
       kind: 'context',

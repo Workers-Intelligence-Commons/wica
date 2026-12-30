@@ -10,9 +10,11 @@
 
 import {
   CALL_TOOL,
+  LIST_FUNCTIONS_TOOL,
   type Item,
   type Part,
   readSearchResult,
+  RUN_SCRIPT_TOOL,
   SEARCH_TOOL,
 } from '@workers-intelligence-commons/harness'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
@@ -20,6 +22,7 @@ import {
   type ConversationEntry,
   INDEX_CHECK_PREFIX,
   INDEX_TIMER_PREFIX,
+  isCall,
   type IndexCheck,
   type IndexTimer,
   REWRITE_META,
@@ -44,10 +47,16 @@ export type Sight = {
   readonly known: Known
   /** The input schema of a tool as the conversation was given it; `undefined` when it was not. */
   readonly schemaOf: (tool: string) => Schema | undefined
+  /** The names of the fields those schemas declare secret, for what a script writes in them. */
+  readonly secretFields: ReadonlySet<string>
 }
 
 /** A sight that hides nothing, for what shows no call. */
-export const BLIND: Sight = { known: Known.NONE, schemaOf: () => undefined }
+export const BLIND: Sight = {
+  known: Known.NONE,
+  schemaOf: () => undefined,
+  secretFields: new Set(),
+}
 
 /** Why Wica cannot tell what to hide, so that it shows nothing rather than a secret. */
 export type SightFailure = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
@@ -92,16 +101,24 @@ export function knownTo(deps: {
 
 /**
  * The input schemas the conversation was given its tools with: the fixed list it opened with, and
- * what each search for a tool found in the open mode.
+ * what each search for a tool found in the open mode, and what the list of the functions told in the
+ * script mode.
  */
 export function schemasIn(items: readonly Item[]): ReadonlyMap<string, Schema> {
   const schemas = new Map<string, Schema>()
   const searches = new Set<string>()
+  const lists = new Set<string>()
   for (const item of items) {
     if (item.kind === 'opened')
       for (const tool of item.tools) schemas.set(tool.name, tool.inputSchema as Schema)
     else if (item.kind === 'tool_call' && item.tool === SEARCH_TOOL.name) searches.add(item.callId)
-    else if (
+    else if (item.kind === 'tool_call' && item.tool === LIST_FUNCTIONS_TOOL.name)
+      lists.add(item.callId)
+    else if (item.kind === 'tool_result' && lists.has(item.callId)) {
+      for (const part of item.output)
+        if (part.type === 'text')
+          for (const [name, schema] of listedFunctions(part.text)) schemas.set(name, schema)
+    } else if (
       (item.kind === 'tool_result' || item.kind === 'tool_outcome') &&
       searches.has(item.callId)
     )
@@ -113,14 +130,76 @@ export function schemasIn(items: readonly Item[]): ReadonlyMap<string, Schema> {
   return schemas
 }
 
+/** The functions a list describes in full, each with the schema of its input. */
+function listedFunctions(text: string): [string, Schema][] {
+  const found: [string, Schema][] = []
+  let name: string | undefined
+  let starts = true
+  for (const line of text.split('\n')) {
+    // A description may hold any line, so a name is only read where a function begins.
+    if (starts) name = /^([^\s:]+): /u.exec(line)?.[1]
+    starts = false
+    if (!line.startsWith('Input: ')) continue
+    try {
+      const schema: unknown = JSON.parse(line.slice('Input: '.length))
+      if (name !== undefined && isRecord(schema)) found.push([name, schema])
+      // The next function comes after an empty line.
+      starts = true
+    } catch {
+      // A line of the description.
+    }
+  }
+  return found
+}
+
+/** The names of the fields `schema` declares secret, at any depth. */
+function secretFieldsOf(schema: unknown): string[] {
+  if (!isRecord(schema)) return []
+  const properties = isRecord(schema.properties) ? Object.entries(schema.properties) : []
+  return [
+    ...properties.flatMap(([name, at]) => [
+      ...(isRecord(at) && at.writeOnly === true ? [name] : []),
+      ...secretFieldsOf(at),
+    ]),
+    ...secretFieldsOf(schema.items),
+  ]
+}
+
+/** A text as JavaScript writes it, between any of its three marks. */
+const WRITTEN =
+  String.raw`"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|` + '`(?:[^`\\\\]|\\\\[\\s\\S])*`'
+
+/** The script without the texts it writes itself in a field that a tool declares secret. */
+function shownScript(script: string, fields: ReadonlySet<string>): string {
+  let shown = script
+  for (const field of fields) {
+    const name = field.replaceAll(/[\\^$.*+?()[\]{}|/]/gu, String.raw`\$&`)
+    const written = new RegExp(
+      String.raw`(?<![\p{L}\p{N}_$])(["']?${name}["']?\s*[:=]\s*)(?:${WRITTEN})`,
+      'gu',
+    )
+    shown = shown.replaceAll(written, (_, before: string) => `${before}${JSON.stringify(HIDDEN)}`)
+  }
+  return shown
+}
+
 /** The sight over `items`, the conversation's whole journal, with what its person's secrets are. */
 export const sightOver = (known: Known, items: readonly Item[]): Sight => {
   const schemas = schemasIn(items)
-  return { known, schemaOf: (tool) => schemas.get(tool) }
+  return {
+    known,
+    schemaOf: (tool) => schemas.get(tool),
+    secretFields: new Set([...schemas.values()].flatMap(secretFieldsOf)),
+  }
 }
 
 /** What a call sends, without what its tool declares secret nor any known value. */
 export function shownInput<A>(tool: string, input: A, sight: Sight): A {
+  if (tool === RUN_SCRIPT_TOOL.name && isRecord(input) && typeof input.script === 'string')
+    return sight.known.value({
+      ...input,
+      script: shownScript(input.script, sight.secretFields),
+    }) as A
   const declared =
     tool === CALL_TOOL.name && isRecord(input) && typeof input.name === 'string'
       ? { ...input, input: declaredHidden(input.input, sight.schemaOf(input.name)) }
@@ -169,6 +248,7 @@ export function shownItem(item: Item, sight: Sight): Item {
   const { known } = sight
   switch (item.kind) {
     case 'tool_call':
+    case 'function_call':
       // A question to the person is written for them, and its options are sent back as they are.
       return item.tool === ASK_USER_TOOL
         ? item
@@ -199,6 +279,7 @@ export function shownItem(item: Item, sight: Sight): Item {
 function showsCall(item: Item): boolean {
   switch (item.kind) {
     case 'tool_call':
+    case 'function_call':
       return item.tool !== ASK_USER_TOOL
     case 'tool_result':
     case 'tool_outcome':
@@ -317,7 +398,7 @@ export function shownLog(
       )
       if (shows.length === 0) return found
       // Only what a call sends needs its tool's schema, which may be anywhere earlier.
-      const sent = shows.some((item) => item.kind === 'tool_call')
+      const sent = shows.some(isCall)
       const seen = await sightIn(stream, sent ? undefined : [])
       if (!seen.ok) return seen
       const changes = found.value.changes.map((change) =>

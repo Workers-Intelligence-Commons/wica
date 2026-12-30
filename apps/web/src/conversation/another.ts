@@ -2,6 +2,7 @@
 // whose answer one waits for. Pure.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
+import { isCall } from '@workers-intelligence-commons/wica-client/api'
 import type { FromAnother } from '@workers-intelligence-commons/wica-client/said'
 import { listed } from '../language/format.ts'
 import { say } from '../language/i18n.ts'
@@ -57,8 +58,11 @@ const wordIn = (input: unknown, key: string): string | null => {
 export function awaitedIn(items: readonly Item[]): Awaited[] {
   const open = new Map<string, Awaited>()
   const waiting = new Set<string>()
+  /** The scripts the Wicamarade does nothing else than wait for. */
+  const held = new Set<string>()
   for (const item of items) {
-    if (item.kind === 'tool_call' && (item.tool === GIVE_TASK || item.tool === ASK_ANOTHER))
+    if (item.kind === 'tool_call' && item.mode === 'awaited') held.add(item.callId)
+    if (isCall(item) && (item.tool === GIVE_TASK || item.tool === ASK_ANOTHER))
       open.set(item.callId, {
         callId: item.callId,
         name: item.tool === GIVE_TASK ? wordIn(item.input, 'name') : null,
@@ -66,7 +70,7 @@ export function awaitedIn(items: readonly Item[]): Awaited[] {
           item.tool === GIVE_TASK
             ? item.callId
             : (wordIn(item.input, 'conversation') ?? item.callId),
-        holds: item.mode === 'awaited',
+        holds: held.has(item.kind === 'function_call' ? item.within : item.callId),
       })
     // The call reached the other one: until then it may still wait for the person to allow it.
     else if (item.kind === 'tool_running') waiting.add(item.callId)

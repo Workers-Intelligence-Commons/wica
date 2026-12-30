@@ -5,6 +5,7 @@ import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { processScripts } from '@workers-intelligence-commons/wica-core/platform/scripts'
 import { startScriptProcess } from '@workers-intelligence-commons/wica-core/scripts/process'
+import { turnScripts } from '@workers-intelligence-commons/wica-core/scripts/process/turns'
 
 /**
  * Runs the built program `script-process.js` on Node, which lets it read its own folder and refuses
@@ -24,3 +25,6 @@ const command = () =>
     : onNode(process.execPath, fileURLToPath(new URL('./script-process.js', import.meta.url)))
 
 export const nodeScripts = () => processScripts({ start: () => startScriptProcess(command()) })
+
+/** The scripts agents call their tools from (ADR 0104), run by the same program. */
+export const nodeTurnScripts = () => turnScripts(command())

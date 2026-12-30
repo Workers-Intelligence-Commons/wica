@@ -3,7 +3,7 @@
 // notification is about, and whether it still waits for them.
 
 import type { Item } from '@workers-intelligence-commons/harness'
-import { isSeen } from '@workers-intelligence-commons/wica-client/api'
+import { isCall, isSeen } from '@workers-intelligence-commons/wica-client/api'
 import {
   chosenIn,
   stretchesOf,
@@ -65,7 +65,7 @@ export function toldNotice(
 }
 
 const placesOfCall = (items: readonly Item[], callId: string) => {
-  const at = items.findIndex((item) => item.kind === 'tool_call' && item.callId === callId)
+  const at = items.findIndex((item) => isCall(item) && item.callId === callId)
   return at === -1 ? [] : [at + 1]
 }
 

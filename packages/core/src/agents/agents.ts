@@ -9,6 +9,7 @@ import {
   type Part,
   type PromiseJournal,
   replay,
+  type ScriptMode,
 } from '@workers-intelligence-commons/harness'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
 import { plainMessage } from '@workers-intelligence-commons/wica-client/passage'
@@ -24,6 +25,7 @@ import {
   roomGivenIn,
   type Language,
   SOURCE_LANGUAGE,
+  isCall,
 } from '@workers-intelligence-commons/wica-client/api'
 import {
   asPerson,
@@ -141,7 +143,7 @@ import { afterBirthNote, isBirthOver } from './wicamarade.ts'
 
 /** The identifiers of the calls `items` make. */
 const callsIn = (items: readonly Item[]): string[] =>
-  items.flatMap((item) => (item.kind === 'tool_call' ? [item.callId] : []))
+  items.flatMap((item) => (isCall(item) ? [item.callId] : []))
 
 /** A list of resources without repeats; `null` stays every resource of the kind. */
 const unique = (list: readonly string[] | null) => (list === null ? null : [...new Set(list)])
@@ -163,6 +165,11 @@ const NO_DEVICES = fail({
 } as const)
 
 export type AgentsDeps = {
+  /**
+   * Runs the scripts agents call their tools from (ADR 0104). With it, new conversations work that
+   * way unless told otherwise.
+   */
+  readonly turnScripts?: ScriptMode
   readonly store: AgentStore
   /**
    * The journals of the conversations, on the sync streams' storage, each under its own
@@ -497,6 +504,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     ...(deps.skills ? { skills: deps.skills } : {}),
     ...(deps.services ? { services: deps.services } : {}),
     ...(deps.checks && deps.services ? { checks: () => checks as Checks } : {}),
+    ...(deps.turnScripts ? { turnScripts: deps.turnScripts } : {}),
     permissions: deps.permissions,
     authorization: deps.authorization,
     ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
@@ -755,7 +763,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       ...(request.model === undefined || request.model === null
         ? { model: maker?.model ?? null, reasoning: maker?.reasoning ?? null }
         : { model: request.model, reasoning: null }),
-      toolMode: request.toolMode ?? 'fixed',
+      toolMode: request.toolMode ?? (deps.turnScripts ? 'script' : 'fixed'),
       stopped: false,
       webhookToken: null,
       rewrites: 0,
@@ -792,7 +800,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
   /**
    * Gives the conversation `grants`. In the fixed mode its tools were listed when its journal
-   * opened, so the change rewrites it at the person's next message (ADR 0033); in the open mode the
+   * opened, so the change rewrites it at the person's next message (ADR 0033); in the other modes the
    * tools are listed at each call, and the change needs no rewrite.
    */
   function regrant(conversation: Conversation, grants: Grants) {
@@ -1975,6 +1983,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
           ...newConversation(personId, { name: NEWCOMER_TITLE }, null, null),
           id: await newcomerId(personId, last),
           place: { kind: 'newcomer', made: null },
+          // It has two tools, whose calls the person answers in words (ADR 0096).
+          toolMode: 'fixed',
           // It asks the person on its page, in front of them, so nothing notifies them elsewhere.
           hidden: true,
         }),

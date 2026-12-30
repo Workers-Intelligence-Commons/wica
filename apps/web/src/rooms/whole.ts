@@ -15,7 +15,7 @@ import {
   type ModelCallMeta,
   type Part,
 } from '@workers-intelligence-commons/wica-client'
-import { fileOfUri } from '@workers-intelligence-commons/wica-client/api'
+import { fileOfUri, isCall } from '@workers-intelligence-commons/wica-client/api'
 import { quotedMessage } from '@workers-intelligence-commons/wica-client/passage'
 import { count, dates } from '../language/format.ts'
 import { say } from '../language/i18n.ts'
@@ -214,6 +214,25 @@ function sectionOf(item: Item, replier: string, toolOf: (callId: string) => stri
           json(item.input),
         ],
       }
+    case 'function_call':
+      return {
+        heading: say('rooms:usedTool', { name: replier, tool: item.tool }),
+        body: [
+          say('rooms:callOfScript', { id: item.callId, script: item.within }),
+          say('rooms:input'),
+          json(item.input),
+        ],
+      }
+    case 'script_started':
+      return {
+        heading: say('rooms:scriptRuns'),
+        body: [say('rooms:call', { id: item.callId })],
+      }
+    case 'script_paused':
+      return {
+        heading: say('rooms:scriptWaits'),
+        body: [say('rooms:call', { id: item.callId })],
+      }
     case 'permission':
       return permissionOf(item, toolOf(item.callId))
     case 'tool_running':
@@ -304,9 +323,7 @@ export function wholeConversation(conversation: {
   readonly items: readonly Item[]
 }): string {
   const tools = new Map(
-    conversation.items.flatMap((item) =>
-      item.kind === 'tool_call' ? [[item.callId, item.tool] as const] : [],
-    ),
+    conversation.items.flatMap((item) => (isCall(item) ? [[item.callId, item.tool] as const] : [])),
   )
   const toolOf = (callId: string) => tools.get(callId) ?? callId
   const parts = [`# ${conversation.title}`]

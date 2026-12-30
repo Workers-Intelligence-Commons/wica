@@ -38,7 +38,7 @@ import {
 } from './local-server.ts'
 import type { EngineConfig, EngineFailure } from './port.ts'
 import type { Engine, EngineOutput } from './engine.ts'
-import { localScripts } from './scripts.ts'
+import { localScripts, localTurnScripts } from './scripts.ts'
 
 export async function runHere(
   config: EngineConfig & { readonly wica: { readonly kind: 'here'; readonly port: number } },
@@ -94,6 +94,7 @@ export async function runHere(
     ...(config.env.WICA_INTERFACE_URL ? { interfaceAddress: config.env.WICA_INTERFACE_URL } : {}),
     masterKey: localMasterKey(place.store, place.older),
     scripts: localScripts(config.files.scripts),
+    turnScripts: localTurnScripts(config.files.scripts),
   })
   // The page keeps its drafts under the address it was read at, so Wica keeps the port it had; one
   // that another program took meanwhile is left to it.

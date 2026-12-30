@@ -83,6 +83,7 @@ function follow(items: readonly Item[], owner: string): Asked {
   let left = NOBODY
   const ofCalls = new Map<string, Asking>()
   const open = new Set<string>()
+  const scripts = new Map<string, string>()
   const from = (item: Item): Asking => ({ by: askersOf(wakeSourceOf(item), owner), left: NOBODY })
   /** What the next words join: the turn under way, or what was left without an answer. */
   const before = () => (goesOn ? turn : { by: NOBODY, left })
@@ -115,6 +116,12 @@ function follow(items: readonly Item[], owner: string): Asked {
         open.add(item.callId)
         goesOn = false
         break
+      case 'function_call':
+        // It is asked by whoever asked for its script, and the turn goes on with the script alone.
+        ofCalls.set(item.callId, ofCalls.get(item.within) ?? turn)
+        open.add(item.callId)
+        scripts.set(item.callId, item.within)
+        break
       case 'text':
         left = NOBODY
         goesOn = false
@@ -129,6 +136,13 @@ function follow(items: readonly Item[], owner: string): Asked {
       case 'tool_result':
       case 'tool_outcome': {
         const all = joins(item.callId, item.kind === 'tool_outcome' ? from(item) : NO_ONE)
+        const script = scripts.get(item.callId)
+        if (script !== undefined) {
+          // The script goes on with it, so what the script gives back is asked by them too.
+          joins(script, all)
+          open.delete(item.callId)
+          break
+        }
         turn = joined(before(), all)
         goesOn = true
         if (item.kind === 'tool_outcome' || item.receipt !== true) open.delete(item.callId)

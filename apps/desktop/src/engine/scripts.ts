@@ -6,9 +6,15 @@ import {
   type Scripts,
 } from '@workers-intelligence-commons/wica-core/platform/scripts'
 import { startScriptProcess } from '@workers-intelligence-commons/wica-core/scripts/process'
+import { turnScripts } from '@workers-intelligence-commons/wica-core/scripts/process/turns'
+
+const AS_NODE = { ELECTRON_RUN_AS_NODE: '1' }
 
 /** Starts each script with `command`. */
 export const localScripts = (command: readonly string[]): Scripts =>
   processScripts({
-    start: () => startScriptProcess(command, { ELECTRON_RUN_AS_NODE: '1' }),
+    start: () => startScriptProcess(command, AS_NODE),
   })
+
+/** The scripts agents call their tools from (ADR 0104), run by the same program. */
+export const localTurnScripts = (command: readonly string[]) => turnScripts(command, AS_NODE)

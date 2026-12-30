@@ -9,6 +9,8 @@ import {
 } from '@workers-intelligence-commons/wica-client'
 import {
   calledTool,
+  isCall,
+  RUN_SCRIPT,
   REWRITE_META,
   STOPPED_BY_META,
   type Stopper,
@@ -267,8 +269,8 @@ const ANSWER_SHOWN = 160
 /** How the call `callId` was answered, as the conversation keeps it. */
 export function answeredWords(items: readonly Item[], callId: string): string {
   const own = items.filter((item) => 'callId' in item && item.callId === callId)
-  const call = own.find((item) => item.kind === 'tool_call')
-  if (call?.kind === 'tool_call' && call.tool === ASK_USER_TOOL) {
+  const call = own.find(isCall)
+  if (call !== undefined && call.tool === ASK_USER_TOOL) {
     const result = own.find((item) => item.kind === 'tool_result')
     const text = result?.kind === 'tool_result' ? textOf(result.output) : ''
     if (text === '') return say('conversation:answered')
@@ -319,9 +321,13 @@ function callsOf(items: readonly Item[]): ReadonlyMap<string, CallState> {
   const states = new Map<string, CallState>()
   const tools = new Map<string, string>()
   const settled = new Set<string>()
+  /** The calls scripts made, each with the call of its script. */
+  const scripts = new Map<string, string>()
   for (const item of items) {
     switch (item.kind) {
       case 'tool_call':
+      case 'function_call':
+        if (item.kind === 'function_call') scripts.set(item.callId, item.within)
         tools.set(item.callId, calledTool(item.tool, item.input).tool)
         if (item.tool !== ASK_USER_TOOL) states.set(item.callId, 'next')
         break
@@ -353,10 +359,22 @@ function callsOf(items: readonly Item[]): ReadonlyMap<string, CallState> {
   }
   for (const callId of stoppedCalls(items)) states.set(callId, 'stopped')
   const lastInput = items.findLastIndex(isInput)
+  const isNext = (callId: string) => states.get(callId) === 'next'
   const running = items.find(
-    (item, i) => item.kind === 'tool_call' && i > lastInput && states.get(item.callId) === 'next',
+    (item, i) => item.kind === 'tool_call' && i > lastInput && isNext(item.callId),
   )
   if (running?.kind === 'tool_call') states.set(running.callId, 'running')
+  // A script waits for its calls, which run one after another.
+  for (const [callId, state] of states) {
+    if (state !== 'running' && !(state === 'elsewhere' && tools.get(callId) === RUN_SCRIPT))
+      continue
+    const open = [...scripts].flatMap(([made, script]) =>
+      script === callId && !settled.has(made) && states.get(made) !== 'stopped' ? [made] : [],
+    )
+    const first = open.find(isNext)
+    if (first !== undefined) states.set(first, 'running')
+    else if (open.length > 0) states.set(callId, 'elsewhere')
+  }
   return states
 }
 /** The tools whose call waits for another Wicamarade once it reached it. */
@@ -421,7 +439,8 @@ export function conversationView(
 
   const waiting = entries.some(isRequest)
   const last = items.at(-1)
-  const running = entries.find((e) => e.type === 'tool' && e.state === 'running')
+  // The last one is the call a script made, when one runs with its script.
+  const running = entries.findLast((e) => e.type === 'tool' && e.state === 'running')
   const awaited = awaitedIn(items)
   // With nothing left to run, the turn goes on once the person or the other Wicamarade answers.
   const working =
@@ -544,7 +563,8 @@ function entryOf(
       return item.text.trim() === ''
         ? null
         : { type: 'assistant', key, text: item.text, streaming: false, ...stoppedBy(item) }
-    case 'tool_call': {
+    case 'tool_call':
+    case 'function_call': {
       const result = results.get(item.callId)
       // A tool of Wica shows as itself, whichever way the agent reached it.
       const { tool, input } = calledTool(item.tool, item.input)
@@ -612,9 +632,14 @@ function startsWork(item: Item): boolean {
     case 'context':
       return item.defer !== true
     case 'tool_call':
+    case 'function_call':
+    case 'script_started':
+    // The calls the script just made are looked at next.
+    case 'script_paused':
+      return true
     case 'permission':
-      // A call the harness still runs, or a decision it acts on.
-      return item.kind === 'tool_call' || item.answer !== 'pending'
+      // A decision the harness acts on.
+      return item.answer !== 'pending'
     default:
       return false
   }

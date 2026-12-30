@@ -3,6 +3,7 @@
 // begins the new conversation, and by its interface, which shows the crab asleep. Pure.
 
 import type { Item } from '@workers-intelligence-commons/harness'
+import { isCall } from './calls.ts'
 
 /** How long nothing is said or done in a place before its agent falls asleep there. */
 export const SLEEP_AFTER_MS = 6 * 60 * 60 * 1000
@@ -15,7 +16,7 @@ export const SLEEP_AFTER_MS = 6 * 60 * 60 * 1000
 export function waitsForSomething(items: readonly Item[]): boolean {
   const open = new Set<string>()
   for (const item of items) {
-    if (item.kind === 'tool_call') open.add(item.callId)
+    if (isCall(item)) open.add(item.callId)
     else if ((item.kind === 'tool_result' && item.receipt !== true) || item.kind === 'tool_outcome')
       open.delete(item.callId)
   }

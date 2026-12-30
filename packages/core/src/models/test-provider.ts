@@ -5,6 +5,7 @@
 import {
   type AssistantPart,
   CALL_TOOL,
+  RUN_SCRIPT_TOOL,
   type ModelPort,
   type ModelRequest,
   modelFromPromise,
@@ -61,6 +62,14 @@ const QUESTION = {
 const HARMLESS = ['list_timers', 'list_notes', 'search_history']
 /** Tools never called as the tool of `tools`: a question waits for the person. */
 const SKIPPED = new Set(['ask_user', CALL_TOOL.name])
+
+/** The call of `run_script` that calls `tool` alone and gives back what it gave. */
+const fromScript = (tool: string, input: unknown) => ({
+  tool: RUN_SCRIPT_TOOL.name,
+  input: {
+    script: `return await functions[${JSON.stringify(tool)}](${JSON.stringify(input ?? {})})`,
+  },
+})
 
 const texts = (view: readonly ViewEntry[]) => view.filter((e) => e.kind === 'text').length
 
@@ -124,8 +133,10 @@ function toolCall(
     if (names.has(asked.tool)) return asked
     if (names.has(CALL_TOOL.name))
       return { tool: CALL_TOOL.name, input: { name: asked.tool, input: asked.input } }
+    if (names.has(RUN_SCRIPT_TOOL.name)) return fromScript(asked.tool, asked.input)
     return null
   }
+  if (names.has(RUN_SCRIPT_TOOL.name)) return fromScript('list_timers', {})
   const harmless = HARMLESS.find((name) => names.has(name))
   if (harmless) return { tool: harmless, input: {} }
   if (names.has(CALL_TOOL.name)) return { tool: CALL_TOOL.name, input: { name: 'list_timers' } }
@@ -166,6 +177,8 @@ export function testResponse(
   }
   if (model === 'questions') {
     if (answered) return reply(`You answered: ${textOf(last) || 'nothing'}.`)
+    if (callId !== null && request.tools.some((t) => t.name === RUN_SCRIPT_TOOL.name))
+      return [...reasoning, { type: 'tool_call', callId, ...fromScript('ask_user', QUESTION) }]
     if (!request.tools.some((t) => t.name === 'ask_user') || callId === null)
       return reply('There is no way to ask you a question here.')
     return [...reasoning, { type: 'tool_call', callId, tool: 'ask_user', input: QUESTION }]

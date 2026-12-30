@@ -21,6 +21,7 @@ import {
   type ToolRun,
   type ToolsPort,
   toolsFromPromise,
+  type ScriptMode,
 } from '@workers-intelligence-commons/harness'
 import { askUserTools } from '@workers-intelligence-commons/question-tools'
 import { Effect, Stream } from 'effect'
@@ -96,6 +97,8 @@ export type AssembleDeps = {
   readonly checks?: () => Checks
   /** The general note of an agent (ADR 0058), which every compaction keeps. */
   readonly generalNote: (agentId: string) => Promise<string>
+  /** Runs the scripts an agent calls its tools from (ADR 0104); absent, none can. */
+  readonly turnScripts?: ScriptMode
   /** The answers people set, which decide on the calls of Connectors (ADR 0084). */
   readonly permissions: Deciding
   /** How long a call waits for a permission or an awaited outcome before it fails. */
@@ -432,6 +435,7 @@ export function assemble(deps: AssembleDeps): {
           ? { skills: { instructions: skills.instructions, tools: checked(skills.tools) } }
           : {}),
         toolMode: agent.toolMode,
+        ...(deps.turnScripts ? { script: deps.turnScripts } : {}),
         freeText: 'direct',
         // One model call per call to `send`, so Wica acts between two of them.
         limits: { modelCalls: 1, ...(deps.waitMs === undefined ? {} : { waitMs: deps.waitMs }) },

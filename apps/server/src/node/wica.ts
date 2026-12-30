@@ -47,7 +47,7 @@ import { Hono } from 'hono'
 import type { Sql } from 'postgres'
 import { checkedFetch } from './checked-fetch.ts'
 import type { NodeConfig } from './config.ts'
-import { nodeScripts } from './scripts.ts'
+import { nodeScripts, nodeTurnScripts } from './scripts.ts'
 import { ADDRESS_HEADER, PROXY, senders } from './sender.ts'
 
 /** The addresses a name has now. */
@@ -209,6 +209,7 @@ export async function nodeWica(
       }),
     secrets,
     scripts: nodeScripts(),
+    turnScripts: nodeTurnScripts(),
     consents: createConsents(ports.consent, instance),
     interfaceAddress,
     ownAddress: () => publicUrl,

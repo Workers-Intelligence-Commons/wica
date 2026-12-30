@@ -3,6 +3,7 @@
 // SMTP server is set in the settings, and the web build of the interface, served on the loopback
 // address only.
 
+import type { ScriptMode } from '@workers-intelligence-commons/harness'
 import { existsSync, renameSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import type { AddressInfo, Socket } from 'node:net'
@@ -159,6 +160,8 @@ export type LocalServerOptions = {
   readonly web?: string
   /** Runs the agents' scripts. */
   readonly scripts: Scripts
+  /** Runs the scripts agents call their tools from (ADR 0104); absent, they call each tool themselves. */
+  readonly turnScripts?: ScriptMode
   /**
    * The page that may call this server with the person's cookie when the interface is not served
    * by it (ADR 0042), such as the development server of `bun run dev:web`.
@@ -217,6 +220,7 @@ export function localServer(options: LocalServerOptions): LocalServer {
     channels: (email) => notificationChannels({ now, email, secrets }),
     ...(secrets ? { secrets } : {}),
     scripts: options.scripts,
+    ...(options.turnScripts ? { turnScripts: options.turnScripts } : {}),
     // The machines this server pairs are the tools of its agents.
     machines: {
       links: withEndpointLinks(ports.machines, sockets),

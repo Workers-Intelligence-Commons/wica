@@ -31,6 +31,8 @@ const OWN: Readonly<Record<string, ToolSaid>> = {
     read_conversation: { icon: 'clock-counter-clockwise', does: 'reads' },
     read_thread: { icon: 'clock-counter-clockwise', does: 'reads' },
     find_wica_tools: { icon: 'wrench', does: 'reads' },
+    list_functions: { icon: 'wrench', does: 'reads' },
+    run_script: { icon: 'wrench' },
     stay_silent: { icon: 'hand-palm' },
     ask_user: { icon: 'question' },
     create_child: { icon: 'tree-structure' },

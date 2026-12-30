@@ -262,6 +262,7 @@ export function timesOf(items: readonly Item[], turns: readonly Turn[]): Times {
     }
     endResponse()
     if (starts.has(item.id)) turn = item.id
+    if (item.kind === 'function_call' && item.tool === ASK_USER_TOOL) elsewhere.add(item.callId)
     if (item.kind === 'tool_running') elsewhere.add(item.callId)
     if (item.kind === 'permission' && item.answer === 'deny') elsewhere.add(item.callId)
     if (item.kind === 'model_failed' || item.kind === 'interrupted') add(undefined)

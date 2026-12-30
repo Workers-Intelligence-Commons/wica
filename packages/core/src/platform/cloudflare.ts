@@ -3,6 +3,7 @@
 // streams in its own SQLite, and serves their sockets. It forwards each machine's socket to the
 // machine's own Durable Object, through which the Worker and the people's objects reach it.
 
+import type { ScriptMode } from '@workers-intelligence-commons/harness'
 import type { AccessServicesOptions } from '../authz/access-services.ts'
 import type { SharedKind, SharedThing } from '../authz/port.ts'
 import { platformFetch } from './fetch.ts'
@@ -154,6 +155,8 @@ export type PersonAgentsOptions = {
   readonly email?: InstancePlatform['email']
   /** Runs the scripts agents write to be woken (ADR 0076) and the searches of the notes; absent, there are neither. */
   readonly scripts?: Scripts
+  /** Runs the scripts agents call their tools from (ADR 0104); absent, they call each tool themselves. */
+  readonly turnScripts?: ScriptMode
   /** Encrypts the data keys of the secrets; absent, Wica keeps no secret. */
   readonly masterKey?: MasterKey
   /** Whether Wica is the official instance, with its texts. */
@@ -302,6 +305,7 @@ export function personAgents(options: PersonAgentsOptions): {
       notificationChannels({ now, email, secrets, address: options.publicAddress }),
     ...(secrets ? { secrets } : {}),
     ...(options.scripts ? { scripts: options.scripts } : {}),
+    ...(options.turnScripts ? { turnScripts: options.turnScripts } : {}),
     // A check that ran or was set moves the alarm, and so does a notification that waits.
     scheduled: () => options.background(tick()),
     // Cloudflare ends the object when a script computes for too long, so the alarm that takes the
