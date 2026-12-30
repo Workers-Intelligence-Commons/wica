@@ -343,11 +343,15 @@ export function forget(state: NoteState, part: NotePart, id: string): NoteState 
   }
   const shift = after - at - kept.length
   const [first, within, last]: [Forgotten[], Forgotten[], Forgotten[]] = [[], [], []]
-  for (const it of state.forgotten)
+  // What was forgotten at its end belongs to it when it was under it, or came before what was.
+  const lastUnder = state.forgotten.findLastIndex(
+    (it) => it.inside === null && it.at === part.end && it.depth > part.depth,
+  )
+  for (const [i, it] of state.forgotten.entries())
     if (it.inside !== null) within.push(it)
     else if (it.at <= at) first.push(it)
-    // What was under it goes with it, and comes back with it.
-    else if (it.at <= part.end && it.depth > part.depth)
+    // What was under it or between its lines goes with it, and comes back with it.
+    else if (it.at < part.end || (it.at === part.end && i <= lastUnder))
       within.push({ ...it, at: it.at - part.from, inside: id })
     else last.push({ ...it, at: it.at === part.end ? at : it.at - shift })
   return { text, forgotten: [...first, gone, ...within, ...last] }
