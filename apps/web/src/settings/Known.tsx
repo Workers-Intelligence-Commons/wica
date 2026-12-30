@@ -278,7 +278,9 @@ function Note(props: { readonly note: NoteHeadView; readonly kept: HeldNotes }) 
 
 /** How a passage begins, for the name of its buttons, without what draws a table. */
 const nameOfPart = (kind: NotePart['kind'], words: string) =>
-  beginningOf(kind === 'row' || kind === 'table' ? cellsOf(words.split('\n')[0]!).join(', ') : words)
+  beginningOf(
+    kind === 'row' || kind === 'table' ? cellsOf(words.split('\n')[0]!).join(', ') : words,
+  )
 
 /** Why nothing changed, brought on the screen as it comes. */
 function Said(props: { readonly children: string }) {
