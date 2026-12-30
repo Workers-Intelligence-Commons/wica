@@ -170,14 +170,18 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
   async function change(
     call: ServiceCall,
     input: Input,
-    make: (look: Look, by: LookAuthor) => Look | Refusal,
+    make: (
+      look: Look,
+      by: LookAuthor,
+      agent: Conversation,
+    ) => Look | Refusal | Promise<Look | Refusal>,
   ): Promise<LookView | Refusal> {
     const by = await authorOf(call)
     for (let tries = 0; tries < TRIES; tries++) {
       const agent = await reached(call, input, manage)
       if (agent instanceof Refusal) return agent
       const look = agent.look ?? FIRST
-      const made = make(look, by)
+      const made = await make(look, by, agent)
       if (made instanceof Refusal) return made
       if (made === look) return lookView(look) ?? FIRST_LOOK
       const leaving = []
@@ -197,7 +201,9 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
 
   /**
    * The file the wall keeps for `file`: the file itself when the person sent it to the room for the
-   * wall alone, and otherwise a copy, so that taking it down takes it from nothing else.
+   * wall alone, and otherwise a copy, so that taking it down takes it from nothing else. It holds
+   * for the look `agent` has, which the write then names: a file that a look let go may be removed at
+   * any moment, so it is copied too.
    */
   async function hung(
     call: ServiceCall,
@@ -205,10 +211,16 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
     file: StoredFile,
   ): Promise<{ readonly file: StoredFile; readonly made: boolean } | Refusal> {
     if (picturesOf(agent.look).has(file.id)) return { file, made: false }
-    if (file.conversationId === agent.id && file.origin === 'person') {
+    const leaves = agent.look?.leaving.includes(file.id) === true
+    if (file.conversationId === agent.id && file.origin === 'person' && !leaves) {
       const named = await options.named(agent, file.id)
       if (named === null) return unavailable()
-      if (!named && call.principal.kind !== 'agent') return { file, made: false }
+      if (!named && call.principal.kind !== 'agent') {
+        // It was found before this look was read, and may have been let go and removed in between.
+        const still = await files.find(file.id)
+        if (!still.ok) return unavailable()
+        return still.value === null ? new Refusal('UnknownFile') : { file, made: false }
+      }
     }
     const bytes = await files.open(file)
     if (!bytes.ok) return unavailable()
@@ -333,14 +345,17 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
           )
         const given = typeof input.words === 'string' ? input.words.trim() : ''
         const words = (given || asked.name.replace(/\.[^.]+$/u, '')).slice(0, WORDS_MAX)
-        const kept = await hung(call, agent, asked)
-        if (kept instanceof Refusal) return kept
-        const picture = { file: kept.file.id, words }
-        const done = await change(call, input, (look, by) =>
-          changed(look, { room: { ...look.now.room, picture } }, by, now()),
-        )
+        const copies: StoredFile[] = []
+        const done = await change(call, input, async (look, by, on) => {
+          const [copy] = copies
+          const kept = copy ? { file: copy, made: false } : await hung(call, on, asked)
+          if (kept instanceof Refusal) return kept
+          if (kept.made) copies.push(kept.file)
+          const picture = { file: kept.file.id, words }
+          return changed(look, { room: { ...look.now.room, picture } }, by, now())
+        })
         // Nothing names a copy that was not hung.
-        if (done instanceof Refusal && kept.made) await files.remove(kept.file)
+        if (done instanceof Refusal) for (const copy of copies) await files.remove(copy)
         return done
       },
     },

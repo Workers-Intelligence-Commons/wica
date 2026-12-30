@@ -215,6 +215,8 @@ export async function whole(
         .map(({ item }) => item)
     },
     ports,
+    /** The store of the files' bytes. */
+    store: kept,
     /** The connections of its machines, where a test attaches one. */
     links,
     /** Wica's secrets, under a test master key. */
