@@ -2565,12 +2565,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return wakeAgent(agent.value, { source: { kind: 'person' }, input: { type: 'resume' } })
     },
 
-    async setTimer(personId, agentId, request, setBy = 'person', askers = []) {
+    async setTimer(personId, agentId, request, setBy = 'person', askers = [], read = []) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
       const planned = plan(request, deps.now())
       if ('error' in planned) return fail({ _tag: 'InvalidTimer', reason: planned.error })
-      const asker = askerOfLater(askers)
+      const asker = askerOfLater(askers, read)
       if ('error' in asker) return fail({ _tag: 'InvalidTimer', reason: asker.error })
       const timer = {
         id: `timer-${deps.newId()}`,

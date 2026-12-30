@@ -221,4 +221,27 @@ for (const [composition, compose] of Object.entries(everywhere))
         const channel = await channelOf(hers, his)
         expect(await says('@Accounts SAY @Weeds, what is left?', channel)).toContain('Noted.')
       })
+
+      test('a timer asked for after words of someone else is refused, and is hers once asked again', async () => {
+        const channel = await channelOf(hers, bobs)
+        await says('@Gardener SAY The roses are cut.', channel)
+        const order = `@Accounts CALL set_timer ${JSON.stringify({ note: 'Water', in_minutes: 60 })}`
+        expect(await says(order, channel)).toContain('asks you again in a new message')
+        const seat = `${channel}:${hers}`
+        const timers = async () =>
+          (await does('ada', 'GET', `/api/agents/${seat}/timers`)).timers as object[]
+        expect(await timers()).toEqual([])
+        expect(await says(order, channel)).toContain('set for')
+        expect(await timers()).toMatchObject([{ note: 'Water', askedBy: null }])
+      })
+
+      test('what words only read keep from her is refused in words that are true', async () => {
+        const order = await secret()
+        const channel = await channelOf(hers, bobs)
+        await says('@Gardener SAY The roses are cut.', channel)
+        const refused = await says(`@Accounts ${order}`, channel)
+        expect(refused).toContain('once your owner asks you again')
+        expect(refused).not.toContain('is not your owner')
+        expect(await says(`@Accounts ${order}`, channel)).toContain('pelican')
+      })
     })

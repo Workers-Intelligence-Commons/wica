@@ -1776,6 +1776,8 @@ export interface Agents {
     setBy?: TimerSetter,
     /** The people other than the owner who ask for it (ADR 0082). */
     askers?: readonly string[],
+    /** Those of them whose words were only read before. */
+    read?: readonly string[],
   ): Promise<Result<Timer, AgentFailure>>
   cancelTimer(
     personId: string,

@@ -26,6 +26,7 @@ import type {
   Wake,
 } from './port.ts'
 import { heldRun } from './runs.ts'
+import { asAgent, readIn } from '../authz/port.ts'
 import { askerOfLater, keptSince, MIN_PERIOD_MS } from './timers.ts'
 import { type AgentChecks, COMPACT } from './tools.ts'
 import { checkWake } from './wakes.ts'
@@ -726,7 +727,7 @@ export function createChecks(deps: ChecksDeps) {
         if (replaces !== undefined && !others.value.some(({ id }) => id === replaces))
           return notSet(`you have no check ${replaces}; list_timers gives them.`)
         const setBy = await trust()
-        const asker = askerOfLater(agent.askedBy)
+        const asker = askerOfLater(agent.askedBy, readIn(asAgent(agent)))
         if ('error' in asker) return notSet(asker.error)
         const at = now()
         const check: Check = {

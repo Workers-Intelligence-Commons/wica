@@ -208,8 +208,10 @@ export function isForCard(items: readonly Item[], owner: string, callId: string)
  * under way; without one, nothing says who asked for it.
  */
 export function asAsked(agent: Conversation, items: readonly Item[], callId: string): Conversation {
-  const askedBy = askedForCall(items, agent.owner, callId) ?? agent.askedBy ?? [UNKNOWN_ASKER]
-  return { ...agent, askedBy, begunBy: askedBy }
+  const asking = follow(items, agent.owner).ofCalls.get(callId)
+  if (asking !== undefined) return { ...agent, askedBy: allOf(asking), begunBy: asking.by }
+  const { askedBy = [UNKNOWN_ASKER], begunBy = askedBy } = agent
+  return { ...agent, askedBy, begunBy }
 }
 
 /**

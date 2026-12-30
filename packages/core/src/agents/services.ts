@@ -32,6 +32,7 @@ import {
   type Rights,
   rightsOf,
   askersFor,
+  readIn,
   askersIn,
   asPerson,
 } from '../authz/port.ts'
@@ -2011,6 +2012,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
                 timer,
                 setBy,
                 askersFor(principal, agent.owner),
+                readIn(principal),
               ),
               timerSeen,
             )
