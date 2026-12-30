@@ -99,6 +99,7 @@ const UNREACHED = [
   'edit_note',
   'edit_on_shelf',
   'give_up_files_service',
+  'hang_picture',
   'keep_file_on_shelf',
   'keep_page_on_shelf',
   'make_shelf_folder',
@@ -123,6 +124,7 @@ const UNREACHED = [
   'start_wiconseil',
   'take_down_sheet',
   'turn_notification_device',
+  'undo_look',
   'write_on_shelf',
   'write_wiconseil_card',
 ]

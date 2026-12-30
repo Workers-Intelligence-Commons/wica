@@ -67,6 +67,7 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     'search_messages',
     'read_messages',
     'read_answer',
+    'read_look',
     'list_agent_timers',
     'list_notes',
     'read_note',
@@ -147,8 +148,17 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     'move_note',
     'set_permission',
     'read_permissions',
+    // How it looks is set by whoever changes what it is.
+    'dress_crab',
+    'decorate_room',
+    'hang_picture',
+    'take_down_picture',
+    'undo_look',
+    'reset_look',
   ],
   owner: [
+    // It gives copies of a Wicamarade to whoever has the link.
+    'make_copy_link',
     'erase_conversation',
     'erase_from_shelf',
     // Whoever read the address could wake the Wicamarade once their access is taken away.
@@ -217,6 +227,8 @@ const UNKNOWN = /^(Forbidden|NotFound|Unknown[A-Z]\w+)$/u
 type World = {
   readonly t: Whole
   readonly channel: string
+  /** A question Ada asked her two Wicamarades. */
+  readonly wiconseil: string
   /** Dora's own Wicamarade, which goes ahead without asking. */
   readonly hers: string
   readonly file: string
@@ -248,6 +260,10 @@ async function world(standing: Standing): Promise<World> {
     await t.ports.models.connect({ id: modelAccessId(owner, provider), owner, provider, serverId })
   const channel = (await byAda('create_channel', { name: 'Meeting', agents: [t.agent, t.other] }))
     .id
+  const { id: wiconseil } = await byAda('start_wiconseil', {
+    question: 'What does Ada drink?',
+    agents: [t.agent, t.other],
+  })
   await byAda('save_note', { path: `agent/${t.other}/general.md`, text: 'Ada likes tea.' })
   const headers = await signedIn(t.ports.auth, 'ada')
   const sent = await t.wica.app.request(`/api/conversations/${t.other}/files?name=a.txt`, {
@@ -281,6 +297,7 @@ async function world(standing: Standing): Promise<World> {
     ['agent', t.agent],
     ['agent', t.other],
     ['channel', channel],
+    ['channel', wiconseil],
     ['connector', 'connector-mine'],
     ['skill', 'skill-mine'],
     ['machine', 'machine-mine'],
@@ -312,6 +329,7 @@ async function world(standing: Standing): Promise<World> {
   return {
     t,
     channel,
+    wiconseil,
     hers: (made as { readonly id: string }).id,
     file,
     link,
@@ -320,11 +338,12 @@ async function world(standing: Standing): Promise<World> {
 }
 
 /** What names something of Ada's in an answer. */
-const marks = ({ t, channel, file, link }: World) => [
+const marks = ({ t, channel, wiconseil, file, link }: World) => [
   link,
   t.agent,
   t.other,
   channel,
+  wiconseil,
   file,
   ...['skill', 'connector', 'machine', 'server', 'account', 'bank'].map((kind) => `${kind}-mine`),
   'Vie perso',
@@ -376,11 +395,8 @@ function inputs(w: World, service: Service): Record<string, unknown>[] {
   }
   const given = more[service.name]
   const input = given ?? inputOf(t, service, 'mine')
-  if (
-    ['change_channel', 'let_agents_go_on', 'read_channel_now', 'write_wiconseil_card'].includes(
-      service.name,
-    )
-  )
+  if (service.name === 'write_wiconseil_card') return [{ conversation: w.wiconseil }]
+  if (['change_channel', 'let_agents_go_on', 'read_channel_now'].includes(service.name))
     return [{ ...input, conversation: channel }]
   return fields.includes('conversation') ? [input, { ...input, conversation: channel }] : [input]
 }
@@ -391,7 +407,7 @@ const TOLD = new Set(['service_calls', 'permission_requests'])
 /** The rows that name Ada or something of hers, each as text, by table. */
 function hers(w: World): readonly string[] {
   const named = ['"ada"', ...marks(w)]
-  const rooms = [w.t.agent, w.t.other, w.channel]
+  const rooms = [w.t.agent, w.t.other, w.channel, w.wiconseil]
   return Object.entries(w.t.read())
     .filter(([table]) => !TOLD.has(table))
     .flatMap(([table, rows]) =>

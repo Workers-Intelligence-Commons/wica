@@ -298,7 +298,12 @@ test('providers, ways, clients and limits change what people are offered at once
   expect(await catalog()).not.toContain('google-drive')
 
   const limits = await t.ada('PUT', `${SETTINGS}/limits`, { fileMaxMb: 2 })
-  expect(limits.body.limits).toEqual({ dailyWakes: 100, guestDailyMessages: 20, fileMaxMb: 2 })
+  expect(limits.body.limits).toEqual({
+    dailyWakes: 100,
+    guestDailyMessages: 20,
+    fileMaxMb: 2,
+    personFilesMb: null,
+  })
   for (const wrong of [{ fileMaxMb: 0 }, { dailyWakes: -1 }, { dailyWakes: 1.5 }])
     expect((await t.ada('PUT', `${SETTINGS}/limits`, wrong)).status).toBe(400)
 })
