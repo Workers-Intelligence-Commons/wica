@@ -71,13 +71,17 @@ export type Neighbour = {
   seat(id: string, said: string): Promise<Result<SeatState | null, AgentFailure>>
   /** Has a conversation go on, when it stopped because the bank that pays for it had no credit. */
   creditCame(id: string): Promise<Result<void, AgentFailure>>
-  /** What the seat does now. */
-  doing(id: string): Promise<Result<SeatDoing, AgentFailure>>
+  /** What the seat does now; with `seen`, it asks only what waited there already (ADR 0105). */
+  doing(id: string, seen?: readonly string[] | null): Promise<Result<SeatDoing, AgentFailure>>
   /**
    * Has the sentence `writer` just wrote in the channel answer what the seat asks (ADR 0096), when
-   * they are one of those who agree to it.
+   * they are one of those who agree to it. `seen` as `doing` takes it.
    */
-  answer(id: string, writer: string): Promise<Result<void, AgentFailure>>
+  answer(
+    id: string,
+    writer: string,
+    seen?: readonly string[] | null,
+  ): Promise<Result<void, AgentFailure>>
   order(seatId: string, order: SeatOrder): Promise<Result<void, AgentFailure>>
   /** Writes what an agent says into the channel, and hands it on. */
   say(channelId: string, said: SaidByAgent): Promise<Result<void, AgentFailure>>

@@ -220,6 +220,8 @@ export type ChannelAuthor =
       readonly someone?: Someone | undefined
       /** Who has it said again, when it is not the one who said it nor the owner. */
       readonly askedBy?: readonly string[] | undefined
+      /** The last items they had before them as they wrote, when it waited to leave (ADR 0105). */
+      readonly seen?: readonly string[] | undefined
     }
   | {
       readonly kind: 'agent'
@@ -737,8 +739,11 @@ export function createChannels(deps: ChannelsDeps) {
   const calledIn = async (place: ChannelPlace, parts: readonly Part[], writer: string) =>
     mentionedIn(ownWords(parts), await membersOf(place), writer)
 
-  /** What the seat of an agent does now, which this place keeps. */
-  async function doingOf(id: string): Promise<Result<SeatDoing, AgentFailure>> {
+  /** What the seat of an agent does now, which this place keeps; `seen` as `waitingCalls` reads it. */
+  async function doingOf(
+    id: string,
+    seen?: readonly string[] | null,
+  ): Promise<Result<SeatDoing, AgentFailure>> {
     const seat = await store.conversation(id)
     if (!seat.ok) return seat
     if (seat.value === null) return ok(IDLE)
@@ -746,12 +751,12 @@ export function createChannels(deps: ChannelsDeps) {
     if (!running.ok) return running
     const items = await read(currentJournal(seat.value))
     if (!items.ok) return items
-    const asks = waitingCalls(items.value).map(({ callId }) => callId)
+    const asks = waitingCalls(items.value, seen).map(({ callId }) => callId)
     return ok({ works: running.value.length > 0, asks })
   }
 
   /** What each agent of the channel does there now, wherever it is kept. */
-  async function doingIn(channel: Conversation, place: ChannelPlace) {
+  async function doingIn(channel: Conversation, place: ChannelPlace, seen?: readonly string[]) {
     return Promise.all(
       place.members.map(async (agentId) => {
         const id = seatId(channel.id, agentId)
@@ -760,7 +765,7 @@ export function createChannels(deps: ChannelsDeps) {
         const keeper = elsewhere === undefined ? ok(null) : await keeperOf(agentId)
         const doing = !keeper.ok
           ? keeper
-          : await (keeper.value === null ? doingOf(id) : keeper.value.doing(id))
+          : await (keeper.value === null ? doingOf(id, seen) : keeper.value.doing(id, seen))
         // One whose place does not answer is shown as doing nothing.
         return { agentId, owner, ...(doing.ok ? doing.value : IDLE) }
       }),
@@ -773,10 +778,11 @@ export function createChannels(deps: ChannelsDeps) {
     place: ChannelPlace,
     parts: readonly Part[],
     writer = channel.owner,
+    seen?: readonly string[],
   ) {
     // What someone writes answers only what waits for them: the request of an agent of another person
     // is answered by that person (ADR 0086). In an organization, the role of each one says it.
-    const asking = (await doingIn(channel, place))
+    const asking = (await doingIn(channel, place, seen))
       .filter(
         (it) => it.asks.length > 0 && (channel.organizationId !== null || it.owner === writer),
       )
@@ -870,7 +876,7 @@ export function createChannels(deps: ChannelsDeps) {
         ? // Its question is for every agent there, and what one answers for none (ADR 0107).
           { wake: answers ? [] : [...place.members], told: [] }
         : author.kind === 'person'
-          ? (await audience(channel, place, parts, author.someone?.personId)).to
+          ? (await audience(channel, place, parts, author.someone?.personId, author.seen)).to
           : recipients(place, from, await calledIn(place, parts, await ownerOf(author.agentId)))
     return handingOf(channel, async () => {
       let handing = { kind: 'message', id: item.id, ...to } as const
@@ -1265,10 +1271,11 @@ export function createChannels(deps: ChannelsDeps) {
       channel: Conversation,
       parts: readonly Part[],
       writer: string,
+      seen?: readonly string[],
     ): Promise<Result<readonly string[], AgentFailure>> {
       const place = channelPlace(channel)
       if (place === null) return ok([])
-      const { answers } = await audience(channel, place, parts, writer)
+      const { answers } = await audience(channel, place, parts, writer, seen)
       return ok(answers.map((agentId) => seatId(channel.id, agentId)))
     },
     doingIn,

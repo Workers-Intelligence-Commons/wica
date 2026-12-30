@@ -92,6 +92,9 @@ export function useProof(personId: string, ways: MyWaysInView | null) {
     // A passkey of another account opened that account here.
     const account = await client.me()
     if (!account.ok || account.value.id !== personId) return location.reload()
+    // The passkey opened another session, which is then the one a sign-out has to end (ADR 0105).
+    const session = await client.session()
+    if (session.ok) client.kept?.write('session', session.value)
     await again()
   }
   const signInAgain = () =>

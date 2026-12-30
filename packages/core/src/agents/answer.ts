@@ -40,8 +40,19 @@ export function answerState(items: readonly Item[], after: number): AnswerState 
   return { status: 'completed', answer }
 }
 
-/** The calls of a journal that wait for the permission of a person. */
-export const waitingCalls = (items: readonly Item[]) =>
+const waitingIn = (items: readonly Item[]) =>
   replay(items).calls.filter(
     (call) => call.permission === 'pending' && call.result !== 'final' && !call.outcome,
   )
+
+/**
+ * The calls of a journal that wait for the permission of a person. With `seen`, the last items
+ * someone had before them as they wrote, only those that waited there already (ADR 0105).
+ */
+export function waitingCalls(items: readonly Item[], seen?: readonly string[] | null) {
+  const waiting = waitingIn(items)
+  if (seen == null || waiting.length === 0) return waiting
+  const last = items.findLastIndex(({ id }) => seen.includes(id))
+  const then = new Set(waitingIn(items.slice(0, last + 1)).map(({ callId }) => callId))
+  return waiting.filter(({ callId }) => then.has(callId))
+}

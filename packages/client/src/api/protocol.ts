@@ -1801,10 +1801,16 @@ export type SendBody = {
    */
   readonly as?: string
   /**
-   * How many milliseconds ago it was first sent under `id`, when no answer came (ADR 0105): Wica
-   * first looks for it in the conversation, which may have begun anew since.
+   * It was sent under `id` before, and Wica did not say it took it (ADR 0105): Wica first looks
+   * for it in the whole thread, which may have begun anew since.
    */
-  readonly lost?: number
+  readonly again?: true
+  /**
+   * The last item its writer had before them as they wrote, in the conversation and in each seat
+   * of a channel (ADR 0105): the message answers no request that came after. Absent, it answers
+   * what waits as it arrives.
+   */
+  readonly seen?: readonly string[]
 }
 
 export type DecisionBody = {
@@ -3118,6 +3124,9 @@ export const apiPaths = {
   around: () => `${API_PREFIX}/around`,
   /** The authentication module's answer: who the request acts as. */
   session: () => '/auth/session',
+  /** The session of `personId` opened at `signedInAt`, for ending that one and no later one. */
+  sessionOf: (personId: string, signedInAt: string) =>
+    `/auth/session?person=${encodeURIComponent(personId)}&signedInAt=${encodeURIComponent(signedInAt)}`,
   /** How people come in to this server. */
   wayIn: () => '/auth/way',
   /** A step of the sign-in by Wica itself, such as `password/enter`. */

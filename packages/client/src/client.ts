@@ -202,6 +202,15 @@ export type ClientFailure =
   | { readonly _tag: 'NetworkFailed'; readonly cause: unknown }
   | { readonly _tag: 'UnexpectedResponse'; readonly status: number }
 
+/**
+ * Whether Wica did not say what became of a request, which may have arrived: the network failed, or
+ * something on the way or behind Wica did (ADR 0105). The same request may do when sent again.
+ */
+export const isPassing = (failure: ClientFailure) =>
+  failure._tag === 'NetworkFailed' ||
+  failure._tag === 'StorageUnavailable' ||
+  (failure._tag === 'UnexpectedResponse' && failure.status >= 500)
+
 export type ClientResult<A> = Promise<Result<A, ClientFailure>>
 
 /** The last answers of Wica that say who the person is, by name. */
@@ -261,7 +270,13 @@ export type ItemRow = ConversationEntry & { readonly id: string }
 
 /** Who the client acts as, as Wica's authentication says. */
 export type Session =
-  | { readonly kind: 'person'; readonly personId: string; readonly name: string }
+  | {
+      readonly kind: 'person'
+      readonly personId: string
+      readonly name: string
+      /** When this browser signed in; absent for a program, which has no session. */
+      readonly signedInAt?: string
+    }
   | { readonly kind: 'guest'; readonly personId: string }
 
 const none = async () => undefined
@@ -545,7 +560,7 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Who the client acts as; `Unauthenticated` without a credential. */
     async session(): ClientResult<Session> {
       const answer = await call<{
-        principal: { kind: string; personId?: string }
+        principal: { kind: string; personId?: string; signedInAt?: string }
         person?: { name: string }
       }>('GET', apiPaths.session())
       if (!answer.ok) return answer
@@ -553,7 +568,12 @@ export function createWicaClient(options: WicaClientOptions) {
       if (principal.kind === 'guest' && principal.personId)
         return ok({ kind: 'guest', personId: principal.personId })
       if (principal.personId)
-        return ok({ kind: 'person', personId: principal.personId, name: person?.name ?? '' })
+        return ok({
+          kind: 'person',
+          personId: principal.personId,
+          name: person?.name ?? '',
+          ...(principal.signedInAt === undefined ? {} : { signedInAt: principal.signedInAt }),
+        })
       return fail({ _tag: 'UnexpectedResponse', status: 200 })
     },
 
@@ -879,16 +899,26 @@ export function createWicaClient(options: WicaClientOptions) {
     ): ClientResult<ConversationView> => rewrite(conversationId, body),
     /**
      * Sends a message under an identifier computed from it, unless the body names one, and sends
-     * it again once if the network failed: Wica delivers it once either way.
+     * it again once if the network failed: Wica delivers it once either way. `seen` goes with the
+     * second try, which may come long after the person wrote (ADR 0105).
      */
-    async send(agentId: string, body: SendBody): ClientResult<{ readonly id: string }> {
+    async send(
+      agentId: string,
+      body: SendBody,
+      seen = body.seen,
+    ): ClientResult<{ readonly id: string }> {
       const id = body.id ?? (await actionId(agentId, body, random))
       const named = { ...body, id }
       // One sent as the page is left still arrives; a browser keeps no more than this for it.
       const keepalive = JSON.stringify(named).length < KEPT_ALIVE
       let sent = await call('POST', apiPaths.messages(agentId), named, none, { keepalive })
       if (!sent.ok && sent.failure._tag === 'NetworkFailed')
-        sent = await call('POST', apiPaths.messages(agentId), named, none)
+        sent = await call(
+          'POST',
+          apiPaths.messages(agentId),
+          { ...named, again: true, ...(seen === undefined ? {} : { seen }) },
+          none,
+        )
       return sent.ok ? ok({ id }) : sent
     },
     /** The identifier `send` gives a message that names none, for one that is kept before it leaves. */

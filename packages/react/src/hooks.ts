@@ -16,6 +16,7 @@ import type {
   SeenRow,
   ThingView,
 } from '@workers-intelligence-commons/wica-client'
+import { isPassing } from '@workers-intelligence-commons/wica-client'
 import { useLiveQuery } from '@tanstack/react-db'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { type ActionState, useAction } from './action.ts'
@@ -300,11 +301,14 @@ export const messageParts = (text: string, files: readonly Part[]): Part[] => [
 
 /**
  * How a message is known before it leaves: under which identifier and as whose, and what keeps it
- * when Wica does not answer (ADR 0105). `keep` says whether it did, and the message then waits.
+ * when Wica does not say that it took it (ADR 0105). `keep` says whether it did, and the message
+ * then waits.
  */
 export type KeptMessage = {
   readonly id: string
   readonly as: string
+  /** The last items on the screen as it was written, for a try that comes later. */
+  readonly seen: readonly string[]
   readonly keep: () => boolean
 }
 
@@ -331,17 +335,18 @@ export function useSend(
       files: readonly Part[] = [],
       known?: KeptMessage,
     ) => {
-      const sent = await client.send(agentId, {
-        parts: messageParts(text, files),
-        ...(reasoning === undefined ? {} : { reasoning }),
-        ...(model === undefined ? {} : { model }),
-        ...(answers === undefined ? {} : { answers }),
-        ...(known === undefined ? {} : { id: known.id, as: known.as }),
-      })
-      return known !== undefined &&
-        !sent.ok &&
-        sent.failure._tag === 'NetworkFailed' &&
-        known.keep()
+      const sent = await client.send(
+        agentId,
+        {
+          parts: messageParts(text, files),
+          ...(reasoning === undefined ? {} : { reasoning }),
+          ...(model === undefined ? {} : { model }),
+          ...(answers === undefined ? {} : { answers }),
+          ...(known === undefined ? {} : { id: known.id, as: known.as }),
+        },
+        known?.seen,
+      )
+      return known !== undefined && !sent.ok && isPassing(sent.failure) && known.keep()
         ? { ok: true as const, value: { id: known.id, waits: true as const } }
         : sent
     },

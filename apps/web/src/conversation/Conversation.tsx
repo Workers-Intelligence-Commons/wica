@@ -469,6 +469,9 @@ export function Conversation(props: {
             text,
             after,
             branch: thread.journal,
+            seen: [conversation.items, ...(feeds ?? []).map((feed) => feed.items)].flatMap(
+              (items) => items.at(-1)?.id ?? [],
+            ),
             ...(model === undefined ? {} : { model }),
             ...(reasoning === undefined ? {} : { reasoning }),
           }
@@ -487,7 +490,6 @@ export function Conversation(props: {
       return given
     }
     const files = given.value
-    const began = Date.now()
     const taken = await send.run(
       text,
       reasoning,
@@ -497,7 +499,8 @@ export function Conversation(props: {
       waits && {
         id: waits.id,
         as: waits.person,
-        keep: () => keepUnsent({ ...waits, lost: began }),
+        seen: waits.seen,
+        keep: () => keepUnsent({ ...waits, lost: true }),
       },
     )
     if (!taken.ok) return taken
