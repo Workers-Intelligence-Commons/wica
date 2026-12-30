@@ -271,11 +271,24 @@ async function everythingKept(): Promise<string> {
     }
     db.close()
   }
-  for (const name of await caches.keys()) all.push(`cache ${name}`)
+  // The files of the interface stay on the device, which are the same for everyone (ADR 0105).
+  for (const name of await caches.keys()) {
+    const kept = await (await caches.open(name)).keys()
+    if (!name.startsWith('wica-interface:') || kept.some(({ url }) => url.includes('/api/')))
+      all.push(`cache ${name}`)
+  }
   for (const registration of await navigator.serviceWorker.getRegistrations())
     for (const { title } of await registration.getNotifications()) all.push(`shown ${title}`)
   return all.join('\n')
 }
+
+/** Whether this browser would receive a notification. */
+const subscribed = (page: Page) =>
+  page.evaluate(async () => {
+    const all = await navigator.serviceWorker.getRegistrations()
+    const each = await Promise.all(all.map((one) => one.pushManager.getSubscription()))
+    return each.some((one) => one !== null)
+  })
 
 describe('notifications', () => {
   for (const width of [360, 1440] as const)
@@ -286,13 +299,10 @@ describe('notifications', () => {
         await page.goto(`${url}/settings/notifications`)
         const start = page.getByRole('button', { name: 'Notify me here' })
         await start.waitFor()
-        // Arriving asks the browser nothing and installs nothing.
+        // Arriving asks the browser nothing and gives it nothing to receive. The worker is there for
+        // the interface without a network (ADR 0105).
         expect(await page.evaluate(() => (window as unknown as { asked: number }).asked)).toBe(0)
-        expect(
-          await page.evaluate(
-            async () => (await navigator.serviceWorker.getRegistrations()).length,
-          ),
-        ).toBe(0)
+        expect(await subscribed(page)).toBe(false)
         expect(await measured(page)).toEqual([])
         await shoot('off')
         await press(start)
@@ -433,9 +443,7 @@ describe('notifications', () => {
       const left = await kept()
       expect(left).toBe('')
       expect(await context.cookies()).toEqual([])
-      expect(
-        await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length),
-      ).toBe(0)
+      expect(await subscribed(page)).toBe(false)
       // The other tab shows nothing of the account either.
       await other.waitForURL((at) => at.pathname.endsWith('/sign-in'))
     }))
