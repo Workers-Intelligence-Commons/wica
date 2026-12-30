@@ -1,6 +1,6 @@
 # 0060. A conversation shows what happened in the order it happened, and folds only what the person is not reading
 
-Status: not yet followed, 2026-12-21. It replaces the section "A reply shows its reasoning folded and its details behind a button" of [ADR 0033](0033-cache-kept-unless-the-person-rewrites.md). It adds to [ADR 0013](0013-secrets.md) a value that a call shows, and the request for permission where the person may see it.
+Status: enforced, 2026-12-30, by tests of what hides the secrets Wica knows wherever a call is read, by tests of a stopped reply, and by browser tests that follow a turn while it happens, once it is answered, after a reload, with the keyboard alone, and with a request that waits in it. It replaces the section "A reply shows its reasoning folded and its details behind a button" of [ADR 0033](0033-cache-kept-unless-the-person-rewrites.md). It adds to [ADR 0013](0013-secrets.md) a value that a call shows, and the request for permission where the person may see it.
 
 ## Context
 

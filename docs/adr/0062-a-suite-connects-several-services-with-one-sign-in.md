@@ -1,6 +1,6 @@
 # 0062. A suite connects several services of one vendor with one sign-in
 
-Status: not yet followed, 2026-12-22. It adds suites to the catalog of [ADR 0024](0024-connector-catalog-and-accounts.md).
+Status: enforced, 2026-12-30, by tests that one sign-in to a suite makes one Connector for each service with the access of all, that a service still connects alone, that one connected before joins its suite, and that a suite names only services of one vendor in the catalog. No real vendor was tried. It adds suites to the catalog of [ADR 0024](0024-connector-catalog-and-accounts.md).
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0065. Each level can set the model used by default, and the nearest one wins
 
-Status: not yet followed, 2026-12-22. It replaces the section "The default model is optional" of [ADR 0022](0022-bring-your-own-model-access.md). For the conversation of setup, [ADR 0068](0068-wica-itself-leads-setup-in-a-conversation.md) replaces the order that ends with the instance's model and the Test provider. [ADR 0080](0080-the-screen-sets-wica-and-its-variables-only-start-it.md) replaces who sets the default model of the instance, which is its administrators.
+Status: enforced, 2026-12-30, by tests that go through the levels in order, for the Wicamarades of a person and of an organization, with and without access to a model, that hold who may set each level, and that a Wicamarade another one makes takes the model of its maker, and by a browser test of the person's own. It replaces the section "The default model is optional" of [ADR 0022](0022-bring-your-own-model-access.md). For the conversation of setup, [ADR 0068](0068-wica-itself-leads-setup-in-a-conversation.md) replaces the order that ends with the instance's model and the Test provider. [ADR 0080](0080-the-screen-sets-wica-and-its-variables-only-start-it.md) replaces who sets the default model of the instance, which is its administrators.
 
 ## Context
 
