@@ -344,7 +344,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
    */
   const senderOf = async (
     { principal, trust }: ServiceCall,
-    conversation: Conversation,
+    conversation: Pick<Conversation, 'owner'>,
   ): Promise<{ readonly from?: Sender } | Refusal> => {
     if (principal.kind === 'agent')
       return {
@@ -402,6 +402,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         ? new Refusal('Forbidden', 'An agent reads only the conversations it belongs to.')
         : act(found, call, input)
     }
+  /**
+   * Whether the conversation holds answers of a Wiconseil that the agent may not read (ADR 0107): the
+   * Wiconseil itself, or the seat of another agent there.
+   */
+  const answersApart = async (principal: Principal, conversation: Conversation) => {
+    if (principal.kind !== 'agent' || readableBy(principal.agentId, conversation)) return false
+    const { place } = conversation
+    const found = place?.kind === 'seat' ? await agents.find(place.channel) : null
+    const channel = found === null ? place : found.ok ? found.value?.place : null
+    return channel?.kind === 'channel' && channel.wiconseil !== undefined
+  }
   const withAgent =
     <A>(action: Action, act: (it: Conversation, call: ServiceCall, input: Input) => Promise<A>) =>
     async (call: ServiceCall, input: Input) => {
@@ -1280,9 +1291,11 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         conversation: CONVERSATION,
         after: number('The position send_message gave.'),
       }),
-      run: withConversation('conversation.see', async (conversation, _call, input) => {
+      run: withConversation('conversation.see', async (conversation, { principal }, input) => {
         const after = input.after ?? 0
         if (!Number.isSafeInteger(after)) return invalid()
+        if (await answersApart(principal, conversation))
+          return new Refusal('Forbidden', 'An agent reads a Wiconseil only with its card.')
         const entries = await entriesOf(conversation)
         if (entries === null) return unavailable()
         return answerState(
@@ -1522,6 +1535,54 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           conversationView,
         )
       }),
+    },
+    {
+      name: 'start_wiconseil',
+      kind: 'change',
+      modelAnswers: true,
+      right: 'conversation.start',
+      // It writes to agents, as write_to_agent does.
+      own: async ({ principal }) => principal.kind === 'agent',
+      description:
+        'Ask several agents one question and have a card say where they agree and where they disagree. Each answers alone, without the answers of the others. Use it when the person wants the opinion of several of their agents; to ask one, use write_to_agent. The person watches it in a room of its own. You are not one of those it asks. When read_conversation_details says that its card is `written`, read the card and the answers with read_messages.',
+      input: object(
+        {
+          question: text(
+            'The question, whole: they read nothing else of what the person told you, so say what they need to know to answer.',
+          ),
+          agents: list(
+            { type: 'string' },
+            'At least two agents, by id from list_agents, or from list_shared_with_me for one of someone else. The first one also writes the card.',
+          ),
+        },
+        ['question', 'agents'],
+      ),
+      run: async (call, input) => {
+        const { principal, person } = call
+        const members = [...new Set(idsIn(input.agents) ?? [])]
+        if (typeof input.question !== 'string' || input.question.trim() === '')
+          return invalid('Give the question.')
+        if (members.length < 2) return invalid('Choose at least two agents.')
+        if (principal.kind === 'agent' && members.includes(principal.agentId))
+          return invalid('Leave yourself out: give the person your own opinion here.')
+        const sender = await senderOf(call, { owner: person })
+        if (sender instanceof Refusal) return sender
+        const parts = [{ type: 'text', text: input.question.trim() }] as const
+        return given(agents.startWiconseil(person, { parts, members, ...sender }), conversationView)
+      },
+    },
+    {
+      name: 'write_wiconseil_card',
+      kind: 'change',
+      modelAnswers: true,
+      right: on('conversation.talk'),
+      own: madeByCaller('conversation'),
+      description:
+        'Have the card of a Wiconseil written now, from the answers given so far. It is written by itself once all answered: use this when one of them fails, is stopped or waits too long. The card then says who is missing.',
+      input: object({ conversation: text('The id of the Wiconseil.') }, ['conversation']),
+      run: withConversation('conversation.talk', async (channel) =>
+        given(agents.writeCard(channel.owner, channel.id), conversationView),
+      ),
     },
     {
       name: 'let_agents_go_on',

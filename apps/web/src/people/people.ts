@@ -117,6 +117,7 @@ const channelRow = (view: ConversationView, mine: ReadonlySet<string>): ChannelR
   title: view.title,
   members: view.members ?? [],
   between: view.between ?? false,
+  ...(view.wiconseil === undefined ? {} : { wiconseil: view.wiconseil }),
   // They wait for its owner, on whose Home it shows.
   held: false,
   organizationId: spaceOf(view, mine),

@@ -31,6 +31,8 @@ type Props = {
   readonly members: readonly string[]
   /** Whether the person may change who is there. */
   readonly manages: boolean
+  /** Its Wicamarades stay those it began with, as in a Wiconseil (ADR 0107). */
+  readonly fixed?: boolean
 }
 
 export function WhoIsIn(props: Props) {
@@ -158,6 +160,7 @@ function Changes(props: Props & { readonly onShare: () => void }) {
   }
   const mayBring = agents.filter(
     (agent) =>
+      props.fixed !== true &&
       !members.includes(agent.id) &&
       inOrganization(agent, shared.organizationId) &&
       people.rooms.get(agent.id)?.level !== 'see' &&
@@ -254,7 +257,7 @@ function Changes(props: Props & { readonly onShare: () => void }) {
                 key={id}
                 id={id}
                 busy={busy.on(id)}
-                {...(members.length < 2
+                {...(members.length < 2 || props.fixed === true
                   ? {}
                   : {
                       onRemove: () =>

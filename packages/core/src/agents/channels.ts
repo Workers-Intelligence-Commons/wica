@@ -7,11 +7,14 @@
 
 import type { Item, Part, Trust } from '@workers-intelligence-commons/harness'
 import {
+  cardId,
+  cardWriter,
   type Mentionable,
   mentionedIn,
   mentionOf,
   SAID_IN_CHANNEL_META,
   STAY_SILENT,
+  wiconseilWords,
 } from '@workers-intelligence-commons/wica-client/api'
 import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
 import { journalId, seatId } from '@workers-intelligence-commons/wica-client/protocol'
@@ -30,6 +33,7 @@ import {
   type SeatRewrite,
   type Tries,
   type Wake,
+  type Wiconseil,
   type Someone,
 } from './port.ts'
 import {
@@ -48,6 +52,7 @@ import { GENERAL_NOTE_HEAD } from './rewrite.ts'
 import { choseSilence, turnStart } from './silence.ts'
 import { askedAtEnd, askersOf, cutsTurn, isUnderWay, waitsForCall } from './asked.ts'
 import { isSent, mayEdit, WAKE_META, wakeSourceOf } from './wakes.ts'
+import { cardRequest, wiconseilWelcome } from './wiconseil.ts'
 
 /** How many replies agents give one another in a channel before the person must let them go on. */
 export const REPLY_LIMIT = 10
@@ -198,6 +203,13 @@ export type ChannelsDeps = {
   /** Called once the person let the agents of a channel go on. */
   readonly freed: (channel: Conversation) => void
 }
+
+/** Begins the identifier of what asks for the card of a Wiconseil, which its channel does not hold. */
+const CARD_ASKED = 'card-asked:'
+
+/** What asks for the card as the Wiconseil stands. */
+const cardAsked = ({ id }: Conversation, { asked }: Wiconseil) =>
+  `${CARD_ASKED}${id}:${asked?.times ?? 0}`
 
 /** Who writes a message in a channel: the person, or one of its agents. */
 export type ChannelAuthor =
@@ -490,19 +502,25 @@ export function createChannels(deps: ChannelsDeps) {
     const isGuest = seat.value.owner !== channel.owner
     const whose = isGuest ? joining.whose : 'the person'
     const text = [
-      channel.between
-        ? `This is your conversation with the agent ${others.join(', ')}, which ${whose} can read and write in. What you write here is read by both.`
-        : `You are in the channel "${channel.title}" with ${whose} and the agents ${others.join(', ') || '(none yet)'}. Everyone there reads what you write.`,
+      channel.wiconseil
+        ? wiconseilWelcome(whose)
+        : channel.between
+          ? `This is your conversation with the agent ${others.join(', ')}, which ${whose} can read and write in. What you write here is read by both.`
+          : `You are in the channel "${channel.title}" with ${whose} and the agents ${others.join(', ') || '(none yet)'}. Everyone there reads what you write.`,
       ...(isGuest
         ? [
             `${whose} is not your owner: your owner lets them talk to you. When what is asked here needs something of your owner's that is refused to you, say so and go on with the rest.`,
           ]
         : []),
-      channel.between
-        ? 'Each message the other one writes is for you to answer, and so is one of a person that calls you.'
-        : `A message that calls you, ${called}, is for you to answer. When you need an answer from another agent, write its name with the @ in your reply, as above: without the @, it reads you and does not answer. Write no @ when you only speak about an agent, because each one starts its work.`,
-      'You read what the others write, never their reasoning or their tools.',
-      `You may leave a message of another agent unanswered, for example a thanks or a goodbye: call ${STAY_SILENT}. Nothing of yours is then posted, and the exchange ends there without the person having to step in.`,
+      ...(channel.wiconseil
+        ? []
+        : [
+            channel.between
+              ? 'Each message the other one writes is for you to answer, and so is one of a person that calls you.'
+              : `A message that calls you, ${called}, is for you to answer. When you need an answer from another agent, write its name with the @ in your reply, as above: without the @, it reads you and does not answer. Write no @ when you only speak about an agent, because each one starts its work.`,
+            'You read what the others write, never their reasoning or their tools.',
+            `You may leave a message of another agent unanswered, for example a thanks or a goodbye: call ${STAY_SILENT}. Nothing of yours is then posted, and the exchange ends there without the person having to step in.`,
+          ]),
       ...(own === '' ? [] : [`${GENERAL_NOTE_HEAD}\n${own}`]),
       ...(past === '' ? [] : [`What was said before you came:\n\n${past}`]),
     ].join('\n\n')
@@ -845,10 +863,14 @@ export function createChannels(deps: ChannelsDeps) {
     if (!asked.ok) return asked
     const item = itemOf(parts, asked.value, id)
     const from = author.kind === 'person' ? null : author.agentId
+    const answers = from !== null && place.members.includes(from)
     const to =
-      author.kind === 'person'
-        ? (await audience(channel, place, parts, author.someone?.personId)).to
-        : recipients(place, from, await calledIn(place, parts, await ownerOf(author.agentId)))
+      place.wiconseil !== undefined
+        ? // Its question is for every agent there, and what one answers for none (ADR 0107).
+          { wake: answers ? [] : [...place.members], told: [] }
+        : author.kind === 'person'
+          ? (await audience(channel, place, parts, author.someone?.personId)).to
+          : recipients(place, from, await calledIn(place, parts, await ownerOf(author.agentId)))
     return handingOf(channel, async () => {
       let handing = { kind: 'message', id: item.id, ...to } as const
       let before = place
@@ -890,12 +912,114 @@ export function createChannels(deps: ChannelsDeps) {
     channel: Conversation,
     said: SaidByAgent,
   ): Promise<Result<void, AgentFailure>> {
+    const { parts, agentId, trust, askedBy } = said
+    const wiconseil = channelPlace(channel)?.wiconseil
+    const isCard = wiconseil !== undefined && said.answers?.startsWith(CARD_ASKED) === true
+    // One asked for the card before another took its turn is late: the card is the other's to write.
+    if (isCard && said.answers !== cardAsked(channel, wiconseil)) return ok(undefined)
+    const id = isCard ? cardId(channel.id) : said.id
     const present = await read(currentJournal(channel))
     if (!present.ok) return present
-    if (present.value.some((item) => item.id === said.id)) return ok(undefined)
-    const { id, parts, agentId, trust, askedBy } = said
-    const done = await say(channel, parts, { kind: 'agent', agentId, trust, askedBy }, id)
-    return done.ok ? ok(undefined) : done
+    if (!present.value.some((item) => item.id === id)) {
+      const done = await say(channel, parts, { kind: 'agent', agentId, trust, askedBy }, id)
+      if (!done.ok) return done
+    }
+    if (wiconseil === undefined) return ok(undefined)
+    const after = await (isCard ? cardWritten(channel) : askForCard(channel, true))
+    return after.ok ? ok(undefined) : after
+  }
+
+  /** Changes where the card of the channel stands, from what is kept now. */
+  const changeCard = (
+    channel: Conversation,
+    alter: (place: ChannelPlace, wiconseil: Wiconseil) => ChannelPlace,
+  ) => change(channel, (now) => (now.wiconseil === undefined ? now : alter(now, now.wiconseil)))
+
+  const cardWritten = (channel: Conversation) =>
+    changeCard(channel, (now, wiconseil) => ({
+      ...now,
+      wiconseil: { ...wiconseil, written: true },
+    }))
+
+  /**
+   * Asks one agent of the Wiconseil for the card, from what was answered so far (ADR 0107). By itself,
+   * once `whole`, it does so only when all answered and nobody was asked yet.
+   */
+  async function askForCard(
+    channel: Conversation,
+    whole = false,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const place = channelPlace(channel)
+    if (place?.wiconseil === undefined)
+      return fail({ _tag: 'UnknownConversation', conversationId: channel.id })
+    const { asked, written } = place.wiconseil
+    const items = await read(currentJournal(channel))
+    if (!items.ok) return items
+    const { answers, card } = wiconseilWords(channel.id, items.value)
+    // A stop between the card and the mark of it left the mark to make.
+    if (card !== null) return written ? ok(channel) : cardWritten(channel)
+    if (whole && (asked !== null || place.members.some((id) => !answers.has(id))))
+      return ok(channel)
+    if (asked !== null) {
+      const doing = await doingIn(channel, place)
+      if (doing.some(({ agentId, works }) => works && agentId === asked.writer)) return ok(channel)
+    }
+    const of = [...answers.keys()]
+    const writer = cardWriter(place.members, new Set(of), asked?.writer)
+    if (writer === null)
+      return fail({ _tag: 'NotOffered', reason: 'Nobody has answered yet: wait for one answer.' })
+    const times = (asked?.times ?? 0) + 1
+    return handingOf(channel, async () => {
+      const changed = await changeCard(channel, (now, wiconseil) => {
+        // Someone else asked for it at the same moment.
+        if ((wiconseil.asked?.times ?? 0) !== times - 1) return now
+        const next = { ...wiconseil, asked: { times, writer, of } }
+        const handing = { id: cardAsked(channel, next), wake: [writer], told: [] }
+        return toHand({ ...now, wiconseil: next }, { kind: 'message', ...handing })
+      })
+      if (!changed.ok) return changed
+      await handCard(changed.value, {
+        kind: 'message',
+        id: `${CARD_ASKED}${channel.id}:${times}`,
+        wake: [writer],
+        told: [],
+      })
+      return changed
+    })
+  }
+
+  /** Hands the answers to the agent that writes the card, then asks it for the card. */
+  async function handCard(
+    channel: Conversation,
+    handing: Extract<Handing, { kind: 'message' }>,
+  ): Promise<void> {
+    const place = channelPlace(channel)
+    const asked = place?.wiconseil?.asked
+    const items = await read(currentJournal(channel))
+    if (!items.ok) return handed(channel, handing, handing.wake)
+    const { question, answers } = wiconseilWords(channel.id, items.value)
+    // Another one was asked since.
+    if (
+      !place ||
+      !asked ||
+      question === null ||
+      handing.id !== cardAsked(channel, place.wiconseil!)
+    )
+      return handed(channel, handing, [])
+    const { writer, of } = asked
+    for (const answer of of.flatMap((id) => answers.get(id) ?? [])) {
+      const to = { wake: [], told: [writer] }
+      const missed = await deliver(channel, answer, authorOf(channel, answer), to)
+      if (missed.length > 0) return handed(channel, handing, missed)
+    }
+    const missing = place.members.filter((id) => !of.includes(id))
+    const known = await names(missing)
+    const text = cardRequest(missing.map((id) => known.get(id) ?? id))
+    // Whoever asked the question asks for its card.
+    const author = authorOf(channel, question)
+    const message = itemOf([{ type: 'text', text }], author, handing.id)
+    const to = { wake: [writer], told: [] }
+    await handed(channel, handing, await deliver(channel, message, author, to))
   }
 
   /** The first of these moments that is to come; one that came already is for a little later. */
@@ -926,8 +1050,9 @@ export function createChannels(deps: ChannelsDeps) {
           continue
         }
         const message = items.value.find((item) => item.id === it.id)
+        if (it.id.startsWith(CARD_ASKED)) await handCard(channel, it)
         // Its author was told it was not said.
-        if (message === undefined) await handed(channel, it, [])
+        else if (message === undefined) await handed(channel, it, [])
         else await handOn(channel, message, authorOf(channel, message), it)
       }
     })
@@ -1082,6 +1207,8 @@ export function createChannels(deps: ChannelsDeps) {
     const items = await read(currentJournal(seat))
     if (!items.ok) return items
     const reply = replyOf(items.value)
+    const began = items.value[turnStart(items.value)]
+    const answers = began === undefined ? undefined : saidOf(began)
     const place = channel.value === null ? null : channelPlace(channel.value)
     const isIn =
       keeper.value !== null ||
@@ -1096,6 +1223,7 @@ export function createChannels(deps: ChannelsDeps) {
       parts: [{ type: 'text', text: reply.text }],
       trust: 'known',
       askedBy: askedAtEnd(items.value, seat.owner),
+      ...(answers === undefined ? {} : { answers }),
     }
     const done =
       keeper.value !== null
@@ -1125,6 +1253,7 @@ export function createChannels(deps: ChannelsDeps) {
     seatOf,
     welcome,
     say,
+    askForCard,
     membersOf,
 
     /**
@@ -1367,6 +1496,7 @@ const namedChannel = (channel: Conversation) => ({
   owner: channel.owner,
   title: channel.title,
   between: channelPlace(channel)?.between === true,
+  ...(channelPlace(channel)?.wiconseil === undefined ? {} : { wiconseil: true }),
 })
 
 const without = (all: readonly Handing[] | undefined, id: string) =>

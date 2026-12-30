@@ -98,6 +98,8 @@ const SERVICES: Readonly<Record<Needs, readonly string[]>> = {
     'answer_tool_question',
     'write_to_agent',
     'create_channel',
+    'start_wiconseil',
+    'write_wiconseil_card',
     'make_button',
     'add_steps',
     'change_step',
@@ -349,6 +351,7 @@ function inputs(w: World, service: Service): Record<string, unknown>[] {
     set_permission: { level: 'agent', id: t.other, answer: 'no' },
     read_permissions: { level: 'agent', id: t.other },
     create_channel: { name: 'Ours', agents: [t.other] },
+    start_wiconseil: { question: 'Tea?', agents: [t.agent, t.other] },
     set_agent_grants: { agent: t.other, connectors: [], machines: [], skills: [], models: [] },
     give_to_agent: { agent: t.other, kind: 'skill', resource: 'skill-shown' },
     take_from_agent: { agent: t.other, kind: 'skill', resource: 'skill-mine' },
@@ -373,7 +376,11 @@ function inputs(w: World, service: Service): Record<string, unknown>[] {
   }
   const given = more[service.name]
   const input = given ?? inputOf(t, service, 'mine')
-  if (['change_channel', 'let_agents_go_on', 'read_channel_now'].includes(service.name))
+  if (
+    ['change_channel', 'let_agents_go_on', 'read_channel_now', 'write_wiconseil_card'].includes(
+      service.name,
+    )
+  )
     return [{ ...input, conversation: channel }]
   return fields.includes('conversation') ? [input, { ...input, conversation: channel }] : [input]
 }

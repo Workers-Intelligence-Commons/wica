@@ -237,6 +237,18 @@ What someone shares with the person stands among the person's own things, and ea
 Tests: `apps/web/test/browser/people.browser.ts` plays each of these with people in separate windows. (1) Look at a list that holds a shared Wicamarade: if it can be told apart by anything but the faces, it fails. (2) Read the share window with the levels changed one after the other: if the sentence does not change before the button is pressed, it fails. (3) Go through a room as someone who reads, uses and manages it: a button Wica refuses fails. (4) Close a link while a guest reads: if a word of the conversation is left on their screen, it fails.
 From: one list where each card shows who else is in it, wanted "very alive, pleasant"; of the mockup with these parts: "it's too good, it suits me completely". The owner chose the `@` that wakes in every channel, the whole Wicamarade shared, by link as by name, and the names as buttons, because most of what they write is dictated.
 
+## A Wiconseil: one card, and each answer behind a name
+
+A Wiconseil asks several Wicamarades one question, each without the others' answers, then one of them writes a card ([ADR 0107](../../../docs/adr/0107-several-agents-answer-apart-and-one-card-compares-them.md)). It starts from the list of rooms, beside a new channel, and stands in that list with a lightbulb.
+
+- **The card is the one sheet of its room.** Until it is written, that sheet says how many answered, or who writes it.
+- **One row for each Wicamarade** says in words what it does: it answers, it waits for the person, it failed, it was stopped. A request is answered in its row. The whole answer opens under its name in one click.
+- **"Make the card now" is red only when nobody works and nothing waits for the person.** Until then it is quiet, because the card comes by itself.
+- **The card names who wrote it and who is missing.** How they worked is the channel's conversation, behind one button, and the room has no message field.
+
+Tests: (1) Start one with three Wicamarades: the window names who writes the card before it starts. (2) Stop one of them: once the others have answered, the card can be made, and it names the one missing. (3) Open an answer: one click, and the card is still above it.
+From: the owner asked for several opinions given apart, then one single card that shows where they agree and where they disagree.
+
 ## Toasts, unless the person must act
 
 The design system's README holds this rule for every app of the association: passing messages are toasts, and blocking ones stay on screen. In Wica, a message the person can ignore is a toast, for example a confirmation, an error Wica recovers from by itself or a system notice. A message the person must act on stays where they act and is then the focal point, as a sheet in the stream, a sheet at the top of the broken settings section, or an entry in the hall.

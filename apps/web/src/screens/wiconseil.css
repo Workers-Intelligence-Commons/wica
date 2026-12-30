@@ -1,0 +1,44 @@
+/* The room of a Wiconseil (Wiconseil.tsx): the question, the card on its sheet, then each answer. */
+
+#root .wica-wiconseil {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4) var(--talk-edge) var(--space-8);
+}
+#root .wica-wiconseil > * {
+  flex-shrink: 0;
+}
+#root .wica-wiconseil-question {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  line-height: 31px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#root .wica-wiconseil-line {
+  display: flex;
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 44px;
+}
+#root .wica-wiconseil-line[role='button'] {
+  cursor: pointer;
+}
+#root .wica-wiconseil-answer {
+  padding: var(--space-3) 0 var(--space-6);
+  overflow-wrap: anywhere;
+}
+#root .wica-wiconseil-turn {
+  flex: none;
+  align-self: flex-start;
+}
+#root .wica-room-body > .wica-wiconseil-turn {
+  padding-inline: var(--talk-edge);
+}

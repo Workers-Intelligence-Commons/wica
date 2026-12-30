@@ -52,6 +52,7 @@ import {
   type ChannelPatchBody,
   type ConversationPatchBody,
   type NewChannelBody,
+  type NewWiconseilBody,
   type ConversationView,
   type DecisionBody,
   type LedConversationView,
@@ -731,6 +732,13 @@ export function createWicaClient(options: WicaClientOptions) {
       call<ConversationView>('PATCH', apiPaths.channel(channelId), body),
     /** Lets the agents of a channel answer each other again, past the limit of their replies. */
     letGoOn: (channelId: string) => call<ConversationView>('POST', apiPaths.goOn(channelId)),
+    // Wiconseils (ADR 0107)
+    /** Asks several agents one question, which each answers without the answers of the others. */
+    startWiconseil: (body: NewWiconseilBody) =>
+      call<ConversationView>('POST', apiPaths.wiconseils(), body),
+    /** Has the card written from the answers given so far. */
+    writeWiconseilCard: (channelId: string) =>
+      call<ConversationView>('POST', apiPaths.wiconseilCard(channelId)),
     // The sheet of a long errand on the wall of a room (ADR 0102)
     /** Adds steps, at the end or before another; `title` hangs a new sheet or renames it. */
     addSteps: (

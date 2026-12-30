@@ -165,6 +165,12 @@ export const reasons = {
     'Tu n’as pas le droit d’utiliser ceci, donc tu ne peux pas le donner.',
   'This agent does not have it.': 'Ce Wicamarade ne l’a pas.',
   'This conversation is no channel.': 'Cette conversation n’est pas un salon.',
+  'A Wiconseil asks one question to those chosen at its start: start another one, or write to one of them in its own room.':
+    'Un Wiconseil pose une seule question à ceux choisis au début : lances-en un autre, ou écris à l’un d’eux dans sa pièce.',
+  'Nobody has answered yet: wait for one answer.':
+    'Personne n’a encore répondu : attends une réponse.',
+  'Give the question.': 'Écris la question.',
+  'Choose at least two agents.': 'Choisis au moins deux Wicamarades.',
   '"after" and "limit" must be whole numbers.':
     'Le point de départ et la limite sont des nombres entiers.',
   'Give the message.': 'Écris le message.',

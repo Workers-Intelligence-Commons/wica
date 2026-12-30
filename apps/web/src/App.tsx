@@ -79,6 +79,8 @@ import './rooms/errand.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './rooms/planned.css'
 // oxlint-disable-next-line import/no-unassigned-import
+import './screens/wiconseil.css'
+// oxlint-disable-next-line import/no-unassigned-import
 import './people/people.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './spending/spending.css'

@@ -392,10 +392,11 @@ function GivenSheet({ story }: { readonly story: Extract<Story, { kind: 'given' 
 
 /**
  * Whether the person's words can go somewhere from the story: in a channel they are not in, only a
- * question takes them.
+ * question takes them, and so in a Wiconseil, which asks once (ADR 0107).
  */
 const takesWords = (story: Talk) =>
-  seatOf(story)?.channel !== null || (story.kind === 'request' && story.request.type === 'question')
+  (seatOf(story)?.channel !== null && seatOf(story)?.channel?.wiconseil === undefined) ||
+  (story.kind === 'request' && story.request.type === 'question')
 
 /** The conversation the person's words for a story go to, and what it runs with. */
 const roomTalkOf = (story: Talk) => {

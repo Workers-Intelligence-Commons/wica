@@ -17,6 +17,7 @@ import type {
   PostponeTimerBody,
   Stopper,
   Language,
+  WiconseilView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 /** Who makes a conversation, when it is not the person in Wica's interface or in their editor. */
@@ -107,6 +108,8 @@ export type Place =
       readonly seatBranches?: Readonly<Record<string, Readonly<Record<string, number>>>>
       /** What is still to hand to agents, where some are kept in another place (ADR 0082). */
       readonly handing?: readonly Handing[]
+      /** Set for a Wiconseil (ADR 0107), whose agents never receive what the others answer. */
+      readonly wiconseil?: Wiconseil
     }
   | {
       readonly kind: 'seat'
@@ -129,6 +132,28 @@ export type Place =
       /** The organization it left because the person may not make an agent for it any more. */
       readonly left?: string
     }
+
+/**
+ * Where the card of a Wiconseil stands (ADR 0107). `asked`: the last agent asked to write it, from
+ * whose answers, and how many were asked before it did; `null` until one is.
+ */
+export type Wiconseil = {
+  readonly asked: {
+    readonly times: number
+    readonly writer: string
+    readonly of: readonly string[]
+  } | null
+  readonly written: boolean
+}
+
+/** Where the card of the channel stands, as its readers have it, when it is a Wiconseil. */
+export const wiconseilOf = ({
+  wiconseil,
+}: Extract<Place, { kind: 'channel' }>): { readonly wiconseil?: WiconseilView } => {
+  if (wiconseil === undefined) return {}
+  const { asked, written } = wiconseil
+  return { wiconseil: { asked: asked && { writer: asked.writer, of: asked.of }, written } }
+}
 
 /** A conversation led by a crab of Wica, and whether a model that may answer it talks there now. */
 export type LedOpened = {
@@ -1200,6 +1225,15 @@ export type NewChannel = {
   readonly members: readonly string[]
 }
 
+/** A Wiconseil the person or an agent of theirs starts (ADR 0107). */
+export type NewWiconseil = {
+  readonly parts: readonly Part[]
+  /** The agents it asks, by identifier, in the order chosen; the one that starts it is not one. */
+  readonly members: readonly string[]
+  /** Who asks, when it is not the person in the interface. */
+  readonly from?: Sender | undefined
+}
+
 /** What changes in a channel: its name, its agents. */
 export type ChannelChange = {
   readonly name?: string
@@ -1328,6 +1362,21 @@ export interface Agents {
     /** The people other than the owner who ask for it, who may each talk to whom they add. */
     askedBy?: readonly string[],
   ): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Asks several agents one question (ADR 0107), each in its seat of a new channel where it receives
+   * nothing of what the others answer. Once all answered, one of them writes the card. Fails as
+   * `createChannel` does.
+   */
+  startWiconseil(
+    personId: string,
+    wiconseil: NewWiconseil,
+  ): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Has the card of a Wiconseil written from what was answered so far. It changes nothing once the
+   * card is there or while its writer works; a writer that wrote none leaves its turn to the next.
+   * Fails with `NotOffered` while nobody answered.
+   */
+  writeCard(personId: string, channelId: string): Promise<Result<Conversation, AgentFailure>>
   /**
    * Lets the agents of a channel go on after the limit of their replies held them (ADR 0057):
    * the message held wakes those it named. Only the person decides it.

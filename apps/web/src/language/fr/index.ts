@@ -24,6 +24,7 @@ import { signing } from './signing.ts'
 import { spending } from './spending.ts'
 import { steps } from './steps.ts'
 import { trash } from './trash.ts'
+import { wiconseil } from './wiconseil.ts'
 
 export const fr: Texts = {
   common,
@@ -49,4 +50,5 @@ export const fr: Texts = {
   trash,
   notifications,
   explain,
+  wiconseil,
 }
