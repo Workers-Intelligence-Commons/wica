@@ -437,6 +437,12 @@ export const settings: Translated<typeof english> = {
   whatIsInIt:
     'Ton compte, tes conversations avec leurs messages et leurs fichiers, tes compétences, connecteurs, permissions et réglages.',
   downloadMine: 'Télécharger mes données',
+  yourFiles: 'Place pour tes fichiers',
+  yourFilesLoading: 'La place que prennent tes fichiers arrive',
+  filesTake:
+    'Tes fichiers prennent {{used}} Mo sur les {{most}} Mo que ce Wica garde pour chaque personne.',
+  filesRoom:
+    'Pour faire de la place, efface pour de bon des conversations ou des fichiers de tes étagères dont tu n’as plus besoin. Ce qui est dans la corbeille compte encore.',
   accepted: 'Textes que tu as acceptés',
   acceptedLoading: 'Les textes que tu as acceptés arrivent',
   textVersion: 'Version {{version}}',
@@ -541,4 +547,39 @@ export const settings: Translated<typeof english> = {
   notifyHere: 'Me prévenir ici',
   thisDevice: 'Cet appareil',
   addedOn: 'Ajouté le {{date}}',
+
+  knownTitle: 'Ce que savent tes Wicamarades',
+  knownExplained:
+    'Tes Wicamarades notent ce dont ils doivent se souvenir, sur toi et sur ton travail. Tout est ici. Tu peux corriger un passage, ou le faire oublier tout de suite.',
+  knownPast:
+    '« Oublier » retire un passage des notes, pas de tes anciennes conversations : un Wicamarade peut encore l’y retrouver. Une conversation déjà ouverte peut aussi l’avoir encore.',
+  knownLoading: 'Ce que savent tes Wicamarades arrive',
+  knownNoteLoading: 'La note arrive',
+  knownNothing: 'Tes Wicamarades n’ont encore rien noté.',
+  knownBy_one: '{{who}}, {{count}} note',
+  knownBy_other: '{{who}}, {{count}} notes',
+  knownByAll: 'Tous tes Wicamarades',
+  knownByAllWhat: 'Chacun de tes Wicamarades peut lire ces notes.',
+  knownWithout: 'Pas encore de notes : {{names}}.',
+  knownInstructions: 'Qui il est et comment il se comporte',
+  knownEmpty: 'Cette note est vide.',
+  knownRest: 'Montrer la suite',
+  knownRestOf: 'Montrer la suite : {{name}}',
+  knownChanged:
+    'Cette note a changé depuis que tu l’as ouverte, donc rien n’a été effacé ni corrigé. La voici comme elle est maintenant.',
+  knownUnsaved: 'Ta correction n’est pas enregistrée, car son passage a changé. Tu avais écrit :',
+  knownLost:
+    'La note a changé depuis, donc ce passage oublié ne peut plus revenir à sa place. Il disait :',
+  forget: 'Oublier',
+  forgetThis: 'Oublier : {{words}}',
+  forgetWith_one: 'Oublier, avec le {{count}} passage en dessous : {{words}}',
+  forgetWith_other: 'Oublier, avec les {{count}} passages en dessous : {{words}}',
+  forgetUnder_one: 'avec {{count}} en dessous',
+  forgetUnder_other: 'avec {{count}} en dessous',
+  forgotten: 'Oublié',
+  undoForget: 'Annuler',
+  undoForgetThis: 'Annuler, remettre : {{words}}',
+  correct: 'Corriger',
+  correctThis: 'Corriger : {{words}}',
+  correctWords: 'Ce passage',
 }

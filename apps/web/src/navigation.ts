@@ -34,6 +34,7 @@ export const YOUR_SECTIONS = [
   'notifications',
   'permissions',
   'programs',
+  'known',
   'data',
 ] as const
 /** The sections of an organization's settings, which the person's role in it filters. */

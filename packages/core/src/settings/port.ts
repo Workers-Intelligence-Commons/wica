@@ -102,6 +102,8 @@ export type LimitsSetting = {
   readonly guestDailyMessages: number
   /** The largest file kept, in megabytes. */
   readonly fileMaxMb: number
+  /** What the files of one person may take together, in megabytes; absent, no limit (ADR 0110). */
+  readonly personFilesMb?: number
 }
 
 /** A bucket of an S3 service. */

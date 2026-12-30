@@ -42,29 +42,47 @@ export function Limits({ settings, reload }: InstanceSection) {
   )
 }
 
-/** One number with its own button, which shows only once the number is another one. */
-export function NumberSetting(props: {
+type NumberProps = {
   readonly label: string
   readonly hint: string
   readonly min: number
   readonly max: number
-  readonly value: number
-  readonly save: (value: number) => ClientResult<InstanceSettingsView>
   readonly reload: () => Promise<void>
-}) {
+} & (
+  | {
+      readonly optional?: false
+      readonly value: number
+      readonly save: (value: number) => ClientResult<InstanceSettingsView>
+    }
+  /** One that may be absent, which an empty field is. */
+  | {
+      readonly optional: true
+      readonly value: number | null
+      readonly save: (value: number | null) => ClientResult<InstanceSettingsView>
+    }
+)
+
+const typedOf = (value: number | null) => (value === null ? '' : String(value))
+
+/** One number with its own button, which works only once the number is another one. */
+export function NumberSetting(props: NumberProps) {
   const t = useWords()
   const { min, max } = props
   const notice = useNotice()
   const changes = useChanges(props.reload)
-  const [typed, setTyped] = useState(String(props.value))
-  useEffect(() => setTyped(String(props.value)), [props.value])
+  const [typed, setTyped] = useState(typedOf(props.value))
+  useEffect(() => setTyped(typedOf(props.value)), [props.value])
   const save = async () => {
     const number = numberOf(typed)
-    if (changes.busy || number === props.value) return
-    if (number === null || !Number.isInteger(number) || number < min || number > max)
-      return changes.setFailure(t('instance:giveWhole', { min, max }))
-    if ((await changes.run(() => props.save(number), saidBy)) !== null)
-      notice({ text: say('instance:saved') })
+    if (changes.busy || (typed.trim() === '' ? null : number) === props.value) return
+    const saving =
+      number !== null && Number.isInteger(number) && number >= min && number <= max
+        ? () => props.save(number)
+        : props.optional === true && typed.trim() === ''
+          ? () => props.save(null)
+          : null
+    if (saving === null) return changes.setFailure(t('instance:giveWhole', { min, max }))
+    if ((await changes.run(saving, saidBy)) !== null) notice({ text: say('instance:saved') })
   }
   return (
     <Stack gap={space[2]}>
@@ -81,7 +99,7 @@ export function NumberSetting(props: {
       <Row gap={space[2]}>
         <Button
           busy={changes.busy}
-          disabled={typed.trim() === String(props.value)}
+          disabled={typed.trim() === typedOf(props.value)}
           onClick={() => void save()}
           label={t('instance:save')}
         />

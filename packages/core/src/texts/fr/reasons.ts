@@ -264,6 +264,10 @@ export const reasons = {
   'Send the size of the file in Content-Length.': 'La taille du fichier manque dans l’envoi.',
   'This Wica keeps files of {{most}} MB at most.':
     'Ce Wica garde des fichiers de {{most}} Mo au plus.',
+  'This file of {{size}} MB does not fit: your files take {{used}} MB, and this Wica keeps {{most}} MB for each person. Erase for good conversations or files on your shelves that you no longer need, or have an administrator raise the limit.':
+    'Ce fichier de {{size}} Mo ne rentre pas : tes fichiers prennent {{used}} Mo, et ce Wica garde {{most}} Mo pour chaque personne. Efface pour de bon des conversations ou des fichiers de tes étagères dont tu n’as plus besoin, ou demande à un administrateur d’augmenter la limite.',
+  'This file does not fit: the person this conversation belongs to has no room left for it. They can make some, or an administrator can raise the limit.':
+    'Ce fichier ne rentre pas : la personne à qui appartient cette conversation n’a plus de place pour lui. Elle peut en faire, ou un administrateur peut augmenter la limite.',
   'This server of Wica does not reach the folder where the files are kept, so it would lose this one. Nothing was sent. Tell who runs this Wica.':
     'Ce serveur de Wica n’a pas accès au dossier où sont gardés les fichiers, donc il perdrait celui-ci. Rien n’a été envoyé. Préviens la personne qui s’occupe de ce Wica.',
   'The file did not arrive whole.': 'Le fichier n’est pas arrivé en entier.',

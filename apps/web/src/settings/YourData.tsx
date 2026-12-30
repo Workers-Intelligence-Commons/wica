@@ -9,6 +9,7 @@ import {
 } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { numbers } from '../language/format.ts'
 import { useWords } from '../language/i18n.ts'
 import { OutButton } from '../Link.tsx'
 import { Aside, Heading, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
@@ -39,8 +40,40 @@ export function YourData(props: {
           <OutButton href={client.exportAddress()} look="ink" label={t('settings:downloadMine')} />
         </Row>
       </Stack>
+      <FileSpace />
       <Accepted />
       <DeleteAccount singlePerson={props.singlePerson} signedInAt={props.signedInAt} />
+    </Stack>
+  )
+}
+
+const megabytes = numbers({ maximumFractionDigits: 1 })
+
+/** What the person's files take, where this Wica limits it (ADR 0110); nothing where it does not. */
+function FileSpace() {
+  const t = useWords()
+  const found = useResource((c) => c.fileSpace())
+  // On most Wicas there is no limit, and a title would come and go.
+  if (found.state === 'loading') return null
+  if (found.state === 'ready' && found.value.space === null) return null
+  return (
+    <Stack>
+      <Heading level={3}>{t('settings:yourFiles')}</Heading>
+      <Loaded resource={found} label={t('settings:yourFilesLoading')}>
+        {({ space: taken }) =>
+          taken === null ? null : (
+            <>
+              <P>
+                {t('settings:filesTake', {
+                  used: megabytes(taken.used / 1_000_000),
+                  most: megabytes(taken.most / 1_000_000),
+                })}
+              </P>
+              <P>{t('settings:filesRoom')}</P>
+            </>
+          )
+        }
+      </Loaded>
     </Stack>
   )
 }

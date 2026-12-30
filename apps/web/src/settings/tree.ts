@@ -40,6 +40,9 @@ export const YOUR_TITLES: Record<YourSection, string> = {
   get programs() {
     return say('settings:programsTitle')
   },
+  get known() {
+    return say('settings:knownTitle')
+  },
   get data() {
     return say('settings:dataTitle')
   },

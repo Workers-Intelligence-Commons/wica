@@ -121,6 +121,10 @@ export const instance: Translated<typeof english> = {
   copyBack: 'Les recopier ici',
   copyBackAsk:
     'Recopier tous les fichiers du bucket {{bucket}} là où ce Wica tourne, puis ne plus utiliser le bucket ? Vérifie d’abord qu’il y a assez de place.',
+  personFilesTitle: 'Tous les fichiers d’une personne',
+  personFiles: 'Mégaoctets pour tous les fichiers d’une personne',
+  personFilesHint:
+    'Laisse vide pour ne pas mettre de limite. Au-delà, un nouveau fichier est refusé et Wica explique pourquoi. Rien de ce que la personne a déjà n’est effacé.',
   fileSize: 'Mégaoctets pour un fichier',
   fileSizeHint: 'Un fichier plus gros est refusé, et Wica explique pourquoi. 4000 au maximum.',
 

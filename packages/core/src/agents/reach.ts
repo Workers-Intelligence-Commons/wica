@@ -1,6 +1,7 @@
 // The conversation a call names (ADR 0040, 0056), once its caller may do what the call asks of it:
 // the one place that says when a conversation looks unknown.
 
+import { filesFull } from '../files/port.ts'
 import type { Principal } from '../auth/port.ts'
 import type { Action, Rights } from '../authz/port.ts'
 import { idOf, Refusal } from '../services/port.ts'
@@ -27,6 +28,8 @@ export function agentRefusal(failure: AgentFailure): Refusal {
       return new Refusal('Forbidden', 'What you make works where you work: name no organization.')
     case 'NameTaken':
       return new Refusal('NameTaken', `You already have an agent named "${failure.name}".`)
+    case 'FilesFull':
+      return filesFull(failure, true)
     default:
       return new Refusal(failure._tag)
   }

@@ -26,6 +26,7 @@ import { Programs } from '../settings/Programs.tsx'
 import { Appearance } from '../settings/Appearance.tsx'
 import { Connectors } from '../settings/Connectors.tsx'
 import { Description, failureText, Loaded, type Scope } from '../settings/frame.tsx'
+import { Known } from '../settings/Known.tsx'
 import { Machines } from '../settings/Machines.tsx'
 import { Members } from '../settings/Members.tsx'
 import { Models } from '../settings/Models.tsx'
@@ -49,7 +50,7 @@ import {
 } from '../settings/tree.ts'
 import { RegisteredServices } from '../settings/instance/Clients.tsx'
 import { Email } from '../settings/instance/Email.tsx'
-import { Files, FileSize } from '../settings/instance/Files.tsx'
+import { Files, FileSize, PersonFiles } from '../settings/instance/Files.tsx'
 import type { InstanceSection } from '../settings/instance/frame.tsx'
 import { HistorySearch } from '../settings/instance/HistorySearch.tsx'
 import { Limits } from '../settings/instance/Limits.tsx'
@@ -416,6 +417,8 @@ function Section(props: {
           return <YourPermissions />
         case 'programs':
           return <Programs />
+        case 'known':
+          return <Known />
         case 'data':
           return <YourData singlePerson={context.singlePerson} signedInAt={account.signedInAt} />
       }
@@ -514,6 +517,7 @@ function Section(props: {
                 <>
                   <Limits {...it} />
                   <FileSize {...it} />
+                  <PersonFiles {...it} />
                 </>
               ))}
             </>

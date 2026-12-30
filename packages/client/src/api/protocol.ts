@@ -57,6 +57,8 @@ export const API_PREFIX = '/api'
  * - `UnknownSkill` (404): no such skill, or not one the person may see;
  * - `UnknownDevice` (404): none of the person's browsers has this address for notifications;
  * - `TestedJustNow` (429): the person asked for a test notification a few seconds after another;
+ * - `FilesFull` (413): the file would pass what this Wica keeps for each person; `reason` says how
+ *   much there is and what to do;
  * - `UnknownConfirmation` (404): no notification target of the person waits for this link;
  * - `SignInFailed` (502): the Connector's authorization server refused the sign-in, or answered
  *   what Wica cannot follow;
@@ -120,6 +122,7 @@ export type ApiErrorTag =
   | 'UnknownNote'
   | 'UnknownFile'
   | 'FileTooLarge'
+  | 'FilesFull'
   | 'FilesApart'
   | 'NoVoice'
   | 'VoiceFailed'
@@ -192,6 +195,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownNote: 404,
   UnknownFile: 404,
   FileTooLarge: 413,
+  FilesFull: 413,
   FilesApart: 503,
   NoteChanged: 409,
   Changed: 409,
@@ -924,6 +928,11 @@ export type ButtonsView = { readonly buttons: readonly ButtonView[] }
 /** The sizes of the text of the whole interface. */
 export type TextSize = 'usual' | 'large' | 'larger' | 'largest'
 
+/** What the files of the person take, and may take, in bytes; `null` without a limit (ADR 0110). */
+export type FileSpaceView = {
+  readonly space: { readonly used: number; readonly most: number } | null
+}
+
 /**
  * The person's account as they see it: who they are, whether they administer the instance, and
  * their role in each organization they belong to (ADR 0020).
@@ -1204,6 +1213,8 @@ export type InstanceSettingsView = {
     readonly dailyWakes: number
     readonly guestDailyMessages: number
     readonly fileMaxMb: number
+    /** What the files of one person may take together, in megabytes; `null` for no limit. */
+    readonly personFilesMb: number | null
   }
   readonly files: {
     readonly use: FilesPlaceView
@@ -2611,6 +2622,25 @@ export type NotesView = {
   readonly folders: readonly (string | { readonly folder: string; readonly what: string })[]
 }
 
+/**
+ * The notes a person may have changed (ADR 0111), those of each of their agents, then those all of
+ * them read, whose `agent` is `null`.
+ */
+export type GatheredNotesView = {
+  readonly groups: readonly {
+    readonly agent: { readonly id: string; readonly name: string } | null
+    readonly notes: readonly NoteHeadView[]
+  }[]
+}
+
+/** The passage `old` of a note, which starts at the character `at`, replaced in one version of it. */
+export type EditNoteBody = {
+  readonly at: number
+  readonly old: string
+  readonly new: string
+  readonly version: number
+}
+
 /** A file kept with a conversation (ADR 0072). */
 export type FileView = {
   readonly id: string
@@ -2814,6 +2844,7 @@ export const apiPaths = {
     `${API_PREFIX}/agents/${segment(agentId)}/timers/${segment(timerId)}/restore`,
   notes: () => `${API_PREFIX}/notes`,
   note: () => `${API_PREFIX}/notes/note`,
+  gatheredNotes: () => `${API_PREFIX}/notes/gathered`,
   webhook: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/webhook`,
   budget: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/budget`,
   wakeLimit: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/wake-limit`,
@@ -2906,6 +2937,7 @@ export const apiPaths = {
   connectorCallback: () => `${API_PREFIX}/connectors/callback`,
   /** The person's account: their name, their roles, and its deletion. */
   me: () => `${API_PREFIX}/me`,
+  myFiles: () => `${API_PREFIX}/me/files`,
   theme: () => `${API_PREFIX}/me/theme`,
   language: () => `${API_PREFIX}/me/language`,
   textSize: () => `${API_PREFIX}/me/text-size`,

@@ -7,6 +7,7 @@ import {
   apiPaths,
   type ConsentAnswerView,
   type ConversationEntry,
+  type FileSpaceView,
   type RoleName,
   isLanguage,
   LANGUAGE_CHOICES,
@@ -190,6 +191,18 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       input: NOTHING,
       async run(call) {
         return (await account(call)) ?? unavailable()
+      },
+    },
+    {
+      name: 'read_file_space',
+      kind: 'read',
+      right: 'settings.manage',
+      description:
+        'Read how much the files Wica keeps for the person take, in bytes, and the most they may take. `space` is null when this Wica sets no limit. Call it when a file was refused for lack of room, or when they ask what they use.',
+      input: NOTHING,
+      async run({ person }) {
+        const space = await options.files.space(person)
+        return space.ok ? ({ space: space.value } satisfies FileSpaceView) : unavailable()
       },
     },
     {

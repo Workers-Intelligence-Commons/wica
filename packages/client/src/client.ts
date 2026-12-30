@@ -58,6 +58,7 @@ import {
   type MessagesFoundView,
   type TextSize,
   type ButtonsView,
+  type FileSpaceView,
   type ButtonView,
   type NewAgentConversationBody,
   type WaitingCallView,
@@ -149,6 +150,8 @@ import {
   type TextVersionView,
   type ThingContentView,
   type ThingView,
+  type EditNoteBody,
+  type GatheredNotesView,
   type NoteHeadView,
   type NoteView,
   type NotesView,
@@ -932,6 +935,11 @@ export function createWicaClient(options: WicaClientOptions) {
         text,
         ...(version === undefined ? {} : { version }),
       }),
+    /** The notes of all the person's agents that they may change, without their text (ADR 0111). */
+    gatheredNotes: () => call<GatheredNotesView>('GET', apiPaths.gatheredNotes()),
+    /** Changes one passage of a note; `NoteChanged` when it is at another version. */
+    editNote: (path: string, body: EditNoteBody) =>
+      call<NoteHeadView>('PATCH', apiPaths.note(), { path, ...body }),
     newWebhook: (agentId: string) =>
       call<{ token: string; url: string }>('POST', apiPaths.webhook(agentId), {}),
     setBudget: (agentId: string, cap: Cap | null) =>
@@ -1129,6 +1137,8 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Opens the conversation in which the person makes a new agent by talking with it. */
     openNewAgent: (body: NewAgentConversationBody) =>
       call<LedConversationView>('POST', apiPaths.newAgentConversation(), body),
+    /** What the person's files take, when this Wica limits it. */
+    fileSpace: () => call<FileSpaceView>('GET', apiPaths.myFiles()),
     /** Keeps the theme the person chose, for every device. */
     setTheme: (theme: 'light' | 'dark' | 'system') =>
       call('PUT', apiPaths.theme(), { theme }, none),

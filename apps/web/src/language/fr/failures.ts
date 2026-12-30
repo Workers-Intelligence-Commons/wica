@@ -94,6 +94,7 @@ export const failures: Translated<typeof english> = {
   thisNameIsTakenChooseAnother: 'Ce nom est pris : {{reason}} Choisis-en un autre.',
   thisFileDoesNotExistAny: 'Ce fichier n’existe plus, ou n’est pas à toi.',
   thisFileIsLargerThanThis: 'Ce fichier est plus gros que ce que ce Wica garde.',
+  thisFileDoesNotFit: 'Il n’y a plus de place pour ce fichier.',
   nobodyConnectedAVoiceForThis: 'Personne n’a connecté de voix pour cette conversation.',
   theVoiceDidNotAnswerTry: 'La voix n’a pas répondu. Réessaie.',
   thisServerOfWicaCannotKeep:

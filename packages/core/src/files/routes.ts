@@ -11,7 +11,7 @@ import type { Result } from '../result.ts'
 import type { Known } from '../secrets/port.ts'
 import { Refusal } from '../services/port.ts'
 import type { Shelf } from '../shelf/port.ts'
-import type { Bytes, Files, StoredFile } from './port.ts'
+import { filesFull, type Bytes, type Files, type StoredFile } from './port.ts'
 import { shownBytes } from './shown.ts'
 
 export type FileRoutesOptions = {
@@ -117,6 +117,8 @@ export function fileRoutes(options: FileRoutesOptions): Hono<AuthorizedEnv> {
         'FileTooLarge',
         `This Wica keeps files of ${failure.maxBytes / 1_000_000} MB at most.`,
       )
+    if (failure._tag === 'FilesFull')
+      return refused(c, filesFull(failure, principal.personId === conversation.owner))
     if (failure._tag === 'FilesApart')
       return refuse(
         c,

@@ -96,7 +96,7 @@ export const withCopies = (items: readonly Item[], copies: ReadonlyMap<string, s
 /**
  * `journal`, which keeps in `files` what a call returned as a file, and names it in the item it
  * writes. A file that the store cannot take stays in the item: the call ran, and running it again
- * to keep its file could act twice.
+ * to keep its file could act twice. One past a limit gives its place to words that say so.
  */
 export function filedJournal(
   journal: PromiseJournal,
@@ -144,6 +144,13 @@ export function filedJournal(
           added.push(kept.value)
           return { ...part, uri: fileUri(kept.value.id) }
         }
+        const about = `[A file of type ${part.mediaType} and ${bytes.length} bytes was returned here. Wica did not keep it, because`
+        // Whoever may read the conversation reads this, so it does not say how much the person keeps.
+        if (kept.failure._tag === 'FilesFull')
+          return {
+            type: 'text',
+            text: `${about} with it the files of this conversation's owner would take more than the ${kept.failure.most} bytes this Wica keeps for each person. They see what they use in Settings, under Your data, and make room by erasing for good conversations or files on their shelves.]`,
+          }
         if (kept.failure._tag !== 'TooLarge') {
           down = true
           unkept(kept.failure)
@@ -151,7 +158,7 @@ export function filedJournal(
         }
         return {
           type: 'text',
-          text: `[A file of type ${part.mediaType} and ${bytes.length} bytes was returned here. Wica did not keep it, because it keeps files of ${kept.failure.maxBytes} bytes at most.]`,
+          text: `${about} it keeps files of ${kept.failure.maxBytes} bytes at most.]`,
         }
       }
       const kept: Item[] = []

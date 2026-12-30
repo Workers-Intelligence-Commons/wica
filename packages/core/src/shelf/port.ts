@@ -4,7 +4,7 @@
 import { placed } from '../authz/port.ts'
 import type { ThingKind } from '@workers-intelligence-commons/wica-client/api'
 import type { Place } from '@workers-intelligence-commons/wica-client/passage'
-import type { StoredFile } from '../files/port.ts'
+import type { FilesFull, StoredFile } from '../files/port.ts'
 import type { Result } from '../result.ts'
 
 export type { ThingKind }
@@ -144,6 +144,8 @@ export type ShelfFailure =
   | { readonly _tag: 'NotA'; readonly kind: ThingKind }
   | { readonly _tag: 'TooLong' }
   | { readonly _tag: 'Full' }
+  /** The person has no room left for a file (ADR 0110). */
+  | FilesFull
   /** The version a whole text was written from is no longer kept. */
   | { readonly _tag: 'UnknownVersion' }
   /** The passage is there `times` times, where a change needs exactly one. */

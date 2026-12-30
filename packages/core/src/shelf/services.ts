@@ -15,7 +15,7 @@ import { readPlace } from '@workers-intelligence-commons/wica-client/passage'
 import { seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { type Conversation, journalsOf } from '../agents/port.ts'
 import { type Action, askersIn, type Authorization, union, UNKNOWN_ASKER } from '../authz/port.ts'
-import type { Files, StoredFile } from '../files/port.ts'
+import { filesFull, type Files, type StoredFile } from '../files/port.ts'
 import {
   flag,
   idOf,
@@ -100,7 +100,8 @@ const plain = (words: string) => words.normalize('NFD').replaceAll(/\p{M}/gu, ''
 const unavailable = () => new Refusal('StorageUnavailable')
 const unknown = () => new Refusal('UnknownThing', 'Nothing on this shelf has this id.')
 
-function refusalOf(failure: ShelfFailure): Refusal {
+/** `own`: whoever reads it is the person whose shelf it is, and nobody else asked. */
+function refusalOf(failure: ShelfFailure, own = false): Refusal {
   switch (failure._tag) {
     case 'UnknownThing':
       return unknown()
@@ -116,6 +117,8 @@ function refusalOf(failure: ShelfFailure): Refusal {
         'InvalidRequest',
         `This shelf holds ${THINGS_MAX} things, the most it can. Erase some first.`,
       )
+    case 'FilesFull':
+      return filesFull(failure, own)
     case 'UnknownVersion':
       return new Refusal(
         'ThingChanged',
@@ -760,7 +763,11 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
             room.owner,
             own.length === 1 && typeof input.name === 'string' ? input.name : undefined,
           )
-          if (!done.ok) return refusalOf(done.failure)
+          if (!done.ok)
+            return refusalOf(
+              done.failure,
+              wordsIn(call).every((id) => id === room.owner),
+            )
           kept.push(listed(call, done.value))
         }
         return { things: kept }

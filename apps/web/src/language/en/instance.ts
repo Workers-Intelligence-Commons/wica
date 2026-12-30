@@ -124,6 +124,10 @@ export const instance = {
   copyBack: 'Copy them back',
   copyBackAsk:
     'Copy every file from the bucket {{bucket}} back to where this Wica runs, then stop using the bucket? Check first that there is room for them.',
+  personFilesTitle: 'All the files of one person',
+  personFiles: 'Megabytes for all the files of one person',
+  personFilesHint:
+    'Leave it empty for no limit. Past it, a new file is refused and the person is told why. Nothing they already have is erased.',
   fileSize: 'Megabytes for one file',
   fileSizeHint: 'A larger one is refused, and the person is told why. At most 4000.',
 

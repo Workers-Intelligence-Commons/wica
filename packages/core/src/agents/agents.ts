@@ -136,7 +136,7 @@ import {
   WAKE_META,
   webhookWake,
 } from './wakes.ts'
-import type { Files } from '../files/port.ts'
+import type { Files, FilesFull } from '../files/port.ts'
 import type { Shelf } from '../shelf/port.ts'
 import { filesIn, withCopies } from './files.ts'
 import { afterBirthNote, isBirthOver } from './wicamarade.ts'
@@ -2062,10 +2062,19 @@ export function createAgents(deps: AgentsDeps): Agents & {
       // The journal is written before the agent exists, so no one reads it half written.
       const room = await store.openRoom(agent.id, personId)
       if (!room.ok) return room
+      // What was copied before a file that did not fit would take the room of the person for a day.
+      const full = async (failure: FilesFull) => {
+        await deps.shelf?.forget([agent.id])
+        await deps.files?.forget([agent.id])
+        return fail(failure)
+      }
       const copied = await copyFiles(items.value, source.value, agent)
-      if (!copied.ok) return copied
+      if (!copied.ok) return copied.failure._tag === 'FilesFull' ? full(copied.failure) : copied
       const shelf = await deps.shelf?.copy(source.value.id, agent.id, agent.owner)
-      if (shelf && !shelf.ok) return fail({ _tag: 'StorageUnavailable', cause: shelf.failure })
+      if (shelf && !shelf.ok)
+        return shelf.failure._tag === 'FilesFull'
+          ? full(shelf.failure)
+          : fail({ _tag: 'StorageUnavailable', cause: shelf.failure })
       const opened = await openGivenAgent(agent, source.value, copied.value)
       if (!opened.ok) return opened
       const created = await make(agent, started.value.handed)
