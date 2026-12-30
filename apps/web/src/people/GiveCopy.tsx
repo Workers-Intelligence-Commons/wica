@@ -21,6 +21,7 @@ import { pathOf } from '../navigation.ts'
 import { useBusy } from '../ui/busy.ts'
 import { Failure, Help, P, Row, Unread } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
+import { WindowFoot } from '../ui/WindowFoot.tsx'
 import { useAlone } from './people.ts'
 import { Part } from './ShareWindow.tsx'
 
@@ -193,20 +194,21 @@ function NewCopyLink(props: {
       <Help>{t('people:copySkills')}</Help>
       <Help>{t('people:copyLook')}</Help>
       <Failure>{failure}</Failure>
-      <WebView style={classes('wica-share-act')}>
-        <WebText role="status" style={classes('wica-says')}>
-          {t('people:copyLeaves')}
-        </WebText>
-        <WebView style={classes('wica-share-button')}>
-          <Button
-            variant="primary"
-            busy={busy.on('make')}
-            disabled={name.trim() === ''}
-            onClick={() => void make()}
-            label={t('people:makeCopyLink')}
-          />
-        </WebView>
-      </WebView>
+      <WindowFoot
+        says={
+          <WebText role="status" style={classes('wica-says')}>
+            {t('people:copyLeaves')}
+          </WebText>
+        }
+      >
+        <Button
+          variant="primary"
+          busy={busy.on('make')}
+          disabled={name.trim() === ''}
+          onClick={() => void make()}
+          label={t('people:makeCopyLink')}
+        />
+      </WindowFoot>
     </>
   )
 }

@@ -52,11 +52,12 @@ import { adminOf, onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
 import { Errand } from '../rooms/Errand.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
-import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
+import { Failure, P, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { useLayout } from '../ui/useLayout.ts'
 import { inOrganization } from '../shell/organization.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
+import { WindowFoot } from '../ui/WindowFoot.tsx'
 import { HeldForReader, HeldSheet } from './Held.tsx'
 import { MemberBoxes } from './MemberBoxes.tsx'
 import { DeleteButton } from './Trash.tsx'
@@ -448,7 +449,7 @@ export function NewChannel(props: {
           <MemberBoxes agents={here} chosen={chosen} onChange={setChosen} />
         )}
         <Failure>{failure}</Failure>
-        <Row>
+        <WindowFoot>
           <Button
             variant="primary"
             busy={busy}
@@ -456,7 +457,7 @@ export function NewChannel(props: {
             onClick={() => void create()}
             label={t('conversation:makeTheChannel')}
           />
-        </Row>
+        </WindowFoot>
       </Stack>
     </Dialog>
   )

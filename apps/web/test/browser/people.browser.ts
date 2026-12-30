@@ -214,6 +214,9 @@ test('on a phone, the window that shares opens on the level chosen before', asyn
     const chosen = share.getByRole('radio', { checked: true, name: /Use/u })
     await chosen.waitFor()
     expect(await problems(ada)).toEqual([])
+    // What a link gives is a sentence kept in sight with its button, over which the level is one
+    // short scroll away.
+    if (way === 'A link') await chosen.evaluate((it) => it.scrollIntoView({ block: 'center' }))
     // Nothing lies over it, at its top as at its bottom.
     expect(
       await chosen.evaluate((level) => {
@@ -226,6 +229,41 @@ test('on a phone, the window that shares opens on the level chosen before', asyn
     const act = share.getByRole('button', { name: way === 'A link' ? 'Make the link' : 'Share' })
     expect(await act.evaluate((it) => it.getBoundingClientRect().bottom <= innerHeight)).toBe(true)
   }
+})
+
+test('on a phone, what sharing gives is read next to the button that gives it', async () => {
+  const recipes = await wica.agent('ada', 'Recettes')
+  const ada = await as('ada', room(recipes), 360)
+  await ada.setViewportSize({ width: 360, height: 640 })
+  await press(button(ada, /^Actions for/u))
+  await press(ada.getByText('Share', { exact: true }))
+  const share = ada.getByRole('dialog', { name: 'Share Recettes' })
+  const act = share.locator('.wica-share-button button')
+  const says = share.locator('.wica-says')
+  /** Whether the sentence is whole over the button, with nothing between them, both on screen. */
+  const together = async () => {
+    const [words, pressed] = await Promise.all([says.boundingBox(), act.boundingBox()])
+    return (
+      words!.y >= 0 &&
+      pressed!.y >= words!.y + words!.height &&
+      pressed!.y - words!.y - words!.height < 24 &&
+      pressed!.y + pressed!.height <= 640
+    )
+  }
+  await press(share.getByRole('button', { name: 'Samira Kaci, @samira' }))
+  await share.getByRole('button', { name: 'Share with Samira' }).waitFor()
+  expect(await together()).toBe(true)
+  expect(await problems(ada)).toEqual([])
+  await share.getByText('A link', { exact: true }).click()
+  await share.getByRole('button', { name: 'Make the link' }).waitFor()
+  expect(await together()).toBe(true)
+  // With the largest text both would hide the window: the button comes after the sentence, and
+  // whoever scrolls to it has read it.
+  await ada.evaluate(() => document.documentElement.style.setProperty('--text-size', '1.5'))
+  await ada.waitForTimeout(300)
+  await act.scrollIntoViewIfNeeded()
+  const [words, pressed] = await Promise.all([says.boundingBox(), act.boundingBox()])
+  expect(pressed!.y).toBeGreaterThanOrEqual(words!.y + words!.height)
 })
 
 test('each level lets someone do what it says, on the screen too', async () => {
