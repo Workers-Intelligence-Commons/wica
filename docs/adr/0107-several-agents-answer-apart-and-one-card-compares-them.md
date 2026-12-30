@@ -22,7 +22,7 @@ What an agent answers is handed to no other agent, and no agent of a Wiconseil c
 
 ### One of those who answered writes the card
 
-The first chosen of those who answered writes it, in its own conversation there, so that it is one more answer of that agent, with the same model, payer and count of spending. The screen names it before the start and on the card. When it was asked and wrote none, the next one who answered is asked. A writer whose request is on its way or has just been queued counts as writing, so that asking twice does not pay for two cards. One on a break, or whose request stayed in the queue too long, does not. The card says where they agree and where they disagree, names who thinks what, and does not say who is right.
+The first chosen of those who answered writes it, in its own conversation there, so that it is one more answer of that agent, with the same model, payer and count of spending. The screen names it before the start and on the card. When it was asked and wrote none, the next one who answered is asked. A writer whose request is on its way or has just been queued counts as writing, so that asking twice does not pay for two cards. So does one whose place does not answer, since nothing says that it stopped, until Wica has given up handing it the request. One on a break, or whose request stayed in the queue too long, does not. The card says where they agree and where they disagree, names who thinks what, and does not say who is right.
 
 ### The words of the others get nothing done
 

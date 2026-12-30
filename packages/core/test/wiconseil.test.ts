@@ -276,6 +276,42 @@ for (const [composition, compose] of Object.entries(everywhere))
     })
 
     if (composition.includes('apart'))
+      test('a writer whose place does not answer may be writing, so no other one is asked', async () => {
+        cardless.add(bobs)
+        const { id } = (await starts([bobs, second])) as { id: string }
+        await t.settle()
+        expect(cards().map(({ agent }) => agent)).toEqual([bobs])
+        t.apart?.failing((path) => (path.endsWith('/doing') ? 'lost' : undefined))
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards()).toHaveLength(1)
+        // Once it answers that it does nothing, the next one is asked.
+        t.apart?.failing(() => undefined)
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards().map(({ agent }) => agent)).toEqual([bobs, second])
+        expect(await card(id)).toBe(1)
+      })
+
+    if (composition.includes('apart'))
+      test('a writer whose place never took the request leaves its turn, even while it is silent', async () => {
+        t.apart?.failing((path) =>
+          path.endsWith('/hand') && questions().length > 1 ? 'lost' : undefined,
+        )
+        const { id } = (await starts([bobs, second])) as { id: string }
+        await t.settle()
+        t.apart?.failing((path) => (/\/(?:hand|doing)$/u.test(path) ? 'lost' : undefined))
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards()).toEqual([])
+        for (let n = 0; n < 40; n++) await t.later(5)
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards().map(({ agent }) => agent)).toEqual([second])
+        expect(await card(id)).toBe(1)
+      })
+
+    if (composition.includes('apart'))
       test('one that cannot be reached is given up, and the card is then written without it', async () => {
         t.apart?.failing((path) => (path.endsWith('/hand') ? 'lost' : undefined))
         const { id } = (await starts([second, bobs, hers])) as { id: string }

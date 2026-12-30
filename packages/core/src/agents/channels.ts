@@ -810,8 +810,8 @@ export function createChannels(deps: ChannelsDeps) {
         const doing = !keeper.ok
           ? keeper
           : await (keeper.value === null ? doingOf(id, seen) : keeper.value.doing(id, seen))
-        // One whose place does not answer is shown as doing nothing.
-        return { agentId, owner, ...(doing.ok ? doing.value : IDLE) }
+        // One whose place does not answer is shown as doing nothing, though nothing says so.
+        return { agentId, owner, known: doing.ok, ...(doing.ok ? doing.value : IDLE) }
       }),
     )
   }
@@ -1016,7 +1016,11 @@ export function createChannels(deps: ChannelsDeps) {
       if (handingCard.has(cardAsked(channel, place.wiconseil))) return ok(channel)
       const doing = await doingIn(channel, place)
       const last = doing.find(({ agentId }) => agentId === asked.writer)
-      if (last?.works || last?.queued) return ok(channel)
+      // One whose place does not answer may be writing it, unless its place never took the request.
+      const request = cardAsked(channel, place.wiconseil)
+      const wasGivenUp = items.value.some(({ id }) => id === `unreached:${request}:${asked.writer}`)
+      const mayWrite = last !== undefined && !last.known && !wasGivenUp
+      if (last?.works || last?.queued || mayWrite) return ok(channel)
     }
     const of = [...answers.keys()]
     const writer = cardWriter(place.members, new Set(of), asked?.writer)
