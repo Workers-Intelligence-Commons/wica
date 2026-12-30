@@ -2,10 +2,11 @@
 // who wrote them, shown in their conversation, and sent in the order they were written once Wica
 // answers. Signing out forgets them with everything else of the person.
 
-import type {
-  ClientFailure,
-  ReasoningLevel,
-  WicaClient,
+import {
+  type ClientFailure,
+  isPassing,
+  type ReasoningLevel,
+  type WicaClient,
 } from '@workers-intelligence-commons/wica-client'
 import { useMemo, useSyncExternalStore } from 'react'
 import { keepSent, type Sent, sentOf } from './kept.ts'
@@ -23,8 +24,10 @@ export type Unsent = {
   /** The last item and the branch the conversation held then, as `Sent` keeps them. */
   readonly after: string | null
   readonly branch: string
-  /** When it was first sent, once Wica did not say it took it: it may have arrived. */
-  readonly lost?: number
+  /** The last item of the conversation and of each seat drawn then: it answers nothing newer. */
+  readonly seen: readonly string[]
+  /** It was sent and Wica did not say it took it: it may have arrived. */
+  readonly lost?: true
   /** Why Wica did not take it; it then waits for the person. */
   readonly refused?: ClientFailure
 }
@@ -151,11 +154,6 @@ export type SendingEnd =
 // no translation: the name of a failure.
 const SIGNED_OUT: ClientFailure = { _tag: 'Unauthenticated' }
 
-const isPassing = (failure: ClientFailure) =>
-  failure._tag === 'NetworkFailed' ||
-  failure._tag === 'StorageUnavailable' ||
-  (failure._tag === 'UnexpectedResponse' && failure.status >= 500)
-
 async function sendAll(
   client: WicaClient,
   person: string,
@@ -164,10 +162,9 @@ async function sendAll(
   for (;;) {
     const next = waitingOf(readAll(), person)[0]
     if (next === undefined || client.connection.status() === 'lost') return { end: 'done' }
-    const { id, room, text, model, reasoning, after, branch, lost } = next
-    const now = Date.now()
+    const { id, room, text, model, reasoning, after, branch, seen, lost } = next
     // Kept before it leaves: a page closed meanwhile does not know whether it arrived.
-    const tried = { ...next, lost: lost ?? now }
+    const tried = { ...next, lost: true as const }
     leaving = id
     put(tried)
     const sent = await client.send(room, {
@@ -176,7 +173,8 @@ async function sendAll(
       as: person,
       ...(model === undefined ? {} : { model }),
       ...(reasoning === undefined ? {} : { reasoning }),
-      ...(lost === undefined ? {} : { lost: Math.max(0, now - lost) }),
+      seen,
+      ...(lost === undefined ? {} : { again: true }),
     })
     leaving = null
     // The person signed out meanwhile, and nothing of theirs is written again.

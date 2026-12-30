@@ -354,12 +354,13 @@ function titleOf(parts: readonly Part[]): string {
 }
 
 /** The author of a message in a channel, from how it is sent. */
-const authorOf = ({ from, actionId, askedBy }: SendOptions = {}): ChannelAuthor =>
+const authorOf = ({ from, actionId, askedBy, seen }: SendOptions = {}): ChannelAuthor =>
   from?.kind === 'agent'
     ? { kind: 'agent', agentId: from.agentId, trust: from.trust, askedBy: from.askedBy ?? [] }
     : {
         kind: 'person',
         actionId,
+        seen,
         ...(askedBy?.length ? { askedBy } : {}),
         ...(from?.kind === 'someone'
           ? { someone: { personId: from.personId, name: from.name } }
@@ -1842,10 +1843,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const doing = await channels.doingIn(channel, place)
       return doing.filter(({ asks }) => asks.length > 0).map(({ agentId }) => agentId)
     },
-    async answerAway(conversationId, writer) {
+    async answerAway(conversationId, writer, seen) {
       const keeper = await channels.keeperOf(conversationId)
       if (!keeper.ok) return keeper
-      return (await keeper.value?.answer(conversationId, writer)) ?? ok(undefined)
+      return (await keeper.value?.answer(conversationId, writer, seen)) ?? ok(undefined)
     },
     look,
     async rename(personId, agentId, title) {
@@ -2386,26 +2387,27 @@ export function createAgents(deps: AgentsDeps): Agents & {
       }
       return wakeAgent(agent.value, messageWake([...parts], options))
     },
-    async hasMessage(personId, conversationId, actionId, since) {
+    async hasMessage(personId, conversationId, actionId) {
       const found = await owned(personId, conversationId)
       if (!found.ok) return found
       // Read before the journals: a message is written there before it leaves the queue.
       const queue = await store.queued(conversationId)
       if (!queue.ok) return queue
       if (queue.value.some(({ key }) => key === `message:${actionId}`)) return ok(true)
-      for (let n = found.value.rewrites; n >= 0; n--) {
+      // The one shown first, where it most likely is; it may be older than others (ADR 0061).
+      const { branch, rewrites } = found.value
+      const others = Array.from({ length: rewrites + 1 }, (_, back) => rewrites - back)
+      for (const n of [branch, ...others.filter((it) => it !== branch)]) {
         const items = await readOf(deps.journal, journalId(conversationId, n))
         if (!items.ok) return items
         if (sentBy(items.value, actionId)) return ok(true)
-        const last = items.value.at(-1)
-        if (last !== undefined && Date.parse(last.at) < since.getTime()) break
       }
       return ok(false)
     },
-    async seatsAnswered(personId, conversationId, parts, writer) {
+    async seatsAnswered(personId, conversationId, parts, writer, seen) {
       const found = await owned(personId, conversationId)
       if (!found.ok) return found
-      return channels.answeredBy(found.value, parts, writer)
+      return channels.answeredBy(found.value, parts, writer, seen)
     },
     async waitingInput(personId, conversationId, callId) {
       const found = await live(personId, conversationId)

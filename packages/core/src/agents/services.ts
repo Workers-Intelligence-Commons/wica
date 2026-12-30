@@ -3,7 +3,7 @@
 // a permission, so another agent only proposes to change it.
 
 import { languageAsked, type Say, sayIn } from '../texts/port.ts'
-import { type Item, type Part, REASONING_LEVELS } from '@workers-intelligence-commons/harness'
+import { type Item, REASONING_LEVELS } from '@workers-intelligence-commons/harness'
 import {
   type AgentResourcesView,
   type ChannelNowView,
@@ -316,9 +316,6 @@ const itself =
   async ({ principal }: ServiceCall, input: Input) =>
     principal.kind === 'agent' && (input[field] ?? principal.agentId) === principal.agentId
 
-/** How far before its first try a message sent again is looked for. */
-const LOST_MARGIN_MS = 24 * 60 * 60 * 1000
-
 /** A message of the input, given as one text or as parts. */
 const messageIn = ({ text: said, parts, ...rest }: Input): SendBody | null =>
   readSend({
@@ -565,12 +562,11 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     message: SendBody,
     { makes = false } = {},
   ) => {
-    const { parts, reasoning, id, model, answers, step, as, lost } = message
+    const { parts, reasoning, id, model, step, as, again, seen } = message
     // The session changed since the person wrote it (ADR 0105).
     if (as !== undefined && as !== call.person) return new Refusal('Unauthenticated')
-    if (id !== undefined && lost !== undefined) {
-      const since = new Date(Date.now() - lost - LOST_MARGIN_MS)
-      const taken = await agents.hasMessage(conversation.owner, conversation.id, id, since)
+    if (id !== undefined && again) {
+      const taken = await agents.hasMessage(conversation.owner, conversation.id, id)
       if (!taken.ok) return agentRefusal(taken.failure)
       // What waits for the person now may have come after it, so its words answer nothing again.
       if (taken.value) return { sent: true, after: 0 }
@@ -589,12 +585,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       reasoning,
       actionId: id,
       model,
+      seen,
       ...sender,
       ...(writer?.kind === 'person' && writer.id !== call.person ? { askedBy: [writer.id] } : {}),
     })
     if (!sent.ok) return agentRefusal(sent.failure)
     // A person who writes while a request waits for them answers it with their sentence.
-    if (isInterface(call.principal)) await answerWithWords(call, conversation, parts, answers)
+    if (isInterface(call.principal)) await answerWithWords(call, conversation, message)
     return { sent: true, after: before.at(-1)?.seq ?? 0 }
   }
 
@@ -602,13 +599,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
    * The person's sentence ends the wait of the request that waits for them: the call is not made, the
    * agent reads the sentence, and the same call made again asks again (ADR 0096). A request the
    * person must answer themselves keeps waiting. Where this cannot be done, the sentence stays a
-   * message and the request keeps waiting, so nothing is lost.
+   * message and the request keeps waiting, so nothing is lost. So does what began to wait after
+   * the last items its writer had `seen` (ADR 0105).
    */
   const answerWithWords = async (
     call: ServiceCall,
     conversation: Conversation,
-    parts: readonly Part[],
-    answers: SendBody['answers'],
+    { parts, answers, seen }: SendBody,
   ) => {
     // In a channel, the requests wait in the seats of its Wicamarades: the sentence answers those
     // of the seat it is for (ADR 0096).
@@ -618,17 +615,18 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         conversation.id,
         parts,
         call.person,
+        seen,
       )
       if (!seats.ok) return
       for (const id of seats.value) {
         const seat = await agents.find(id)
         if (!seat.ok) continue
-        if (seat.value === null) await agents.answerAway(id, call.person)
-        else if (await approves(call, seat.value)) await answerIn(call, seat.value)
+        if (seat.value === null) await agents.answerAway(id, call.person, seen)
+        else if (await approves(call, seat.value)) await answerIn(call, seat.value, seen)
       }
       return
     }
-    if (await approves(call, conversation)) await answerIn(call, conversation, answers)
+    if (await approves(call, conversation)) await answerIn(call, conversation, seen, answers)
   }
 
   /**
@@ -672,11 +670,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   const answerIn = async (
     call: ServiceCall,
     conversation: Conversation,
+    seen: SendBody['seen'],
     answers?: SendBody['answers'],
   ) => {
     const entries = await entriesOf(conversation)
     if (entries === null) return
-    for (const { callId } of waitingCalls(entries.map(({ item }) => item))) {
+    const items = entries.map(({ item }) => item)
+    for (const { callId } of waitingCalls(items, seen)) {
       if (!(await options.answerableInWords(conversation.id, callId))) continue
       const saw = isNewcomer(conversation) ? await sawOf(conversation, callId, answers) : null
       const reason = !isNewcomer(conversation)
@@ -1336,10 +1336,16 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           },
           step: text('The step of the sheet the message answers, in the page of Wica only.'),
           as: text('Who wrote the message, in the page of Wica only.'),
-          lost: {
-            type: 'number',
+          again: {
+            type: 'boolean',
             description:
-              'How many milliseconds ago the message was first sent, in the page of Wica only.',
+              'Whether the message was sent before without an answer, in the page of Wica only.',
+          },
+          seen: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'The last items its writer had read as they wrote it, in the page of Wica only.',
           },
         },
         ['conversation'],

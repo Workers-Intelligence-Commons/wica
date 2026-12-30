@@ -1231,6 +1231,8 @@ export type SendOptions = {
   readonly from?: Sender | undefined
   /** Who else asks for it, such as whoever wrote the step of the sheet it answers (ADR 0102). */
   readonly askedBy?: readonly string[] | undefined
+  /** The last items its writer had before them, when it waited to leave (ADR 0105). */
+  readonly seen?: readonly string[] | undefined
 }
 
 /** A channel the person or an agent makes (ADR 0057). */
@@ -1485,9 +1487,13 @@ export interface Agents {
   waitingIn(channel: Conversation): Promise<readonly string[]>
   /**
    * Has the sentence of `writer` answer what the seat `conversationId`, which another place keeps,
-   * asks (ADR 0082, 0096).
+   * asks (ADR 0082, 0096), when it waited in what they had `seen` (ADR 0105).
    */
-  answerAway(conversationId: string, writer: string): Promise<Result<void, AgentFailure>>
+  answerAway(
+    conversationId: string,
+    writer: string,
+    seen?: readonly string[],
+  ): Promise<Result<void, AgentFailure>>
   /**
    * The conversation as `find` gives it, also for one that another place keeps (ADR 0082), whose journals and settings are only
    * there: for writing to its agent.
@@ -1634,26 +1640,26 @@ export interface Agents {
   ): Promise<Result<void, AgentFailure>>
   /**
    * Whether the conversation took the message of the action `actionId` already, in its queue or in
-   * any of its journals that went on after `since` (ADR 0105): a queue forgets what it delivered,
-   * and a thread that began a new conversation no longer holds it in the current one.
+   * any journal of its thread (ADR 0105): a queue forgets what it delivered, and the thread may
+   * have begun a new conversation since, or the person gone back to an older branch.
    */
   hasMessage(
     personId: string,
     conversationId: string,
     actionId: string,
-    since: Date,
   ): Promise<Result<boolean, AgentFailure>>
   /**
    * The seats of the channel `conversationId` whose request waits for `writer` and that the
    * sentence `parts` is for, which they have just sent there: the Wicamarade it names, or the
    * only one that waits (ADR 0096). The sentence answers the request of each. Empty for a
-   * conversation that is not a channel.
+   * conversation that is not a channel. With `seen`, what waits is what waited there (ADR 0105).
    */
   seatsAnswered(
     personId: string,
     conversationId: string,
     parts: readonly Part[],
     writer: string,
+    seen?: readonly string[],
   ): Promise<Result<readonly string[], AgentFailure>>
   /**
    * What a call that waits for the person's permission would send, whole, so that they can judge

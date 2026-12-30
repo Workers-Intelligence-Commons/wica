@@ -21,12 +21,12 @@ import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
 import { ComponentWords } from './language/ComponentWords.tsx'
 import { say, useWords } from './language/i18n.ts'
-import { serverAddress, withCookies } from './server.ts'
+import { serverAddress } from './server.ts'
 import { ExplainProvider } from './explain/Explain.tsx'
 import { navigate, pathOf, type Route, useRoute } from './navigation.ts'
 import { startWorker } from './notifications/device.ts'
 import { FollowNotifications } from './notifications/Follow.tsx'
-import { followLeaving, keptAnswers, leave, replicas } from './forget.ts'
+import { followLeaving, keptAnswers, leave, owesSignOut, replicas, sendSettled } from './forget.ts'
 import { FrameContext } from './pages.tsx'
 import { MovedLine } from './shell/MovedLine.tsx'
 import { TurnedAwayLine } from './shell/TurnedAwayLine.tsx'
@@ -109,7 +109,7 @@ export function App(props: { readonly page: ReactNode }) {
     () =>
       createWicaClient({
         url: serverAddress(),
-        fetch: withCookies,
+        fetch: sendSettled,
         kept: keptAnswers,
         ...(replicas ? { store: replicas } : {}),
       }),
@@ -202,11 +202,11 @@ function Session(props: { readonly page: ReactNode }) {
       </>
     )
   if (session.state === 'failed' || session.session.kind !== 'person') {
+    const unreached = session.state === 'failed' && session.failure._tag === 'NetworkFailed'
     const signedOut =
       session.state === 'failed'
-        ? session.failure._tag === 'Unauthenticated'
+        ? session.failure._tag === 'Unauthenticated' || (unreached && owesSignOut())
         : session.session.kind === 'guest'
-    const unreached = session.state === 'failed' && session.failure._tag === 'NetworkFailed'
     if (!signedOut && session.state === 'failed')
       return (
         <Standalone saysReach>

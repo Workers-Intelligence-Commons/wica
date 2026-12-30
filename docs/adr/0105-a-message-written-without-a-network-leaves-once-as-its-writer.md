@@ -22,7 +22,11 @@ A message of words written while Wica is out of reach is kept on the device, sho
 
 ### A message sent again arrives once
 
-A message keeps one identifier from the moment it is written. When no answer came to a try, the next one says how long ago the first was, and Wica looks for the message in the whole thread before it takes it. A message Wica already has is neither delivered again nor taken as an answer to what the agent asked since.
+A message keeps one identifier from the moment it is written. A try that failed on the way, or behind Wica, may have arrived all the same, so the message is kept and the next try says that there was one before. Wica then looks for the message in the whole thread, every branch included, before it takes it. A message Wica already has is neither delivered again nor taken as an answer to what the agent asked since.
+
+### A message answers only what its writer had seen
+
+The words of a person answer the request that waits for them ([ADR 0096](0096-only-a-button-allows-a-call-and-the-four-answers-are-the-same-everywhere.md)). A message that waited says how far its writer had read, in the conversation and in each seat of a channel, and it answers no request that came after. Such a request goes on waiting, and the message is a message like another.
 
 ### A message leaves as the person who wrote it, or not at all
 
@@ -30,7 +34,11 @@ A message that waits names its writer, and Wica refuses it when the session is a
 
 ### A message Wica refuses stays with its words
 
-A message Wica refuses once it is back shows that it was not sent and why, and keeps its words, until the person sends it again or takes it back. Those written after it leave all the same.
+A message Wica refuses once it is back shows that it was not sent and why, and keeps its words, until the person sends it again or takes it back. Those written after it leave all the same. When its conversation no longer opens, the message shows in its place there, where it can still be read and taken back.
+
+### Signing out needs no network
+
+Signing out forgets the person on the device at once and shows them signed out, whether Wica answers or not. When it does not, the device keeps one mark, which names the session to end and holds nothing else of the person. A page opened there later ends that session before it asks Wica anything else, so nothing of that person is read or shown. It ends that session alone, so whoever signed in since stays signed in.
 
 ## Consequences
 
@@ -39,5 +47,7 @@ A person writes when they want to, and finds the message sent.
 A message waits as long as no page of Wica is open on the device, since nothing sends it in the background.
 
 A message taken back after a try whose answer was lost may have arrived, and the interface says so.
+
+A session left by a sign-out without a network stays valid on Wica until a page is opened on that device with a network, or until it expires.
 
 A device where the person did not sign out opens what it keeps without asking Wica, as a messaging application does.

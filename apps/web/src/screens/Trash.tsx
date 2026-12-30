@@ -18,6 +18,7 @@ import { say, useWords } from '../language/i18n.ts'
 import { useBusy } from '../ui/busy.ts'
 import { describe } from '../failures.ts'
 import { navigate, type Route } from '../navigation.ts'
+import { UnsentIn } from '../conversation/UnsentMessage.tsx'
 import { useNotice } from '../notices.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
@@ -365,6 +366,7 @@ export function InTrash(props: { readonly conversation: ConversationView }) {
           />
         </Row>
         <Failure>{failure}</Failure>
+        <UnsentIn room={conversation.id} />
         {renaming ? (
           <RestoreUnderName
             conversation={conversation}

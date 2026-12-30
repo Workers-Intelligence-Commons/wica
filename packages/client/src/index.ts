@@ -15,6 +15,7 @@ export {
   type ClientFailure,
   type ClientResult,
   createWicaClient,
+  isPassing,
   type WicaClient,
   type WicaClientOptions,
   type KeptAnswers,

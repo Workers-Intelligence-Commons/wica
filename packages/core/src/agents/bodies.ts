@@ -168,12 +168,13 @@ export function readRestore(body: unknown): RestoreBody | null {
 
 /** An action's identifier: letters, digits, `-` and `_`, as a hash in base64url or hex is. */
 const isActionId = (value: unknown) => typeof value === 'string' && /^[\w-]{8,128}$/u.test(value)
-/** A time that passed, in milliseconds. */
-const isElapsed = (value: unknown) =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0
 /** `<provider>/<model>`, as the models of the API are named. */
 const isModelName = (value: unknown) =>
   typeof value === 'string' && value.length <= 300 && /^[^/\s]+\/\S+$/u.test(value)
+
+/** One item for each journal a room draws at most. */
+const isSeen = (value: unknown) =>
+  Array.isArray(value) && value.length <= 200 && value.every((it) => typeof it === 'string')
 
 const isShown = (value: unknown): value is ShownCall =>
   isRecord(value) && 'input' in value && nullableText(value.organizationId)
@@ -190,7 +191,7 @@ export function readSend(body: unknown): SendBody | null {
   const options = readSendOptions(body)
   if (options === null || !optional(body, 'answers', isAnswered)) return null
   if (!optional(body, 'step', isName) || !optional(body, 'as', isName)) return null
-  if (!optional(body, 'lost', isElapsed)) return null
+  if (!optional(body, 'again', (it) => it === true) || !optional(body, 'seen', isSeen)) return null
   return {
     parts: body.parts,
     ...options,
@@ -199,7 +200,8 @@ export function readSend(body: unknown): SendBody | null {
       : { answers: body.answers as NonNullable<SendBody['answers']> }),
     ...(body.step === undefined ? {} : { step: body.step as string }),
     ...(body.as === undefined ? {} : { as: body.as as string }),
-    ...(body.lost === undefined ? {} : { lost: body.lost as number }),
+    ...(body.again === undefined ? {} : { again: true as const }),
+    ...(body.seen === undefined ? {} : { seen: body.seen as readonly string[] }),
   }
 }
 

@@ -227,11 +227,15 @@ async function closeShown(registration: ServiceWorkerRegistration | undefined) {
   for (const notification of shown) notification.close()
 }
 
-/** Removes the service worker, with what a last message had it show meanwhile. */
-export async function removeWorker() {
+/**
+ * Closes what a last message had the service worker show as the person leaves. The worker stays,
+ * since it opens the sign-in page without a network (ADR 0105) and holds nothing of the person; it
+ * goes only when it could still receive their notifications.
+ */
+export async function quietWorker() {
   const registration = await registrationHere()
   await closeShown(registration)
-  await registration?.unregister()
+  if ((await registration?.pushManager?.getSubscription()) != null) await registration?.unregister()
 }
 
 /**

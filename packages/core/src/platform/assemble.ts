@@ -930,8 +930,8 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const services = wicaServices(wica)
   late.services = services
   /** Has what someone wrote in a channel of another place answer what the seat kept here asks. */
-  const answerInWords: Neighbour['answer'] = async (id, writer) => {
-    const doing = await runtime.agents.neighbour.doing(id)
+  const answerInWords: Neighbour['answer'] = async (id, writer, seen) => {
+    const doing = await runtime.agents.neighbour.doing(id, seen)
     if (!doing.ok) return doing
     const decision = { answer: 'deny', reason: ANSWERED_IN_WORDS }
     for (const callId of doing.value.asks) {

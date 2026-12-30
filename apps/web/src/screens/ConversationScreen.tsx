@@ -25,6 +25,7 @@ import { type Attached, give } from '../composer/attached.ts'
 import { MessageComposer, sentChoice, useChoice } from '../composer/MessageComposer.tsx'
 import { Conversation } from '../conversation/Conversation.tsx'
 import { NEW_DRAFT } from '../conversation/kept.ts'
+import { UnsentIn } from '../conversation/UnsentMessage.tsx'
 import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
 import { useIsGuest, usePeople, useRooms } from '../people/people.ts'
@@ -151,6 +152,7 @@ export function ConversationScreen(props: {
                 ? t('conversation:youCouldOpenItUntilNow')
                 : describe(found.failure)}
           </Blocking>
+          <UnsentIn room={conversationId} />
         </PageBody>
       </Page>
     )

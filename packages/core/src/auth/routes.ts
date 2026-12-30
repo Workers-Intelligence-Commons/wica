@@ -143,6 +143,15 @@ export function authentication(options: AuthOptions): {
   app.delete('/auth/session', async (c) => {
     const session = await sessionOf(stores, c.req.raw, now())
     if (!session.ok) return failed(c)
+    // A sign-out made without a network names the session it is owed for: someone may have signed
+    // in here since, and stays (ADR 0105).
+    const { person, signedInAt } = c.req.query()
+    if (
+      session.value !== null &&
+      person !== undefined &&
+      (session.value.personId !== person || session.value.signedInAt.toISOString() !== signedInAt)
+    )
+      return c.body(null, 204)
     if (session.value !== null) {
       const closed = await stores.sessions.close(session.value.tokenHash)
       if (!closed.ok) return failed(c)
