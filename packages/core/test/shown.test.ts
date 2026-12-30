@@ -316,11 +316,15 @@ test('a program with a key reads the conversation and the account export without
     body: JSON.stringify({ name: 'Garden script', unasked: 'pending' }),
   })
   const { token } = (await made.json()) as { token: string }
+  const root = { kind: 'agent', id } as const
+  const note = { root, path: 'door.md', text: `Open with ${STORED}.`, links: [], askedBy: [] }
+  value(await wica.ports.notes.write(note, null, new Date()))
   for (const headers of [{ authorization: `Bearer ${token}` }, { cookie }]) {
     const exported = await fetch(`${wica.url}/api/me/export`, { headers })
     const file = JSON.stringify(await accountIn(exported))
     expect([exported.status, file.includes('door__open')]).toEqual([200, true])
     hidesOnlyWhatWicaKnows(file)
+    expect(file).toContain(`Open with ${HIDDEN}.`)
     const read = await fetch(`${wica.url}/api/conversations/${id}/messages?limit=200`, { headers })
     expect(read.status).toBe(200)
     hidesOnlyWhatWicaKnows(await read.text())
