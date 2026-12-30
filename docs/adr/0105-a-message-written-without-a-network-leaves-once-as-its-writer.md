@@ -1,0 +1,43 @@
+# 0105. A message written without a network waits on the device, and leaves once, in order, as the person who wrote it
+
+Status: followed, 2026-12-30.
+
+## Context
+
+A phone loses its network often, and a page that needs Wica to open leaves the person with nothing to write in. The device already keeps a copy of what the person reads ([ADR 0011](0011-log-based-sync.md)), but a message they wrote stayed in its field, and they had to come back and send it again.
+
+A message that leaves by itself later can go wrong in ways a message sent at once does not. The answer to a first try may be lost while the message arrived. The agent may have begun a new conversation meanwhile, in which nothing shows that the message came. Another person may be signed in on the device by then.
+
+## Decision
+
+### The interface opens without a network, from its own files alone
+
+Once Wica was opened on a device, its interface opens there without a network. The device keeps the files of the interface, the copy of what the person reads, and who Wica last said the person is. No answer of Wica is kept with the files of the interface. An interface opened with a network always comes from the network.
+
+Who the person is, as the device keeps it, only opens the page. Wica is asked again as soon as it answers, and its answer replaces what was kept.
+
+### A message waits in its conversation until Wica answers
+
+A message of words written while Wica is out of reach is kept on the device, shows in its conversation as waiting, and can be taken back until it leaves. The messages leave one after the other, in the order they were written, as soon as Wica answers and a page of Wica is open. Files do not wait: they are sent when Wica answers.
+
+### A message sent again arrives once
+
+A message keeps one identifier from the moment it is written. When no answer came to a try, the next one says how long ago the first was, and Wica looks for the message in the whole thread before it takes it. A message Wica already has is neither delivered again nor taken as an answer to what the agent asked since.
+
+### A message leaves as the person who wrote it, or not at all
+
+A message that waits names its writer, and Wica refuses it when the session is another person's. It then goes on waiting for its writer. Signing out forgets the messages that wait, with everything else of the person on the device.
+
+### A message Wica refuses stays with its words
+
+A message Wica refuses once it is back shows that it was not sent and why, and keeps its words, until the person sends it again or takes it back. Those written after it leave all the same.
+
+## Consequences
+
+A person writes when they want to, and finds the message sent.
+
+A message waits as long as no page of Wica is open on the device, since nothing sends it in the background.
+
+A message taken back after a try whose answer was lost may have arrived, and the interface says so.
+
+A device where the person did not sign out opens what it keeps without asking Wica, as a messaging application does.

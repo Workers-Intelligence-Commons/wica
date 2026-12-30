@@ -2352,6 +2352,22 @@ export function createAgents(deps: AgentsDeps): Agents & {
       }
       return wakeAgent(agent.value, messageWake([...parts], options))
     },
+    async hasMessage(personId, conversationId, actionId, since) {
+      const found = await owned(personId, conversationId)
+      if (!found.ok) return found
+      // Read before the journals: a message is written there before it leaves the queue.
+      const queue = await store.queued(conversationId)
+      if (!queue.ok) return queue
+      if (queue.value.some(({ key }) => key === `message:${actionId}`)) return ok(true)
+      for (let n = found.value.rewrites; n >= 0; n--) {
+        const items = await readOf(deps.journal, journalId(conversationId, n))
+        if (!items.ok) return items
+        if (sentBy(items.value, actionId)) return ok(true)
+        const last = items.value.at(-1)
+        if (last !== undefined && Date.parse(last.at) < since.getTime()) break
+      }
+      return ok(false)
+    },
     async seatsAnswered(personId, conversationId, parts, writer) {
       const found = await owned(personId, conversationId)
       if (!found.ok) return found

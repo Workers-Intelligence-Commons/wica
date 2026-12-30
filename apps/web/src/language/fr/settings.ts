@@ -529,7 +529,7 @@ export const settings: Translated<typeof english> = {
   insecure:
     'Les navigateurs n’affichent des notifications que depuis une adresse sécurisée, et celle-ci commence par http. Ouvre Wica à une adresse qui commence par https, ou passe par l’e-mail ou ntfy plus bas.',
   applePhone:
-    'Sur un iPhone ou un iPad, cette page ne peut pas envoyer de notifications. Active-les depuis un ordinateur ou un téléphone Android, ou passe par l’e-mail ou ntfy plus bas.',
+    'Sur un iPhone ou un iPad, seul Wica posé sur l’écran d’accueil montre des notifications. Dans Safari, appuie sur Partager, puis sur « Sur l’écran d’accueil », et ouvre Wica depuis là. Ou passe par l’e-mail ou ntfy plus bas.',
   unsupported:
     'Ce navigateur ne peut pas afficher de notifications, ou une fenêtre privée l’en empêche. Ouvre Wica dans Firefox, Chrome, Edge ou Safari sur un ordinateur, ou passe par l’e-mail ou ntfy plus bas.',
   unconnected:

@@ -5,6 +5,7 @@
 // forgets it all.
 
 import type { Item, Part } from '@workers-intelligence-commons/wica-client'
+import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
 import {
   afterSending,
   type Comments,
@@ -236,6 +237,15 @@ export function moveDraft(place: string, room: string): boolean {
   const open = [...(fields.get(room) ?? [])]
   for (const meet of open) meet()
   return open.length > 0
+}
+
+/** Puts a message that did not leave back in the message begun in `room`, before what is there. */
+export function giveBack(room: string, text: string) {
+  const stretches = stretchesOf(text)
+  const last = stretches.at(-1)!
+  const sent = { comments: { before: stretches.slice(0, -1), about: last.about }, field: last.text }
+  keepWritten(room, putBack(sent, writtenIn(room)))
+  for (const meet of fields.get(room) ?? []) meet()
 }
 
 /** What the person began to fill in for a request, by the name of each part. */

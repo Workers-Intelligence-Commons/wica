@@ -1793,6 +1793,16 @@ export type SendBody = {
    * message asks for is asked by them too.
    */
   readonly step?: string
+  /**
+   * Who wrote it (ADR 0105): Wica refuses it with `Unauthenticated` when the session is another
+   * person's, so that a message that waited for the network never leaves as someone else.
+   */
+  readonly as?: string
+  /**
+   * How many milliseconds ago it was first sent under `id`, when no answer came (ADR 0105): Wica
+   * first looks for it in the conversation, which may have begun anew since.
+   */
+  readonly lost?: number
 }
 
 export type DecisionBody = {
@@ -2581,13 +2591,8 @@ export function interfacePagesAt(address: string): {
   ) as { readonly [Page in keyof typeof interfacePages]: string }
 }
 
-/**
- * The first segments of the addresses that lead to no room of the interface: Wica's own routes,
- * the interface's fixed pages, and its earlier addresses. The address of a room starts with the id
- * of the person or the organization that owns it (ADR 0041), so no organization takes one of these
- * as its id. The interface's router, Wica's server and their tests all read this list.
- */
-export const fixedFirstSegments = [
+/** The first segments of Wica's own routes, which its server answers and not the interface. */
+export const serverFirstSegments = [
   'api',
   'auth',
   'oauth',
@@ -2598,6 +2603,16 @@ export const fixedFirstSegments = [
   'health',
   'scim',
   'embed',
+] as const
+
+/**
+ * The first segments of the addresses that lead to no room of the interface: Wica's own routes,
+ * the interface's fixed pages, and its earlier addresses. The address of a room starts with the id
+ * of the person or the organization that owns it (ADR 0041), so no organization takes one of these
+ * as its id. The interface's router, Wica's server and their tests all read this list.
+ */
+export const fixedFirstSegments = [
+  ...serverFirstSegments,
   'settings',
   'trash',
   'sign-in',

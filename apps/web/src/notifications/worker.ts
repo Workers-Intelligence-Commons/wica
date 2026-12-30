@@ -1,5 +1,6 @@
-// The service worker that shows Wica's notifications (ADR 0077). It is built apart from the page
-// (scripts/worker.ts) and does nothing else: it keeps no file and answers no request of the page.
+// The service worker of Wica, built apart from the page (scripts/worker.ts). It shows the
+// notifications (ADR 0077), and keeps the interface itself for a page opened without a network (ADR
+// 0105), which `offline.ts` does.
 
 import {
   type Change,
@@ -8,6 +9,7 @@ import {
   wordsOf,
 } from '@workers-intelligence-commons/wica-client/notifications'
 import { heldBy, type ToPage, type ToWorker } from './messages.ts'
+import { answerTo, keepInterface, leaveEarlier } from './offline.ts'
 
 // The page's own types hold no service worker, so what this file uses of one is named here.
 type Waits = { waitUntil(work: Promise<unknown>): void }
@@ -24,6 +26,17 @@ type Worker = {
     matchAll(options: { type: 'window'; includeUncontrolled: true }): Promise<readonly Client[]>
     openWindow(url: string): Promise<unknown>
   }
+  skipWaiting(): Promise<void>
+  addEventListener(kind: 'install' | 'activate', listener: (event: Waits) => void): void
+  addEventListener(
+    kind: 'fetch',
+    listener: (
+      event: Waits & {
+        readonly request: Request
+        respondWith(answer: Promise<Response>): void
+      },
+    ) => void,
+  ): void
   addEventListener(
     kind: 'push',
     listener: (event: Waits & { readonly data: { json(): unknown } | null }) => void,
@@ -127,6 +140,21 @@ async function opened(path: string) {
   return clients.openWindow(addressOf(path))
 }
 
+// The notifications work even where the interface could not be kept, which is tried again later.
+worker.addEventListener('install', (event) => {
+  event.waitUntil(
+    keepInterface(registration.scope)
+      .catch(() => undefined)
+      .then(() => worker.skipWaiting()),
+  )
+})
+worker.addEventListener('activate', (event) => {
+  event.waitUntil(leaveEarlier(registration.scope).catch(() => undefined))
+})
+worker.addEventListener('fetch', (event) => {
+  const answer = answerTo(event.request, registration.scope, (work) => event.waitUntil(work))
+  if (answer !== null) event.respondWith(answer)
+})
 worker.addEventListener('push', (event) => {
   const message = event.data?.json() as Message | undefined
   if (message !== undefined) event.waitUntil(inTurn(message))

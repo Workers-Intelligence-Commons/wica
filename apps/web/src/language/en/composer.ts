@@ -83,4 +83,6 @@ export const composer = {
   oneMoment: 'One moment…',
   listen: 'Listen',
   modelsOf: '{{provider}} models',
+  filesNeedTheNetwork:
+    'Files need the network. Your message stays here, and you can send it once Wica answers.',
 } as const

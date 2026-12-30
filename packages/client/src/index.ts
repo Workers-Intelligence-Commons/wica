@@ -17,6 +17,7 @@ export {
   createWicaClient,
   type WicaClient,
   type WicaClientOptions,
+  type KeptAnswers,
   type ItemRow,
   type Session,
 } from './client.ts'

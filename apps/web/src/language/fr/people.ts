@@ -268,7 +268,7 @@ export const people: Translated<typeof english> = {
   copySkills:
     'Ses compétences ne partent avec lui que pour les personnes qui peuvent déjà s’en servir.',
   copyLook:
-    'La tenue de son crabe, son mur et les objets de sa salle partent avec lui. L’image que tu y as accrochée ne part pas.',
+    'La tenue de son crabe, son mur et les objets de sa pièce partent avec lui. L’image que tu y as accrochée ne part pas.',
   copyLeaves:
     'Toute personne qui a le lien lit ce texte et peut faire une copie. Ce que tu changes plus tard dans le tien ne part pas.',
   makeCopyLink: 'Créer le lien',

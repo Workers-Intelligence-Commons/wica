@@ -1584,6 +1584,17 @@ export interface Agents {
     options?: SendOptions,
   ): Promise<Result<void, AgentFailure>>
   /**
+   * Whether the conversation took the message of the action `actionId` already, in its queue or in
+   * any of its journals that went on after `since` (ADR 0105): a queue forgets what it delivered,
+   * and a thread that began a new conversation no longer holds it in the current one.
+   */
+  hasMessage(
+    personId: string,
+    conversationId: string,
+    actionId: string,
+    since: Date,
+  ): Promise<Result<boolean, AgentFailure>>
+  /**
    * The seats of the channel `conversationId` whose request waits for `writer` and that the
    * sentence `parts` is for, which they have just sent there: the Wicamarade it names, or the
    * only one that waits (ADR 0096). The sentence answers the request of each. Empty for a

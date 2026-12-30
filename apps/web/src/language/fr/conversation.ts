@@ -283,4 +283,13 @@ export const conversation: Translated<typeof english> = {
   askAnything: 'Demande ce que tu veux',
   stopped: '{{who}} s’est arrêté',
   waits: '{{who}} attend',
+  waitsForTheNetwork: 'Attend le réseau, puis partira tout seul.',
+  mayHaveLeft:
+    'Wica n’a pas confirmé ce message, donc il est peut-être arrivé. Il repartira tout seul, et n’arrivera qu’une fois.',
+  sendingIt: 'Envoi en cours…',
+  notSent: 'Pas envoyé. {{why}}',
+  cancelTheMessage: 'Annuler',
+  putItBackInTheField: 'Remettre dans le champ',
+  aMessageWasNotSent: 'Un message n’a pas été envoyé. Il est gardé dans sa conversation.',
+  seeIt: 'Le voir',
 }
