@@ -273,6 +273,11 @@ export const reasons = {
   'The file did not arrive whole.': 'Le fichier n’est pas arrivé en entier.',
   'A tool returned this file, which goes with its conversation.':
     'Ce fichier vient d’un outil, et part avec sa conversation.',
+  'This picture is for the wall of the room: take it down there.':
+    'Cette image est pour le mur de la pièce : décroche-la de là.',
+  'Only an image in PNG, JPEG, GIF, WebP, AVIF or BMP hangs on a wall.':
+    'Seule une image en PNG, JPEG, GIF, WebP, AVIF ou BMP s’accroche au mur.',
+  'There is no change to undo.': 'Il n’y a aucun changement à annuler.',
   'This file is on the shelf: erase it from there.':
     'Ce fichier est sur l’étagère : efface-le de là.',
   'Say it in ten minutes at most.': 'Dis-le en dix minutes au plus.',

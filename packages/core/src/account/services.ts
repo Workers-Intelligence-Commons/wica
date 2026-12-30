@@ -54,6 +54,7 @@ const conversationOf = (
   createdAt: agent.createdAt.toISOString(),
   deletedAt: agent.deletedAt?.toISOString() ?? null,
   sheet: agent.sheet,
+  look: agent.look,
   items,
   /** The journals the person's rewrites replaced (ADR 0033), oldest first. */
   earlierJournals: earlier,

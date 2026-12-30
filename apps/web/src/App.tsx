@@ -46,6 +46,7 @@ import { Blocking } from './rooms/HouseCrab.tsx'
 import { startsWorkFor } from './settings/tree.ts'
 import { Setup } from './setup/Setup.tsx'
 import { setupDue } from './setup/setup.ts'
+import { LooksProvider } from './rooms/looks.tsx'
 import { YoloProvider } from './rooms/yolo.tsx'
 import { RoomsProvider } from './rooms/watch.tsx'
 import { WordsLeft } from './rooms/WordsLeft.tsx'
@@ -76,6 +77,8 @@ import './shell.css'
 import './house.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './rooms/errand.css'
+// oxlint-disable-next-line import/no-unassigned-import
+import './rooms/decor.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './rooms/planned.css'
 // oxlint-disable-next-line import/no-unassigned-import
@@ -220,32 +223,34 @@ function Session(props: { readonly page: ReactNode }) {
             <OrganizationProvider>
               <RoomsProvider currentRoom={roomOf(route)}>
                 <YoloProvider>
-                  <ExplainProvider>
-                    <OnceProvider>
-                      <GuestEntry
-                        whole={
-                          <>
-                            <WordsLeft />
-                            <SignedIn
-                              route={route}
-                              name={t('shell:guest')}
-                              personId={session.session.personId}
-                              onSignOut={null}
-                              page={props.page}
-                              guest
-                            />
-                          </>
-                        }
-                        only={
-                          <>
-                            <GuestAddresses route={route} personId={session.session.personId} />
-                            <ReadyMarkdown />
-                            <GuestPages route={route} />
-                          </>
-                        }
-                      />
-                    </OnceProvider>
-                  </ExplainProvider>
+                  <LooksProvider>
+                    <ExplainProvider>
+                      <OnceProvider>
+                        <GuestEntry
+                          whole={
+                            <>
+                              <WordsLeft />
+                              <SignedIn
+                                route={route}
+                                name={t('shell:guest')}
+                                personId={session.session.personId}
+                                onSignOut={null}
+                                page={props.page}
+                                guest
+                              />
+                            </>
+                          }
+                          only={
+                            <>
+                              <GuestAddresses route={route} personId={session.session.personId} />
+                              <ReadyMarkdown />
+                              <GuestPages route={route} />
+                            </>
+                          }
+                        />
+                      </OnceProvider>
+                    </ExplainProvider>
+                  </LooksProvider>
                 </YoloProvider>
               </RoomsProvider>
             </OrganizationProvider>
@@ -283,20 +288,22 @@ function Session(props: { readonly page: ReactNode }) {
                 <OrganizationProvider>
                   <RoomsProvider currentRoom={roomOf(route)}>
                     <YoloProvider>
-                      <WordsLeft />
-                      <FollowDisplay client={client} />
-                      <FollowNotifications person={session.session.personId} />
-                      <ExplainProvider>
-                        <OnceProvider>
-                          <SignedIn
-                            route={route}
-                            name={name}
-                            personId={session.session.personId}
-                            onSignOut={singlePerson ? null : signOut}
-                            page={props.page}
-                          />
-                        </OnceProvider>
-                      </ExplainProvider>
+                      <LooksProvider>
+                        <WordsLeft />
+                        <FollowDisplay client={client} />
+                        <FollowNotifications person={session.session.personId} />
+                        <ExplainProvider>
+                          <OnceProvider>
+                            <SignedIn
+                              route={route}
+                              name={name}
+                              personId={session.session.personId}
+                              onSignOut={singlePerson ? null : signOut}
+                              page={props.page}
+                            />
+                          </OnceProvider>
+                        </ExplainProvider>
+                      </LooksProvider>
                     </YoloProvider>
                   </RoomsProvider>
                 </OrganizationProvider>

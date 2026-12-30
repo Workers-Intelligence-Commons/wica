@@ -10,6 +10,7 @@
 import { useWords } from '../language/i18n.ts'
 import { keepView, lastView } from '../shell/display.ts'
 import { cutWidth, widestWord } from '@workers-intelligence-commons/components'
+import { BARE_ROOM, type RoomDecor } from '@workers-intelligence-commons/wica-client/api'
 import type { IconName } from '@workers-intelligence-commons/icons'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
@@ -19,7 +20,9 @@ import { IconButton, IconLink } from '../ui/IconButton.tsx'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { type ExplanationKey, explains } from '../explain/explanations.ts'
-import { inkOf, LiveCrab } from './Avatar.tsx'
+import { LiveCrab } from './Avatar.tsx'
+import { Decor } from './Decor.tsx'
+import { useInks } from './looks.tsx'
 import { ShelfContext } from '../shelf/place.ts'
 import { SHELF_VIEW, useShelfOf } from '../shelf/room.ts'
 import { SoughtWords } from '../conversation/sought.ts'
@@ -53,6 +56,8 @@ export function Room(props: {
   readonly icon?: IconName
   /** A line under the name, such as who started a Wichild. */
   readonly about?: ReactNode
+  /** How the room of a Wicamarade is decorated (ADR 0108). */
+  readonly decor?: RoomDecor
   /** The paper calendar of a Wicamarade that has something planned, beside its name. */
   readonly planned?: ReactNode
   /** The actions on the room itself, as icons. */
@@ -129,7 +134,10 @@ export function Room(props: {
     return () => document.removeEventListener('keydown', escape)
   }, [phone, open])
   const view = props.views.find((v) => v.id === open) ?? null
+  const inkOf = useInks()
   const ink = props.crab === null ? 'ink' : inkOf(props.crab)
+  const decor = props.decor ?? BARE_ROOM
+  const painted = decor.wall === 'paper' ? '' : ` wica-painted wica-painted-${decor.wall}`
   return (
     <ShelfContext value={place}>
       <WebView
@@ -139,7 +147,9 @@ export function Room(props: {
         <WebView style={classes(props.already ? 'wica-room-main' : 'wica-room-main wica-opening')}>
           <WebView
             role="banner"
-            style={classes(`wica-wall wica-wall-${ink}${finding ? ' wica-wall-finding' : ''}`)}
+            style={classes(
+              `wica-wall wica-wall-${ink}${painted}${finding ? ' wica-wall-finding' : ''}`,
+            )}
             dataSet={{
               explain: 'wall',
               ...(props.receiver ? giftPlace(props.receiver).dataSet : {}),
@@ -184,7 +194,8 @@ export function Room(props: {
               ) : props.crab === null ? (
                 <Icon name={props.icon ?? 'chat-circle-dots'} size={24} />
               ) : (
-                <LiveCrab id={props.crab} size={phone ? 48 : 88} />
+                // On a painted wall the crab keeps a paper of its own, or its piece of that ink would vanish.
+                <LiveCrab id={props.crab} size={phone ? 48 : 88} scrap={painted !== ''} />
               )}
             </WebView>
             <WebView
@@ -209,6 +220,7 @@ export function Room(props: {
               ) : null}
             </WebView>
             {props.planned}
+            <Decor decor={decor} />
             <WebView style={classes('wica-wall-right')}>
               <WebView style={classes('wica-wall-slot')}>
                 <ToastSlot />

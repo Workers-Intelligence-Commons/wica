@@ -2,6 +2,7 @@
 // stream the person reads as a TanStack DB collection kept current from Wica.
 
 import { type Language, type LanguageChoice } from './api/language.ts'
+import type { CrabWears, LookView, RoomDecorBody } from './api/look.ts'
 import { type Collection, createCollection } from '@tanstack/db'
 import {
   type PricesView,
@@ -724,6 +725,20 @@ export function createWicaClient(options: WicaClientOptions) {
       call<AgentView>('PUT', apiPaths.agentGrant(agentId, kind, id)),
     takeFromAgent: (agentId: string, kind: GrantKind, id: string) =>
       call<AgentView>('DELETE', apiPaths.agentGrant(agentId, kind, id)),
+    // What its crab wears and what its room holds (ADR 0108)
+    look: (agentId: string) => call<LookView>('GET', apiPaths.look(agentId)),
+    dressCrab: (agentId: string, wears: CrabWears) =>
+      call<LookView>('PATCH', apiPaths.lookCrab(agentId), wears),
+    decorateRoom: (agentId: string, body: RoomDecorBody) =>
+      call<LookView>('PATCH', apiPaths.lookRoom(agentId), body),
+    /** Hangs an image the room already holds, in place of the one that hung there. */
+    hangPicture: (agentId: string, body: { readonly file: string; readonly words?: string }) =>
+      call<LookView>('PUT', apiPaths.lookPicture(agentId), body),
+    takeDownPicture: (agentId: string) => call<LookView>('DELETE', apiPaths.lookPicture(agentId)),
+    /** Goes back to what was there before the last change. */
+    undoLook: (agentId: string) => call<LookView>('POST', apiPaths.lookUndo(agentId), {}),
+    /** Puts everything back as it was at the start. */
+    resetLook: (agentId: string) => call<LookView>('DELETE', apiPaths.look(agentId)),
 
     // Channels (ADR 0057)
     /** A channel of the person with agents of theirs; the first answers what names nobody. */

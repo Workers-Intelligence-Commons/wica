@@ -56,7 +56,8 @@ import { writesByItself } from '../ui/write-into.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { CostMeter, useMonthCost } from './Cost.tsx'
 import { HouseCrab } from './HouseCrab.tsx'
-import { inkOf, LiveCrab } from './Avatar.tsx'
+import { LiveCrab } from './Avatar.tsx'
+import { useInks } from './looks.tsx'
 import { PRESENCE_WORDS } from './presence.ts'
 import { useChannelsForMe } from './reads.ts'
 import { giftPlace, HallTray } from './Tools.tsx'
@@ -448,6 +449,7 @@ function Door(props: {
   /** The waiting door again, shown only where the hall hides it beside its request. */
   readonly twin?: boolean
 }) {
+  const inkOf = useInks()
   const t = useWords()
   const { agent, state } = props
   const presence = state?.presence ?? (agent.stopped ? 'stopped' : 'idle')
@@ -535,6 +537,7 @@ export function calmWords(known: boolean, connection: ConnectionStatus): string 
 
 /** The first thing that waits: the Wicamarade's door, big, with its request or its reply beside it. */
 function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomState | undefined }) {
+  const inkOf = useInks()
   const t = useWords()
   const { waiting } = props
   if (waiting.kind === 'held')

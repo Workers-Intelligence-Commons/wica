@@ -1,0 +1,336 @@
+// The window where the person dresses a Wicamarade's crab and decorates its room (ADR 0108). Each
+// choice is one press and shows at once. To put an object somewhere, press the place, then the
+// object. What the last change was, who made it, and the two ways back stay at the top.
+
+import { Button, Dialog, TextInput } from '@workers-intelligence-commons/components'
+import {
+  CRAB_COLOURS,
+  CRAB_DECORATIONS,
+  CRAB_HATS,
+  CRAB_INKS,
+  type LookView,
+  ROOM_OBJECTS,
+  type RoomPicture,
+  WALLS,
+} from '@workers-intelligence-commons/wica-client/api'
+import type { ClientResult } from '@workers-intelligence-commons/wica-client'
+import {
+  Crab,
+  PALETTE_NAMES,
+  PALETTES,
+  partsWorn,
+  RoomObject,
+} from '@workers-intelligence-commons/wica-crab'
+import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { type ReactNode, useEffect, useState } from 'react'
+import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
+import { ToastSlot, useNotice } from '../notices.tsx'
+import { usePeople } from '../people/people.ts'
+import { whenOf } from '../shelf/place.ts'
+import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
+import { Hung, placesOf } from './Decor.tsx'
+
+type Dressed = {
+  readonly id: string
+  readonly name: string
+  readonly look: LookView
+}
+
+export function Dressing(
+  props: Dressed & { readonly open: boolean; readonly onClose: () => void },
+) {
+  const t = useWords()
+  return (
+    <Dialog open={props.open} onClose={props.onClose} title={t('look:title', { name: props.name })}>
+      {props.open ? <Choices {...props} /> : null}
+    </Dialog>
+  )
+}
+
+/** One thing to choose among a few: its drawing over its name. */
+function Tile(props: {
+  readonly name: string
+  readonly chosen: boolean
+  readonly onChoose: () => void
+  readonly children?: ReactNode
+}) {
+  return (
+    <WebPressable
+      role="button"
+      aria-pressed={props.chosen}
+      onPress={props.onChoose}
+      style={classes(`wica-tile wic-focus${props.chosen ? ' wica-tile-on' : ''}`)}
+    >
+      {props.children}
+      <WebText style={classes('wica-tile-name')}>{props.name}</WebText>
+    </WebPressable>
+  )
+}
+
+function Tiles(props: { readonly label: string; readonly children: ReactNode }) {
+  return (
+    <WebView role="group" aria-label={props.label} style={classes('wica-tiles-of')}>
+      <WebText style={classes('wica-tiles-label')} aria-hidden>
+        {props.label}
+      </WebText>
+      <WebView style={classes('wica-tiles')}>{props.children}</WebView>
+    </WebView>
+  )
+}
+
+function Choices({ id, name, look }: Dressed) {
+  const t = useWords()
+  const client = useWicaClient()
+  const notice = useNotice()
+  const { reload } = useAround()
+  const { me } = usePeople()
+  const [place, setPlace] = useState(1)
+  const [busy, setBusy] = useState<string | null>(null)
+  const { wears, room, changed } = look
+  const parts = partsWorn(id, wears)
+  const places = placesOf(room)
+  const run = async (what: string, change: () => ClientResult<unknown>) => {
+    setBusy(what)
+    const done = await change()
+    setBusy(null)
+    // The room of someone else comes with what they share, which no stream tells.
+    void reload()
+    if (!done.ok) notice({ text: describe(done.failure), warn: true })
+  }
+  const dress = (change: typeof wears) => void run('crab', () => client.dressCrab(id, change))
+  const said = () => {
+    if (changed === null) return t('look:untouched')
+    const { by, at } = changed
+    const when = whenOf(at)
+    if (by.kind === 'agent' && by.id === id) return t('look:byIt', { name, when })
+    if (by.kind === 'person' && by.id === me?.id) return t('look:byYou', { when })
+    return t('look:bySomeone', { name: by.name ?? t('people:someone'), when })
+  }
+  return (
+    <WebView style={classes('wica-dressing')}>
+      <WebView
+        role="group"
+        aria-label={t('look:stage')}
+        style={classes(
+          `wica-stage wica-wall-${PALETTES[parts.palette]!.shell}${room.wall === 'paper' ? '' : ` wica-painted wica-painted-${room.wall}`}`,
+        )}
+      >
+        <WebView style={classes('wica-stage-crab')}>
+          <Crab seed={id} wears={wears} size={88} scrap={room.wall !== 'paper'} />
+          {room.picture === null ? null : <Hung picture={room.picture} />}
+        </WebView>
+        <WebView role="group" aria-label={t('look:places')} style={classes('wica-stage-places')}>
+          {places.map(({ place: at, object }) => (
+            <WebPressable
+              key={at}
+              role="button"
+              aria-pressed={at === place}
+              aria-label={
+                object === null
+                  ? t('look:placeEmpty', { place: at })
+                  : t('look:placeHolds', { place: at, object: t(`look:${object}`) })
+              }
+              onPress={() => setPlace(at)}
+              style={classes(
+                `wica-stage-place wic-focus${at === place ? ' wica-stage-place-on' : ''}`,
+              )}
+            >
+              {object === null ? null : <RoomObject name={object} />}
+              <WebText style={classes('wica-stage-number')} aria-hidden>
+                {at}
+              </WebText>
+            </WebPressable>
+          ))}
+        </WebView>
+      </WebView>
+      <WebView style={classes('wica-dressing-back')}>
+        <WebText role="status" style={classes('wica-dressing-said')}>
+          {said()}
+        </WebText>
+        <WebView style={classes('wica-dressing-acts')}>
+          <Button
+            busy={busy === 'undo'}
+            disabled={!look.undoes}
+            onClick={() => void run('undo', () => client.undoLook(id))}
+            label={t('look:undo')}
+          />
+          <Button
+            variant="quiet"
+            busy={busy === 'reset'}
+            disabled={changed === null}
+            onClick={() => void run('reset', () => client.resetLook(id))}
+            label={t('look:reset')}
+          />
+        </WebView>
+      </WebView>
+
+      <WebText role="heading" aria-level={3} style={classes('wica-dressing-title')}>
+        {t('look:room')}
+      </WebText>
+      <Tiles label={t('look:objectAt', { place })}>
+        {[...ROOM_OBJECTS, null].map((object) => (
+          <Tile
+            key={object}
+            name={t(object === null ? 'look:none' : `look:${object}`)}
+            chosen={places[place - 1]!.object === object}
+            onChoose={() =>
+              void run('room', () => client.decorateRoom(id, { objects: [{ place, object }] }))
+            }
+          >
+            {object === null ? null : <RoomObject name={object} className="wica-tile-object" />}
+          </Tile>
+        ))}
+      </Tiles>
+      <Tiles label={t('look:wall')}>
+        {WALLS.map((wall) => (
+          <Tile
+            key={wall}
+            name={t(`look:${wall}`)}
+            chosen={room.wall === wall}
+            onChoose={() => void run('room', () => client.decorateRoom(id, { wall }))}
+          >
+            <WebView style={classes(`wica-tile-ink wica-tile-ink-${wall}`)} />
+          </Tile>
+        ))}
+      </Tiles>
+      <Picture id={id} picture={room.picture} busy={busy} run={run} />
+
+      <WebText role="heading" aria-level={3} style={classes('wica-dressing-title')}>
+        {t('look:crab')}
+      </WebText>
+      <Tiles label={t('look:colours')}>
+        {CRAB_COLOURS.map((colours) => (
+          <Tile
+            key={colours}
+            name={t(`look:${colours}`)}
+            chosen={PALETTE_NAMES[parts.palette] === colours}
+            onChoose={() => dress({ colours })}
+          >
+            <Crab seed={id} wears={{ ...wears, colours }} size={56} />
+          </Tile>
+        ))}
+      </Tiles>
+      <Tiles label={t('look:hat')}>
+        {CRAB_HATS.map((hat) => (
+          <Tile
+            key={hat}
+            name={t(`look:${hat}`)}
+            chosen={parts.hat === hat}
+            onChoose={() => dress({ hat })}
+          >
+            <Crab seed={id} wears={{ ...wears, hat }} size={56} />
+          </Tile>
+        ))}
+      </Tiles>
+      <Tiles label={t('look:hatInk')}>
+        {/* The ink of the shell is not there: a hat would vanish on it. */}
+        {CRAB_INKS.filter((ink) => ink !== PALETTES[parts.palette]!.shell).map((hatInk) => (
+          <Tile
+            key={hatInk}
+            name={t(`look:${hatInk}`)}
+            chosen={parts.hatInk === hatInk}
+            onChoose={() => dress({ hatInk })}
+          >
+            <Crab seed={id} wears={{ ...wears, hatInk }} size={56} />
+          </Tile>
+        ))}
+      </Tiles>
+      <Tiles label={t('look:decoration')}>
+        {CRAB_DECORATIONS.map((decoration) => (
+          <Tile
+            key={decoration}
+            name={t(`look:${decoration}`)}
+            chosen={parts.decoration === decoration}
+            onChoose={() => dress({ decoration })}
+          >
+            <Crab seed={id} wears={{ ...wears, decoration }} size={56} />
+          </Tile>
+        ))}
+      </Tiles>
+      {/* At the end, so that nothing a person aims at moves when a toast comes. */}
+      <WebView style={classes('wica-stories-slot')}>
+        <ToastSlot over />
+      </WebView>
+    </WebView>
+  )
+}
+
+/** The images a wall takes, which every browser draws. */
+const IMAGES = 'image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp'
+
+/** The image of the person's own: the file they choose, and what it shows in words. */
+function Picture(props: {
+  readonly id: string
+  readonly picture: RoomPicture | null
+  readonly busy: string | null
+  readonly run: (what: string, change: () => ClientResult<unknown>) => Promise<void>
+}) {
+  const t = useWords()
+  const client = useWicaClient()
+  const { id, picture, busy, run } = props
+  const kept = picture?.words ?? ''
+  const [words, setWords] = useState(kept)
+  useEffect(() => setWords(kept), [kept])
+  const hang = async (image: File) => {
+    const added = await client.addFile(id, image.name, image)
+    if (!added.ok) return added
+    const hung = await client.hangPicture(id, { file: added.value.id })
+    // An image that does not hang stays nowhere.
+    if (!hung.ok) await client.removeFile(added.value.id)
+    return hung
+  }
+  const choose = () => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = IMAGES
+    input.addEventListener('change', () => {
+      const image = input.files?.[0]
+      if (image) void run('hang', () => hang(image))
+    })
+    input.click()
+  }
+  return (
+    <WebView role="group" aria-label={t('look:picture')} style={classes('wica-tiles-of')}>
+      <WebText style={classes('wica-tiles-label')} aria-hidden>
+        {t('look:picture')}
+      </WebText>
+      <WebText style={classes('wica-dressing-help')}>{t('look:pictureHelp')}</WebText>
+      <WebView style={classes('wica-dressing-acts')}>
+        <Button
+          busy={busy === 'hang'}
+          onClick={choose}
+          label={t(picture === null ? 'look:hang' : 'look:hangAnother')}
+        />
+        {picture === null ? null : (
+          <Button
+            variant="quiet"
+            busy={busy === 'down'}
+            onClick={() => void run('down', () => client.takeDownPicture(id))}
+            label={t('look:takeDown')}
+          />
+        )}
+      </WebView>
+      {picture === null ? null : (
+        <WebView style={classes('wica-dressing-words')}>
+          <TextInput
+            label={t('look:pictureWords')}
+            value={words}
+            maxLength={200}
+            onChange={(event) => setWords(event.target.value)}
+          />
+          <Button
+            busy={busy === 'words'}
+            disabled={words.trim() === '' || words.trim() === kept}
+            onClick={() =>
+              void run('words', () =>
+                client.hangPicture(id, { file: picture.file, words: words.trim() }),
+              )
+            }
+            label={t('look:saveWords')}
+          />
+        </WebView>
+      )}
+    </WebView>
+  )
+}

@@ -135,6 +135,7 @@ const conversation = (id: string): Conversation => ({
   favorite: false,
   hidden: false,
   sheet: null,
+  look: null,
   deletedAt: null,
   createdAt: new Date(),
 })

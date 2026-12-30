@@ -110,6 +110,7 @@ const agentRow = (view: ConversationView, mine: ReadonlySet<string>): AgentRow =
   branches: view.branches,
   createdAt: view.createdAt,
   deletedAt: view.deletedAt,
+  ...(view.look === undefined ? {} : { look: view.look }),
 })
 
 const channelRow = (view: ConversationView, mine: ReadonlySet<string>): ChannelRow => ({

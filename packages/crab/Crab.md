@@ -11,10 +11,11 @@ The Wica crab, cut from paper in the inks of the current theme, so it reverses b
 - `<Crab house pose="hold" size={200} />` draws the same raised claws with no card, for a card the page draws itself above the crab, as tall as its text. The claws reach the top of the drawing, so the card overlaps it a little.
 - `<Crab seed={agent.id} size={24} scrap />` draws the crab on its own scrap of paper, for a ground cut from one of its inks, such as the ochre strip of the current row of a list, where its ochre or red pieces would vanish.
 - `<Crab seed={agent.id} size={32} bandana />` ties a bandana round its head, under its hat: this Wicamarade goes ahead without asking its person. The rest of the crab stays the same, and the house crab and the blank one never wear it.
+- `<Crab seed={agent.id} size={32} wears={{ hat: 'cap' }} />` draws what someone chose for this crab, over what its id draws: `colours`, `hat`, `hatInk` and `decoration`, each left to the id when absent. A hat asked in the ink of the shell takes the first of the two other inks. Give `wears` everywhere the crab shows. The house crab, the blank one and the base crab never wear it.
 - `<Crab blank size={88} state="rest" />` draws a crab cut from white paper, with no hat, no colour and no decoration: a Wicamarade that does not exist yet. Its seed is ignored, and it takes the states like any other. The page keeps it light in the dark theme, by the class `wica-crab-blank`. It has the shapes of every crab in the same frame, so that the crab a Wicamarade is born with takes its place without a jump.
 - Without `label` the crab is hidden from screen readers, for when the agent's name is written beside it; give a label when the crab stands alone.
 - `crab(seed, options)` returns the same drawing as an SVG string, filled with the tokens' CSS variables. Its third argument, `resolve`, fills with fixed colours instead, for a file that must stand alone.
-- `partsFor(id)` returns the parts an id draws, without drawing.
+- `partsFor(id)` returns the parts an id draws, without drawing, and `partsWorn(id, wears)` those it has once dressed.
 
 A page loads `tokens.css` before drawing a crab, as for every component.
 
@@ -24,7 +25,7 @@ When still, the crab's claws rest on the ground beside its shell, tips down, so 
 
 ## Parts
 
-The application draws the parts, never the agent, and the same id always gives the same crab. Every agent wears a hat, so none is the bare base crab.
+The same id always gives the same parts, and someone may then choose others in their place, with `wears`. Every agent wears a hat, so none is the bare base crab.
 
 - Palette, 4: which ink goes on the shell, the claws and the legs. The shell is red or ochre, never ink. The ring takes the other of red and ochre.
 - Hat, 6: beret, cap, hard hat, antennae, propeller, top hat; in one of the two inks that differ from the shell, tilted by one of five angles.
@@ -32,6 +33,10 @@ The application draws the parts, never the agent, and the same id always gives t
 - Gaze, 3: left, ahead, right.
 
 Changing `partsFor` or the order of any list changes the crab of every existing agent. The tests pin the parts of known ids for that reason.
+
+## Objects of a room
+
+`<RoomObject name="lamp" label="Lamp" />` draws one object cut from the same paper in the same inks: a plant, a lamp, books, a teapot, a gramophone, a poster, a window or a clock. They share one frame whose bottom is the ground, so objects side by side stand on the same line, and what hangs stays above it. Each lies on paper cut a little larger, which keeps its outline on a wall of any ink and is not seen on bare paper. They never move. Without `label` an object is hidden from screen readers.
 
 ## States
 

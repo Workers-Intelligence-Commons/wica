@@ -7,6 +7,7 @@ import { type Context, Hono } from 'hono'
 import type { Conversation } from '../agents/port.ts'
 import { type Authenticator, isInterface, type Principal } from '../auth/port.ts'
 import { type Action, authenticated, type AuthorizedEnv, refuse } from '../authz/port.ts'
+import { picturesOf } from '../look/port.ts'
 import type { Result } from '../result.ts'
 import type { Known } from '../secrets/port.ts'
 import { Refusal } from '../services/port.ts'
@@ -162,6 +163,8 @@ export function fileRoutes(options: FileRoutesOptions): Hono<AuthorizedEnv> {
     const found = await named(c, 'conversation.erase')
     if (found instanceof Refusal) return refused(c, found)
     if (!isInterface(c.var.principal)) return refuse(c, 'Forbidden')
+    if (picturesOf(found.conversation.look).has(found.file.id))
+      return refuse(c, 'Forbidden', 'This picture is for the wall of the room: take it down there.')
     if (found.file.origin === 'call')
       return refuse(c, 'Forbidden', 'A tool returned this file, which goes with its conversation.')
     const shelf = await options.onShelf(found.conversation.id)

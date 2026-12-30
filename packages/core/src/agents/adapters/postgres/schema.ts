@@ -89,6 +89,8 @@ export const conversations = pgTable(
     hidden: boolean('hidden').notNull().default(false),
     /** The sheet of a long errand on the room's wall (ADR 0102), as JSON text; `null` for none. */
     sheet: text('sheet'),
+    /** What an agent's crab wears and its room holds (ADR 0108), as JSON text; `null` for nothing. */
+    look: text('look'),
     createdAt: at('created_at').notNull(),
 
     memory: text('memory').notNull(),

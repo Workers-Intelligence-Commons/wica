@@ -151,6 +151,14 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.post('/conversations/:conversation/shelf/pages', serve('keep_page_on_shelf', 201))
   app.post('/conversations/:conversation/shelf/files', serve('keep_file_on_shelf', 201))
   app.put('/conversations/:conversation/shelf/open', serve('open_on_shelf'))
+  // What a crab wears and what its room holds (ADR 0108).
+  app.get('/agents/:agent/look', serve('read_look'))
+  app.delete('/agents/:agent/look', serve('reset_look'))
+  app.patch('/agents/:agent/look/crab', serve('dress_crab'))
+  app.patch('/agents/:agent/look/room', serve('decorate_room'))
+  app.put('/agents/:agent/look/picture', serve('hang_picture'))
+  app.delete('/agents/:agent/look/picture', serve('take_down_picture'))
+  app.post('/agents/:agent/look/undo', serve('undo_look'))
   // The sheet on the wall of each room (ADR 0102).
   app.get('/conversations/:conversation/sheet', serve('read_sheet'))
   app.post('/conversations/:conversation/sheet/steps', serve('add_steps', 201))

@@ -419,6 +419,42 @@ export function partsFor(seed: string): Parts {
   }
 }
 
+// ---- what someone chose -----------------------------------------------------------
+
+// The palettes by name, in the order of the list above: the shell, then the claws.
+export const PALETTE_NAMES = [
+  'red_and_ink',
+  'ochre_and_red',
+  'red_and_ochre',
+  'ochre_and_ink',
+] as const
+export type PaletteName = (typeof PALETTE_NAMES)[number]
+
+// What someone chose for one crab. What is left out stays as the id draws it.
+export interface Wears {
+  colours?: PaletteName
+  hat?: AgentHat
+  hatInk?: Ink
+  decoration?: Decoration
+}
+
+// The parts of an agent's crab once dressed. Its gaze and the tilt of its hat
+// always come from its id. A hat never takes the ink of the shell, on which it
+// would vanish: it takes the first of the two others instead.
+export function partsWorn(seed: string, wears: Wears = {}): Parts {
+  const drawn = partsFor(seed)
+  const palette = wears.colours ? PALETTE_NAMES.indexOf(wears.colours) : drawn.palette
+  const { shell } = PALETTES[palette]!
+  const hatInk = wears.hatInk ?? drawn.hatInk
+  return {
+    ...drawn,
+    palette,
+    hat: wears.hat ?? drawn.hat,
+    hatInk: hatInk !== shell ? hatInk : 'ink',
+    decoration: wears.decoration ?? drawn.decoration,
+  }
+}
+
 // The house crab: Wica itself. Fixed, never drawn from an id.
 export const HOUSE_PARTS: Parts = {
   palette: 0,

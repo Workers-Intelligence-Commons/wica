@@ -27,7 +27,8 @@ import { draftOf } from '../conversation/kept.ts'
 import { answeredWords } from '../conversation/view.ts'
 import { replaced, useReplaced } from '../ui/replaced.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { inkOf, LiveCrab } from './Avatar.tsx'
+import { LiveCrab } from './Avatar.tsx'
+import { useInks } from './looks.tsx'
 import { onlyReadsWords, useOnlyReadsFor } from './reads.ts'
 import { givenMark } from '@workers-intelligence-commons/wica-client/api'
 import { Face } from '../people/Face.tsx'
@@ -300,6 +301,7 @@ function StorySheet(props: {
 }) {
   const t = useWords()
   const { story, shown, over } = props
+  const inkOf = useInks()
   const { personOf } = usePeople()
   // A step someone else wrote is from them, not from the Wicamarade of the room.
   const writer = story.kind === 'step' ? story.writer : null

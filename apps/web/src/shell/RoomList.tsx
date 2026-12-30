@@ -16,7 +16,8 @@ import { plainText } from '@workers-intelligence-commons/wica-client/said'
 import { say, useWords } from '../language/i18n.ts'
 import { arriveAt } from '../conversation/arrival.ts'
 import { basePath, goTo, navigate, PathContext, pathOf, type Route } from '../navigation.ts'
-import { Avatar, inkOf } from '../rooms/Avatar.tsx'
+import { Avatar } from '../rooms/Avatar.tsx'
+import { useInks } from '../rooms/looks.tsx'
 import { PRESENCE_WORDS } from '../rooms/presence.ts'
 import { useChannelsForMe } from '../rooms/reads.ts'
 import { usePauseActivity } from '../conversation/pause.ts'
@@ -135,6 +136,7 @@ export function WicamaradeRow(props: {
 }) {
   const t = useWords()
   const { agent } = props
+  const inkOf = useInks()
   const state = useRoomState(agent.id)
   const presence = state?.presence ?? (agent.stopped ? 'stopped' : 'idle')
   // A Wicamarade that waits only for a request it made in a channel is answered there, not in its

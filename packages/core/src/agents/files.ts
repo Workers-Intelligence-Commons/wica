@@ -15,6 +15,7 @@ import { fileOfUri, fileUri } from '@workers-intelligence-commons/wica-client/ap
 import { journalOf } from '@workers-intelligence-commons/wica-client/protocol'
 import { Effect, Stream } from 'effect'
 import type { Files, Naming, StorageUnavailable, StoredFile } from '../files/port.ts'
+import { picturesOf } from '../look/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { Shelf } from '../shelf/port.ts'
 import { type AgentStore, journalsOf } from './port.ts'
@@ -307,7 +308,10 @@ export function withFiles(
   }
 }
 
-/** What a conversation names now, in every journal it may have and on its shelf (ADR 0073). */
+/**
+ * What a conversation names now, in every journal it may have, on its shelf (ADR 0073) and on the
+ * wall of its room (ADR 0108).
+ */
 export const namingOf =
   (
     store: Pick<AgentStore, 'conversation'>,
@@ -320,7 +324,7 @@ export const namingOf =
     if (found.value === null) return ok({ exists: false, names: new Set() })
     const onShelf = await shelf.filesOf(conversationId)
     if (!onShelf.ok) return onShelf
-    const names = new Set(onShelf.value)
+    const names = new Set([...onShelf.value, ...picturesOf(found.value.look)])
     try {
       for (const id of journalsOf(found.value))
         for (const file of filesIn(await journal.read(id))) names.add(file)

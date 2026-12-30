@@ -2,15 +2,13 @@
 // triangle pointing up while it waits for the person, a short bar once stopped, nothing when idle.
 // The dot's word is its accessible name and its tooltip.
 
-import { Crab, partsFor, PALETTES, type Pause } from '@workers-intelligence-commons/wica-crab'
+import { Crab, type Pause } from '@workers-intelligence-commons/wica-crab'
 import { useWords } from '../language/i18n.ts'
 import { type Presence, PRESENCE_WORDS } from './presence.ts'
+import { useWears } from './looks.tsx'
 import { useRoomState } from './watch.tsx'
 import { useYolo } from './yolo.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
-
-/** The ink of a Wicamarade's door and wall: the ink of its crab's shell. */
-export const inkOf = (id: string): 'red' | 'ochre' => PALETTES[partsFor(id).palette]!.shell
 
 export function PresenceDot(props: { readonly presence: Presence }) {
   useWords()
@@ -41,9 +39,11 @@ export function LiveCrab(props: {
   const seen = useRoomState(props.id)?.crab ?? 'rest'
   const state = props.pause !== undefined && seen === 'asleep' ? props.pause : seen
   const yolo = useYolo(props.id)
+  const wears = useWears(props.id)
   return (
     <Crab
       seed={props.id}
+      wears={wears}
       size={props.size}
       state={state}
       scrap={props.scrap ?? false}
