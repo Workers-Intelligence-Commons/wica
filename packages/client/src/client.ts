@@ -781,7 +781,8 @@ export function createWicaClient(options: WicaClientOptions) {
       call<LookView>('PUT', apiPaths.lookPicture(agentId), body),
     takeDownPicture: (agentId: string) => call<LookView>('DELETE', apiPaths.lookPicture(agentId)),
     /** Goes back to what was there before the last change. */
-    undoLook: (agentId: string) => call<LookView>('POST', apiPaths.lookUndo(agentId), {}),
+    undoLook: (agentId: string, change?: string) =>
+      call<LookView>('POST', apiPaths.lookUndo(agentId), change === undefined ? {} : { change }),
     /** Puts everything back as it was at the start. */
     resetLook: (agentId: string) => call<LookView>('DELETE', apiPaths.look(agentId)),
 

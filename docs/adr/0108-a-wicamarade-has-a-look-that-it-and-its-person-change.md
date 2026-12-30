@@ -26,7 +26,7 @@ Whoever manages a Wicamarade changes its look, and each change is a tool of thei
 
 ### Every change can be undone
 
-Wica keeps what was there before each change, whoever made it, up to a limit. One press undoes the last change, and one press puts everything back to the start. Putting everything back is itself a change, so it can be undone. Undoing cannot.
+Wica keeps what was there before each change, whoever made it, up to a limit. One press undoes the last change, the one the person has before them: when another came meanwhile, nothing is undone and they are told. One press puts everything back to the start. Putting everything back is itself a change, so it can be undone. Undoing cannot.
 
 ### No change is lost
 

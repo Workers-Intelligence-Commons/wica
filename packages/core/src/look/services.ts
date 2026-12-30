@@ -359,12 +359,17 @@ export function lookServices(options: LookServicesOptions): readonly Service[] {
       ...changing,
       description:
         'Undo the last change of what the crab wears or of what the room holds, whoever made it.',
-      input: object({ agent: AGENT }),
+      input: object({
+        agent: AGENT,
+        change: text(
+          'When the change to undo was made, as `changed.at` of read_look says: it is not undone if another came after it.',
+        ),
+      }),
       run: (call, input) =>
-        change(
-          call,
-          input,
-          (look) => undone(look) ?? new Refusal('InvalidRequest', 'There is no change to undo.'),
+        change(call, input, (look) =>
+          input.change !== undefined && input.change !== look.now.changed?.at
+            ? new Refusal('Changed')
+            : (undone(look) ?? new Refusal('InvalidRequest', 'There is no change to undo.')),
         ),
     },
     {
