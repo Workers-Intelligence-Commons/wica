@@ -54,6 +54,27 @@ for (const [name, world] of Object.entries(spendingWorlds))
       expect(told()).toContain(file)
     })
 
+    test('one sent again after a lost answer is the same file, and the others are not', async () => {
+      await start(world)
+      const sends = async (person: string, upload: string) => {
+        const { status, text } = await t.sends(
+          person,
+          `/api/conversations/${t.agent}/files?name=pots.txt&upload=${upload}`,
+          new TextEncoder().encode(SECRET),
+        )
+        return [status, (JSON.parse(text) as { id: string }).id] as const
+      }
+      const [status, first] = await sends('ada', 'one')
+      expect(status).toBe(201)
+      expect(await sends('ada', 'one')).toEqual([201, first])
+      const { token } = await link('use')
+      await t.opens('writer', token)
+      const others = [(await sends('ada', 'two'))[1], (await sends('writer', 'one'))[1]]
+      expect(new Set([first, ...others]).size).toBe(3)
+      const path = `/api/conversations/${t.agent}/files`
+      expect((await ok<{ files: unknown[] }>('ada', 'GET', path)).files).toHaveLength(3)
+    })
+
     test('a long one is cut, and the model reads that it is', async () => {
       await start(world)
       const file = await added('ada', t.agent, `${'a '.repeat(80_000)}THE END`)

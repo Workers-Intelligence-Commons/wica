@@ -1,6 +1,7 @@
 // The messages written while Wica was out of reach (ADR 0105): kept in this browser under the person
-// who wrote them, shown in their conversation, and sent in the order they were written once Wica
-// answers. Signing out forgets them with everything else of the person.
+// who wrote them, shown in their conversation, and sent once Wica answers. Those of a conversation leave
+// in the order they were written, and none waits for another conversation. Signing out forgets them
+// with everything else of the person.
 
 import {
   type ClientFailure,
@@ -37,8 +38,8 @@ const keyOf = ({ person, id }: Pick<Unsent, 'person' | 'id'>) => `${PREFIX}${per
 
 const NONE: readonly Unsent[] = []
 let known: readonly Unsent[] | null = null
-/** The message on its way now, which can no longer be taken back. */
-let leaving: string | null = null
+/** The messages on their way now, which can no longer be taken back. */
+let leaving: ReadonlySet<string> = new Set()
 const listeners = new Set<() => void>()
 const taking = new Set<(room: string, sent: Sent) => void>()
 
@@ -125,19 +126,13 @@ export function useUnsent(person: string | null, room: string): readonly Unsent[
 /** The message `id`, while it is kept here. */
 export const unsentBy = (id: string) => all().find((it) => it.id === id)
 
-/** How many messages of the person wait to leave. */
-export const useWaitingToLeave = (person: string): number =>
-  waitingOf(
-    useSyncExternalStore(subscribe, all, () => NONE),
-    person,
-  ).length
-
-/** The message on its way now. */
+const NOTHING_LEAVES: ReadonlySet<string> = new Set()
+/** The messages on their way now. */
 export const useLeaving = () =>
   useSyncExternalStore(
     subscribe,
     () => leaving,
-    () => null,
+    () => NOTHING_LEAVES,
   )
 
 /** Calls `listener` with each message Wica took, which its conversation does not hold yet. */
@@ -160,15 +155,16 @@ const SIGNED_OUT: ClientFailure = { _tag: 'Unauthenticated' }
 async function sendAll(
   client: WicaClient,
   person: string,
+  room: string,
   onRefused: (it: Unsent) => void,
 ): Promise<SendingEnd> {
   for (;;) {
-    const next = waitingOf(readAll(), person)[0]
+    const next = waitingOf(readAll(), person).find((it) => it.room === room)
     if (next === undefined || client.connection.status() === 'lost') return { end: 'done' }
-    const { id, room, text, model, reasoning, after, branch, seen, lost } = next
+    const { id, text, model, reasoning, after, branch, seen, lost } = next
     // Kept before it leaves: a page closed meanwhile does not know whether it arrived.
     const tried = { ...next, lost: true as const }
-    leaving = id
+    leaving = new Set([...leaving, id])
     put(tried)
     const sent = await client.send(room, {
       parts: [{ type: 'text', text }],
@@ -179,7 +175,7 @@ async function sendAll(
       seen,
       ...(lost === undefined ? {} : { again: true }),
     })
-    leaving = null
+    leaving = new Set([...leaving].filter((it) => it !== id))
     // The person signed out meanwhile, and nothing of theirs is written again.
     if (!isKept(next)) {
       changed()
@@ -208,21 +204,86 @@ async function sendAll(
   }
 }
 
-let last: Promise<unknown> = Promise.resolve()
+const last = new Map<string, Promise<unknown>>()
 
 /**
- * Sends what the person wrote while Wica was out of reach, one message after the other. One tab
- * does it at a time, where the browser can tell; elsewhere, Wica takes each message once all the
+ * Sends what the person wrote in `room` while Wica was out of reach, one message after the other. One
+ * tab does it at a time, where the browser can tell; elsewhere, Wica takes each message once all the
  * same.
  */
 export function sendUnsent(
   client: WicaClient,
   person: string,
+  room: string,
   onRefused: (it: Unsent) => void,
 ): Promise<SendingEnd> {
-  const run = () => sendAll(client, person, onRefused)
-  const alone = () => navigator.locks?.request('wica:unsent', run) ?? run()
-  const sending = last.then(alone)
-  last = sending.catch(() => undefined)
+  const run = () => sendAll(client, person, room, onRefused)
+  const alone = () => navigator.locks?.request(`wica:unsent:${room}`, run) ?? run()
+  const sending = (last.get(room) ?? Promise.resolve()).then(alone)
+  last.set(
+    room,
+    sending.catch(() => undefined),
+  )
   return sending
+}
+
+/** The wait before trying again what Wica did not take for now. */
+const AGAIN_MS = 10_000
+
+/**
+ * Has what the person wrote leave by itself, each conversation apart, until the function it returns
+ * is called: one that Wica does not take, or does not answer, delays no other.
+ */
+export function sendWaiting(options: {
+  readonly client: WicaClient
+  readonly person: string
+  readonly onRefused: (it: Unsent) => void
+  /** Said once for all the conversations tried together. */
+  readonly onSignedOut: (failure: ClientFailure) => void
+  readonly againMs?: number
+}): () => void {
+  const { client, person, onRefused, onSignedOut, againMs = AGAIN_MS } = options
+  let isHere = true
+  let isTold = false
+  /** The conversations being sent, each with the wait before its next try. */
+  const rooms = new Map<string, ReturnType<typeof setTimeout> | null>()
+  /** How many messages waited where the person was signed out: only another number is tried. */
+  const stopped = new Map<string, number>()
+  const waitingIn = (room: string) =>
+    waitingOf(all(), person).filter((it) => it.room === room).length
+  const go = async (room: string) => {
+    const sent = await sendUnsent(client, person, room, onRefused)
+    if (!isHere) return
+    if (sent.end === 'later') {
+      rooms.set(
+        room,
+        setTimeout(() => void go(room), againMs),
+      )
+      return
+    }
+    rooms.delete(room)
+    if (sent.end === 'signed-out') {
+      stopped.set(room, waitingIn(room))
+      if (!isTold) onSignedOut(sent.failure)
+      isTold = true
+    }
+    // One may have been written as the last one left.
+    else if (client.connection.status() !== 'lost') look()
+  }
+  const look = () => {
+    for (const { room } of waitingOf(all(), person)) {
+      if (rooms.has(room) || stopped.get(room) === waitingIn(room)) continue
+      stopped.delete(room)
+      rooms.set(room, null)
+      isTold = false
+      void go(room)
+    }
+  }
+  const unsubscribe = subscribe(look)
+  look()
+  return () => {
+    isHere = false
+    unsubscribe()
+    for (const timer of rooms.values()) if (timer !== null) clearTimeout(timer)
+  }
 }

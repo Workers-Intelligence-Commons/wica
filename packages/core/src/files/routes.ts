@@ -99,6 +99,7 @@ export function fileRoutes(options: FileRoutesOptions): Hono<AuthorizedEnv> {
     const length = c.req.header('content-length')
     if (length === undefined || !/^\d+$/u.test(length))
       return refuse(c, 'InvalidRequest', 'Send the size of the file in Content-Length.')
+    const upload = c.req.query('upload') ?? ''
     const added = await files.add(
       {
         person: conversation.owner,
@@ -109,6 +110,7 @@ export function fileRoutes(options: FileRoutesOptions): Hono<AuthorizedEnv> {
         size: Number(length),
       },
       (c.req.raw.body ?? new Blob([]).stream()) as Bytes,
+      upload === '' ? undefined : { by: principal.personId, id: upload },
     )
     if (added.ok) return c.json(viewOf(added.value), 201)
     const { failure } = added

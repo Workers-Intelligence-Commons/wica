@@ -113,12 +113,14 @@ function Offer(props: {
   const { offer, token } = props
   const { by } = offer
   const [failure, setFailure] = useState<string | null>(null)
+  /** Every press on this page asks for the same copy. */
+  const [action] = useState(() => crypto.randomUUID())
   const who =
     by.username === null ? by.name : t('people:offerWho', { name: by.name, username: by.username })
   const take = () =>
     busy.run('take', async () => {
       setFailure(null)
-      const made = await client.takeCopy(token)
+      const made = await client.takeCopy(token, action)
       if (made.ok) return location.replace(pathOf({ page: 'agent', agentId: made.value.id }))
       if (made.failure._tag === 'LinkEnded') return props.onEnded()
       setFailure(describe(made.failure))

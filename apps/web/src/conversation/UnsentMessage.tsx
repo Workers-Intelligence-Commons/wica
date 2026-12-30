@@ -76,6 +76,6 @@ export function UnsentIn(props: { readonly room: string }) {
   )
   const leaving = useLeaving()
   return messages.map((message) => (
-    <UnsentMessage key={message.id} message={message} leaves={leaving === message.id} noField />
+    <UnsentMessage key={message.id} message={message} leaves={leaving.has(message.id)} noField />
   ))
 }

@@ -18,6 +18,8 @@ import { shownBytes } from './files/shown.ts'
 import { stillHolds } from './auth/access.ts'
 import { placeOf } from './auth/place.ts'
 import { clientName } from './auth/port.ts'
+import { hashToken } from './auth/tokens.ts'
+import type { NoteStore } from './notes/port.ts'
 import { authServices } from './auth/services.ts'
 import { accessServices, type AccessServicesOptions, sharing } from './authz/access-services.ts'
 import { type Deciding, deciding, goingAhead, type ThingOf } from './permissions/deciding.ts'
@@ -30,6 +32,7 @@ import { spendingServices } from './spending/services.ts'
 import { createQuotas } from './quotas/quotas.ts'
 import { asAsked, askedForPage } from './agents/asked.ts'
 import {
+  type Agents,
   type Check,
   type Conversation,
   conversationResource,
@@ -74,7 +77,7 @@ import { GENERAL_NOTE, GENERAL_NOTE_LIMIT, noteServices } from './notes/services
 import { folderResource } from './shelf/port.ts'
 import { buttonServices } from './buttons/services.ts'
 import type { OfferOptions } from './gifts/offer.ts'
-import { giftServices } from './gifts/services.ts'
+import { type Copied, type GiftServicesOptions, giftServices } from './gifts/services.ts'
 import { saidServices } from './said/services.ts'
 import { sheetServices } from './sheet/services.ts'
 import { changed } from './look/look.ts'
@@ -97,6 +100,7 @@ import {
   Refusal,
   type Service,
   type Services,
+  type ServiceCall,
 } from './services/port.ts'
 import { requestServices } from './services/requests.ts'
 import { createServices } from './services/services.ts'
@@ -317,6 +321,75 @@ function freeName(name: string, taken: readonly string[]): string {
   let free = name
   for (let n = 2; used.has(free.toLowerCase()); n++) free = `${name} ${n}`
   return free
+}
+
+/** Makes the Wicamarade that a link gives a copy of (ADR 0109). */
+function copyMaker(deps: {
+  readonly agents: Agents
+  readonly notes: Pick<NoteStore, 'write'>
+  readonly makerOf: ReturnType<typeof makerWith>
+  readonly now: () => Date
+}): GiftServicesOptions['make'] {
+  const { agents, notes, makerOf, now } = deps
+  const make = async (
+    { principal, proposedBy, person: personId }: ServiceCall,
+    { name, instructions, skills, look }: Copied,
+    id?: string,
+  ) => {
+    const before = id === undefined ? ok(null) : await agents.find(id)
+    if (!before.ok) return new Refusal('StorageUnavailable')
+    if (before.value !== null && before.value.deletedAt !== null) return agentView(before.value)
+    let agent = before.value
+    if (agent === null) {
+      // One that an agent or a program proposes is no freer than one it makes (ADR 0084).
+      const maker = await makerOf(proposedBy ?? principal)
+      if (maker instanceof Refusal) return maker
+      const own = await agents.list(personId)
+      if (!own.ok) return new Refusal('StorageUnavailable')
+      const free = freeName(
+        name,
+        own.value.map(({ title }) => title),
+      )
+      const asked = { name: free, connectors: [], machines: [], skills }
+      const made = await agents.create(personId, asked, maker, id)
+      if (!made.ok) return agentRefusal(made.failure)
+      agent = made.value
+    }
+    const root = { kind: 'agent', id: agent.id } as const
+    // One without what it was made from is not what they accepted. One that was there already may
+    // hold more since, so it stays, and the same request finishes it.
+    const giveUp = async () => {
+      if (before.value === null) {
+        const trashed = await agents.trash(personId, root.id)
+        if (trashed.ok) await agents.erase(personId, root.id)
+      }
+      return new Refusal('StorageUnavailable')
+    }
+    if (look !== null && agent.look === null) {
+      const by = { kind: 'person', id: personId } as const
+      const worn = changed(FIRST, look, by, now())
+      const dressed = await agents.writeLook(personId, root.id, worn, FIRST.revision)
+      if (!dressed.ok) return giveUp()
+      agent = dressed.value
+    }
+    if (instructions === '') return agentView(agent)
+    // The person read and accepted these words, so they stand where their own would.
+    const note = { root, path: GENERAL_NOTE, text: instructions, links: [], askedBy: [] }
+    const written = await notes.write(note, null, now())
+    // One that was there already may have its text.
+    const has = written.ok || (before.value !== null && written.failure._tag === 'Stale')
+    return has ? agentView(agent) : giveUp()
+  }
+  /** The copies being made, by the identifier each will have. */
+  const making = new Map<string, ReturnType<typeof make>>()
+  return async (call, copied, action) => {
+    if (action === undefined) return make(call, copied)
+    const id = `agent-${(await hashToken(`${call.person}\n${action}\ncopy`)).slice(0, 32)}`
+    // Sent again while the first is still at it, it waits for what that one makes.
+    const one = making.get(id) ?? make(call, copied, id).finally(() => making.delete(id))
+    making.set(id, one)
+    return one
+  }
 }
 
 /** The values of the secrets each person may use, which Wica hides in what calls show (ADR 0060). */
@@ -822,6 +895,11 @@ export function wicaServices(options: WicaOptions): Services {
         apiKeys: ports.auth.apiKeys,
         connectors: ports.connectors,
         buttons: ports.buttons,
+        notes: ports.notes,
+        gifts: ports.gifts,
+        machines: ports.machines,
+        models: ports.models,
+        banks: ports.banks,
         conversationStream,
         now,
         ...(erasure ? { erasure } : {}),
@@ -880,54 +958,12 @@ export function wicaServices(options: WicaOptions): Services {
           }
           return [...new Set(named)]
         },
-        async make(
-          { principal, proposedBy, person: personId },
-          { name, instructions, skills, look },
-        ) {
-          // One that an agent or a program proposes is no freer than one it makes (ADR 0084).
-          const maker = await makerWith(rights.denyOwn)(proposedBy ?? principal)
-          if (maker instanceof Refusal) return maker
-          const own = await agents.agents.list(personId)
-          if (!own.ok) return new Refusal('StorageUnavailable')
-          const free = freeName(
-            name,
-            own.value.map(({ title }) => title),
-          )
-          const made = await agents.agents.create(
-            personId,
-            { name: free, connectors: [], machines: [], skills },
-            maker,
-          )
-          if (!made.ok) return agentRefusal(made.failure)
-          const { id } = made.value
-          // One without what it was made from is not what they accepted.
-          const giveUp = async () => {
-            const trashed = await agents.agents.trash(personId, id)
-            if (trashed.ok) await agents.agents.erase(personId, id)
-            return new Refusal('StorageUnavailable')
-          }
-          let agent = made.value
-          if (look !== null) {
-            const by = { kind: 'person', id: personId } as const
-            const dressed = await agents.agents.writeLook(
-              personId,
-              id,
-              changed(FIRST, look, by, now()),
-              FIRST.revision,
-            )
-            if (!dressed.ok) return giveUp()
-            agent = dressed.value
-          }
-          if (instructions === '') return agentView(agent)
-          // The person read and accepted these words, so they stand where their own would.
-          const note = { path: GENERAL_NOTE, text: instructions, links: [], askedBy: [] }
-          const written = await ports.notes.write(
-            { root: { kind: 'agent', id }, ...note },
-            null,
-            now(),
-          )
-          return written.ok ? agentView(agent) : giveUp()
-        },
+        make: copyMaker({
+          agents: agents.agents,
+          notes: ports.notes,
+          makerOf: makerWith(rights.denyOwn),
+          now,
+        }),
         instructionsMost: GENERAL_NOTE_LIMIT,
         now,
         newId,
@@ -1010,7 +1046,9 @@ export function wicaServices(options: WicaOptions): Services {
         nameOf: personName,
         files: agents.files,
         async reads({ principal }, id) {
-          const found = await reachOf(agents.agents, rights)(principal, id, 'conversation.see')
+          // Where people's agents live apart, the room of someone else is in another place.
+          const everywhere = { find: agents.agents.look }
+          const found = await reachOf(everywhere, rights)(principal, id, 'conversation.see')
           if (found instanceof Refusal) return found.error === 'StorageUnavailable' ? found : false
           return principal.kind !== 'agent' || readableBy(principal.agentId, found)
         },

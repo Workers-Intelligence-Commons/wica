@@ -86,7 +86,7 @@ export async function give(
     const key = `${room} ${id}`
     let part = held.get(key)
     if (part === undefined) {
-      const added = await client.addFile(room, file.name, file)
+      const added = await client.addFile(room, file.name, file, id)
       if (!added.ok) {
         if (!isPassing(added.failure))
           for (const it of given) {

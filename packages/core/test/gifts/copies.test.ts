@@ -172,6 +172,52 @@ test('the link opens to nobody blocked, nor once it is cut, and the copies stay'
   expect(await by<object>('bob', 'read_agent', { agent: id })).toMatchObject({ name: 'Gardener' })
 })
 
+test('a copy taken again after a lost answer is the same Wicamarade', async () => {
+  const link = await gives()
+  const takes = (person: string, action?: string) =>
+    by(person, 'take_copy', { token: link.token, action }).then(({ id }) => id)
+  const count = async (person: string) => {
+    const all = await t.wica.agents.list(person)
+    return all.ok ? all.value.length : -1
+  }
+  const before = await count('bob')
+  const [id, twin] = await Promise.all([takes('bob', 'one'), takes('bob', 'one')])
+  expect([twin, await takes('bob', 'one')]).toEqual([id, id])
+  expect(await count('bob')).toBe(before + 1)
+  // What they changed since stays.
+  const note = `agent/${id}/general.md`
+  await by('bob', 'save_note', { path: note, text: 'You grow roses.' })
+  await by('bob', 'dress_crab', { agent: id, hat: 'cap' })
+  await takes('bob', 'one')
+  expect(JSON.stringify(await by('bob', 'read_note', { path: note }))).toContain('roses')
+  expect(await by<object>('bob', 'read_look', { agent: id })).toMatchObject({
+    wears: { hat: 'cap' },
+  })
+  // A copy asked for apart, and one of someone else under the same name, are others.
+  await arrive(t.ports.auth, 'dora')
+  const others = [await takes('bob', 'two'), await takes('bob'), await takes('dora', 'one')]
+  expect(new Set([id, ...others]).size).toBe(4)
+})
+
+test('a copy cut half-way is finished when it is taken again', async () => {
+  const link = await gives()
+  const asked = { token: link.token, action: 'one' }
+  // Wica stops before the copy has its text, so nothing takes back what it made.
+  const { write } = t.ports.notes
+  await new Promise<void>((resolve) => {
+    Object.assign(t.ports.notes, { write: () => (resolve(), new Promise(() => undefined)) })
+    void as('bob', 'take_copy', asked)
+  })
+  Object.assign(t.ports.notes, { write })
+  const restarted = t.started()
+  const taken = await restarted.services.byPerson(asPerson('bob'), 'take_copy', asked as never)
+  const { id } = taken as { readonly id: string }
+  const own = await t.wica.agents.list('bob')
+  expect(own.ok && own.value.map((it) => it.id)).toEqual([id])
+  const text = await by('bob', 'read_note', { path: `agent/${id}/general.md` })
+  expect(JSON.stringify(text)).toContain(TEXT)
+})
+
 test('the link stays open in the trash, and ends once its Wicamarade is erased for good', async () => {
   const link = await gives()
   await by('ada', 'trash_conversation', { conversation: t.agent })

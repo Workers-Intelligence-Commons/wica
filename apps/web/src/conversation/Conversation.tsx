@@ -936,7 +936,7 @@ export function Conversation(props: {
           </WebView>
         ))}
         {unsent.map((message) => (
-          <UnsentMessage key={message.id} message={message} leaves={leaving === message.id} />
+          <UnsentMessage key={message.id} message={message} leaves={leaving.has(message.id)} />
         ))}
         {answers === null ? null : (
           <WebView role="group" aria-label={answers.label} style={classes('wica-answers')}>

@@ -189,7 +189,8 @@ test('each field of a change of permission is in its sentence, or is refused', a
       },
     ],
     cut_copy_link: [{ link: flowers.id }, { link: herbs.id }],
-    take_copy: [{ token: flowers.token }, { token: herbs.token }],
+    // The page of Wica names the copy it takes, and a call that asks for one may not.
+    take_copy: [{ token: flowers.token }, { token: herbs.token, action: 'one' }],
     make_bank: [
       { name: 'Friends', provider: 'openai', amount: 10 },
       { name: 'Family', provider: 'openrouter', amount: 20, perPerson: 1 },

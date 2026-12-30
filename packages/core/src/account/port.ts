@@ -10,8 +10,13 @@ export type { Erasure }
 import type { ApiKeyStore, PeopleStore, SignIn } from '../auth/port.ts'
 import type { Authorization } from '../authz/port.ts'
 import type { Usernames } from '../contacts/port.ts'
+import type { BankStore } from '../banks/port.ts'
 import type { ConnectorStore } from '../connectors/port.ts'
 import type { Consents } from '../consent/port.ts'
+import type { GiftStore } from '../gifts/port.ts'
+import type { MachineStore } from '../machines/port.ts'
+import type { ModelAccessStore } from '../models/port.ts'
+import type { NoteStore } from '../notes/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Secrets } from '../secrets/port.ts'
 import type { PermissionStore } from '../permissions/port.ts'
@@ -28,7 +33,7 @@ export type AccountOptions = {
   readonly authorization: Authorization
   readonly people: Pick<PeopleStore, 'get' | 'endSetup' | 'show'>
   readonly orgs: Pick<OrgStore, 'viewer' | 'organization' | 'instanceAdmins'>
-  readonly agents: Pick<Agents, 'everything' | 'notificationSettings'>
+  readonly agents: Pick<Agents, 'everything' | 'notificationSettings' | 'timers' | 'checks'>
   /** The username each person is found by. */
   readonly names: Pick<Usernames, 'of'>
   /**
@@ -37,6 +42,13 @@ export type AccountOptions = {
    */
   readonly log: Pick<SyncLog, 'snapshot'>
   readonly buttons: Pick<ButtonStore, 'of'>
+  /** The notes of the person and of each of their agents (ADR 0058). */
+  readonly notes: Pick<NoteStore, 'list' | 'read'>
+  /** The links by which the person gives a copy of a Wicamarade (ADR 0109). */
+  readonly gifts: Pick<GiftStore, 'of'>
+  readonly machines: Pick<MachineStore, 'machines' | 'endpoints'>
+  readonly models: Pick<ModelAccessStore, 'servers' | 'defaultModel'>
+  readonly banks: Pick<BankStore, 'of'>
   /** What the person lets go ahead without asking (ADR 0084). */
   readonly permissions: Pick<PermissionStore, 'ofPerson'>
   readonly skills: Pick<SkillStore, 'ownedBy'>

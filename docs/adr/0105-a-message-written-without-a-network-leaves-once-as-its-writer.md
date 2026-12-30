@@ -1,6 +1,6 @@
 # 0105. A message written without a network waits on the device, and leaves once, in order, as the person who wrote it
 
-Status: enforced in part, 2026-12-30, by tests that a message sent again is taken once in the whole thread, every branch and the queue included, that only its writer sends it, that it answers no request its writer had not seen, in a conversation and in a channel, on one server and with each person's agents apart, and that a device sends its messages in the order they were written and keeps the words of a refused one. A browser check holds that a page opened once opens without a network. No check holds the sign-out without one.
+Status: enforced in part, 2026-12-30, by tests that a message sent again is taken once in the whole thread, every branch and the queue included, that only its writer sends it, that it answers no request its writer had not seen, in a conversation and in a channel, on one server and with each person's agents apart, that a device sends the messages of each conversation in the order they were written, whatever becomes of those of another, and that it keeps the words of a refused one. A browser check holds that a page opened once opens without a network. No check holds the sign-out without one.
 
 ## Context
 
@@ -18,7 +18,7 @@ Who the person is, as the device keeps it, only opens the page. Wica is asked ag
 
 ### A message waits in its conversation until Wica answers
 
-A message of words written while Wica is out of reach is kept on the device, shows in its conversation as waiting, and can be taken back until it leaves. The messages leave one after the other, in the order they were written, as soon as Wica answers and a page of Wica is open. Files do not wait: they are sent when Wica answers.
+A message of words written while Wica is out of reach is kept on the device, shows in its conversation as waiting, and can be taken back until it leaves. The messages of a conversation leave one after the other, in the order they were written, as soon as Wica answers and a page of Wica is open. Each conversation sends its own apart, so one that Wica does not take for now delays only what was written after it in the same conversation. Files do not wait: they are sent when Wica answers.
 
 ### A message sent again arrives once
 

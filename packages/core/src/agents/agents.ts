@@ -1776,7 +1776,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     drain: runner.drain,
     neighbour,
 
-    async create(personId, request, maker) {
+    async create(personId, request, maker, id) {
       const started = await limitsFor(personId, request.organizationId, maker)
       if (!started.ok) return started
       if (started.value.maker !== null && isNewcomer(started.value.maker)) {
@@ -1791,6 +1791,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const agent = {
         ...newConversation(personId, named, 'agent', limits, madeBy, making),
         folder: folder ?? null,
+        ...(id === undefined ? {} : { id }),
       }
       // The conversation in which the person asked for it makes one, once (ADR 0074). It is their
       // own from then on: it spends from its own budget, as one made in a form does.
