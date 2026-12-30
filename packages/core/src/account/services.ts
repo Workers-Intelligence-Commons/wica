@@ -481,7 +481,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
         const own = everything.value.filter(({ agent }) => agent === 'agent').map(({ id }) => id)
         const [files, shown, shelf, notes, plans, belongings] = await Promise.all([
           options.files.of(rooms),
-          options.shownFiles(person),
+          options.shown(person),
           shelvesOf(rooms),
           notesOf(person, own),
           plansOf(person, own),
@@ -510,53 +510,56 @@ export function accountServices(options: AccountOptions): readonly Service[] {
         const { confirmationsSent: _sent, testedAt: _testedAt, ...kept } = notifications.value
         const notificationSettings = { ...kept, targets: kept.targets.map(exportedTarget) }
         const at = now()
+        // The conversations come without them from the log; a note or a timer may hold one too.
         const file = {
-          exportedAt: at.toISOString(),
-          account: view,
-          consents: accepted.value.map((a) => ({ ...a, acceptedAt: a.acceptedAt.toISOString() })),
           conversations,
-          shelf,
-          notes,
-          ...plans,
-          ...belongings,
-          buttons: buttons.value,
-          notificationSettings,
-          permissions: permissions.value,
-          skills: skills.value.map((skill) => ({
-            id: skill.id,
-            name: skill.name,
-            description: skill.description,
-            body: skill.body,
-            visibility: skill.placement.visibility,
-            createdAt: skill.createdAt.toISOString(),
-            updatedAt: skill.updatedAt.toISOString(),
-          })),
-          apiKeys: keys.value.map((key) => ({ ...key, createdAt: key.createdAt.toISOString() })),
-          connectors: connectors.value
-            .filter(
-              ({ placement: { owner } }) => owner.kind === 'person' && owner.personId === person,
-            )
-            .map((it) => ({
-              id: it.id,
-              name: it.name,
-              url: it.url,
-              catalogId: it.catalogId,
-              visibility: it.placement.visibility,
-              accounts: it.accounts.map((one) => ({
-                id: one.id,
-                label: one.label,
-                auth: one.auth,
-                status: one.status,
-                createdAt: one.createdAt.toISOString(),
-              })),
-              createdAt: it.createdAt.toISOString(),
+          ...shown.value.value({
+            exportedAt: at.toISOString(),
+            account: view,
+            consents: accepted.value.map((a) => ({ ...a, acceptedAt: a.acceptedAt.toISOString() })),
+            shelf,
+            notes,
+            ...plans,
+            ...belongings,
+            buttons: buttons.value,
+            notificationSettings,
+            permissions: permissions.value,
+            skills: skills.value.map((skill) => ({
+              id: skill.id,
+              name: skill.name,
+              description: skill.description,
+              body: skill.body,
+              visibility: skill.placement.visibility,
+              createdAt: skill.createdAt.toISOString(),
+              updatedAt: skill.updatedAt.toISOString(),
             })),
-          secrets: secrets.value.map((secret) => ({
-            name: secret.name,
-            kind: secret.kind,
-            createdAt: secret.createdAt.toISOString(),
-            updatedAt: secret.updatedAt.toISOString(),
-          })),
+            apiKeys: keys.value.map((key) => ({ ...key, createdAt: key.createdAt.toISOString() })),
+            connectors: connectors.value
+              .filter(
+                ({ placement: { owner } }) => owner.kind === 'person' && owner.personId === person,
+              )
+              .map((it) => ({
+                id: it.id,
+                name: it.name,
+                url: it.url,
+                catalogId: it.catalogId,
+                visibility: it.placement.visibility,
+                accounts: it.accounts.map((one) => ({
+                  id: one.id,
+                  label: one.label,
+                  auth: one.auth,
+                  status: one.status,
+                  createdAt: one.createdAt.toISOString(),
+                })),
+                createdAt: it.createdAt.toISOString(),
+              })),
+            secrets: secrets.value.map((secret) => ({
+              name: secret.name,
+              kind: secret.kind,
+              createdAt: secret.createdAt.toISOString(),
+              updatedAt: secret.updatedAt.toISOString(),
+            })),
+          }),
         }
         /** The files, then what describes the account, which says of each file whether it is here. */
         const entries = async function* (): AsyncGenerator<ZipEntry> {
@@ -566,7 +569,8 @@ export function accountServices(options: AccountOptions): readonly Service[] {
             // A download that breaks off says that something is missing, which a gap would not.
             if (!opened.ok) throw new Error('a file could not be read', { cause: opened.failure })
             const path = `files/${stored.id}-${stored.name.replaceAll(/[<>:"|?*]/gu, '_')}`
-            if (opened.value !== null) yield { name: path, body: shown.value(stored, opened.value) }
+            if (opened.value !== null)
+              yield { name: path, body: shown.value.bytes(stored, opened.value) }
             described.push({
               id: stored.id,
               conversationId: stored.conversationId,

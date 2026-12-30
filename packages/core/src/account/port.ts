@@ -59,12 +59,18 @@ export type AccountOptions = {
   /** What is on the shelves of the person's conversations, which the export holds (ADR 0073). */
   readonly shelf: Pick<Shelf, 'of' | 'thing' | 'versions' | 'version'>
   /**
-   * How the bytes of the person's files leave Wica, without the secrets of the calls that returned
-   * them (ADR 0060); the failure when those secrets could not be read.
+   * What leaves Wica without the secrets it knows (ADR 0060): any value of the person's, and the
+   * bytes of a file a call returned; the failure when those secrets could not be read.
    */
-  readonly shownFiles: (
-    personId: string,
-  ) => Promise<Result<(file: StoredFile, bytes: Bytes) => Bytes, { readonly _tag: string }>>
+  readonly shown: (personId: string) => Promise<
+    Result<
+      {
+        readonly value: <A>(it: A) => A
+        readonly bytes: (file: StoredFile, bytes: Bytes) => Bytes
+      },
+      { readonly _tag: string }
+    >
+  >
   /** Absent, the export names no secret. */
   readonly secrets?: Pick<Secrets, 'list'>
   /** Absent, the instance is self-hosted: no answers. */

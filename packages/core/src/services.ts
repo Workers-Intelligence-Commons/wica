@@ -884,10 +884,13 @@ export function wicaServices(options: WicaOptions): Services {
         log: shownOf(options, agents),
         files: agents.files,
         shelf: agents.shelf,
-        async shownFiles(personId) {
+        async shown(personId) {
           const values = await known(personId)
           return values.ok
-            ? ok((file, bytes) => shownBytes(file, bytes, values.value).body)
+            ? ok({
+                value: (it) => values.value.value(it),
+                bytes: (file, bytes) => shownBytes(file, bytes, values.value).body,
+              })
             : values
         },
         permissions: ports.permissions,
