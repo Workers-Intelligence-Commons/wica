@@ -102,11 +102,14 @@ function Note(props: { readonly note: NoteHeadView; readonly kept: HeldNotes }) 
   const { read, held, working, change } = useNote(path, props.kept)
   const [all, setAll] = useState(false)
   const [editing, setEditing] = useState<Editing | null>(null)
-  const [failure, setFailure] = useState<string | null>(null)
+  /** What did not change and why, said by the line it was asked at: a note is taller than the screen. */
+  const [failure, setFailure] = useState<{ readonly why: string; readonly at: number } | null>(null)
   /** Words the person wrote for a passage that is gone, which they may want elsewhere. */
   const [unsaved, setUnsaved] = useState<string | null>(null)
   /** What was forgotten last, whose "Undo" takes the focus. */
   const [last, setLast] = useState<string | null>(null)
+  /** What the person asked back last, whose words are shown to them when it lost its place. */
+  const [asked, setAsked] = useState<string | null>(null)
   const box = useRef<HTMLElement | null>(null)
   const body = held?.text ?? ''
   const parts = useMemo(() => partsOf(body), [body])
@@ -133,7 +136,7 @@ function Note(props: { readonly note: NoteHeadView; readonly kept: HeldNotes }) 
     }
     setUnsaved(now.words)
     setEditing(null)
-    setFailure(t('settings:knownChanged'))
+    setFailure({ why: t('settings:knownChanged'), at: now.from })
   }
   useEffect(() => {
     if (!saving.current) find()
@@ -143,26 +146,27 @@ function Note(props: { readonly note: NoteHeadView; readonly kept: HeldNotes }) 
   const isGeneral = path.startsWith('agent/') && path.split('/').slice(2).join('/') === 'general.md'
   const title = isGeneral ? t('settings:knownInstructions') : nameOf(path)
 
-  const tell = (outcome: Outcome | null) => {
-    if (outcome?.kind === 'changed') setFailure(t('settings:knownChanged'))
-    if (outcome?.kind === 'failed') setFailure(failureText(outcome.failure))
+  const tell = (outcome: Outcome | null, at: number) => {
+    if (outcome?.kind === 'changed') setFailure({ why: t('settings:knownChanged'), at })
+    if (outcome?.kind === 'failed') setFailure({ why: failureText(outcome.failure), at })
     return outcome?.kind === 'done'
   }
   const forgetPart = async (part: NotePart) => {
     setFailure(null)
     const id = crypto.randomUUID()
     setLast(id)
-    tell(await change((state) => forget(state, part, id)))
+    tell(await change((state) => forget(state, part, id)), part.from)
   }
-  const undo = async (id: string) => {
+  const undo = async ({ id, at }: Forgotten) => {
     setFailure(null)
+    setAsked(id)
     const outcome = await change((state) => {
       const next = putBack(state, id)
       return next === state ? null : next
     }, true)
     // One that lost its place is said where the note shows it, with its words.
     const placed = props.kept.get(path)?.forgotten.some((gone) => gone.id === id)
-    if (outcome?.kind !== 'changed' || placed) tell(outcome)
+    if (outcome?.kind !== 'changed' || placed) tell(outcome, at)
   }
   const save = async (part: NotePart, words: string) => {
     setFailure(null)
@@ -171,7 +175,7 @@ function Note(props: { readonly note: NoteHeadView; readonly kept: HeldNotes }) 
       return
     }
     saving.current = true
-    const saved = tell(await change((state) => correct(state, part, words)))
+    const saved = tell(await change((state) => correct(state, part, words)), part.from)
     saving.current = false
     if (saved) setEditing(null)
     else find()
@@ -198,19 +202,32 @@ function Note(props: { readonly note: NoteHeadView; readonly kept: HeldNotes }) 
           gone={gone}
           focused={gone.id === last}
           busy={working}
-          onUndo={() => void undo(gone.id)}
+          onUndo={() => void undo(gone)}
         />
       ))
   }
+  /** The passage the failure is said after; none when it is before them all. */
+  const failedAt = failure === null ? -1 : shown.findLastIndex(({ from }) => from <= failure.at)
+  const said = failure === null ? null : <Said key={failure.why}>{failure.why}</Said>
   return (
     <WebView ref={box as never} role="group" aria-label={title} style={styles.note}>
       <Heading level={3}>{title}</Heading>
-      <Failure>{failure}</Failure>
+      {failedAt === -1 ? said : null}
       {unsaved === null ? null : (
-        <Words said={t('settings:knownUnsaved')} words={unsaved} onClose={() => setUnsaved(null)} />
+        <Words
+          said={t('settings:knownUnsaved')}
+          words={unsaved}
+          comes
+          onClose={() => setUnsaved(null)}
+        />
       )}
       {held.lost.map((gone) => (
-        <Words key={gone.id} said={t('settings:knownLost')} words={gone.lines.join('\n')} />
+        <Words
+          key={gone.id}
+          said={t('settings:knownLost')}
+          words={gone.lines.join('\n')}
+          comes={gone.id === asked}
+        />
       ))}
       {parts.length === 0 && holes.length === 0 ? <Empty>{t('settings:knownEmpty')}</Empty> : null}
       {shown.map((part, index) => (
@@ -240,6 +257,7 @@ function Note(props: { readonly note: NoteHeadView; readonly kept: HeldNotes }) 
               }
             />
           )}
+          {index === failedAt ? said : null}
         </Fragment>
       ))}
       {shown.length === parts.length ? (
@@ -254,6 +272,23 @@ function Note(props: { readonly note: NoteHeadView; readonly kept: HeldNotes }) 
           />
         </Row>
       )}
+    </WebView>
+  )
+}
+
+/** How a passage begins, for the name of its buttons, without what draws a table. */
+const nameOfPart = (kind: NotePart['kind'], words: string) =>
+  beginningOf(kind === 'row' || kind === 'table' ? cellsOf(words.split('\n')[0]!).join(', ') : words)
+
+/** Why nothing changed, brought on the screen as it comes. */
+function Said(props: { readonly children: string }) {
+  const box = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: 'nearest' })
+  }, [])
+  return (
+    <WebView ref={box as never}>
+      <Failure>{props.children}</Failure>
     </WebView>
   )
 }
@@ -273,7 +308,7 @@ function Passage(props: {
   const t = useWords()
   const { part } = props
   const written = markdownOf(props.body, part)
-  const words = beginningOf(wordsOf(props.body, part))
+  const words = nameOfPart(part.kind, wordsOf(props.body, part))
   return (
     <WebView style={[styles.passage, inset(part.depth)]}>
       <View style={styles.words}>
@@ -318,7 +353,7 @@ function Gone(props: {
   readonly onUndo: () => void
 }) {
   const t = useWords()
-  const words = beginningOf(props.gone.lines.join(' '))
+  const words = nameOfPart(props.gone.kind, props.gone.lines.join('\n'))
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (props.focused) button.current?.focus()
@@ -375,11 +410,18 @@ function Correct(props: {
 function Words(props: {
   readonly said: string
   readonly words: string
+  /** They come from what the person just did, so they are brought on the screen. */
+  readonly comes: boolean
   readonly onClose?: () => void
 }) {
   const t = useWords()
+  const { comes } = props
+  const box = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (comes) box.current?.scrollIntoView({ block: 'nearest' })
+  }, [comes])
   return (
-    <Panel>
+    <Panel box={box}>
       <P>{props.said}</P>
       <WebText style={classes('wica-pre')}>{props.words}</WebText>
       {props.onClose === undefined ? null : (
