@@ -61,6 +61,7 @@ export const look: Translated<typeof english> = {
   pictureHelp: 'Elle s’accroche au mur. Toutes les personnes qui ont cette pièce la voient.',
   hang: 'Choisir une image',
   hangAnother: 'Choisir une autre image',
+  notDrawn: 'Ton navigateur ne peut pas dessiner ce fichier, donc il n’est pas accroché. Choisis une autre image.',
   takeDown: 'La décrocher',
   pictureWords: 'Ce qu’elle montre, pour qui ne la voit pas',
   saveWords: 'Enregistrer',

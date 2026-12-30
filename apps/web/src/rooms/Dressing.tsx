@@ -295,13 +295,22 @@ function Picture(props: {
     if (!hung.ok) await client.removeFile(added.value.id)
     return hung
   }
+  /** Whether the image is one this browser draws: a wall would hang the others as nothing. */
+  const [undrawn, setUndrawn] = useState(false)
+  const take = async (image: File) => {
+    const drawn = await createImageBitmap(image).catch(() => null)
+    drawn?.close()
+    setUndrawn(drawn === null)
+    if (drawn !== null) await run('hang', () => hang(image))
+  }
   const choose = () => {
+    setUndrawn(false)
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = IMAGES
     input.addEventListener('change', () => {
       const image = input.files?.[0]
-      if (image) void run('hang', () => hang(image))
+      if (image) void take(image)
     })
     input.click()
   }
@@ -326,7 +335,7 @@ function Picture(props: {
           />
         )}
       </WebView>
-      <Failure>{props.failure}</Failure>
+      <Failure>{undrawn ? t('look:notDrawn') : props.failure}</Failure>
       {picture === null ? null : (
         <WebView style={classes('wica-dressing-words')}>
           <TextInput
