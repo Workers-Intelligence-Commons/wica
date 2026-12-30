@@ -712,7 +712,12 @@ export function createWicaClient(options: WicaClientOptions) {
     /** What a link that gives a copy holds, signed in or not. */
     copyOffer: (token: string) => call<CopyOfferView>('POST', apiPaths.copyOffer(), { token }),
     /** Makes the person's own Wicamarade from it. */
-    takeCopy: (token: string) => call<AgentView>('POST', apiPaths.copyTaken(), { token }),
+    /** Makes a copy of one's own by its link. One taken again under the same `action` is one copy. */
+    takeCopy: (token: string, action?: string) =>
+      call<AgentView>('POST', apiPaths.copyTaken(), {
+        token,
+        ...(action === undefined ? {} : { action }),
+      }),
     /** Everyone and everything of others around the person. */
     around: () => call<AroundView>('GET', apiPaths.around()),
     channelNow: (id: string) => call<ChannelNowView>('GET', apiPaths.channelNow(id)),

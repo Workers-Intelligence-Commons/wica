@@ -34,8 +34,11 @@ export type GiftServicesOptions = OfferOptions & {
   readonly giveable: (call: ServiceCall, id: unknown) => Promise<Conversation | Refusal>
   /** The names of the services a Wicamarade was given. */
   readonly servicesOf: (agent: Conversation) => Promise<readonly string[] | Refusal>
-  /** Makes a Wicamarade of the person, with nothing connected to it. */
-  readonly make: (personId: string, copied: Copied) => Promise<AgentView | Refusal>
+  /**
+   * Makes a Wicamarade of the person, with nothing connected to it: the same one each time they send
+   * the same `action`.
+   */
+  readonly make: (personId: string, copied: Copied, action?: string) => Promise<AgentView | Refusal>
   /** The characters the instructions of a Wicamarade hold at most. */
   readonly instructionsMost: number
   readonly now: () => Date
@@ -217,8 +220,19 @@ export function giftServices(options: GiftServicesOptions): readonly Service[] {
       right: 'agent.create',
       description:
         'Make a Wicamarade of the person from a link that gives a copy. Read the link with read_copy_link first, and tell the person of anything in its instructions that does not fit what it says it is for. It starts with that name, or a free one near it, and those instructions, with no service and no computer connected.',
-      input: object({ token: TOKEN }, ['token']),
+      input: object(
+        {
+          token: TOKEN,
+          action: text(
+            'For the page of Wica alone, which names the copy so that one sent twice counts once. Leave it out of your call.',
+          ),
+        },
+        ['token'],
+      ),
       async says(call, input) {
+        // It would make nothing where a copy has that name, which the sentence does not say.
+        if (input.action !== undefined)
+          return new Refusal('InvalidRequest', 'Take the copy without `action`.')
         const found = await opened(options, tokenIn(input), call.person)
         if (found instanceof Refusal) return found
         const { name, instructions, needs } = found.gift.parts
@@ -238,12 +252,18 @@ export function giftServices(options: GiftServicesOptions): readonly Service[] {
         const found = await opened(options, tokenIn(input), call.person)
         if (found instanceof Refusal) return found
         const { name, instructions, skills, look } = found.gift.parts
-        return options.make(call.person, {
+        const copied = {
           name,
           instructions,
           look,
           skills: skills === null ? null : found.skills.map(({ id }) => id),
-        })
+        }
+        const { action } = input
+        return options.make(
+          call.person,
+          copied,
+          typeof action === 'string' && action !== '' ? action : undefined,
+        )
       },
     },
   ]

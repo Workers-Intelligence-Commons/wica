@@ -114,6 +114,7 @@ export const reasons = {
   'By a link, people read, or read and talk.': 'Avec un lien, on peut lire, ou lire et parler.',
   'A bank is shared at the level `use`.': 'Une banque se partage seulement pour s’en servir.',
   'It has too many links. Close one first.': 'Il y a déjà trop de liens. Fermes-en un d’abord.',
+  'Take the copy without `action`.': 'Prends la copie sans `action`.',
   'This link is closed. Ask whoever sent it for a new one.':
     'Ce lien est fermé. Demandes-en un nouveau à la personne qui te l’a envoyé.',
   'What it is for has at most {{most}} characters.':

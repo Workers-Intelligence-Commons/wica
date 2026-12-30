@@ -1347,11 +1347,13 @@ export interface Agents {
    * agent makes spends from its maker's budget until the person gives it its own (ADR 0057). It
    * fails with `OutsidePlace` when asked for another organization than the agent that makes it. A
    * conversation that makes a new agent (ADR 0074) makes one at most, which it gives back again.
+   * `id` is the identifier it takes, one that no conversation has; absent, a new one.
    */
   create(
     personId: string,
     agent: NewAgent,
     maker?: Maker,
+    id?: string,
   ): Promise<Result<Conversation, AgentFailure>>
   /** The person's agents, without those in the trash. */
   list(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
