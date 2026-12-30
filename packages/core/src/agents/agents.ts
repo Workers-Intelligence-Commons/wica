@@ -1327,7 +1327,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         replies: 0,
         held: null,
         ...(wiconseil === undefined ? {} : { wiconseil }),
-        ...(elsewhere ? { handing: members.map((id) => ({ kind: 'welcome', id, at: 0 })) } : {}),
+        handing: members.map((id) => ({ kind: 'welcome', id, at: 0 })),
       },
       title,
       instructions: '',
@@ -1365,7 +1365,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     for (const channel of all.value) {
       const place = channelPlace(channel)
       if (place === null) continue
-      const changed = await channels.change(channel, (now) => withoutMember(now, agent.id))
+      const changed = await channels.takeOut(channel, agent.id)
       if (!changed.ok) return changed
     }
     const away = await channelsAway(agent.id)
@@ -1525,8 +1525,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const place = channelPlace(channel)
       if (place === null || channel.owner === agent.owner) continue
       const may = await mayTalkTo([channel.owner], agent)
-      if (may.ok && !may.value)
-        await channels.change(channel, (now) => withoutMember(now, agent.id))
+      if (may.ok && !may.value) await channels.takeOut(channel, agent.id)
     }
     const away = await channelsAway(agent.id)
     for (const id of away.ok ? away.value : []) {
@@ -1769,8 +1768,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const channel = await store.conversation(channelId)
       if (!channel.ok) return channel
       if (channel.value === null || channelPlace(channel.value) === null) return ok(undefined)
-      const left = await channels.change(channel.value, (now) => withoutMember(now, agentId))
-      return left.ok ? ok(undefined) : left
+      return channels.takeOut(channel.value, agentId)
     },
   }
 
@@ -2918,7 +2916,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const queued = await store.agentsWithQueue()
       if (!queued.ok) return queued
       for (const agentId of queued.value) background(runner.drain(agentId))
-      const cut = elsewhere ? await channels.takeUp(elsewhere.person) : ok(null)
+      const cut = await channels.takeUp()
       if (!cut.ok) return cut
       const trashDue = await emptyTrash()
       if (!trashDue.ok) return trashDue

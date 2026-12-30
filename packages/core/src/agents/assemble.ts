@@ -53,7 +53,8 @@ import {
 import { HOUSE_INSTRUCTIONS } from './house.ts'
 import type { CheckCall, Checks, KeptCalls } from './checks.ts'
 import { NEWCOMER_INSTRUCTIONS } from './newcomer.ts'
-import { asAsked } from './asked.ts'
+import { asAsked, isForCard } from './asked.ts'
+import { NO_TOOL_FOR_CARD } from './wiconseil.ts'
 import { agentTools } from './tools.ts'
 import type { Shelf } from '../shelf/port.ts'
 import { wicamaradeInstructions } from './wicamarade.ts'
@@ -270,15 +271,27 @@ function permissionsOf(
 ): PermissionsPort {
   const { services } = deps
   const answered = answeredPermissions(deps.permissions, agent)
+  const decide = (request: PermissionRequest) =>
+    isOwnTool(request) && services
+      ? Effect.promise(async () => {
+          const items = await read(request.conversationId)
+          const agreed = isNewcomer(agent) ? agreedInWords(items, request) : null
+          return services.check(asAsked(agent, items, request.callId), request, agreed)
+        })
+      : answered.check(request)
+  // What writes a card reads the words of others (ADR 0107): no call of any tool passes, the ones a
+  // script makes included.
   return {
     check: (request) =>
-      isOwnTool(request) && services
-        ? Effect.promise(async () => {
-            const items = await read(request.conversationId)
-            const agreed = isNewcomer(agent) ? agreedInWords(items, request) : null
-            return services.check(asAsked(agent, items, request.callId), request, agreed)
-          })
-        : answered.check(request),
+      Effect.flatMap(
+        Effect.promise(async () =>
+          isForCard(await read(request.conversationId), agent.owner, request.callId),
+        ),
+        (card) =>
+          card
+            ? Effect.succeed({ answer: 'deny', reason: NO_TOOL_FOR_CARD, decidedBy: 'wica' })
+            : decide(request),
+      ),
   }
 }
 

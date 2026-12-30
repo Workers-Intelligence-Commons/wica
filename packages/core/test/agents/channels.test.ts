@@ -115,7 +115,7 @@ describe('a channel (ADR 0057)', () => {
       .filter((i) => i.kind === 'context')
       .map((i) => (i.kind === 'context' ? i.parts : []))
     expect(JSON.stringify(read)).toContain(
-      'Gardener wrote in the channel: Gardener on: gardener, what do we plant?',
+      '“Gardener” wrote in the channel:\\n> Gardener on: gardener, what do we plant?',
     )
     expect(cooks.some((i) => i.kind === 'reasoning' || i.kind === 'tool_call')).toBe(false)
     await fx.close()
@@ -170,8 +170,8 @@ describe('a channel (ADR 0057)', () => {
     value(await fx.agents.changeChannel('ada', channel.id, { add: [baker.id] }))
     await fx.settle()
     const welcome = JSON.stringify(await fx.items(seat(baker)))
-    expect(welcome).toContain('The person: @Gardener The beans are in.')
-    expect(welcome).toContain('Gardener: Gardener on: Gardener The beans are in.')
+    expect(welcome).toContain('The person:\\n> @Gardener The beans are in.')
+    expect(welcome).toContain('“Gardener”:\\n> Gardener on: Gardener The beans are in.')
     value(await fx.agents.send('ada', channel.id, say('@Baker, bread?')))
     await fx.settle()
     expect(said(await fx.items(channel.id), names).at(-1)).toBe('Baker: Baker on: Baker, bread?')

@@ -3,7 +3,7 @@
 // Dora is nobody to either.
 
 import { expect } from 'bun:test'
-import type { ModelRequest } from '@workers-intelligence-commons/harness'
+import type { ModelRequest, ScriptMode } from '@workers-intelligence-commons/harness'
 import { callTool, reply, type scriptedModel } from '@workers-intelligence-commons/testing'
 import { STAY_SILENT } from '@workers-intelligence-commons/wica-client/api'
 import { directory } from '../auth/fake-sign-in.ts'
@@ -47,12 +47,17 @@ async function withDirectory({ settings: store }: WicaPorts) {
 
 const oneServer =
   (on: 'sqlite' | 'postgres') =>
-  async (script: Script = () => reply('Noted.'), reach?: typeof fetch): Promise<World> => {
+  async (
+    script: Script = () => reply('Noted.'),
+    reach?: typeof fetch,
+    turnScripts?: ScriptMode,
+  ): Promise<World> => {
     const t = await whole({
       script,
       signIn: directory,
       on,
       ...(reach ? { connectorFetch: reach } : {}),
+      ...(turnScripts ? { turnScripts } : {}),
     })
     await withDirectory(t.ports)
     return {
@@ -66,17 +71,26 @@ const oneServer =
     }
   }
 
-/** The two ways a Wica holds them, with what its agents' model says and what answers Connectors. */
+/**
+ * The two ways a Wica holds them, with what its agents' model says, what answers Connectors, and what
+ * runs the scripts agents call their tools from.
+ */
 export const composed: Readonly<
-  Record<string, (script?: Script, reach?: typeof fetch) => Promise<World>>
+  Record<
+    string,
+    (script?: Script, reach?: typeof fetch, turnScripts?: ScriptMode) => Promise<World>
+  >
 > = {
   'one server': oneServer('sqlite'),
-  async 'each person apart, as on Cloudflare'(script = () => reply('Noted.'), reach) {
+  async 'each person apart, as on Cloudflare'(script = () => reply('Noted.'), reach, turnScripts) {
     // There the Connectors are reached by the `fetch` of the platform itself.
     const platform = globalThis.fetch
     if (reach) globalThis.fetch = reach
-    const wica = await cloudflareLikeWica({ kind: 'sign-in', signIn: directory }, script, (db) =>
-      withDirectory(sqlitePorts(db)),
+    const wica = await cloudflareLikeWica(
+      { kind: 'sign-in', signIn: directory },
+      script,
+      (db) => withDirectory(sqlitePorts(db)),
+      turnScripts,
     )
     const ports = sqlitePorts(wica.db)
     const at = new Date()

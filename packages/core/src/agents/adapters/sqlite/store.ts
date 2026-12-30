@@ -250,6 +250,10 @@ const leaveQueue = (tx: Tx, agentId: string, place: number | null) => {
       .run()
 }
 
+/** Whether the place of a conversation says anything under `field`. */
+const has = (field: string) =>
+  sql`json_extract(${conversations.place}, ${`$.${field}`}) IS NOT NULL`
+
 /**
  * The conversations' storage on SQLite with a synchronous driver, which Durable Objects and bun:sqlite
  * give. A change to a conversation and its change to the index stream run in one transaction.
@@ -403,6 +407,28 @@ export function sqliteAgentStore(
       try {
         const row = conversationRow(db, id)
         return ok(row ? toConversation(row) : null)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async cutShort() {
+      try {
+        const rows = db
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(
+            or(
+              and(
+                eq(conversations.agent, 'channel'),
+                isNull(conversations.deletedAt),
+                has('handing'),
+              ),
+              and(eq(conversations.agent, 'seat'), or(has('owes'), has('leaving'))),
+            ),
+          )
+          .orderBy(asc(conversations.id))
+          .all()
+        return ok(rows.map(({ id }) => id))
       } catch (cause) {
         return unavailable(cause)
       }

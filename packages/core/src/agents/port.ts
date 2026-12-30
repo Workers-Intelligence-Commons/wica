@@ -108,7 +108,7 @@ export type Place =
        * then, so that showing a branch of the channel shows the agents' own (ADR 0033, 0061).
        */
       readonly seatBranches?: Readonly<Record<string, Readonly<Record<string, number>>>>
-      /** What is still to hand to agents, where some are kept in another place (ADR 0082). */
+      /** What is still to hand to agents, which a stop or a failure may cut short (ADR 0082). */
       readonly handing?: readonly Handing[]
       /** Set for a Wiconseil (ADR 0107), whose agents never receive what the others answer. */
       readonly wiconseil?: Wiconseil
@@ -119,9 +119,9 @@ export type Place =
       readonly channel: string
       /** The agent whose journal of the channel it is. */
       readonly agent: string
-      /** Since when it may owe the channel a reply, where some are kept in another place. */
+      /** Since when it may owe the channel a reply, which a stop or a failure may cut short. */
       readonly owes?: string
-      /** The place of the channel did not take that reply. */
+      /** The channel did not take that reply. */
       readonly tries?: Tries
       /** The agent leaves the channel, whose place was not told yet. */
       readonly leaving?: Tries
@@ -563,9 +563,16 @@ export type WakeOrigin =
   /**
    * Work Wica itself asks for, such as the outcome of a compaction the agent requested, or what was
    * said in a channel, `said`, for an agent there to read (ADR 0057). `unseen` marks what is said
-   * to the model alone, which the conversation does not show the person.
+   * to the model alone, which the conversation does not show the person. Whoever wrote what is
+   * `lasting` counts among those who ask for every later turn of the journal, and not only for the
+   * next one: the answers a card is written from (ADR 0107).
    */
-  | { readonly kind: 'wica'; readonly said?: string; readonly unseen?: true }
+  | {
+      readonly kind: 'wica'
+      readonly said?: string
+      readonly unseen?: true
+      readonly lasting?: true
+    }
 
 /**
  * A rewrite of the conversation by the person (ADR 0033), which the input of its wake-up follows:
@@ -817,6 +824,11 @@ export interface AgentStore {
     first?: Wake,
   ): Promise<Result<Conversation, StorageUnavailable>>
   conversation(id: string): Promise<Result<Conversation | null, StorageUnavailable>>
+  /**
+   * The channels with something still to hand to agents, but for those in the trash, and the seats
+   * that may owe a reply or have a channel to leave, by identifier, whoever they are of.
+   */
+  cutShort(): Promise<Result<readonly string[], StorageUnavailable>>
   /** The person's agents of `kind`, or their conversations without agent for `null`, oldest first. */
   agentsOf(
     owner: string,

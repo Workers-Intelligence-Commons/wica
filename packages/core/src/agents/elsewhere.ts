@@ -26,6 +26,8 @@ export type Joining = {
   readonly whose: string
   /** What was said before it came. */
   readonly past: string
+  /** Whose words the past holds, besides the owner of the agent. */
+  readonly askedBy: readonly string[]
   /** Welcomes it once, however many times this is sent. */
   readonly key: string
 }

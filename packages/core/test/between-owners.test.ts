@@ -191,7 +191,7 @@ for (const [composition, compose] of Object.entries(everywhere))
         await does('ada', 'PUT', `/api/access/channel/${channel}`, dora)
         const said = await says('dora', `@Gardener ${note('own/ran.md')}`, channel)
         expect(await kept('ran.md')).toBe(false)
-        expect(said).toContain('Gardener does not answer this message')
+        expect(said).toContain('“Gardener” does not answer this message')
         // Bob lets Ada talk to it, so she is answered.
         expect(await says('ada', '@Gardener hello.', channel)).not.toContain('does not answer')
       })

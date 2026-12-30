@@ -247,7 +247,7 @@ for (const [composition, compose] of Object.entries(everywhere))
       // The next chosen of those who answered writes it.
       expect(cards().map(({ agent }) => agent)).toEqual([bobs])
       expect(cards()[0]!.view).toContain(
-        'These did not answer, and the page already says so: Accounts.',
+        'These did not answer, and the page already says so: “Accounts”.',
       )
       expect(await wiconseil(id)).toMatchObject({
         asked: { writer: bobs, of: expect.arrayContaining([bobs, hers]) },
@@ -275,6 +275,61 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(await card(id)).toBe(1)
     })
 
+    for (const [how, leaves] of Object.entries({
+      'its owner erases it': async () => {
+        await does('bob', 'DELETE', `/api/conversations/${bobs}`)
+        await does('bob', 'DELETE', `/api/trash/${bobs}`)
+      },
+      'its owner takes the access back': () =>
+        does('bob', 'DELETE', `/api/access/agent/${bobs}`, { with: { kind: 'person', id: 'ada' } }),
+    }))
+      test(`the card is asked for by itself once the last awaited one is gone, as ${how}`, async () => {
+        failing.add(bobs)
+        const { id } = (await starts([second, bobs, hers])) as { id: string }
+        await t.settle()
+        expect(cards()).toEqual([])
+        await leaves()
+        await t.settle()
+        expect(cards().map(({ agent }) => agent)).toEqual([second])
+        expect(await card(id)).toBe(1)
+      })
+
+    if (composition.includes('apart'))
+      test('a writer whose place does not answer may be writing, so no other one is asked', async () => {
+        cardless.add(bobs)
+        const { id } = (await starts([bobs, second])) as { id: string }
+        await t.settle()
+        expect(cards().map(({ agent }) => agent)).toEqual([bobs])
+        t.apart?.failing((path) => (path.endsWith('/doing') ? 'lost' : undefined))
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards()).toHaveLength(1)
+        // Once it answers that it does nothing, the next one is asked.
+        t.apart?.failing(() => undefined)
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards().map(({ agent }) => agent)).toEqual([bobs, second])
+        expect(await card(id)).toBe(1)
+      })
+
+    if (composition.includes('apart'))
+      test('a writer whose place never took the request leaves its turn, even while it is silent', async () => {
+        t.apart?.failing((path) =>
+          path.endsWith('/hand') && questions().length > 1 ? 'lost' : undefined,
+        )
+        const { id } = (await starts([bobs, second])) as { id: string }
+        await t.settle()
+        t.apart?.failing((path) => (/\/(?:hand|doing)$/u.test(path) ? 'lost' : undefined))
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards()).toEqual([])
+        for (let n = 0; n < 40; n++) await t.later(5)
+        expect((await asksCard(id)).status).toBe(200)
+        await t.settle()
+        expect(cards().map(({ agent }) => agent)).toEqual([second])
+        expect(await card(id)).toBe(1)
+      })
+
     if (composition.includes('apart'))
       test('one that cannot be reached is given up, and the card is then written without it', async () => {
         t.apart?.failing((path) => (path.endsWith('/hand') ? 'lost' : undefined))
@@ -284,7 +339,7 @@ for (const [composition, compose] of Object.entries(everywhere))
         for (let n = 0; n < 40 && (await card(id)) === 0; n++) await t.later(5)
         expect(await card(id)).toBe(1)
         expect(cards()).toHaveLength(1)
-        expect(cards()[0]!.view).toContain('the page already says so: Gardener.')
+        expect(cards()[0]!.view).toContain('the page already says so: “Gardener”.')
         expect(JSON.stringify(await itemsOf(id))).toContain('could not be reached')
       })
   })

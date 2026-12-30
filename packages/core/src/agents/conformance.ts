@@ -347,6 +347,27 @@ export function agentStoreConformance(
         await close()
       })
 
+      test('names the channels and the seats a stop or a failure cut short, whoever they are of', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(aChannel()))
+        value(await store.createConversation(seat))
+        expect(value(await store.cutShort())).toEqual([])
+        const { place } = aChannel()
+        const handing = [{ kind: 'welcome', id: 'a1', at: 0 }] as const
+        if (place?.kind !== 'channel' || seat.place?.kind !== 'seat') throw new Error('no place')
+        value(await store.updateConversation('ch1', { place: { ...place, handing } }))
+        const owes = { ...seat.place, owes: at(1).toISOString() }
+        value(await store.updateConversation('ch1:a1', { place: owes }))
+        expect(value(await store.cutShort())).toEqual(['ch1', 'ch1:a1'])
+        const leaving = { ...seat.place, leaving: { times: 1, at: at(2).toISOString() } }
+        value(await store.updateConversation('ch1:a1', { place: leaving }))
+        // What is in the trash hands nothing on.
+        value(await store.trash('ch1', at(3)))
+        expect(value(await store.cutShort())).toEqual(['ch1:a1'])
+        await close()
+      })
+
       test.if(isApart)(
         'keeps in a channel an agent that another database has, in its place among the others',
         async () => {
