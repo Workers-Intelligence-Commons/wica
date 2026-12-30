@@ -1377,21 +1377,28 @@
   position: static;
 }
 /* Over the top line of the wall, where rooms/wall-slot.tsx measured that nothing is pressed: a
-   toast that comes and goes moves nothing. */
+   toast that comes and goes moves nothing. It ends where the name begins. */
 #root .wica-wall-slot {
   position: absolute;
-  top: var(--space-1);
+  top: 0;
+  min-height: 48px;
   left: var(--slot-left, 0);
   width: var(--slot-width, 50%);
   z-index: 2;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
 }
 #root .wica-wall-slot:not(:has(.wica-toast)) {
   display: none;
 }
 #root .wica-wall-slot .wica-toast {
+  max-width: var(--toast-width, min(calc(420px * var(--text-size, 1)), 100%));
   padding-block: 0;
+}
+#root .wica-wall-slot .wica-toast-text {
+  font-size: calc(14px * var(--toast-text, var(--text-size, 1)));
+  line-height: 1.14;
 }
 #root .wica-wall-actions {
   position: absolute;
@@ -1494,6 +1501,7 @@
   }
   #root .wica-wall-slot {
     position: static;
+    min-height: 0;
     order: 5;
     flex-basis: 100%;
     width: auto;
@@ -1504,6 +1512,9 @@
     max-width: none;
     width: 100%;
     padding-block: var(--space-2);
+  }
+  #root .wica-wall-slot .wica-toast-text {
+    line-height: 1.3;
   }
   #root .wica-find {
     padding-bottom: var(--space-3);

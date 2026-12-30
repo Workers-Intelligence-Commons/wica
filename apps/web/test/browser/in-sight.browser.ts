@@ -151,8 +151,16 @@ for (const shape of SHAPES)
       const toast = page.locator('.wica-wall .wica-toast')
       await toast.waitFor()
       await page.waitForTimeout(400)
+      // It covers nothing of the name, however large the text.
+      expect(
+        await toast.evaluate((it) => {
+          const { top, bottom } = it.getBoundingClientRect()
+          const name = document.querySelector('.wica-wall-name')!.getBoundingClientRect()
+          return bottom <= name.top || top >= name.bottom
+        }),
+      ).toBe(true)
       // On a phone the top line of the wall is full, and the toast has a line under the name.
-      if (!phone) {
+      if (!narrow) {
         expect(await boxes()).toEqual(before)
         expect(await inSight(page.locator('.wica-wall-actions button:visible'))).not.toContain(
           false,

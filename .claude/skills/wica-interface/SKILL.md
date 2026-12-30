@@ -257,7 +257,7 @@ From: the owner asked for several opinions given apart, then one single card tha
 
 The design system's README holds this rule for every app of the association: passing messages are toasts, and blocking ones stay on screen. In Wica, a message the person can ignore is a toast, for example a confirmation, an error Wica recovers from by itself or a system notice. A message the person must act on stays where they act and is then the focal point, as a sheet in the stream, a sheet at the top of the broken settings section, or an entry in the hall.
 
-- A toast never covers anything, because it lives in a reserved slot of the room's wall (on the phone, under the room's name). One shows at a time, with a count of the others ("+1").
+- A toast never covers anything, neither a button nor the room's name, because it lives in a reserved slot of the room's wall (on the phone, under the room's name). With large text, its words are as large as the slot lets them. One shows at a time, with a count of the others ("+1").
 - A toast is one sentence, an icon and a close button. Ink informs, and red-soft warns.
 - A toast stays 6 seconds, and longer while it is hovered or focused, so that a slow reader or a keyboard user can finish it.
 - Every toast of a room is also written in the dock's notices, so nothing is lost when it leaves.
