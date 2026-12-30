@@ -218,7 +218,7 @@ The person can dictate a message and have an answer read aloud, where someone's 
 - **What was said comes in the field**, after what is there, with the cursor in it. It never leaves by itself.
 - **"Listen" stands under each answer**, and becomes "Stop". One answer is heard at a time, and leaving the room stops it.
 - **Talking out loud with a Wicamarade is one press to begin and one to end**, on the same button in the row of the field of its room ([ADR 0106](../../../docs/adr/0106-talking-out-loud-sends-what-is-said-at-each-silence.md)). What the person says leaves once they fall silent, the answer is read aloud, then it listens again. Beside the button, words always say what it does now: it listens, writes down, waits or reads. While it reads, one more button stops the reading and lets the person speak.
-- **When it stops by itself, it says why**, and what was said and did not leave comes in the field.
+- **When it stops by itself, it says why.** However it stops, what was said and did not leave comes in the field.
 
 Test: `apps/web/test/browser/voice.browser.ts`. Dictate after words already written: if one of them is lost, or the message leaves by itself, it fails.
 From: the owner dictates most of what they write, and asked for the voice in two separate parts, with the dictated words in the field to correct before sending.

@@ -19,7 +19,7 @@ import { canRecord, holdMicrophone, useMicrophone } from './record.ts'
 import { hush, readAloud, useHeard, useVoice } from './voice.ts'
 
 /** What it does now; `opens` until the browser gives the microphone. */
-type Doing = 'opens' | 'listens' | 'writes' | 'waits' | 'reads'
+type Doing = 'opens' | 'listens' | 'waits' | 'reads'
 
 export function Talk(props: {
   readonly room: string
@@ -46,6 +46,8 @@ export function Talk(props: {
   const microphone = useMicrophone()
   const heard = useHeard()
   const [doing, setDoing] = useState<Doing | null>(null)
+  /** Whether what was said is being written down, which goes on once it stopped. */
+  const [writing, setWriting] = useState(false)
   const on = doing !== null
   const latest = useRef(props)
   latest.current = props
@@ -55,7 +57,6 @@ export function Talk(props: {
   const skipped = useRef(false)
   /** The answer it reads now. */
   const reading = useRef<string | null>(null)
-  const here = useRef(true)
   const box = useRef<unknown>(null)
 
   /** Stops, and releases the microphone. `why`: it stopped by itself, for this reason. */
@@ -68,11 +69,25 @@ export function Talk(props: {
     if (why !== null) notice({ text: t('composer:noLongerListening', { why }), warn: true })
   }
 
+  /** Says what went wrong, and stops when it did not stop yet. */
+  const fail = (why: string, signal: AbortSignal) =>
+    signal.aborted ? notice({ text: why, warn: true }) : stop(why)
+
   /** Words that were said and did not leave wait in the field. */
   const keep = (words: string) => {
-    if (words === '') return
-    if (here.current) addWords(room, words)
-    else keepDraft(room, withWordsAfter(draftOf(room), words, false))
+    // The person may be elsewhere by now, or back in the room.
+    if (words !== '' && !addWords(room, words))
+      keepDraft(room, withWordsAfter(draftOf(room), words, false))
+  }
+
+  /** The words of `recording`; `null` when nobody could write them down, which it says. */
+  const write = async (recording: Blob, signal: AbortSignal) => {
+    setWriting(true)
+    const written = await client.dictate(room, null, recording)
+    setWriting(false)
+    if (written.ok) return written.value.text.trim()
+    fail(describe(written.failure), signal)
+    return null
   }
 
   /** What came of `said`, or `null` once the talk stopped. */
@@ -115,24 +130,23 @@ export function Talk(props: {
   const exchange = async (ear: Ear, signal: AbortSignal) => {
     setDoing('listens')
     const recording = await ear.sentence()
-    if (recording === null || signal.aborted) return
-    setDoing('writes')
-    const written = await client.dictate(room, null, recording)
-    if (!written.ok) return signal.aborted ? undefined : stop(describe(written.failure))
-    const words = written.value.text.trim()
+    if (recording === null) return
+    const words = await write(recording, signal)
+    if (words === null) return
     // What stopped it since is only seen here once the page is drawn, so it is asked again.
     if (signal.aborted || latest.current.cannot !== null) return keep(words)
     if (words === '') return
+    setDoing('waits')
     const sent = await latest.current.onSend(words)
     if (!sent.ok) {
       keep(words)
-      return stop(describe(sent.failure))
+      return fail(describe(sent.failure), signal)
     }
-    if (signal.aborted) return
-    setDoing('waits')
     const came = await answerTo(sent.value, signal)
     if (came === null) return
     if (came === 'failed') return stop(t('composer:couldNotAnswer', { who: latest.current.who }))
+    if (came === 'dropped') return stop(t('composer:theMessageWasTakenBack'))
+    if ('refused' in came) return stop(describe(came.refused))
     await read(came.answers, signal)
   }
 
@@ -155,13 +169,11 @@ export function Talk(props: {
     }
     try {
       while (!signal.aborted) await exchange(ear, signal)
-      // It stopped by itself in the middle of a sentence, which the person need not say again.
-      if (signal.reason === null) return
+      // It stopped in the middle of a sentence, which the person need not say again.
       const rest = await ear.rest()
-      const written = rest && (await client.dictate(room, null, rest))
-      if (written?.ok) keep(written.value.text.trim())
+      if (rest !== null) keep((await write(rest, signal)) ?? '')
     } catch {
-      stop(t('composer:yourBrowserCouldNotReadWhat'))
+      fail(t('composer:yourBrowserCouldNotReadWhat'), signal)
     }
   }
 
@@ -175,21 +187,14 @@ export function Talk(props: {
     if (on && cannot !== null) stop(cannot)
   }, [on, cannot])
   useEffect(() => (on ? holdMicrophone('talks') : undefined), [on])
-  useEffect(() => {
-    here.current = true
-    return () => {
-      here.current = false
-      stop(null)
-    }
-  }, [])
+  useEffect(() => () => stop(null), [])
   // The second press of a double click does not undo the first.
   useReplaced(on ? 'on' : 'off', () => (box.current instanceof Element ? box.current : null))
 
-  if (!on && !(dictates && reads && canRecord())) return null
+  if (!on && !writing && !(dictates && reads && canRecord())) return null
   const does = {
     opens: t('composer:oneMoment'),
     listens: t('composer:listening'),
-    writes: t('composer:writingDownWhatYouSaid'),
     waits: t('composer:waitingForTheAnswer'),
     reads: t('composer:readingTheAnswer'),
   }
@@ -198,11 +203,12 @@ export function Talk(props: {
       <IconButton
         icon={on ? 'stop' : 'chat-circle-dots'}
         label={on ? t('composer:stopTalkingOutLoud') : t('composer:talkOutLoud')}
+        busy={writing && !on}
         disabled={microphone === 'dictates'}
         onPress={() => (on ? stop(null) : void start())}
       />
-      <WebText role="status" style={classes(on ? 'wica-talk-does' : 'wica-hidden')}>
-        {doing === null ? '' : does[doing]}
+      <WebText role="status" style={classes(on || writing ? 'wica-talk-does' : 'wica-hidden')}>
+        {writing ? t('composer:writingDownWhatYouSaid') : doing === null ? '' : does[doing]}
       </WebText>
       {doing === 'reads' ? (
         <IconButton

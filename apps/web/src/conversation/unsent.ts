@@ -119,6 +119,9 @@ export function useUnsent(person: string | null, room: string): readonly Unsent[
   )
 }
 
+/** The message `id`, while it is kept here. */
+export const unsentBy = (id: string) => all().find((it) => it.id === id)
+
 /** How many messages of the person wait to leave. */
 export const useWaitingToLeave = (person: string): number =>
   waitingOf(

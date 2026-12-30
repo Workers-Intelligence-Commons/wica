@@ -73,6 +73,7 @@ export const composer = {
   asksOnTheScreen: '{{who}} asks something. Answer it on the screen.',
   couldNotAnswer: '{{who}} could not answer. The conversation says why.',
   theMicrophoneStopped: 'The microphone stopped.',
+  theMessageWasTakenBack: 'The message was cancelled before it left.',
   anotherAnswerIsRead: 'Another answer is being read aloud.',
 
   // voice/Listen.tsx

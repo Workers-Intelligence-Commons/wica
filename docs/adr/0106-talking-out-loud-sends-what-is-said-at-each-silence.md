@@ -28,7 +28,11 @@ What it says would come back as the words of the person.
 
 ### It stops as soon as the person must act on the screen
 
-A request for a permission or a question stops it, because only a button allows a call ([ADR 0096](0096-only-a-button-allows-a-call-and-the-four-answers-are-the-same-everywhere.md)). A failure of the microphone, of the network, of a payment or of the agent stops it too, and Wica says why. Leaving the room stops it. The microphone is released each time.
+A request for a permission or a question stops it, because only a button allows a call ([ADR 0096](0096-only-a-button-allows-a-call-and-the-four-answers-are-the-same-everywhere.md)). A failure of the microphone, of the network, of a payment or of the agent stops it too, and Wica says why. So does a message that Wica refuses, or that is taken back before it left, because no answer would come. Leaving the room stops it. The microphone is released each time.
+
+### What was said and did not leave goes to the field
+
+However it stops, by a press, by leaving the room or by itself, the microphone is released first. What the person was saying is then written down in the message field of that room, and is not sent. When nothing was said, nothing is written down and nothing is paid. When it cannot be written down, Wica says so.
 
 ## Consequences
 

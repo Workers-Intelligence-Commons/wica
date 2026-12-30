@@ -21,6 +21,9 @@ export function withWordsAfter(before: string, words: string, apart: boolean): s
   return kept === '' ? words : `${kept}${apart ? '\n\n' : ' '}${words}`
 }
 
-/** Writes `words` at the end of the field of `place`. */
-export const addWords = (place: string, words: string, apart = false) =>
-  fields.get(place)?.((before) => withWordsAfter(before, words, apart))
+/** Writes `words` at the end of the field of `place`; `false` when none is on screen. */
+export function addWords(place: string, words: string, apart = false): boolean {
+  const rewrite = fields.get(place)
+  rewrite?.((before) => withWordsAfter(before, words, apart))
+  return rewrite !== undefined
+}
