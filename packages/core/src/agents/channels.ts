@@ -19,6 +19,7 @@ import {
 import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
 import { journalId, seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { union, UNKNOWN_ASKER } from '../authz/port.ts'
+import { quoted, quotedList } from '../services/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
   type AgentFailure,
@@ -52,7 +53,7 @@ import { GENERAL_NOTE_HEAD } from './rewrite.ts'
 import { choseSilence, turnStart } from './silence.ts'
 import { askedAtEnd, askersOf, cutsTurn, isUnderWay, waitsForCall } from './asked.ts'
 import { isSent, mayEdit, WAKE_META, wakeSourceOf } from './wakes.ts'
-import { cardRequest, wiconseilWelcome } from './wiconseil.ts'
+import { CARD_ASKED, cardRequest, wiconseilWelcome } from './wiconseil.ts'
 
 /** How many replies agents give one another in a channel before the person must let them go on. */
 export const REPLY_LIMIT = 10
@@ -147,12 +148,27 @@ export function replyOf(
 export const saidOf = (item: Item): string | undefined =>
   (item.meta?.[WAKE_META] as { readonly said?: string } | undefined)?.said
 
-/** Who said what in the channel, as a seat reads the channel's past when it joins. */
-export function pastOf(items: readonly Item[], nameOf: (id: string) => string): string {
+/** `text` with a mark before each line, so that none of its lines reads as anyone else's words. */
+const cited = (text: string) =>
+  text
+    .split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/u)
+    .map((line) => `> ${line}`)
+    .join('\n')
+
+/**
+ * Who said what in the channel, as a seat reads the channel's past when it joins. `person` is how it
+ * names whoever has the channel.
+ */
+export function pastOf(
+  items: readonly Item[],
+  nameOf: (id: string) => string,
+  person: string,
+): string {
   return items
     .flatMap((item) => {
-      if (item.kind === 'message') return [`The person: ${textOf(item.parts)}`]
-      if (item.kind === 'agent_message') return [`${nameOf(item.agent)}: ${textOf(item.parts)}`]
+      if (item.kind === 'message') return [`${person}:\n${cited(textOf(item.parts))}`]
+      if (item.kind === 'agent_message')
+        return [`${quoted(nameOf(item.agent))}:\n${cited(textOf(item.parts))}`]
       return []
     })
     .join('\n\n')
@@ -203,9 +219,6 @@ export type ChannelsDeps = {
   /** Called once the person let the agents of a channel go on. */
   readonly freed: (channel: Conversation) => void
 }
-
-/** Begins the identifier of what asks for the card of a Wiconseil, which its channel does not hold. */
-const CARD_ASKED = 'card-asked:'
 
 /** What asks for the card as the Wiconseil stands. */
 const cardAsked = ({ id }: Conversation, { asked }: Wiconseil) =>
@@ -483,6 +496,8 @@ export function createChannels(deps: ChannelsDeps) {
       return member === undefined ? id : mentionOf(member, members)
     }
     const { owner, id } = reader.value.seat
+    const whose = owner === channel.owner ? '' : await deps.personName(channel.owner)
+    const before = items.value.slice(0, at)
     const joining: Joining = {
       channel: namedChannel(channel),
       agentId,
@@ -490,9 +505,12 @@ export function createChannels(deps: ChannelsDeps) {
       others: place.members
         .filter((member) => member !== agentId)
         .map(place.between ? nameOf : callOf),
-      whose: owner === channel.owner ? '' : await deps.personName(channel.owner),
+      whose,
       // What was said since is handed to it as any message.
-      past: pastOf(items.value.slice(0, at), nameOf),
+      past: pastOf(before, nameOf, whose === '' ? 'The person' : quoted(whose)),
+      askedBy: union(
+        ...before.filter(isSaid).map((item) => writersOf(channel, authorOf(channel, item), owner)),
+      ),
       key: `joined:${id}:${at ?? items.value.length}`,
     }
     return reader.value.here || elsewhere === undefined
@@ -502,19 +520,19 @@ export function createChannels(deps: ChannelsDeps) {
 
   /** Gives the agent, which this place keeps, its seat in the channel and its welcome there. */
   async function greet(joining: Joining): Promise<Result<void, AgentFailure>> {
-    const { channel, agentId, called, others, past, key } = joining
+    const { channel, agentId, called, others, past, askedBy, key } = joining
     const seat = await seatOf(channel, agentId)
     if (!seat.ok) return seat
     const own = (await deps.instructionsOf(agentId)).trim()
     // In the channel of someone else, "the person" would read as its own.
     const isGuest = seat.value.owner !== channel.owner
-    const whose = isGuest ? joining.whose : 'the person'
+    const whose = isGuest ? quoted(joining.whose) : 'the person'
     const text = [
       channel.wiconseil
         ? wiconseilWelcome(whose)
         : channel.between
-          ? `This is your conversation with the agent ${others.join(', ')}, which ${whose} can read and write in. What you write here is read by both.`
-          : `You are in the channel "${channel.title}" with ${whose} and the agents ${others.join(', ') || '(none yet)'}. Everyone there reads what you write.`,
+          ? `This is your conversation with the agent ${quotedList(others)}, which ${whose} can read and write in. What you write here is read by both.`
+          : `You are in the channel ${quoted(channel.title)} with ${whose} and the agents ${others.join(', ') || '(none yet)'}. Everyone there reads what you write.`,
       ...(isGuest
         ? [
             `${whose} is not your owner: your owner lets them talk to you. When what is asked here needs something of your owner's that is refused to you, say so and go on with the rest.`,
@@ -533,7 +551,7 @@ export function createChannels(deps: ChannelsDeps) {
       ...(past === '' ? [] : [`What was said before you came:\n\n${past}`]),
     ].join('\n\n')
     return deps.wake(seat.value, {
-      source: { kind: 'wica' },
+      source: { kind: 'wica', askedBy },
       input: {
         type: 'context',
         role: 'user',
@@ -578,13 +596,15 @@ export function createChannels(deps: ChannelsDeps) {
 
   /**
    * Hands a message of the channel to the seats it wakes, and to the others to read. Returns the
-   * agents it could not reach and may later.
+   * agents it could not reach and may later. `forCard`: it is an answer, for the card it is written
+   * from (ADR 0107).
    */
   async function deliver(
     channel: Conversation,
     message: Item,
     author: ChannelAuthor,
     to: Omit<Extract<Handing, { kind: 'message' }>, 'kind' | 'id'>,
+    forCard = false,
   ): Promise<readonly string[]> {
     const { rewrites, again = false } = to
     const missed: string[] = []
@@ -611,15 +631,19 @@ export function createChannels(deps: ChannelsDeps) {
       if (channel.owner !== owner && (await deps.apart(channel.owner, owner))) continue
       const someone = author.kind === 'person' ? await writerFor(channel, author, owner) : undefined
       const authorName =
-        author.kind === 'agent' ? (agent?.title ?? author.agentId) : (someone?.name ?? 'The person')
+        author.kind === 'agent'
+          ? quoted(agent?.title ?? author.agentId)
+          : someone === undefined
+            ? 'The person'
+            : quoted(someone.name)
       const trust = author.kind === 'agent' ? await trustOf(author, agent, seat) : 'known'
       const askedBy = askersIn(author, agent, channel, owner, rewrites !== undefined)
       const asked = askedBy.length > 0 ? { askedBy } : {}
       const rewrite = rewrites?.[agentId]
       const woken = to.wake.includes(agentId)
       const said = message.id
+      const askers = union(askedBy, someone === undefined ? [] : [someone.personId])
       if (woken) {
-        const askers = union(askedBy, someone === undefined ? [] : [someone.personId])
         const may = await deps.mayAsk(seat, askers)
         if (may.ok && !may.value) {
           await post(channel, notForThem(message, agentId, seat.title, askers.length > 1))
@@ -638,7 +662,7 @@ export function createChannels(deps: ChannelsDeps) {
                 source: { kind: 'person', someone, said, ...asked },
                 input: {
                   type: 'agent_message',
-                  agent: someone.name,
+                  agent: quoted(someone.name),
                   trust: 'known',
                   parts: [...parts],
                 },
@@ -660,14 +684,23 @@ export function createChannels(deps: ChannelsDeps) {
               key,
             }
         : {
-            source: { kind: 'wica', said },
+            // It wakes nobody, and whoever wrote it asks for the turn that reads it all the same.
+            source: {
+              kind: 'wica',
+              said,
+              askedBy: askers,
+              ...(forCard ? { lasting: true } : {}),
+            },
             input: {
               type: 'context',
               role: 'user',
               trust: author.kind === 'person' && someone === undefined ? 'owner' : trust,
               defer: true,
               parts: [
-                { type: 'text', text: `${authorName} wrote in the channel: ${textOf(parts)}` },
+                {
+                  type: 'text',
+                  text: `${authorName} ${forCard ? 'answered the question' : 'wrote in the channel'}:\n${cited(textOf(parts))}`,
+                },
                 ...parts.filter((part) => part.type === 'file'),
               ],
             },
@@ -688,7 +721,7 @@ export function createChannels(deps: ChannelsDeps) {
    * they would wait for an answer that never comes.
    */
   function notForThem(message: Item, agentId: string, name: string, several: boolean): Item {
-    const text = `${name} does not answer this message: its owner has not let ${several ? 'everyone who asks for this' : 'whoever wrote it'} talk to it. They can share it from its settings.`
+    const text = `${quoted(name)} does not answer this message: its owner has not let ${several ? 'everyone who asks for this' : 'whoever wrote it'} talk to it. They can share it from its settings.`
     return told(`unanswered:${message.id}:${agentId}`, text)
   }
 
@@ -699,8 +732,8 @@ export function createChannels(deps: ChannelsDeps) {
     const whose = owner?.ok && owner.value !== null ? await deps.personName(owner.value) : null
     const name =
       known.ok && known.value !== null
-        ? known.value.title
-        : `A Wicamarade of ${whose ?? 'someone else'}`
+        ? quoted(known.value.title)
+        : `A Wicamarade of ${whose === null ? 'someone else' : quoted(whose)}`
     const tried = `${name} could not be reached for an hour`
     if (handing.kind === 'welcome')
       return told(
@@ -1040,7 +1073,7 @@ export function createChannels(deps: ChannelsDeps) {
     const { writer, of } = asked
     for (const answer of of.flatMap((id) => answers.get(id) ?? [])) {
       const to = { wake: [], told: [writer] }
-      const missed = await deliver(channel, answer, authorOf(channel, answer), to)
+      const missed = await deliver(channel, answer, authorOf(channel, answer), to, true)
       if (missed.length > 0) return handed(channel, handing, missed)
     }
     const missing = place.members.filter((id) => !of.includes(id))
@@ -1513,6 +1546,19 @@ const askersIn = (
       ? [channel.owner]
       : [],
   ).filter((id) => id !== owner)
+
+/**
+ * The people other than `owner` whose words an item of the channel's journal holds. The journal keeps
+ * whose agent spoke among those who asked, but for whoever has the channel.
+ */
+const writersOf = (
+  channel: Pick<Conversation, 'owner'>,
+  author: ChannelAuthor,
+  owner: string,
+): readonly string[] =>
+  union(author.askedBy ?? [], [
+    author.kind === 'person' && author.someone ? author.someone.personId : channel.owner,
+  ]).filter((id) => id !== owner)
 
 /** The author of a message of the channel, as its journal keeps them. */
 function authorOf(channel: Conversation, item: Item): ChannelAuthor {

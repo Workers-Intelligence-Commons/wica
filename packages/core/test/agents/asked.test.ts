@@ -10,6 +10,7 @@ import {
   askedForPage,
   askedNext,
   askersOf,
+  isForCard,
   isUnderWay,
 } from '../../src/agents/asked.ts'
 import type { Conversation, WakeSource } from '../../src/agents/port.ts'
@@ -122,6 +123,47 @@ test('someone who answers a question of the agent joins those who asked', () => 
   })
   const items = [wrote('ada'), called('c1'), answered, got('c1')]
   expect(next(items, { type: 'resume', at })).toEqual(['bob'])
+})
+
+/** What Bob wrote where others are called, given to the agent to read. */
+const told = (source: object = {}) =>
+  item({
+    kind: 'context',
+    role: 'user',
+    trust: 'known',
+    defer: true,
+    parts,
+    meta: { [WAKE_META]: { kind: 'wica', askedBy: ['bob'], ...source } },
+  })
+
+test('whoever wrote what the agent only reads joins the turn that reads it, until it is answered', () => {
+  expect(next([told()], message, 'ada')).toEqual(['bob'])
+  expect(next([wrote('ada'), called('c1'), got('c1'), told()], { type: 'resume', at })).toEqual([
+    'bob',
+  ])
+  const items = [told(), wrote('ada'), called('c1')]
+  expect(askedForCall(items, 'ada', 'c1')).toEqual(['bob'])
+  expect(next([...items, got('c1'), said()], message, 'ada')).toEqual([])
+  // A call made before those words is not theirs to answer for.
+  expect(askedForCall([wrote('ada'), called('c1'), told()], 'ada', 'c1')).toEqual([])
+})
+
+test('the answers a card is written from count for every later turn, and its turn alone is of the card', () => {
+  const card = item({
+    kind: 'message',
+    parts,
+    meta: { [WAKE_META]: { kind: 'person', said: 'card-asked:w:1' } },
+  })
+  const asked = [wrote('ada'), called('c0'), told({ lasting: true }), card, called('c1')]
+  const failed = [...asked, got('c1'), item({ kind: 'model_failed' }), wrote('ada'), called('c2')]
+  const after = [...failed, got('c2'), said(), wrote('ada'), called('c3')]
+  expect(['c0', 'c1', 'c2', 'c3'].map((id) => isForCard(after, 'ada', id))).toEqual([
+    false,
+    true,
+    true,
+    false,
+  ])
+  expect(askedForCall(after, 'ada', 'c3')).toEqual(['bob'])
 })
 
 /** Who a turn is asked by, for each thing that can wake an agent: a new one does not compile. */

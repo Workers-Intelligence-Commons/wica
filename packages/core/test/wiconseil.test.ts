@@ -247,7 +247,7 @@ for (const [composition, compose] of Object.entries(everywhere))
       // The next chosen of those who answered writes it.
       expect(cards().map(({ agent }) => agent)).toEqual([bobs])
       expect(cards()[0]!.view).toContain(
-        'These did not answer, and the page already says so: Accounts.',
+        'These did not answer, and the page already says so: “Accounts”.',
       )
       expect(await wiconseil(id)).toMatchObject({
         asked: { writer: bobs, of: expect.arrayContaining([bobs, hers]) },
@@ -284,7 +284,7 @@ for (const [composition, compose] of Object.entries(everywhere))
         for (let n = 0; n < 40 && (await card(id)) === 0; n++) await t.later(5)
         expect(await card(id)).toBe(1)
         expect(cards()).toHaveLength(1)
-        expect(cards()[0]!.view).toContain('the page already says so: Gardener.')
+        expect(cards()[0]!.view).toContain('the page already says so: “Gardener”.')
         expect(JSON.stringify(await itemsOf(id))).toContain('could not be reached')
       })
   })

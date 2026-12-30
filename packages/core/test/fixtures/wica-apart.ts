@@ -1,6 +1,7 @@
 // Wica as Cloudflare composes it: a front on Wica's database forwards the agent endpoints to
 // each person's agents, here on a second SQLite database in place of their Durable Object.
 
+import type { ScriptMode } from '@workers-intelligence-commons/harness'
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { holding } from './holds.ts'
 import type { AuthMode } from '../../src/auth/routes.ts'
@@ -32,6 +33,8 @@ export async function cloudflareLikeWica(
   /** What the model of this Wica replies; `null` when it has none. */
   script: Script | null = () => reply('Noted.'),
   before?: (db: SqliteDatabase) => Promise<void>,
+  /** Runs the scripts agents call their tools from; each tool is called alone when absent. */
+  turnScripts?: ScriptMode,
 ) {
   const closing: (() => Promise<void>)[] = []
   // The people's objects and the Worker share the bucket.
@@ -72,6 +75,7 @@ export async function cloudflareLikeWica(
         : { model: { id: 'scripted', port: holding(scriptedModel(script)) } }),
       now: () => new Date(Date.now() + ahead),
       scripts: scriptsHere(),
+      ...(turnScripts ? { turnScripts } : {}),
       masterKey: MASTER_KEY,
       background: (work) => void pending.push(work),
       setAlarm: async (at) => {

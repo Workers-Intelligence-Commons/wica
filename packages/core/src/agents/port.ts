@@ -563,9 +563,16 @@ export type WakeOrigin =
   /**
    * Work Wica itself asks for, such as the outcome of a compaction the agent requested, or what was
    * said in a channel, `said`, for an agent there to read (ADR 0057). `unseen` marks what is said
-   * to the model alone, which the conversation does not show the person.
+   * to the model alone, which the conversation does not show the person. Whoever wrote what is
+   * `lasting` counts among those who ask for every later turn of the journal, and not only for the
+   * next one: the answers a card is written from (ADR 0107).
    */
-  | { readonly kind: 'wica'; readonly said?: string; readonly unseen?: true }
+  | {
+      readonly kind: 'wica'
+      readonly said?: string
+      readonly unseen?: true
+      readonly lasting?: true
+    }
 
 /**
  * A rewrite of the conversation by the person (ADR 0033), which the input of its wake-up follows:
