@@ -879,10 +879,13 @@ export function wicaServices(options: WicaOptions): Services {
         log: shownOf(options, agents),
         files: agents.files,
         shelf: agents.shelf,
-        async shownFiles(personId) {
+        async shown(personId) {
           const values = await known(personId)
           return values.ok
-            ? ok((file, bytes) => shownBytes(file, bytes, values.value).body)
+            ? ok({
+                file: (file, bytes) => shownBytes(file, bytes, values.value).body,
+                text: (words) => values.value.text(words),
+              })
             : values
         },
         permissions: ports.permissions,
@@ -890,6 +893,11 @@ export function wicaServices(options: WicaOptions): Services {
         apiKeys: ports.auth.apiKeys,
         connectors: ports.connectors,
         buttons: ports.buttons,
+        notes: ports.notes,
+        gifts: ports.gifts,
+        machines: ports.machines,
+        models: ports.models,
+        banks: ports.banks,
         conversationStream,
         now,
         ...(erasure ? { erasure } : {}),
