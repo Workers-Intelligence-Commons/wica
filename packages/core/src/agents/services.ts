@@ -180,6 +180,10 @@ export type AgentServicesOptions = {
   readonly now: () => Date
 }
 
+/** What an agent reads of what the one it made did not get. */
+const NOT_HAD = 'You may not give what you do not have: propose it to the person.'
+const WRITTEN_BY_ANOTHER =
+  'Only the person can give an agent a skill that someone else wrote: propose give_to_agent to them.'
 /** Why a thing cannot be given to an agent. */
 const NOT_THEIRS = 'The person may not use this, so they cannot give it: see list_what_to_give.'
 
@@ -825,7 +829,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
 
   /** Makes an agent with `make`, and says what it asked for and did not get from its maker. */
   const making = async (
-    { principal }: ServiceCall,
+    { principal, person }: ServiceCall,
     input: Input,
     make: (agent: NewAgent, maker?: Maker) => Promise<Result<Conversation, AgentFailure>>,
   ) => {
@@ -833,6 +837,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     if (asked === null) return invalid()
     const maker = await makerOf(principal)
     if (maker instanceof Refusal) return maker
+    // Read before anything is made, so that what is said of it is true.
+    const theirs = maker !== undefined && asked.skills?.length ? await offered(person) : null
+    if (theirs instanceof Refusal) return theirs
     const made = await make(asked, maker)
     if (!made.ok) return agentRefusal(made.failure)
     const agent = made.value
@@ -843,12 +850,15 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         return missing.length > 0 ? [[field, missing]] : []
       }),
     )
-    return {
-      ...agentView(agent),
-      ...(Object.keys(withheld).length > 0
-        ? { withheld, note: 'You may not give what you do not have: propose it to the person.' }
-        : {}),
-    }
+    const ofOthers = new Set(
+      theirs?.skills.filter(({ shared }) => shared !== undefined).map(({ id }) => id),
+    )
+    const missing = Object.values(withheld).flat()
+    const note = [
+      ...(missing.some((id) => !ofOthers.has(id)) ? [NOT_HAD] : []),
+      ...(missing.some((id) => ofOthers.has(id)) ? [WRITTEN_BY_ANOTHER] : []),
+    ].join(' ')
+    return { ...agentView(agent), ...(note === '' ? {} : { withheld, note }) }
   }
 
   /** The agent and the resource a change of one grant names, or the refusal. */

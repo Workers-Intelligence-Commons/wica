@@ -173,6 +173,24 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect(await uses(id)).toMatchObject({ own: true, bobs: false, loads: false })
     })
 
+    test('is said to be its person’s to give, to an agent that has it and makes another with it', async () => {
+      await give()
+      await t.ports.permissions.set({ kind: 'person', personId: 'ada' }, {}, 'yolo')
+      const told = async (name: string, skills: readonly string[]) =>
+        JSON.stringify(
+          (await read(t.agent, `CALL create_agent ${JSON.stringify({ name, skills })}`))
+            .at(-1)
+            ?.view.at(-1),
+        )
+      const its = await told('Named', [bobs, hers])
+      expect(its).toContain('Only the person can give an agent a skill that someone else wrote')
+      expect(its).not.toContain('what you do not have')
+      await does('ada', 'DELETE', `/agents/${t.agent}/grants/skill/${hers}`)
+      const both = await told('Both', [bobs, hers])
+      expect(both).toContain('Only the person can give')
+      expect(both).toContain('what you do not have')
+    })
+
     test('waits in a copy taken from a link, which does not say that it comes along', async () => {
       const his = (await does('bob', 'POST', '/agents', { name: 'Gardener', skills: [bobs] })).id
       const { token } = await does('bob', 'POST', `/agents/${his}/copies`, {
