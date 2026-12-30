@@ -2,7 +2,11 @@
 // Wicamarade, of which whoever opens one makes a copy of their own. What a copy is made from is kept
 // with the link as it was when the link was made, so nothing is ever read from the Wicamarade itself.
 
-import type { CopyLinkView, CrabWears, RoomDecor } from '@workers-intelligence-commons/wica-client/api'
+import type {
+  CopyLinkView,
+  CrabWears,
+  RoomDecor,
+} from '@workers-intelligence-commons/wica-client/api'
 import type { Result } from '../result.ts'
 
 /** What leaves with the link, and all of it. */
