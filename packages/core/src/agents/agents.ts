@@ -58,9 +58,9 @@ import { readableBy } from './reach.ts'
 import {
   asAsked,
   begunForCall,
-  askedForCalls,
   askedForPage,
   allOf,
+  notedFor,
   NO_LONGER,
   waitingForOthers,
 } from './asked.ts'
@@ -1197,10 +1197,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       kept,
     )
     if (!opened.ok) return opened
-    const note = ranNote(items.value.slice(cut), sightOver(known.value, items.value))
+    const after = items.value.slice(cut)
+    // It holds what these calls were given, so whoever asked for them asks for the turn that reads
+    // it. What others wrote and the agent only read left the conversation with the rewrite.
+    const { askedBy, without } = notedFor(items.value, agent.owner, callsIn(after))
+    const note = ranNote(after, sightOver(known.value, items.value), without)
     if (note !== null) {
-      // It holds what these calls were given, so whoever asked for them asks for the turn that reads it.
-      const askedBy = askedForCalls(items.value, agent.owner, callsIn(items.value.slice(cut)))
       await writeContext(agent, target, note, `rewrite:${rewrites}:ran`, 'ran', askedBy)
       const written = await readOf(deps.journal, target)
       if (!written.ok) return written

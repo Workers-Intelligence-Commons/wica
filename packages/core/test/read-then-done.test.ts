@@ -149,6 +149,25 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(await timers()).toEqual([])
     })
 
+    test('editing the message that had it read them frees the turn', async () => {
+      const secret = ['read_messages', { conversation: diary }] as const
+      const edits = async (text: string) => {
+        const last = (await items()).findLast(({ kind }) => kind === 'message')
+        const path = `/api/conversations/${t.agent}/rewrite`
+        await does('ada', 'POST', path, { itemId: last?.id, text })
+        return read(t.agent)
+      }
+      const link = await reads('Weeds.')
+      expect(await says(chain(link, secret))).toContain(LIMITED)
+      const then = await edits(chain(secret))
+      expect(then).toContain(SECRET)
+      expect(then).not.toContain('Weeds')
+      // What it did after it read them may repeat them, and the note of it stays: it still counts.
+      await says(chain(link, ['save_note', { path: 'own/weeds.md', text: 'Weeds.' }]))
+      const last = await edits(chain(secret))
+      expect(last.slice(last.lastIndexOf(call(...secret).slice(0, 18)))).toContain(LIMITED)
+    })
+
     test('a server that starts again keeps whose words a page and a turn hold', async () => {
       if (t.restart === undefined) return
       await says(chain(await reads('Weeds.'), ['show_page', { html: '<p>Week</p>', text: 'Week' }]))
