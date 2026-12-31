@@ -181,8 +181,13 @@ You get the result of the first run at once. If it fails, the check is not set: 
   ),
   [LIST_TIMERS]: spec(
     LIST_TIMERS,
-    'List your timers, and your checks with their scripts and last answers.',
-    {},
+    'List your timers, and your checks with their scripts and last answers. The words of someone else are left out: give the id of that timer or check to read it whole.',
+    {
+      id: {
+        type: 'string',
+        description: 'The id of one timer or check, to read it alone and whole.',
+      },
+    },
     [],
     true,
   ),
@@ -273,8 +278,15 @@ const done = (value: string, isError = false): ToolRun => ({
   ...(isError ? { isError: true } : {}),
 })
 
-/** A check as list_timers says it. */
-function checkSaid({ id, note, everyMs, nextAt, run, last, script }: Check): string {
+/** What list_timers says in place of what someone else wrote. */
+const leftOut = (what: string, id: string) =>
+  `(${what} someone else’s words: call list_timers with the id ${id} to read them)`
+
+/** A check as list_timers says it, without the words of others unless it is read `whole`. */
+function checkSaid(
+  { id, note, everyMs, nextAt, run, last, script, askedBy }: Check,
+  whole: boolean,
+): string {
   const when =
     run?.state === 'waiting'
       ? 'waits for the person'
@@ -286,7 +298,9 @@ function checkSaid({ id, note, everyMs, nextAt, run, last, script }: Check): str
   const answered =
     last === null
       ? 'no answer yet'
-      : `answered ${last.answer} at ${last.at.toISOString()}${last.text === null ? '' : ` (${last.text})`}`
+      : `answered ${last.answer} at ${last.at.toISOString()}${last.text === null ? '' : whole || !last.readFrom?.length ? ` (${last.text})` : ` ${leftOut('its answer holds', id)}`}`
+  if (!whole && askedBy !== null)
+    return `${id}: a check, every ${everyMs / 60_000} minutes, ${when} ${leftOut('it holds', id)}`
   return `${id}: a check, every ${everyMs / 60_000} minutes, ${when}, ${answered}: ${note}\nIts script:\n${script}`
 }
 
@@ -560,20 +574,33 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
         const checks = await deps.store.checksOf(agent.id)
         if (!checks.ok) return failed('list the checks')
         if (timers.value.length + checks.value.length === 0) return done('You have no timer.')
+        const named = str(input, 'id')
+        const whole = named !== undefined
+        const isNamed = ({ id }: { readonly id: string }) => !whole || id === named
+        const listed = {
+          timers: timers.value.filter(isNamed),
+          checks: checks.value.filter(isNamed),
+        }
+        if (listed.timers.length + listed.checks.length === 0)
+          return done('You have no timer with this identifier.', true)
         const said = done(
           [
-            ...timers.value.map((t) => {
+            ...listed.timers.map((t) => {
               const every = t.everyMs === null ? '' : `, every ${t.everyMs / 60_000} minutes`
               const moved =
                 t.movedFrom === null
                   ? ''
                   : ` (this one time moved from ${t.movedFrom.toISOString()})`
-              return `${t.id}: next at ${t.nextAt.toISOString()}${moved}${every}, set by the ${t.setBy}: ${t.note}`
+              return `${t.id}: next at ${t.nextAt.toISOString()}${moved}${every}, set by the ${t.setBy}${whole || t.askedBy === null ? `: ${t.note}` : ` ${leftOut('its note is', t.id)}`}`
             }),
-            ...checks.value.map(checkSaid),
+            ...listed.checks.map((check) => checkSaid(check, whole)),
           ].join('\n'),
         )
-        const askers = [...timers.value, ...checks.value].flatMap(({ askedBy }) => askedBy ?? [])
+        if (!whole) return said
+        const askers = [...listed.timers, ...listed.checks].flatMap((it) => [
+          ...(it.askedBy === null ? [] : [it.askedBy]),
+          ...('last' in it ? (it.last?.readFrom ?? []) : []),
+        ])
         return readFromAll(
           said,
           union(askers).filter((id) => id !== agent.owner),

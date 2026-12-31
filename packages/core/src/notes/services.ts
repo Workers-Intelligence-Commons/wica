@@ -17,6 +17,7 @@ import {
   type ManagersSettle,
   number,
   object,
+  inList,
   Refusal,
   type Service,
   type ServiceCall,
@@ -67,6 +68,13 @@ function clean(path: string): string | null {
   if (parts.includes('..')) return null
   return parts.join('/')
 }
+
+/**
+ * Whether each part of the path reads as the name of a file or a folder, which a list gives whatever
+ * wrote it: an agent opens the note by it, so it cannot be cut as other names are (ADR 0082).
+ */
+const isNames = (path: string) =>
+  path.split('/').every((part) => /^[\p{L}\p{M}\p{N}._~-]{0,40}$/u.test(part))
 
 /**
  * The notes all the agents of a person read are there for whoever talks to one of them, and only
@@ -265,6 +273,16 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
   const told = async (place: Place, note: Parameters<typeof shown>[1]) =>
     writtenBy(await shown(place, note), note.askedBy ?? [])
 
+  /** The same in a list, which gives a note without what someone else wrote in it. */
+  const listed = async (place: Place, note: Parameters<typeof shown>[1]) =>
+    inList(
+      writtenBy(
+        await shown(place, note),
+        note.askedBy ?? [],
+        isNames(note.path) ? ['links'] : undefined,
+      ),
+    )
+
   /** The people other than the owner of these notes whose words the call writes in them. */
   async function wordsOf(call: ServiceCall, root: NoteRoot): Promise<readonly string[]> {
     const owner =
@@ -355,7 +373,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
     const found = await store.list(place.root, '')
     if (!found.ok) return new Refusal('StorageUnavailable')
     return Promise.all(
-      found.value.filter(({ path }) => !path.startsWith(TRASH)).map((note) => told(place, note)),
+      found.value.filter(({ path }) => !path.startsWith(TRASH)).map((note) => listed(place, note)),
     )
   }
 
@@ -410,16 +428,17 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
         if (!found.ok) return new Refusal('StorageUnavailable')
         const notes: Awaited<ReturnType<typeof shown>>[] = []
         const folders = new Set<string>()
-        /** Who wrote the notes that the names of the folders come from. */
+        /** Who wrote the notes that folders have more than a name from. */
         const writers = new Set<string>()
         for (const note of found.value) {
           const rest = note.path.slice(folder.length)
           // The trash shows only when it is the folder asked for.
           if (!folder.startsWith(TRASH) && `${rest}/`.startsWith(TRASH)) continue
           const slash = rest.indexOf('/')
-          if (slash < 0) notes.push(await told(place, note))
+          if (slash < 0) notes.push(await listed(place, note))
           else {
             folders.add(`${place.prefix}${folder}${rest.slice(0, slash + 1)}`)
+            if (isNames(rest.slice(0, slash))) continue
             for (const id of note.askedBy ?? []) writers.add(id)
           }
         }
@@ -485,7 +504,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
               const { root, prefix } = place
               const one = await store.read(root, place.path)
               if (!one.ok) return new Refusal('StorageUnavailable')
-              const listed =
+              const among =
                 one.value !== null
                   ? [one.value.path]
                   : await store
@@ -495,7 +514,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
                           ? r.value.map((n) => n.path).filter((p) => !p.startsWith(TRASH))
                           : null,
                       )
-              if (listed === null) return new Refusal('StorageUnavailable')
+              if (among === null) return new Refusal('StorageUnavailable')
               let unread = false
               const writers = new Map<string, readonly string[]>()
               async function* lines(
@@ -518,7 +537,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
               const searched = await searchLines(
                 scripts,
                 { pattern: input.pattern, flags, most: MATCHES },
-                lines(listed),
+                lines(among),
               )
               if (unread) return new Refusal('StorageUnavailable')
               if (!searched.ok) {

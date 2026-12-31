@@ -24,6 +24,9 @@ const TELL = /AND TELL ([\w:-]+)/u
 const NEXT = '\nTHEN CALL '
 
 export const taking = (token: string) => ({ tool: 'take_copy', input: { token } })
+/** Calls `tool` from the script of a check. */
+export const inCheck = (tool: string, input: unknown) =>
+  `await tools.use_wica_tool(${JSON.stringify({ tool, input })})`
 /** The words that have an agent make this call. */
 export const call = (tool: string, input: unknown = {}) => `CALL ${tool} ${JSON.stringify(input)}`
 /**
@@ -166,5 +169,19 @@ export async function reading(
     expect(await calls('read_messages', { conversation: diary })).toContain(SECRET)
   }
 
-  return { t, does, read, says, calls, runs, made, share, putsOnShelf, isLimited, diary, order }
+  return {
+    t,
+    headers,
+    does,
+    read,
+    says,
+    calls,
+    runs,
+    made,
+    share,
+    putsOnShelf,
+    isLimited,
+    diary,
+    order,
+  }
 }

@@ -50,7 +50,7 @@ export function lookSeen(look: Look | null): LookView | null {
     ({ room }) => room.picture?.file !== picture.file || room.picture.words !== picture.words,
   )
   const by = states[other + 1]?.changed?.by
-  return writtenBy(view, by?.kind === 'person' ? [by.id] : [])
+  return writtenBy(view, by?.kind === 'person' ? [by.id] : [], ['words'])
 }
 
 /** The images the look names, now or in what one may go back to. */

@@ -415,6 +415,8 @@ export type CheckAnswer = {
   readonly answer: 'no' | 'yes' | 'failed'
   /** The prompt of a yes, or why it failed. */
   readonly text: string | null
+  /** The people other than the agent's owner who wrote what the run read, which `text` may hold. */
+  readonly readFrom?: readonly string[]
 }
 
 /** A run of a check under way, which goes on after a restart of Wica or once the person answered. */

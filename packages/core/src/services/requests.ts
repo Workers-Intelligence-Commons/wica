@@ -17,7 +17,7 @@ import { Refusal, Waiting } from './contract.ts'
 import { namer } from './names.ts'
 import { isRecord, object, text } from './schema.ts'
 import { waitingSeenBy, waitSeenBy } from './waiting.ts'
-import { chosenBy, writtenBy } from './whose.ts'
+import { chosenBy, inList, writtenBy } from './whose.ts'
 import { writersNamed } from './words.ts'
 import { PROPOSE_TOOL } from '../permissions/port.ts'
 
@@ -100,7 +100,7 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
     {
       name: 'list_requests',
       description:
-        'List what waits for the person: the calls of their agents and programs that need their agreement, a sign-in or a key. Only the person answers them.',
+        'List what waits for the person: the calls of their agents and programs that need their agreement, a sign-in or a key. Only the person answers them. What a call holds of someone else’s words is left out: read_waiting_request gives it.',
       kind: 'read',
       right: 'conversation.see',
       input: { type: 'object', properties: {}, additionalProperties: false },
@@ -122,7 +122,9 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
           const from = { program, check, askedBy: await options.askerNames(askers) }
           const names = await namesOf(call.input)
           const views = viewOf(call, from, names, principal, known.value, language)
-          requests.push(...views.map((view) => writtenBy(view, askers)))
+          requests.push(
+            ...views.map((view) => inList(writtenBy(view, askers, ['input', 'note', 'why']))),
+          )
         }
         return { requests }
       },

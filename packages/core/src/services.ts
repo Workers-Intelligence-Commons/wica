@@ -1076,10 +1076,12 @@ export function wicaServices(options: WicaOptions): Services {
           const sent = await agents.agents.pageMessage(conversationId, callId, text, key, about)
           return sent.ok
         },
+        nameOf: personName,
         askedForPage(items, owner, callId) {
           const shown = askedForPage(items, owner, callId)
           return shown && allOf(shown)
         },
+        writersIn,
         readableBy,
         filesIn,
         pageMax: PAGE_MAX,

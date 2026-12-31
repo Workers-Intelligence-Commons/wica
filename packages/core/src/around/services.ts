@@ -22,7 +22,7 @@ import type { ContactStore, Knowing } from '../contacts/port.ts'
 import type { LinkStore } from '../links/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
-import { chosenBy, NOTHING, Refusal, type Service } from '../services/port.ts'
+import { chosenBy, inList, NOTHING, Refusal, type Service } from '../services/port.ts'
 
 /** A Wicamarade met in a room, with whose it is. */
 export type MetAgent = AroundView['agents'][number]
@@ -221,7 +221,7 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
         const strangers = new Set([...asked, ...asking, ...blocked])
         const view = ({ here, ...rest }: PersonView): PersonView =>
           here && !strangers.has(rest.id) ? { ...rest, here } : rest
-        return {
+        return inList({
           me,
           people: [...seen.values()].filter(({ id }) => id !== person && known.has(id)).map(view),
           agents: [...met.values()].map((agent) =>
@@ -235,7 +235,7 @@ export function aroundServices(options: AroundOptions): readonly Service[] {
           asked,
           asks: asking,
           blocked,
-        } satisfies AroundView
+        } satisfies AroundView)
       },
     },
   ]

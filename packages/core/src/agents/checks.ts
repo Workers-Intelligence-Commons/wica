@@ -443,6 +443,7 @@ export function createChecks(deps: ChecksDeps) {
             : verdict.answer === 'failed'
               ? clean(verdict.reason)
               : null,
+        ...(readFrom.length === 0 ? {} : { readFrom }),
       }
       const wakes = !first && (verdict.answer === 'yes' || stops || unknown.length > 0)
       const ended = await advance(

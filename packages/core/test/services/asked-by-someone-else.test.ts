@@ -105,8 +105,11 @@ function inputAbout(
     answer: { kind: 'text', text: 'Yes' },
     decision: { answer: 'allow' },
   }
+  // The list, not one of it.
+  const { timer, ...others } = rest
   return {
-    ...rest,
+    ...others,
+    ...(timer === undefined || service.name === 'list_agent_timers' ? {} : { timer }),
     ...Object.fromEntries(
       Object.entries(known).filter(([field, value]) => field in properties && value !== undefined),
     ),

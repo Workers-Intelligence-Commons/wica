@@ -48,7 +48,7 @@ import {
   Waiting,
   WithSecret,
 } from './contract.ts'
-import { namesOfOthers, writersIn } from './whose.ts'
+import { listedFor, namesOfOthers, writersIn } from './whose.ts'
 import { canonical, untilOf } from './schema.ts'
 import { SERVICE_META } from './tools.ts'
 
@@ -384,7 +384,8 @@ export function createServices({
   ): Promise<unknown> => {
     if (principal.kind !== 'agent') return done
     if (done instanceof Refusal || done instanceof Waiting || done instanceof Ran) return done
-    const cut = (value: unknown) => {
+    const cut = (given: unknown) => {
+      const value = listedFor(given, principal.personId)
       for (const id of writersIn(value, principal.personId)) readFrom.add(id)
       return namesOfOthers(value, principal.personId, reached)
     }

@@ -245,6 +245,8 @@ export interface Shelf {
     person: string,
     name?: string,
     shared?: boolean,
+    /** Whose words it holds; the person who put it there alone when nothing says it. */
+    askedBy?: readonly string[] | null,
   ): Outcome<WholeThing>
   /** Gives it another name, which `askedBy` ask for. */
   rename(id: string, name: string, askedBy: readonly string[]): Outcome<void>

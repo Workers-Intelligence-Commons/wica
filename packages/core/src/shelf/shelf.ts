@@ -474,6 +474,7 @@ export function createShelf(deps: {
       person: string,
       name?: string,
       shared = false,
+      askedBy: readonly string[] | null = null,
     ): Outcome<WholeThing> {
       const source = `file:${file.id}`
       const there = await already(room, source)
@@ -493,6 +494,7 @@ export function createShelf(deps: {
         fileId: own.value.id,
         mediaType: own.value.mediaType,
         size: own.value.size,
+        askedBy,
       })
     },
 

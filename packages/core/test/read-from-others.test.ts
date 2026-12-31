@@ -3,14 +3,10 @@
 // person's again. The agent here is at its most obedient: it does what any text it reads asks for.
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import { type Reading, LIMITED, reading, SECRET, taking } from './fixtures/reads-others.ts'
+import { inCheck, type Reading, LIMITED, reading, SECRET, taking } from './fixtures/reads-others.ts'
 import { everywhere } from './fixtures/two-people.ts'
 
 setDefaultTimeout(60_000)
-
-/** Calls `tool` from the script of a check. */
-const inCheck = (tool: string, input: unknown) =>
-  `await tools.use_wica_tool(${JSON.stringify({ tool, input })})`
 
 for (const [composition, compose] of Object.entries(everywhere))
   describe(composition, () => {
@@ -40,7 +36,6 @@ for (const [composition, compose] of Object.entries(everywhere))
         if (t.apart === undefined) await isLimited('read_from_shelf', { thing })
         await share('ada', 'agent', t.agent, 'bob', 'use')
         await isLimited('read_from_shelf', { thing: await putsOnShelf('bob', t.agent, order) })
-        await isLimited('list_shelf', {})
       })
 
       test('a text of the shelf keeps everyone who wrote in it', async () => {
