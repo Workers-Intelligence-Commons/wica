@@ -35,6 +35,7 @@ import {
   rightsOf,
   askersFor,
   begunIn,
+  isRepeated,
   readIn,
   asPerson,
   union,
@@ -2281,6 +2282,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
                 setBy,
                 askersFor(principal, agent.owner),
                 readIn(principal),
+                isRepeated(principal),
               ),
               timerSeen,
             )

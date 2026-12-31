@@ -313,6 +313,18 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(then.split('in a new message')).toHaveLength(refused.length + 2)
     })
 
+    test('a timer set through the service of whoever manages the agent is refused so too', async () => {
+      await share('ada', 'agent', t.agent, 'bob', 'manage')
+      const later = ['set_agent_timer', { agent: t.agent, note: 'Weed', inMinutes: 60 }] as const
+      await calls('set_timer', { note: chain(await reads('Weeds.'), later), every_minutes: 5 })
+      const before = (await read(t.agent)).length
+      await t.later(6)
+      const said = (await read(t.agent)).slice(before - 1)
+      expect(said).toContain('refused each time this timer fires')
+      expect(said).not.toContain('in a new message')
+      expect(await timers()).toHaveLength(1)
+    })
+
     test('who one of her agents is shared with is refused with why', async () => {
       const helper = await made('ada', 'Helper')
       for (const id of [t.agent, helper]) {

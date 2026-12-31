@@ -1812,6 +1812,8 @@ export interface Agents {
     askers?: readonly string[],
     /** Those of them whose words were only read before. */
     read?: readonly string[],
+    /** Whether a timer that repeats began the turn that asks for it. */
+    repeats?: boolean,
   ): Promise<Result<Timer, AgentFailure>>
   cancelTimer(
     personId: string,
