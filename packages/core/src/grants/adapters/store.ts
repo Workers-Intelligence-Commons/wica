@@ -46,18 +46,38 @@ const GIVEN = sql.raw(
   'agent_skills a join skills s on s.id = a.skill_id join rooms r on r.id = a.agent_id',
 )
 
+/** Whether nobody shares the skill given with its person, who counts the temporary roles `running`. */
+const unshared = (running = sql`1 = 1`) => sql`${OF_ANOTHER} and not exists (
+  select 1 from skill_access x where x.skill_id = a.skill_id and (
+    x.person_id = r.person_id
+    or (x.person_id is null and x.organization_id is null)
+    or x.organization_id in (
+      select organization_id from memberships where person_id = r.person_id
+      union select organization_id from temporary_roles
+        where person_id = r.person_id and ${running})))`
+
 /** A column of the skill given, as it is now. */
 const now = (column: string) =>
   sql.raw(`(select s.${column} from skills s where s.id = agent_skills.skill_id)`)
 
 /**
  * Accepts the skills of other people that the Wicamarade has without anything accepted of them, as
- * they are now: what a Wica of before gave it.
+ * they are now: what a Wica of before gave it. One that nobody shares with its person any more leaves
+ * first, since its text may have changed where they could not read it (ADR 0082).
  */
 export async function acceptAsNow(
   db: PostgresDatabase | SqliteDatabase,
   agentId: string,
+  at: Date,
 ): Promise<void> {
+  const moment = 'run' in db ? sql`${at.getTime()}` : sql`cast(${at.toISOString()} as timestamptz)`
+  await rowsFrom(
+    db,
+    sql`delete from agent_skills where (agent_id, skill_id) in (
+      select a.agent_id, a.skill_id from ${GIVEN}
+      where a.agent_id = ${agentId} and ${unshared(sql`role <> 'none' and until > ${moment}`)})
+      returning agent_id`,
+  )
   await rowsFrom(
     db,
     sql`update agent_skills set accepted_name = ${now('name')},
@@ -157,13 +177,7 @@ export function grantStore(db: PostgresDatabase | SqliteDatabase): GrantStore {
           db,
           sql`delete from agent_skills where (agent_id, skill_id) in (
             select a.agent_id, a.skill_id from ${GIVEN}
-            where ${which} and ${OF_ANOTHER} and not exists (
-              select 1 from skill_access x where x.skill_id = a.skill_id and (
-                x.person_id = r.person_id
-                or (x.person_id is null and x.organization_id is null)
-                or x.organization_id in (
-                  select organization_id from memberships where person_id = r.person_id
-                  union select organization_id from temporary_roles where person_id = r.person_id))))
+            where ${which} and ${unshared()})
             returning agent_id`,
         )
         return ok(undefined)

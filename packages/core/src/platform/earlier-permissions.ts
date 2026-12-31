@@ -227,7 +227,7 @@ const KINDS = [
 ] as const
 
 /** What one conversation was given, for ever: what it had for a time only is over. */
-async function given(common: Database, conversation: EarlierConversation) {
+async function given(common: Database, conversation: EarlierConversation, at: Date) {
   const every = (kind: (typeof KINDS)[number]['kind']) => conversation[kind] === null
   const flags = (['connectors', 'machines', 'skills', 'models'] as const).map((kind) =>
     every(kind) ? 'true' : 'false',
@@ -252,7 +252,7 @@ async function given(common: Database, conversation: EarlierConversation) {
       ])
     }
   }
-  await acceptAsNow(common, conversation.id)
+  await acceptAsNow(common, conversation.id, at)
 }
 
 /** The row of an access to models a Wicamarade was given before anything was connected there. */
@@ -297,7 +297,7 @@ async function personalRules({ common, own, now }: EarlierPermissions) {
     ({ place }) =>
       place === null || (JSON.parse(place) as { readonly kind?: string } | null)?.kind !== 'seat',
   )
-  for (const conversation of holders) await given(common, conversation)
+  for (const conversation of holders) await given(common, conversation, now())
 
   const ruled = holders.filter(({ rules }) => rulesOf(rules).length > 0)
   for (const personId of new Set([...personal.keys(), ...ruled.map(({ owner }) => owner)])) {
