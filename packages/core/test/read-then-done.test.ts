@@ -291,6 +291,28 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(await says(chain(await reads('Weeds.'), secret))).toContain(LIMITED + ' since')
     })
 
+    test('what lasts, or changes a permission, is refused to a timer that repeats with what helps', async () => {
+      const refused = [
+        ['set_timer', { note: 'Weed', in_minutes: 60 }],
+        ['set_check', { note: 'Weed', script: 'return { wake: false }', every_minutes: 60 }],
+        ['propose_change', { tool: 'create_agent', input: { name: 'Weeder' } }],
+      ] as const
+      await calls('set_timer', {
+        note: chain(await reads('Weeds.'), ...refused),
+        every_minutes: 5,
+      })
+      const before = (await read(t.agent)).length
+      await t.later(6)
+      const said = (await read(t.agent)).slice(before - 1)
+      expect(said.split('refused each time this timer fires')).toHaveLength(refused.length + 2)
+      expect(said).not.toContain('in a new message')
+      expect(await timers()).toHaveLength(1)
+      // In a message of the person's own, asking again is what helps.
+      const then = await says(chain(await reads('Weeds.'), ...refused))
+      expect(then).not.toContain('each time this timer fires')
+      expect(then.split('in a new message')).toHaveLength(refused.length + 2)
+    })
+
     test('who one of her agents is shared with is refused with why', async () => {
       const helper = await made('ada', 'Helper')
       for (const id of [t.agent, helper]) {
