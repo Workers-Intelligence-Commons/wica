@@ -481,6 +481,19 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(wait.says).not.toContain(NEW.name)
     })
 
+    test('ends a proposal that names no version, once its text has to be accepted', async () => {
+      await give()
+      const input = { agent: t.agent, kind: 'skill', resource: bobs }
+      await read(t.agent, `CALL propose_change ${JSON.stringify({ tool: 'give_to_agent', input })}`)
+      const [{ caller, callId }] = (await does('ada', 'GET', '/requests')).requests
+      await rewrite()
+      const allow = { caller, callId, decision: { answer: 'allow' } }
+      expect((await asks('ada', 'POST', '/requests', allow)).body.error).toBe('ProposalEnded')
+      await t.settle()
+      expect((await does('ada', 'GET', '/requests')).requests).toEqual([])
+      expect((await view()).newSkillTexts).toEqual([bobs])
+    })
+
     for (const who of ['bob', 'ada'] as const)
       test(`is not written over by an agent while a text of ${who} waits`, async () => {
         await does('bob', 'PUT', `/access/skill/${bobs}`, { ...withAda, level: 'manage' })

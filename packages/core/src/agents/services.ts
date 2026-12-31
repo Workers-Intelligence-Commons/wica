@@ -1303,9 +1303,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const one = await oneGrant(call, input)
         if (one instanceof Refusal) return one
         const accepts = accepting(one, call, input)
-        // A page reads the new text and answers again, but what was proposed names one version.
+        // A page reads the new text and answers again, but what was proposed names one version, or none.
         if (accepts instanceof Refusal)
-          return call.proposedBy && accepts.error === 'Changed'
+          return call.proposedBy && [OTHER_TEXT, WHICH_TEXT].includes(accepts.reason ?? '')
             ? new Refusal('ProposalEnded', accepts.reason)
             : accepts
         return given(
