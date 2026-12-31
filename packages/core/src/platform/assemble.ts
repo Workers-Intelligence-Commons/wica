@@ -80,6 +80,7 @@ import {
   asPerson,
   countAnswers,
   endingShares,
+  readIn,
   THINGS_RIGHTS,
   whileAllowed,
   sharedThatFar,
@@ -802,7 +803,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           services: servicesOf,
           tools,
           conversationId: agent.id,
-          callerOf: (callId) => callerOfCheck(agent, check, callId),
+          callerOf: (callId) => callerOfCheck(agent, check, callId, readIn(asAgent(agent))),
           now,
         })
       },

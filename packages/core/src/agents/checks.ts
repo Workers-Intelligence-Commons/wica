@@ -13,7 +13,7 @@ import { fail, ok, type Result } from '../result.ts'
 import type { Exchange, ScriptCall, ScriptEnd, ScriptReply, Scripts } from '../scripts/port.ts'
 import { LIMITS } from '../scripts/port.ts'
 import type { Secrets } from '../secrets/port.ts'
-import type { Scripted } from '../services/port.ts'
+import { type Scripted, writersNamed } from '../services/port.ts'
 import type {
   AgentStore,
   Check,
@@ -26,7 +26,7 @@ import type {
   Wake,
 } from './port.ts'
 import { heldRun } from './runs.ts'
-import { asAgent, readIn } from '../authz/port.ts'
+import { asAgent, readIn, union } from '../authz/port.ts'
 import { askerOfLater, keptSince, MIN_PERIOD_MS } from './timers.ts'
 import { type AgentChecks, COMPACT } from './tools.ts'
 import { checkWake } from './wakes.ts'
@@ -185,18 +185,36 @@ const sealedFor = (check: Check, run: CheckRun) =>
     check.remembered,
   ])
 
+/** A call of a run as it is put away, with who wrote what it gave. */
+type KeptExchange = Exchange & { readonly readFrom?: readonly string[] }
+
 /** How a run ended for whoever started it. */
 type Outcome =
-  | { readonly type: 'answered'; readonly verdict: Verdict }
+  | {
+      readonly type: 'answered'
+      readonly verdict: Verdict
+      /** Who wrote what the run read, which its answer may hold. */
+      readonly readFrom: readonly string[]
+    }
   | { readonly type: 'waiting'; readonly services: readonly string[] }
   /** Someone stopped it, or another process took it over. */
   | { readonly type: 'left' }
+
+/** What stops the script of a run. */
+type Stop =
+  | Exclude<Outcome, { readonly type: 'answered' }>
+  | { readonly type: 'answered'; readonly verdict: Verdict }
 
 type Start = { readonly first?: boolean; readonly held?: boolean }
 
 export type ChecksDeps = CheckOptions & {
   readonly store: AgentStore
-  readonly callOf: (agent: Conversation, check: Check) => Promise<CheckCall>
+  /** `readFrom`: who wrote what the script read so far, whose rights its next calls have too. */
+  readonly callOf: (
+    agent: Conversation,
+    check: Check,
+    readFrom: readonly string[],
+  ) => Promise<CheckCall>
   readonly keptOf: (check: CheckKey) => KeptCalls
   /** Whether the agent's person may talk to it now. */
   readonly mayWake: (agentId: string) => Promise<Result<boolean, { readonly _tag: string }>>
@@ -219,6 +237,8 @@ export type ChecksDeps = CheckOptions & {
     },
   ) => Promise<void>
   readonly background: (work: Promise<unknown>) => void
+  /** What a person is called. */
+  readonly personName: (personId: string) => Promise<string>
   readonly now: () => Date
   readonly newId: () => string
 }
@@ -356,13 +376,21 @@ export function createChecks(deps: ChecksDeps) {
   ): Promise<Outcome> {
     let current = claimed
     const run = claimed.run as CheckRun
-    const callTool = await deps.callOf(agent, claimed)
+    /** Who wrote what the script read so far in this run (ADR 0082). */
+    let readFrom: readonly string[] = []
+    let callTool = await deps.callOf(agent, claimed, readFrom)
+    const reads = async (people: readonly string[]) => {
+      const all = union(readFrom, people)
+      if (all.length === readFrom.length) return
+      readFrom = all
+      callTool = await deps.callOf(agent, claimed, readFrom)
+    }
     const until = now().getTime() + RUN_MS
-    let exchanges: readonly Exchange[] = []
+    let exchanges: readonly KeptExchange[] = []
     let made = run.sealed !== null
     let asks: readonly string[] = []
     let { unknown } = run
-    let stop: Outcome | null = null
+    let stop: Stop | null = null
 
     const isSame = (check: Check | null) =>
       check?.run?.id === run.id &&
@@ -435,6 +463,7 @@ export function createChecks(deps: ChecksDeps) {
               // What a call gave back may be in these words, and nobody vouches for it.
               made || claimed.trust === 'untrusted' ? 'untrusted' : 'known',
               { stops, unknown },
+              readFrom,
             )
           : undefined,
       )
@@ -444,7 +473,7 @@ export function createChecks(deps: ChecksDeps) {
           .keptOf(claimed)
           .forget(Array.from({ length: LIMITS.calls }, (_, index) => callIdOf(run, index)))
       if (wakes) deps.drain(claimed.agentId)
-      return { type: 'answered', verdict }
+      return { type: 'answered', verdict, readFrom }
     }
 
     /** Leaves the run where it is, for whoever takes it up later, if anyone may. */
@@ -473,7 +502,8 @@ export function createChecks(deps: ChecksDeps) {
         return opened.failure._tag === 'SealBroken'
           ? end(wrong('What the run had kept was changed outside Wica, so it did not go on.'))
           : left()
-      exchanges = JSON.parse(opened.value) as readonly Exchange[]
+      exchanges = JSON.parse(opened.value) as readonly KeptExchange[]
+      await reads(exchanges.flatMap((it) => it.readFrom ?? []))
     }
 
     const one = async (call: ScriptCall, stopped: AbortSignal): Promise<Scripted> => {
@@ -498,7 +528,7 @@ export function createChecks(deps: ChecksDeps) {
       return Promise.race([called, ended])
     }
 
-    const leave = (outcome: Outcome) => {
+    const leave = (outcome: Stop) => {
       stop = outcome
       return null
     }
@@ -570,10 +600,12 @@ export function createChecks(deps: ChecksDeps) {
       exchanges = [
         ...exchanges,
         ...batch.flatMap((call, i) => {
-          const reply = replies[i]
-          return reply ? [{ ...call, reply }] : []
+          const [reply, it] = [replies[i], called[i]]
+          const from = it?.type === 'done' && it.readFrom ? { readFrom: it.readFrom } : {}
+          return reply ? [{ ...call, reply, ...from }] : []
         }),
       ].toSorted((a, b) => a.index - b.index)
+      await reads(exchanges.flatMap((it) => it.readFrom ?? []))
       // A reply over the limits ends the run in the engine, so there is nothing to put away.
       const tooMuch = exchanges.some(
         ({ reply }) => (reply.ok ? reply.value : reply.message).length > LIMITS.reply,
@@ -616,7 +648,7 @@ export function createChecks(deps: ChecksDeps) {
       },
       answer,
     )
-    const stoppedAs = stop as Outcome | null
+    const stoppedAs = stop as Stop | null
     if (stoppedAs?.type === 'answered') return end(stoppedAs.verdict)
     if (stoppedAs?.type === 'waiting') {
       if (held || asks.some((it) => !run.asks.includes(it)))
@@ -727,7 +759,8 @@ export function createChecks(deps: ChecksDeps) {
         if (replaces !== undefined && !others.value.some(({ id }) => id === replaces))
           return notSet(`you have no check ${replaces}; list_timers gives them.`)
         const setBy = await trust()
-        const asker = askerOfLater(agent.askedBy, readIn(asAgent(agent)))
+        const read = readIn(asAgent(agent))
+        const asker = askerOfLater(agent.askedBy, read, await writersNamed(read, deps.personName))
         if ('error' in asker) return notSet(asker.error)
         const at = now()
         const check: Check = {
@@ -769,7 +802,10 @@ export function createChecks(deps: ChecksDeps) {
         if (outcome.type === 'answered' && outcome.verdict.answer === 'failed') {
           await store.cancelCheck(agent.id, id, null)
           await deps.keptOf(check).forget()
-          return notSet(`its first run failed. ${outcome.verdict.reason}${stays}`)
+          return {
+            ...notSet(`its first run failed. ${outcome.verdict.reason}${stays}`),
+            ...(outcome.readFrom.length > 0 ? { readFrom: outcome.readFrom } : {}),
+          }
         }
         // Whoever stopped it may put it back, now or later, so it never goes away by itself.
         if (outcome.type === 'left') {
@@ -800,6 +836,9 @@ export function createChecks(deps: ChecksDeps) {
             verdict?.answer === 'yes'
               ? `${set} Its first run answered yes, which wakes you only from the next run on. Its prompt was:\n${verdict.prompt}`
               : `${set} Its first run answered no.`,
+          ...(outcome.type === 'answered' && outcome.readFrom.length > 0
+            ? { readFrom: outcome.readFrom }
+            : {}),
         }
       },
     }),

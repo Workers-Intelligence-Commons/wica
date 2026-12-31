@@ -488,7 +488,11 @@ export type Someone = { readonly personId: string; readonly name: string }
  * Where a wake-up comes from, with the people other than the owner who asked for it (ADR 0082), such
  * as whoever had the agent that writes write. Someone who writes themself is named by `someone`.
  */
-export type WakeSource = WakeOrigin & { readonly askedBy?: readonly string[] }
+export type WakeSource = WakeOrigin & {
+  readonly askedBy?: readonly string[]
+  /** Those who only wrote what the wake-up says, such as a text that the script of a check read. */
+  readonly readFrom?: readonly string[]
+}
 
 export type WakeOrigin =
   /**

@@ -1,5 +1,5 @@
-import { lookView } from '../look/port.ts'
-import { sheetView } from '../sheet/port.ts'
+import { lookSeen } from '../look/port.ts'
+import { sheetSeen, sheetView } from '../sheet/port.ts'
 import type { Item } from '@workers-intelligence-commons/harness'
 import type {
   AgentView,
@@ -19,7 +19,7 @@ import {
   type Timer,
   wiconseilOf,
 } from '../agents/port.ts'
-import { chosenBy } from '../services/port.ts'
+import { chosenBy, writtenBy } from '../services/port.ts'
 
 /**
  * An agent as the API shows it, from its conversation, which the routes of agents reach only when
@@ -28,11 +28,14 @@ import { chosenBy } from '../services/port.ts'
 export const agentView = (agent: Conversation): AgentView =>
   chosenBy<AgentView>(
     {
+      ...writtenBy(
+        { instructions: agent.instructions },
+        agent.instructions === '' ? [] : [agent.owner],
+      ),
       id: agent.id,
       kind: 'agent',
       madeBy: agent.madeBy,
       name: agent.title,
-      instructions: agent.instructions,
       model: agent.model,
       reasoning: agent.reasoning,
       organizationId: agent.organizationId,
@@ -56,8 +59,13 @@ export const agentView = (agent: Conversation): AgentView =>
 
 /** What its crab wears and its room holds (ADR 0108), once someone chose something. */
 const lookOf = ({ look }: Conversation) => {
-  const shown = lookView(look)
+  const shown = lookSeen(look)
   return shown === null ? {} : { look: shown }
+}
+
+const sheetOf = ({ sheet }: Conversation) => {
+  const shown = sheetView(sheet)
+  return shown === null ? {} : { sheet: sheetSeen(shown) }
 }
 
 /** How the person arranged it in their list (ADR 0057). */
@@ -96,7 +104,7 @@ export const conversationView = (conversation: Conversation): ConversationView =
       journal: currentJournal(conversation),
       ...threadOf(conversation),
       ...lookOf(conversation),
-      ...(sheetView(conversation.sheet) === null ? {} : { sheet: sheetView(conversation.sheet)! }),
+      ...sheetOf(conversation),
       createdAt: conversation.createdAt.toISOString(),
       deletedAt: conversation.deletedAt?.toISOString() ?? null,
     },
@@ -110,6 +118,7 @@ const ASKER = { owner: null, fields: ['askedBy'] }
 export const timerView = (timer: Timer, askedBy: string | null): TimerView =>
   chosenBy<TimerView>(
     {
+      ...writtenBy({}, timer.askedBy === null ? [] : [timer.askedBy]),
       id: timer.id,
       setBy: timer.setBy,
       note: timer.note,
@@ -128,7 +137,7 @@ export const timerMoment = (timer: Timer): TimerMoment => ({
 })
 
 export const checkView = (
-  { id, note, script, everyMs, nextAt, run, last }: Check,
+  { id, note, script, everyMs, nextAt, run, last, askedBy: asker }: Check,
   askedBy: string | null,
 ): CheckView => {
   // A run that is held goes on at the next time, as a new one would begin.
@@ -136,6 +145,7 @@ export const checkView = (
     run !== null && run.state !== 'held' ? run.state : nextAt === null ? 'stopped' : 'scheduled'
   return chosenBy<CheckView>(
     {
+      ...writtenBy({}, asker === null ? [] : [asker]),
       id,
       note,
       askedBy,

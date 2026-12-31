@@ -200,6 +200,7 @@ runSuite(
         agentTools(agent, {
           store: storage.store,
           readJournal: async () => [],
+          personName: async () => 'Someone',
           notifier: {
             notify: async () => ok({ kind: 'sent', places: 0 }),
             sendDue: async () => ok(0),

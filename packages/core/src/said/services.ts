@@ -22,6 +22,7 @@ import {
   type Service,
   type ServiceCall,
   text,
+  writtenBy,
 } from '../services/port.ts'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import type { FoundMessage } from './port.ts'
@@ -34,6 +35,14 @@ export type SaidServicesOptions = {
   readonly conversationOf: (call: ServiceCall, id: unknown) => Promise<Conversation | Refusal>
   /** The conversations of the person of the call that its caller may read, without the trash. */
   readonly conversationsOf: (call: ServiceCall) => Promise<readonly Conversation[] | Refusal>
+  /**
+   * Whose words each message of a journal of the owner holds, by its identifier; `null` when it
+   * cannot be read.
+   */
+  readonly writersOf: (
+    journal: string,
+    owner: string,
+  ) => Promise<ReadonlyMap<string, readonly string[]> | null>
 }
 
 /** How many messages a search gives at most, and when it is not said. */
@@ -108,6 +117,7 @@ export function saidServices(options: SaidServicesOptions): readonly Service[] {
         if (!found.ok) return new Refusal('StorageUnavailable')
         const messages: FoundMessageView[] = []
         const allowed = new Map<string, boolean>()
+        const writers = new Map<string, ReadonlyMap<string, readonly string[]>>()
         for (const message of found.value.messages) {
           const room = among.find(({ id }) => id === message.room)
           if (room === undefined) continue
@@ -122,7 +132,17 @@ export function saidServices(options: SaidServicesOptions): readonly Service[] {
             may = answer
             allowed.set(room.id, may)
           }
-          if (may) messages.push(viewOf(message, room, words))
+          if (!may) continue
+          const view = viewOf(message, room, words)
+          if (call.principal.kind !== 'agent') {
+            messages.push(view)
+            continue
+          }
+          const { journal, item } = message
+          const wrote = writers.get(journal) ?? (await options.writersOf(journal, room.owner))
+          if (wrote === null) return new Refusal('StorageUnavailable')
+          writers.set(journal, wrote)
+          messages.push(writtenBy(view, wrote.get(item) ?? []))
         }
         return { messages, more: found.value.more } satisfies MessagesFoundView
       },

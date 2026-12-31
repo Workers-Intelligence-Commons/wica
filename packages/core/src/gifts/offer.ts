@@ -3,7 +3,7 @@
 
 import type { CopyOfferView, GrantableView } from '@workers-intelligence-commons/wica-client/api'
 import type { Principal } from '../auth/port.ts'
-import { chosenBy, Refusal } from '../services/port.ts'
+import { chosenBy, Refusal, writtenBy } from '../services/port.ts'
 import type { Gift, GiftStore } from './port.ts'
 
 export type OfferOptions = {
@@ -63,7 +63,7 @@ export async function offer(
   if (takes === null) return unavailable()
   const { madeBy, parts } = found.gift
   const { name, about, instructions, needs } = parts
-  return chosenBy(
+  const view = chosenBy(
     {
       name,
       about,
@@ -76,4 +76,5 @@ export async function offer(
     },
     { owner: madeBy },
   )
+  return writtenBy(view, [madeBy])
 }

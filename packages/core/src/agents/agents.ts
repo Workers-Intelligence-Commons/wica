@@ -39,7 +39,7 @@ import {
 } from '../authz/port.ts'
 import type { Deciding } from '../permissions/port.ts'
 import type { Permission, PermissionStore } from '../permissions/port.ts'
-import { NOTHING_LASTS, programNamed, quoted } from '../services/port.ts'
+import { NOTHING_LASTS, programNamed, quoted, writersNamed } from '../services/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { SyncLog } from '../sync/port.ts'
@@ -57,7 +57,7 @@ import { NEWCOMER_TITLE, newcomerLanguage, openNewcomer } from './newcomer.ts'
 import { readableBy } from './reach.ts'
 import {
   asAsked,
-  askedForCall,
+  begunForCall,
   askedForCalls,
   askedForPage,
   NO_LONGER,
@@ -551,6 +551,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     generalNote,
     journals: deps.journal,
     notifier,
+    personName: deps.personName,
     ...(deps.shelf ? { keptPage: deps.shelf.pageData } : {}),
     model: deps.model,
     ...(deps.chosenModel ? { chosen: chosenFor(deps.chosenModel) } : {}),
@@ -609,9 +610,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
           ...deps.checks,
           store,
           keptOf: services.ofCheck,
-          async callOf(agent, check) {
-            // It runs for whoever asked for the check, as the turn that set it did.
-            const asked = { ...agent, askedBy: check.askedBy === null ? [] : [check.askedBy] }
+          async callOf(agent, check, readFrom) {
+            // It runs for whoever asked for the check, as the turn that set it did, and within what
+            // whoever wrote what it read may reach.
+            const begunBy = check.askedBy === null ? [] : [check.askedBy]
+            const asked = { ...agent, askedBy: union(begunBy, readFrom), begunBy }
             return services.scripted(
               asked,
               check,
@@ -630,6 +633,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
             if (notice !== null) await notifier.notify(notice)
           },
           background,
+          personName: deps.personName,
           now: deps.now,
           newId: deps.newId,
         })
@@ -2553,7 +2557,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const call = replay(items.value).calls.findLast((it) => it.callId === callId)
       if (call === undefined) return ok(true)
       if (call.permission !== 'pending' || call.result === 'final' || call.outcome) return ok(false)
-      return mayAsk(id, whoIsKnown(askedForCall(items.value, owner, callId) ?? []))
+      return mayAsk(id, whoIsKnown(begunForCall(items.value, owner, callId)))
     },
     async lastingPermission(personId, conversationId, callId) {
       const found = await live(personId, conversationId)
@@ -2651,7 +2655,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!agent.ok) return agent
       const planned = plan(request, deps.now())
       if ('error' in planned) return fail({ _tag: 'InvalidTimer', reason: planned.error })
-      const asker = askerOfLater(askers, read)
+      const asker = askerOfLater(askers, read, await writersNamed(read, deps.personName))
       if ('error' in asker) return fail({ _tag: 'InvalidTimer', reason: asker.error })
       const timer = {
         id: `timer-${deps.newId()}`,

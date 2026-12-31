@@ -8,7 +8,7 @@ import {
   waitIn,
 } from '@workers-intelligence-commons/wica-client/api'
 import type { Principal } from '../auth/port.ts'
-import { asPerson, askersIn } from '../authz/port.ts'
+import { asPerson, askersIn, isLimitedByReading, readIn } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 import type { Known } from '../secrets/port.ts'
 import { languageAsked } from '../texts/port.ts'
@@ -17,7 +17,8 @@ import { Refusal, Waiting } from './contract.ts'
 import { namer } from './names.ts'
 import { isRecord, object, text } from './schema.ts'
 import { waitingSeenBy, waitSeenBy } from './waiting.ts'
-import { chosenBy } from './whose.ts'
+import { chosenBy, writtenBy } from './whose.ts'
+import { writersNamed } from './words.ts'
 import { PROPOSE_TOOL } from '../permissions/port.ts'
 
 export type RequestServicesOptions = {
@@ -29,8 +30,12 @@ export type RequestServicesOptions = {
   readonly programOf: (call: CallRecord) => Promise<string | null | Refusal>
   /** The check whose script calls, when one does and it is still there (ADR 0076). */
   readonly checkOf: (call: CallRecord) => Promise<RequestView['check'] | null | Refusal>
-  /** The names of those, besides its owner, who asked an agent for the call (ADR 0082). */
-  readonly askedBy: (call: CallRecord) => Promise<readonly string[]>
+  /** Those, besides its owner, who asked an agent for the call (ADR 0082). */
+  readonly askersOf: (call: CallRecord) => Promise<readonly string[]>
+  /** How the person reads them. */
+  readonly askerNames: (askers: readonly string[]) => Promise<readonly string[]>
+  /** What a person is called; `null` when that cannot be read. */
+  readonly nameOf: (personId: string) => Promise<string | null>
   /** The values of the secrets the person may use, which Wica hides in what waits (ADR 0060). */
   readonly knownTo: (person: string) => Promise<Result<Known, { readonly _tag: string }>>
 }
@@ -113,9 +118,11 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
           if (program instanceof Refusal) return program
           const check = await options.checkOf(call)
           if (check instanceof Refusal) return check
-          const from = { program, check, askedBy: await options.askedBy(call) }
+          const askers = await options.askersOf(call)
+          const from = { program, check, askedBy: await options.askerNames(askers) }
           const names = await namesOf(call.input)
-          requests.push(...viewOf(call, from, names, principal, known.value, language))
+          const views = viewOf(call, from, names, principal, known.value, language)
+          requests.push(...views.map((view) => writtenBy(view, askers)))
         }
         return { requests }
       },
@@ -141,7 +148,10 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
         if (!found.ok) return new Refusal('StorageUnavailable')
         const known = found.value
         return {
-          call: { input: waitingSeenBy(principal, call.input, true, (it) => known.value(it)) },
+          call: writtenBy(
+            { input: waitingSeenBy(principal, call.input, true, (it) => known.value(it)) },
+            await options.askersOf(call),
+          ),
         }
       },
     },
@@ -152,13 +162,19 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
       kind: 'own',
       // What it would change is said to the person in the names of their things, where whoever asked
       // for the turn reads it too (ADR 0082).
-      right: async ({ principal }) =>
-        askersIn(principal).length === 0
-          ? null
-          : new Refusal(
-              'Forbidden',
-              'You propose a change only in a turn that your owner alone asks for. Answer whoever asked you: say so, and that your owner can ask you for it in a new message.',
-            ),
+      right: async ({ principal }) => {
+        if (askersIn(principal).length === 0) return null
+        if (!isLimitedByReading(principal))
+          return new Refusal(
+            'Forbidden',
+            'You propose a change only in a turn that your owner alone asks for. Answer whoever asked you: say so, and that your owner can ask you for it in a new message.',
+          )
+        const who = await writersNamed(readIn(principal), options.nameOf)
+        return new Refusal(
+          'Forbidden',
+          `You read words of ${who} since your last answer, and you propose a change only in a turn that follows nobody else’s words. Answer now: say what you read, what you would propose, and that it works once your owner asks you for it in a new message. When they do, propose it from what you read already: reading those words again first would have it refused again.`,
+        )
+      },
       input: object(
         {
           tool: text('The change, as find_wica_tools names it.'),

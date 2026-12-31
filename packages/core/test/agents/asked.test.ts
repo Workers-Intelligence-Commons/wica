@@ -10,8 +10,11 @@ import {
   askedForPage,
   askedNext,
   askersOf,
+  begunForCall,
   isForCard,
   isUnderWay,
+  stampReadFrom,
+  writersIn,
 } from '../../src/agents/asked.ts'
 import type { Conversation, WakeSource } from '../../src/agents/port.ts'
 import { UNKNOWN_ASKER } from '../../src/authz/port.ts'
@@ -192,4 +195,40 @@ const WOKEN: { readonly [K in WakeSource['kind']]: readonly [WakeSource & { kind
 test('whatever wakes an agent says who asked for it', () => {
   for (const [source, people] of Object.values(WOKEN))
     expect(askersOf(source, 'ada')).toEqual(people)
+})
+
+/** The result of a call that gave words of these people. */
+const gave = (callId: string, ...people: string[]) =>
+  stampReadFrom([got(callId)], new Map([[callId, people]]))[0] as Item
+
+test('who wrote what a tool gave limits the turn until it is answered, and asks for nothing', () => {
+  const items = [wrote('ada'), called('c1'), gave('c1', 'bob', 'ada')]
+  expect(askedNext(items, 'ada', message, undefined)).toMatchObject({ by: [], left: ['bob'] })
+  const later = [...items, called('c2')]
+  expect(askedForCall(later, 'ada', 'c2')).toEqual(['bob'])
+  expect(begunForCall(later, 'ada', 'c2')).toEqual([])
+  expect(next([...items, said()], message, 'ada')).toEqual([])
+})
+
+test('a turn cut short leaves the words it read for the next one', () => {
+  const items = [
+    wrote('ada'),
+    called('c1'),
+    gave('c1', 'bob'),
+    item({ kind: 'model_failed', error: 'x' }),
+  ]
+  expect(next([...items, wrote('ada')], message, 'ada')).toEqual(['bob'])
+})
+
+test('an item says whose words it holds', () => {
+  const items = [wrote('bob'), said(), wrote('ada'), called('c1'), gave('c1', 'dora'), said()]
+  const words = writersIn(items, 'ada')
+  expect(items.map(({ id }) => [...(words.get(id) ?? [])].toSorted())).toEqual([
+    ['bob'],
+    ['ada', 'bob'],
+    ['ada'],
+    ['ada'],
+    ['ada', 'dora'],
+    ['ada', 'dora'],
+  ])
 })

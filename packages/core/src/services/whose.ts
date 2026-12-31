@@ -1,5 +1,6 @@
-// The names an agent reads in what a service gives it (ADR 0082). A service says whose each name is
-// where it shows one, and every way an agent calls a service reads them through here.
+// Whose words an agent reads in what a service gives it (ADR 0082). A service says whose each name is
+// where it shows one, and who wrote each text, and every way an agent calls a service reads them
+// through here.
 
 import type { ThingAtLevel } from '../authz/port.ts'
 import { isRecord } from './schema.ts'
@@ -35,6 +36,29 @@ const isPlain = (value: unknown): value is Record<string, unknown> => {
   if (!isRecord(value)) return false
   const made: unknown = Object.getPrototypeOf(value)
   return made === Object.prototype || made === null
+}
+
+const WRITERS = Symbol('who wrote the texts')
+
+/**
+ * `value`, which shows a text, with everyone who wrote in it. Where nothing says who did, it is left
+ * as it is, and limits nothing.
+ */
+export const writtenBy = <T extends object>(value: T, writers: readonly string[]): T =>
+  writers.length === 0 ? value : { ...value, [WRITERS]: writers }
+
+/** The people other than `person` who wrote in what a service gives. */
+export function writersIn(value: unknown, person: string): readonly string[] {
+  const found = new Set<string>()
+  const look = (it: unknown): void => {
+    if (Array.isArray(it)) for (const one of it) look(one)
+    if (!isPlain(it)) return
+    for (const id of (it as { readonly [WRITERS]?: readonly string[] })[WRITERS] ?? [])
+      if (id !== person) found.add(id)
+    for (const held of Object.values(it)) look(held)
+  }
+  look(value)
+  return [...found]
 }
 
 /** Whoever hosts this Wica, who is not the reader. */
