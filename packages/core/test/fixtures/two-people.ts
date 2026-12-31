@@ -29,8 +29,8 @@ export type World = {
   /** Moves the clock, then does what is due. */
   readonly later: (minutes: number) => Promise<void>
   readonly settle: () => Promise<unknown>
-  /** Starts the server again over what it kept; absent where agents live apart. */
-  readonly restart?: () => void
+  /** Starts the server, or each person's agents, again over what it kept. */
+  readonly restart: () => void
   /** What only agents apart have: requests between their objects, which may fail, and alarms. */
   readonly apart?: Pick<
     Awaited<ReturnType<typeof cloudflareLikeWica>>,

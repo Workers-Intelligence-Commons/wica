@@ -210,7 +210,6 @@ for (const [composition, compose] of Object.entries(everywhere))
     })
 
     test('a server that starts again keeps whose words a page and a turn hold', async () => {
-      if (t.restart === undefined) return
       await says(chain(await reads('Weeds.'), ['show_page', { html: '<p>Week</p>', text: 'Week' }]))
       const shown = (await items()).findLast(({ kind }) => kind === 'tool_call')?.callId ?? ''
       // The next turn ends without an answer, so the one after it reads what this one read.

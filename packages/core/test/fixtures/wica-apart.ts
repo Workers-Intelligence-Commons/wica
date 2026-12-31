@@ -58,12 +58,14 @@ export async function cloudflareLikeWica(
     return answer
   }
   const objects = new Map<string, ReturnType<typeof personAgents>>()
+  const kept = new Map<string, Awaited<ReturnType<typeof databases.sqlite>>>()
   // Each person's and each guest's agents live in their own database, as in their own object.
   const objectOf = async (personId: string) => {
     const found = objects.get(personId)
     if (found) return found
-    const objectDb = await databases.sqlite()
-    closing.push(objectDb.close)
+    const objectDb = kept.get(personId) ?? (await databases.sqlite())
+    if (!kept.has(personId)) closing.push(objectDb.close)
+    kept.set(personId, objectDb)
     const made = personAgents({
       wicaDb: wicaDb.db,
       agentsDb: objectDb.db,
@@ -110,6 +112,8 @@ export async function cloudflareLikeWica(
     later: (ms: number) => void (ahead += ms),
     /** Has the requests between two objects fail as `how` says, from now on. */
     failing: (how: typeof failing) => void (failing = how),
+    /** Stops every object: the next request starts it again over what it kept. */
+    restart: () => objects.clear(),
     /** Rings the alarm of someone's object. */
     alarm: async (personId: string) => (await objectOf(personId)).alarm(),
     cookie,
