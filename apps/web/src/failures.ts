@@ -41,6 +41,8 @@ export function describe(failure: ClientFailure): string {
       return say('failures:thisNoteChangedMeanwhileOpenIt')
     case 'Changed':
       return say('failures:whatThisShowsHasChangedRead')
+    case 'ProposalEnded':
+      return say('failures:whatWasProposedChanged')
     case 'Working':
       return say('failures:itIsWorkingTryAgainOnce')
     case 'AgentStopped':

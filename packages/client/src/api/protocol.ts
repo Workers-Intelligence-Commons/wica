@@ -108,6 +108,7 @@ export const API_PREFIX = '/api'
  *   nothing was kept (ADR 0080);
  * - `Changed` (409): what the person was shown as they answered is not so any more; nothing was done
  *   (ADR 0074);
+ * - `ProposalEnded` (409): what was proposed changed since, so the request ended and nothing was done;
  * - `UnknownRequest` (404): nothing of this name waits for the person, or it was answered already
  *   (ADR 0056);
  * - `StorageUnavailable` (503): Wica could not reach its storage; trying later may succeed.
@@ -129,6 +130,7 @@ export type ApiErrorTag =
   | 'VoiceFailed'
   | 'NoteChanged'
   | 'Changed'
+  | 'ProposalEnded'
   | 'UnknownThing'
   | 'ThingChanged'
   | 'UnknownBranch'
@@ -221,6 +223,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   NotAMember: 403,
   NotOffered: 404,
   OutdatedVersion: 409,
+  ProposalEnded: 409,
   UnknownOrganization: 404,
   OrganizationExists: 409,
   LastOwner: 409,

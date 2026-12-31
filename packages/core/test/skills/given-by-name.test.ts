@@ -330,12 +330,19 @@ for (const [composition, compose] of Object.entries(everywhere))
       const { requests: waiting } = await does('ada', 'GET', '/requests')
       const [{ caller, callId }] = waiting
       await rewrite()
+      const from = requests.length
       const allow = { caller, callId, decision: { answer: 'allow' } }
-      expect((await asks('ada', 'POST', '/requests', allow)).body).toMatchObject({
-        error: 'Changed',
+      expect(await asks('ada', 'POST', '/requests', allow)).toMatchObject({
+        status: 409,
+        body: { error: 'ProposalEnded' },
       })
       await t.settle()
       expect(await view()).not.toHaveProperty('sharedSkills')
+      // Nothing waits any more, and whoever proposed it reads what to propose instead.
+      expect((await does('ada', 'GET', '/requests')).requests).toEqual([])
+      expect(JSON.stringify(requests.slice(from).at(-1)?.view.at(-1))).toContain(
+        'then propose the version it shows',
+      )
     })
 
     test('leaves with the text accepted when its sharing ends, and waits once shared again', async () => {

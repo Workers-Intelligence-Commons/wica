@@ -64,6 +64,8 @@ export const failures = {
   thisChangedMeanwhileTryAgain: 'This changed meanwhile. Try again.',
   thisNoteChangedMeanwhileOpenIt: 'This note changed meanwhile. Open it again to see the new text.',
   whatThisShowsHasChangedRead: 'What this shows has changed. Read it again before you answer.',
+  whatWasProposedChanged:
+    'What was proposed has changed since, so this request ended and nothing was done. It can be proposed again.',
   itIsWorkingTryAgainOnce: 'It is working. Try again once it is done.',
   itIsOnABreakResume: 'It is on a break. Resume it first.',
   itsTimeHasJustChanged: 'Its time has just changed.',
