@@ -1721,7 +1721,8 @@ export interface Agents {
   ): Promise<Result<{ readonly input: unknown; readonly tool: string } | null, AgentFailure>>
   /**
    * The lasting answers of the person that would hold for the next call like one that waits for
-   * their permission. `askedBy`: those, besides the owner, who asked for the call.
+   * their permission. `askedBy`: those, besides the owner, who asked for the call, without those
+   * whose words the agent only read.
    */
   lastingPermission(
     personId: string,

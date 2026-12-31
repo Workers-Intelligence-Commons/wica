@@ -45,6 +45,7 @@ import {
   countAnswers,
   giveBackAnswers,
   askersIn,
+  begunIn,
   asPerson,
   endWhatNoLongerHolds,
   LINKED_KINDS,
@@ -1313,7 +1314,9 @@ export function wicaServices(options: WicaOptions): Services {
         },
         async askersOf(call) {
           const caller = await callerOf(call)
-          return caller === null ? [] : askersIn(caller.principal)
+          return caller === null
+            ? { all: [], begun: [] }
+            : { all: askersIn(caller.principal), begun: begunIn(caller.principal) }
         },
         askerNames,
         nameOf: personName,

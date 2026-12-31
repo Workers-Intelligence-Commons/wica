@@ -2604,7 +2604,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         asked,
         { ...request, at: deps.now().toISOString() },
       )
-      return ok({ ...lasting, askedBy: asked.askedBy ?? [] })
+      return ok({ ...lasting, askedBy: asked.begunBy ?? [] })
     },
     async decide(personId, agentId, callId, decision, inWords) {
       const agent = await owned(personId, agentId)

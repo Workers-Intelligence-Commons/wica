@@ -148,6 +148,29 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect(await said()).toContain(BEGUN)
       })
 
+    test('what waits says who asked for it, not whose words were read', async () => {
+      const level = { kind: 'person', personId: 'ada' } as const
+      await t.ports.permissions.set(level, { action: 'save_note' }, 'ask')
+      const save = ['save_note', { path: 'own/weeds.md', text: 'Weeds.' }] as const
+      await says(chain(await reads('Weeds.'), save))
+      const waits = async () =>
+        (await does('ada', 'GET', '/api/requests')).requests as { caller: string; callId: string }[]
+      const [request] = await waits()
+      expect(request).toBeDefined()
+      expect(request).not.toHaveProperty('askedBy')
+      const room = `/api/conversations/${t.agent}`
+      const lasting = `${room}/calls/${request?.callId}/lasting`
+      // His words count all the same: this one is agreed to by itself.
+      expect(await does('ada', 'GET', lasting)).toMatchObject({ askedBy: [], allow: null })
+      // Another agent of hers that reads it is limited by the words of his it may hold.
+      const helper = await made('ada', 'Helper')
+      const { caller, callId } = request ?? {}
+      const opens = ['read_waiting_request', { caller, callId }] as const
+      const then = await says(chain(opens, ['read_messages', { conversation: diary }]), helper)
+      expect(then).toContain('Weeds.')
+      expect(then).toContain(LIMITED)
+    })
+
     for (const place of ['in the conversation', 'on the shelf'])
       test(`a page shown after it read them, ${place}, still answers the person`, async () => {
         await says(
