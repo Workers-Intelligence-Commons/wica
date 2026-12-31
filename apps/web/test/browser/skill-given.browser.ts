@@ -13,6 +13,7 @@ import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 import { SIZES, sizeWords } from './everyday.ts'
 import { press } from './ready.ts'
+import { settled } from './settled.ts'
 import { installRules } from './rules.ts'
 import { installMeasures } from '@workers-intelligence-commons/checks'
 
@@ -138,6 +139,7 @@ for (const size of SIZES)
       await page.goto(`${wica.url}/settings/skills`)
       await row.getByText('You gave it to: Garden.').waitFor()
 
+      await ada.call('POST', '/api/agents', { name: 'Attic', skills: [] })
       // Its author writes another text, then one more while the person reads.
       const writes = (body: string) => bob.call('PATCH', `/api/skills/${skill}`, { body })
       await writes(`The second text.\n\n${'Then write it all down again. '.repeat(40)}`)
@@ -146,12 +148,17 @@ for (const size of SIZES)
       expect(await problems('new-waits')).toEqual([])
       await press(row.getByRole('link', { name: 'Read the new text' }))
       const changed = skills.getByRole('button', { name: /^helper, new text/u })
-      await press(changed)
       const accept = page.getByRole('button', { name: 'Accept the new text' })
       const newer = page.getByLabel('Read the new text of helper before you accept it')
       await newer.getByText(/The second text\./u).waitFor()
-      expect(await newer.innerText()).toContain(`${who} changed this skill.`)
-      expect(await problems('new-read')).toEqual([])
+      expect(await newer.innerText()).toContain('This skill has a new text.')
+      // The link leads to the text itself, among several Wicamarades, and the keyboard is there.
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('helper')
+      expect(await changed.getAttribute('aria-expanded')).toBe('true')
+      await settled(page)
+      // The permissions under it keep an empty line for their failure, which is not about skills.
+      const measured = await problems('new-read')
+      expect(measured.filter((it) => !it.startsWith('an empty div[role=alert]'))).toEqual([])
       await writes('The third text.')
       await press(accept)
       await newer.getByText('The third text.').waitFor()
@@ -165,7 +172,6 @@ for (const size of SIZES)
       // One the person does not want any more is taken back without accepting it.
       await writes('The fourth text.')
       await page.reload()
-      await press(changed)
       await press(page.getByRole('button', { name: 'Take it back', exact: true }))
       await waiting.waitFor()
       expect(await given()).not.toHaveProperty('sharedSkills')

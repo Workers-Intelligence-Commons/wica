@@ -463,4 +463,17 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect((await view()).newSkillTexts).toEqual([bobs])
       expect(await uses(t.agent)).toEqual(GIVEN)
     })
+
+    test('is taken back under the name its person accepted', async () => {
+      await give()
+      await rewrite()
+      const input = { agent: t.agent, kind: 'skill', resource: bobs }
+      await read(
+        t.agent,
+        `CALL propose_change ${JSON.stringify({ tool: 'take_from_agent', input })}`,
+      )
+      const [{ wait }] = (await does('ada', 'GET', '/requests')).requests
+      expect(wait.says).toContain('helper')
+      expect(wait.says).not.toContain(NEW.name)
+    })
   })

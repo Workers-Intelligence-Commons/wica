@@ -155,6 +155,10 @@ export type AgentServicesOptions = {
   readonly newTexts: (
     agentIds: readonly string[],
   ) => Promise<Result<ReadonlyMap<string, readonly string[]>, { readonly _tag: string }>>
+  /** What was accepted of each skill of someone else that the agent has (ADR 0082). */
+  readonly accepted: (
+    agentId: string,
+  ) => Promise<Result<ReadonlyMap<string, SkillText>, { readonly _tag: string }>>
   /** What a person may give their agents, of each kind. */
   readonly grantable: (
     personId: string,
@@ -393,6 +397,15 @@ const writtenBy = (
             : `@${item.shared.by.username}`,
         description: quoted(item.shared.description),
       })}`
+
+/** The things, where each skill of someone else has the name that was accepted (ADR 0082). */
+const knownAs = (
+  items: readonly GrantableView[],
+  accepted: ReadonlyMap<string, SkillText>,
+): readonly GrantableView[] => [
+  ...items.filter(({ id }) => !accepted.has(id)),
+  ...[...accepted].map(([id, { name }]) => ({ id, name })),
+]
 
 const withNewTexts = (
   view: AgentView,
@@ -960,13 +973,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     /** Whether it reads the text as it is now, or a text that never waits. */
     const upToDate = held && newer.value.get(agent.id)?.includes(id) !== true
     if (!held && !givables[KINDS[kind].field].some((it) => it.id === id)) return invalid(NOT_THEIRS)
-    /** What the person reads of the change: the agent and the thing. */
-    const said = (say: Say) => ({
+    const kept = await options.accepted(agent.id)
+    if (!kept.ok) return unavailable()
+    /** What the person reads of the change: the agent and the thing, as `among` names it. */
+    const said = (say: Say, among: readonly GrantableView[] = items) => ({
       agent: quoted(agent.title),
       thing: say('agreements', kind),
-      name: nameOf(items, id),
+      name: nameOf(among, id),
     })
-    return { agent, kind, id, item, items, held, upToDate, said }
+    /** The things under the names the agent knows them by. */
+    const known = kind === 'skill' ? knownAs(items, kept.value) : items
+    return { agent, kind, id, item, items, known, held, upToDate, said }
   }
   type OneGrant = Exclude<Awaited<ReturnType<typeof oneGrant>>, Refusal>
 
@@ -1205,11 +1222,14 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (refused) return refused
         const resources = await offered(agent.owner)
         if (resources instanceof Refusal) return resources
+        const kept = await options.accepted(agent.id)
+        if (!kept.ok) return unavailable()
         const each = GRANTED_KINDS.flatMap((kind) => {
           const { field } = KINDS[kind]
+          const among = kind === 'skill' ? knownAs(resources.skills, kept.value) : resources[field]
           const ids = lists[field]
           if (ids === undefined) return []
-          const names = ids?.map((id) => nameOf(resources[field], id))
+          const names = ids?.map((id) => nameOf(among, id))
           const every = kind === 'skill' ? 'everySkill' : 'everyOne'
           return [
             (say: Say) =>
@@ -1297,7 +1317,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         const one = await oneGrant(call, input)
         if (one instanceof Refusal) return one
         if (!one.held) return invalid('This agent does not have it.')
-        return (say) => say('agreements', 'takeFromAgent', one.said(say))
+        return (say) => say('agreements', 'takeFromAgent', one.said(say, one.known))
       },
       async run(call, input) {
         const one = await oneGrant(call, input)

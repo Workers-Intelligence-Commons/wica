@@ -159,6 +159,8 @@ export type Route =
       readonly menu?: true
       /** The Wicamarade the section opens on, in the section of the person's Wicamarades. */
       readonly agentId?: string
+      /** The skill whose waiting text shows there, with `agentId` (ADR 0082). */
+      readonly skillId?: string
     }
   /**
    * The conversation with the house crab, reopened from the settings once setup ended, full screen
@@ -268,7 +270,9 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
       const place = placeOf(typeof parts === 'string' ? [parts] : (parts ?? []))
       if (place === null) return { page: 'not-found' }
       const agentId = one('of')
-      return agentId ? { page: 'settings', place, agentId } : { page: 'settings', place }
+      const skillId = one('skill')
+      if (!agentId) return { page: 'settings', place }
+      return { page: 'settings', place, agentId, ...(skillId ? { skillId } : {}) }
     }
     case 'trash':
       return { page: 'trash' }
@@ -367,7 +371,7 @@ function pathAtRoot(route: Route): string {
         : `/new-wicamarade?of=${segment(route.conversationId)}`
     case 'settings':
       if (route.menu) return '/settings'
-      return `${settingsPath(route.place)}${route.agentId ? `?of=${segment(route.agentId)}` : ''}`
+      return `${settingsPath(route.place)}${route.agentId ? `?of=${segment(route.agentId)}${route.skillId ? `&skill=${segment(route.skillId)}` : ''}` : ''}`
     case 'house':
       return `/settings/${HOUSE_CRAB_PLACE}`
     case 'trash':

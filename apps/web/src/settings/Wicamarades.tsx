@@ -14,8 +14,14 @@ import { Payer } from '../spending/Payer.tsx'
 import { Empty, P, Row, Stack } from '../ui/kit.tsx'
 import { Description, Fold } from './frame.tsx'
 
-/** `opened` is the Wicamarade the person came from, which stands first with its settings open. */
-export function Wicamarades(props: { readonly opened: string | null }) {
+/**
+ * `opened` is the Wicamarade the person came from, which stands first with its settings open, and
+ * `skill` the one whose waiting text they came to read there.
+ */
+export function Wicamarades(props: {
+  readonly opened: string | null
+  readonly skill: string | null
+}) {
   const t = useWords()
   const { agents: all, isLoading } = useAgents()
   const agents = all.toSorted(
@@ -43,7 +49,10 @@ export function Wicamarades(props: { readonly opened: string | null }) {
               <LiveCrab id={agent.id} size={48} />
             </View>
             {agent.organizationId === null ? <Payer room={agent.id} name={agent.name} /> : null}
-            <AgentResources receiver={{ id: agent.id, name: agent.name }} />
+            <AgentResources
+              receiver={{ id: agent.id, name: agent.name }}
+              reads={agent.id === props.opened ? props.skill : null}
+            />
           </Fold>
         ))
       )}

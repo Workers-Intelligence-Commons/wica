@@ -190,9 +190,7 @@ function GivenTo(props: {
   const { id } = props.skill
   const using = props.agents.filter((agent) => usesNow(agent, 'skill', id, true))
   const names = using.map(({ name }) => name)
-  const behind = using
-    .filter(({ newSkillTexts }) => newSkillTexts?.includes(id))
-    .map(({ name }) => name)
+  const behind = using.filter(({ newSkillTexts }) => newSkillTexts?.includes(id))
   return (
     <>
       <P>
@@ -201,12 +199,16 @@ function GivenTo(props: {
           : t('settings:skillGivenTo', { names: names.join(', ') })}
       </P>
       {behind.length === 0 ? null : (
-        <P>{t('settings:skillNewText', { names: behind.join(', ') })}</P>
+        <P>{t('settings:skillNewText', { names: behind.map(({ name }) => name).join(', ') })}</P>
       )}
       <Row>
         <LinkButton
           look="quiet"
-          to={{ page: 'settings', place: { group: 'you', section: 'wicamarades' } }}
+          to={{
+            page: 'settings',
+            place: { group: 'you', section: 'wicamarades' },
+            ...(behind[0] === undefined ? {} : { agentId: behind[0].id, skillId: id }),
+          }}
           label={t(behind.length === 0 ? 'settings:chooseWho' : 'settings:readNewText')}
         />
       </Row>

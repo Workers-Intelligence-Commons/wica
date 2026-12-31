@@ -32,16 +32,20 @@ const KINDS = [
 ] as const
 
 /** The machines, skills and models of a Wicamarade, and what it does without asking. */
-export function AgentResources(props: { readonly receiver: Receiver }) {
+export function AgentResources(props: {
+  readonly receiver: Receiver
+  /** The skill whose waiting text shows from the start. */
+  readonly reads?: string | null
+}) {
   const t = useWords()
   const { receiver } = props
   const client = useWicaClient()
   const notice = useNotice()
   const options = useResource((c) => c.agentResources(receiver.id), receiver.id)
   const agent = useResource((c) => c.agent(receiver.id), receiver.id)
-  const [reading, setReading] = useState<string | null>(null)
+  const [reading, setReading] = useState(props.reads ?? null)
   // The one read last takes the focus back, given or not.
-  const [last, setLast] = useState<string | null>(null)
+  const [last, setLast] = useState(props.reads ?? null)
   const opener = useFocusBack(reading !== null)
   const [busy, setBusy] = useState(false)
   const press = async (kind: GrantKind, id: string, take: boolean, version?: string) => {
@@ -78,7 +82,12 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
       {KINDS.map(({ kind, list, title }) => {
         const all: readonly GrantableSkillView[] = options.value[list]
         if (all.length === 0) return null
-        const read = kind === 'skill' ? all.find(({ id }) => id === reading) : undefined
+        const read =
+          kind === 'skill'
+            ? all.find(
+                ({ id }) => id === reading && (hasNewText(id) || !usesNow(view, kind, id, true)),
+              )
+            : undefined
         return (
           <WebView key={kind} role="group" aria-label={t(title)}>
             <WebText style={classes('wica-tray-hint')}>{t(title)}</WebText>

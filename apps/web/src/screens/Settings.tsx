@@ -87,6 +87,7 @@ export function Settings(props: {
   readonly place: SettingsPlace
   /** The Wicamarade the address names, whose settings open at once. */
   readonly agentId: string | null
+  readonly skillId: string | null
   /** The address named no section. */
   readonly menu: boolean
   readonly onSignOut: (() => void) | null
@@ -217,6 +218,7 @@ export function Settings(props: {
                 <Section
                   place={props.place}
                   agentId={props.agentId}
+                  skillId={props.skillId}
                   context={context}
                   instance={instance}
                   onSignOut={props.onSignOut}
@@ -372,6 +374,7 @@ function organizationScope(context: SettingsContext, id: string): Scope & { kind
 function Section(props: {
   readonly place: SettingsPlace
   readonly agentId: string | null
+  readonly skillId: string | null
   readonly context: SettingsContext
   readonly instance: Resource<InstanceSettingsView | null>
   readonly onSignOut: (() => void) | null
@@ -397,7 +400,13 @@ function Section(props: {
         case 'sign-in':
           return <SignInWays account={account} />
         case 'wicamarades':
-          return <Wicamarades key={props.agentId} opened={props.agentId} />
+          return (
+            <Wicamarades
+              key={`${props.agentId} ${props.skillId}`}
+              opened={props.agentId}
+              skill={props.skillId}
+            />
+          )
         case 'models':
           return (
             <>
