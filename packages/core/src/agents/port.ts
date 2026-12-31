@@ -227,6 +227,8 @@ export type Conversation = {
    * got no answer is in `askedBy` alone. The turn is paid as they are (ADR 0089).
    */
   readonly begunBy?: readonly string[]
+  /** Whether a timer that repeats began it. */
+  readonly repeats?: boolean
   /** The organization the conversation spends for, when it does. */
   readonly organizationId: string | null
   /** The kind of agent whose conversation this is; `null` for a conversation without agent. */

@@ -11,6 +11,7 @@ import {
   asPerson,
   askersIn,
   isLimitedByReading,
+  isRepeated,
   readIn,
   type CountAnswer,
   type GiveBackAnswer,
@@ -153,6 +154,10 @@ const readOthers = (who: string) =>
 /** The same in the script of a check, which nobody can ask again. */
 const readOthersInCheck = (who: string) =>
   `This script read words of ${who}, and they may not reach this, so it was not done, and it is refused at each run. Make this call before the one that reads those words, or return wake: true, and do it once your owner asks you for it.`
+
+/** The same in a turn a repeating timer began, whose next one goes the same way. */
+const readOthersAgain = (who: string) =>
+  `You read words of ${who} in this turn, and they may not reach this, so it was not done, and it is refused each time this timer fires and you go in this order. At its next time, make this call before the one that reads those words. Answer now: say what was not done and why, and that you make this call first from the next time on.`
 
 /** The caller, asked by `person` as well as by whoever asked it. */
 const askedToo = (caller: Caller, person: string): Caller =>
@@ -370,7 +375,12 @@ export function createServices({
     if (kept.length === 0 || !kept.every((id) => readIn(principal).includes(id)))
       return new Refusal('Forbidden', NOT_THEIRS)
     const who = await writersNamed(kept, nameOf)
-    return new Refusal('Forbidden', (call.inCheck ? readOthersInCheck : readOthers)(who))
+    return new Refusal(
+      'Forbidden',
+      (call.inCheck ? readOthersInCheck : isRepeated(principal) ? readOthersAgain : readOthers)(
+        who,
+      ),
+    )
   }
 
   /**

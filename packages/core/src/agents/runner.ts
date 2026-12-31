@@ -626,7 +626,7 @@ export function createRunner(deps: RunnerDeps): Runner {
     for (let steps = 0; ;) {
       const before = await deps.journal.read(agent.id).catch(() => null)
       if (before === null) return false
-      const { by, left } = askedNext(before, agent.owner, input, current?.source)
+      const { by, left, repeats = false } = askedNext(before, agent.owner, input, current?.source)
       // Nothing more is done for someone who may not talk to the agent any more.
       if ((await mayAsk(agent.id, by)) === false) {
         if (isUnderWay(before, agent.owner)) {
@@ -645,7 +645,7 @@ export function createRunner(deps: RunnerDeps): Runner {
         }
         input = refused
       }
-      agent = { ...agent, askedBy: union(by, await leftBy(agent.id, left)), begunBy: by }
+      agent = { ...agent, askedBy: union(by, await leftBy(agent.id, left)), begunBy: by, repeats }
       const result = await step(agent, input, current)
       if (result.kind === 'failed') {
         // Someone wrote in between: the input is sent again, and its key makes it write once.

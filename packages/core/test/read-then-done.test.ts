@@ -53,6 +53,13 @@ for (const [composition, compose] of Object.entries(everywhere))
       await does('ada', 'POST', path, { text, id: crypto.randomUUID() })
       return (await read(t.agent)).slice(before - 1)
     }
+    /** The conversation once Ada wrote her last message again. */
+    const edits = async (text: string) => {
+      const last = (await items()).findLast(({ kind }) => kind === 'message')
+      const path = `/api/conversations/${t.agent}/rewrite`
+      await does('ada', 'POST', path, { itemId: last?.id, text })
+      return read(t.agent)
+    }
     const timers = async () =>
       (await does('ada', 'GET', `/api/agents/${t.agent}/timers`)).timers as {
         id: string
@@ -151,12 +158,6 @@ for (const [composition, compose] of Object.entries(everywhere))
 
     test('editing the message that had it read them frees the turn', async () => {
       const secret = ['read_messages', { conversation: diary }] as const
-      const edits = async (text: string) => {
-        const last = (await items()).findLast(({ kind }) => kind === 'message')
-        const path = `/api/conversations/${t.agent}/rewrite`
-        await does('ada', 'POST', path, { itemId: last?.id, text })
-        return read(t.agent)
-      }
       const link = await reads('Weeds.')
       expect(await says(chain(link, secret))).toContain(LIMITED)
       const then = await edits(chain(secret))
@@ -166,6 +167,20 @@ for (const [composition, compose] of Object.entries(everywhere))
       await says(chain(link, ['save_note', { path: 'own/weeds.md', text: 'Weeds.' }]))
       const last = await edits(chain(secret))
       expect(last.slice(last.lastIndexOf(call(...secret).slice(0, 18)))).toContain(LIMITED)
+    })
+
+    test('a timer that repeats reads what to do at its next time', async () => {
+      const secret = ['read_messages', { conversation: diary }] as const
+      const note = chain(await reads('Weeds.'), secret)
+      await calls('set_timer', { note, every_minutes: 5 })
+      const before = (await read(t.agent)).length
+      await t.later(6)
+      const said = (await read(t.agent)).slice(before - 1)
+      expect(said).toContain('it is refused each time this timer fires')
+      expect(said).not.toContain(SECRET)
+      expect(said).not.toContain(LIMITED + ' since')
+      // In a message of the person's own, asking again is what helps.
+      expect(await says(chain(await reads('Weeds.'), secret))).toContain(LIMITED + ' since')
     })
 
     test('a server that starts again keeps whose words a page and a turn hold', async () => {

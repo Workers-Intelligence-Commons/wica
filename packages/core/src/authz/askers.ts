@@ -25,6 +25,10 @@ export const askersIn = (principal: Principal): readonly string[] =>
 export const readIn = (principal: Principal): readonly string[] =>
   principal.kind === 'agent' ? (principal.read ?? []) : []
 
+/** Whether what is refused in the turn is refused again each time the timer that began it fires. */
+export const isRepeated = (principal: Principal): boolean =>
+  principal.kind === 'agent' && principal.repeats === true
+
 /** Whether nobody but the owner asked for the turn, which words the agent read limit all the same. */
 export const isLimitedByReading = (principal: Principal): boolean => {
   const askers = askersIn(principal)

@@ -42,6 +42,8 @@ export type Asking = {
   readonly left: readonly string[]
   /** It writes the card of a Wiconseil, for which no tool is called (ADR 0107). */
   readonly card?: boolean
+  /** A timer that repeats began it, and nobody wrote since. */
+  readonly repeats?: boolean
 }
 
 const NO_ONE: Asking = { by: NOBODY, left: NOBODY }
@@ -50,6 +52,7 @@ const joined = (...all: readonly Asking[]): Asking => ({
   by: union(...all.map(({ by }) => by)),
   left: union(...all.map(({ left }) => left)),
   card: all.some(({ card }) => card === true),
+  repeats: all.some(({ repeats }) => repeats === true),
 })
 
 /** All of them, whom what is done has to be allowed to. */
@@ -66,6 +69,13 @@ const asks = (source: WakeSource | undefined, owner: string): Asking => ({
   by: askersOf(source, owner),
   left: (source?.readFrom ?? NOBODY).filter((id) => id !== owner),
   card: source !== undefined && 'said' in source && source.said?.startsWith(CARD_ASKED) === true,
+  repeats: source?.kind === 'timer' && source.once === undefined,
+})
+
+/** What goes on or begins once `from` joins `before`: the last to come says whether it repeats. */
+const begins = (before: Asking, from: Asking): Asking => ({
+  ...joined(before, from),
+  repeats: from.repeats === true,
 })
 
 /** Set on the result of a call: the people other than the agent's owner who wrote what it gave. */
@@ -186,7 +196,7 @@ function follow(items: readonly Item[], owner: string): Asked {
           if (goesOn) turn = joined(turn, read)
           break
         }
-        turn = joined(before(), from(item))
+        turn = begins(before(), from(item))
         goesOn = true
         break
       }
@@ -338,7 +348,13 @@ export function isForCard(items: readonly Item[], owner: string, callId: string)
  */
 export function asAsked(agent: Conversation, items: readonly Item[], callId: string): Conversation {
   const asking = follow(items, agent.owner).ofCalls.get(callId)
-  if (asking !== undefined) return { ...agent, askedBy: allOf(asking), begunBy: asking.by }
+  if (asking !== undefined)
+    return {
+      ...agent,
+      askedBy: allOf(asking),
+      begunBy: asking.by,
+      repeats: asking.repeats === true,
+    }
   const { askedBy = [UNKNOWN_ASKER], begunBy = askedBy } = agent
   return { ...agent, askedBy, begunBy }
 }
@@ -394,9 +410,9 @@ export function askedNext(
   switch (input.type) {
     case 'message':
     case 'agent_message':
-      return joined(now, from)
+      return begins(now, from)
     case 'context':
-      return input.defer ? turn : joined(now, from)
+      return input.defer ? turn : begins(now, from)
     case 'permission':
       return joined(now, ofCall(input.callId), input.decision.answer === 'deny' ? from : NO_ONE)
     case 'tool_answer':

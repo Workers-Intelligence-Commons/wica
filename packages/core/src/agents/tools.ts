@@ -18,7 +18,7 @@ import {
   isCall,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
-import { asAgent, isLimitedByReading, readIn, union } from '../authz/port.ts'
+import { asAgent, isLimitedByReading, isRepeated, readIn, union } from '../authz/port.ts'
 import {
   AGENT_TOOL_META,
   type ManagersSettle,
@@ -352,6 +352,9 @@ export type AgentToolsDeps = {
 /** The same, when nobody else asked for the turn and words the agent read limit it. */
 const readOthers = (who: string) =>
   `You read words of ${who} since your last answer, so in this turn you read none of the conversations your owner had outside you. Answer now: say so, and that it works once your owner alone asks you again in a new message. When they do, act on what you read already: reading those words again first would have it refused again.`
+/** The same in a turn a repeating timer began, whose next one goes the same way. */
+const readOthersAgain = (who: string) =>
+  `You read words of ${who} in this turn, so you read none of the conversations your owner had outside you, and it is refused each time this timer fires and you go in this order. At its next time, read these conversations before you read those words. Answer now: say so, and that you read them first from the next time on.`
 const NOT_OWNERS =
   'Someone other than your owner wrote to you in this turn, so you read none of the conversations your owner had outside you. Answer with what you were told and what you know.'
 
@@ -401,7 +404,12 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
   const read = readIn(asAgent(agent))
   const who = () => writersNamed(read, deps.personName)
   const notOwners = async () =>
-    done(isLimitedByReading(asAgent(agent)) ? readOthers(await who()) : NOT_OWNERS, true)
+    done(
+      isLimitedByReading(asAgent(agent))
+        ? (isRepeated(asAgent(agent)) ? readOthersAgain : readOthers)(await who())
+        : NOT_OWNERS,
+      true,
+    )
   const specs = names.flatMap((n) => (SPECS[n] ? [SPECS[n]] : []))
 
   /**

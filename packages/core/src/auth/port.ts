@@ -82,6 +82,8 @@ export type Principal =
       readonly askedBy?: readonly string[]
       /** Those of them who were only read before the turn began, so who did not ask for it. */
       readonly read?: readonly string[]
+      /** A timer that repeats began the turn, so what is refused in it is refused at each time. */
+      readonly repeats?: true
       readonly rights: readonly Right[]
       readonly grants: Grants
     }
