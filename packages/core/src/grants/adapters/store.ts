@@ -228,11 +228,12 @@ export function grantStore(db: PostgresDatabase | SqliteDatabase): GrantStore {
             await rowsFrom(
               db,
               sql`insert into ${sql.identifier(table)} (agent_id, ${sql.identifier(thing)})
-                select cast(${agentId} as text), id from ${sql.identifier(of)}
-                where id in (${listed(some)}) on conflict do nothing returning agent_id`,
+                select r.id, s.id from ${sql.identifier(of)} s join rooms r on r.id = ${agentId}
+                where s.id in (${listed(some)})
+                  ${kind === 'skill' ? sql`and (s.owner_person_id is null or not ${OF_ANOTHER})` : sql``}
+                on conflict do nothing returning agent_id`,
             )
         }
-        await acceptAsNow(db, agentId)
         return ok(undefined)
       } catch (cause) {
         return namesNothing(cause)

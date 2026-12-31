@@ -11,8 +11,10 @@ const value = <T>(result: { ok: true; value: T } | { ok: false; failure: unknown
   return result.value
 }
 
-/** The skill `s2` once its text is `body`. */
-const text = (body: string) => ({ name: 's2', description: 's2', body })
+/** A skill of the cast, once its text is `body`. */
+const text = (body: string, id = 's2') => ({ name: id, description: id, body })
+/** What is accepted of these skills as the cast holds them. */
+const asShown = (...ids: readonly string[]) => new Map(ids.map((id) => [id, text(id, id)]))
 
 /** Runs the behavior `GrantStore` promises against every adapter of the port, D1 included. */
 export function grantStoreConformance(bare: ConformanceDatabases): void {
@@ -72,7 +74,7 @@ export function grantStoreConformance(bare: ConformanceDatabases): void {
         const { store, close } = await open()
         const has = async () => value(await store.of(['a1'])).get('a1')
         const beside = { ...EVERY_GRANT, shared: ['s2', 's3'] }
-        value(await store.set('a1', beside))
+        value(await store.set('a1', beside, asShown('s2', 's3')))
         expect(await has()).toEqual(beside)
         value(await store.set('a1', { ...EVERY_GRANT, shared: ['s3', 'gone'] }))
         expect(await has()).toEqual({ ...EVERY_GRANT, shared: ['s3'] })
@@ -87,7 +89,7 @@ export function grantStoreConformance(bare: ConformanceDatabases): void {
         const { store, change, close } = await open()
         const kept = async () => value(await store.accepted('a1'))
         const grants = { ...EVERY_GRANT, shared: ['s2'] }
-        value(await store.set('a1', { ...NO_GRANT, skill: ['s1', 's2'] }))
+        value(await store.set('a1', { ...NO_GRANT, skill: ['s1', 's2'] }, asShown('s2')))
         expect(await kept()).toEqual(new Map([['s2', text('s2')]]))
         expect(value(await store.newer(['a1', 'a2']))).toEqual(new Map())
         await change(sql`update skills set body = 'second' where id in ('s1', 's2')`)
@@ -107,6 +109,17 @@ export function grantStoreConformance(bare: ConformanceDatabases): void {
         await close()
       })
 
+      test('leaves out a skill of someone else newly named without the text that was shown', async () => {
+        const { store, close } = await open()
+        const has = async () => value(await store.of(['a1'])).get('a1')
+        value(await store.set('a1', { ...NO_GRANT, skill: ['s1', 's2'] }))
+        expect(await has()).toEqual({ ...NO_GRANT, skill: ['s1'] })
+        value(await store.set('a1', { ...EVERY_GRANT, shared: ['s2', 's3'] }, asShown('s3')))
+        expect(await has()).toEqual({ ...EVERY_GRANT, shared: ['s3'] })
+        expect(value(await store.accepted('a1'))).toEqual(asShown('s3'))
+        await close()
+      })
+
       test('takes back the skills of someone else that nobody shares any more, alone', async () => {
         const { store, change, close } = await open()
         const reach = (id: string, person: string | null, organization: string | null) =>
@@ -122,7 +135,7 @@ export function grantStoreConformance(bare: ConformanceDatabases): void {
           sql`insert into memberships (organization_id, person_id, role) values ('acme', 'ada', 'member')`,
         )
         const left = async () => value(await store.of(['a1'])).get('a1')?.skill
-        value(await store.set('a1', given))
+        value(await store.set('a1', given, asShown('s2', 's3', 's4', 's5')))
         value(await store.dropUnshared({ skill: 's2' }))
         value(await store.dropUnshared({ personId: 'bob' }))
         expect(await left()).toEqual(given.skill)

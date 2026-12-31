@@ -890,6 +890,20 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     ) as Partial<Grants>
   }
 
+  /**
+   * Whether the list newly names a skill someone else wrote. A list has no place for the version of
+   * its text, so it gives none that the agent lacks.
+   */
+  const namesUnseen = async (agent: Conversation, skills: readonly string[] | null | undefined) => {
+    if (!skills?.length) return false
+    const all = await offered(agent.owner)
+    return all instanceof Refusal
+      ? all
+      : all.skills.some(
+          (it) => it.shared && skills.includes(it.id) && !has(agent, 'skill', it.id, it),
+        )
+  }
+
   const makerOf = makerWith(denyOwn)
 
   /** Makes an agent with `make`, and says what it asked for and did not get from its maker. */
@@ -903,7 +917,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     const maker = await makerOf(principal)
     if (maker instanceof Refusal) return maker
     // Read before anything is made, so that what is said of it is true.
-    const theirs = maker !== undefined && asked.skills?.length ? await offered(person) : null
+    const theirs = asked.skills?.length ? await offered(person) : null
     if (theirs instanceof Refusal) return theirs
     const made = await make(asked, maker)
     if (!made.ok) return agentRefusal(made.failure)
@@ -1210,10 +1224,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           ]
         })
         if (each.length === 0) return invalid('Say what the agent may use.')
-        // A list has no place for the version of a text, so it proposes none the agent lacks.
-        const unseen = resources.skills.some(
-          (it) => it.shared && lists.skills?.includes(it.id) && !has(agent, 'skill', it.id, it),
-        )
+        const unseen = await namesUnseen(agent, lists.skills)
+        if (unseen instanceof Refusal) return unseen
         if (unseen) return invalid(WHICH_TEXT)
         return (say) =>
           say('agreements', 'grants', {
@@ -1221,9 +1233,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             each: each.map((it) => it(say)).join(say('agreements', 'separator')),
           })
       },
-      run: withAgent('agent.manage', async (agent, { person }, input) => {
+      run: withAgent('agent.manage', async (agent, { person, proposedBy }, input) => {
         const lists = readGrants(input)
         if (lists === null) return invalid()
+        // The agent had it when this was proposed, and it left since.
+        const unseen = proposedBy ? await namesUnseen(agent, lists.skills) : false
+        if (unseen instanceof Refusal) return unseen
+        if (unseen) return new Refusal('ProposalEnded', WHICH_TEXT)
         const wanted = grantsIn(lists)
         const grants = person === agent.owner ? await stillGivable(agent, wanted) : wanted
         if (grants instanceof Refusal) return grants

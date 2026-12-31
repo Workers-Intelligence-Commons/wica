@@ -412,4 +412,33 @@ for (const [composition, compose] of Object.entries(everywhere))
       await does('ada', 'PUT', path, { version })
       expect(await view()).not.toHaveProperty('newSkillTexts')
     })
+
+    test('is left out of a list its person sets, which shows no text', async () => {
+      const { id } = await does('ada', 'POST', '/agents', { name: 'Named', skills: [bobs, hers] })
+      expect((await view(id)).skills).toEqual([hers])
+      await does('ada', 'PUT', `/agents/${id}/grants`, { skills: [hers, bobs] })
+      expect((await view(id)).skills).toEqual([hers])
+      expect(await uses(id)).toMatchObject({ own: true, bobs: false, loads: false })
+    })
+
+    for (const [how, leaves] of [
+      ['its author shared it anew', [unshare, () => rewrite(), share]],
+      [
+        'its person took it back',
+        [() => does('ada', 'DELETE', `/agents/${t.agent}/grants/skill/${bobs}`), () => rewrite()],
+      ],
+    ] as const)
+      test(`is not given by a list proposed before ${how}`, async () => {
+        await give()
+        const input = { agent: t.agent, skills: [hers, bobs] }
+        const proposal = JSON.stringify({ tool: 'set_agent_grants', input })
+        await read(t.agent, `CALL propose_change ${proposal}`)
+        const [{ caller, callId }] = (await does('ada', 'GET', '/requests')).requests
+        for (const step of leaves) await step()
+        const allow = { caller, callId, decision: { answer: 'allow' } }
+        expect((await asks('ada', 'POST', '/requests', allow)).body.error).toBe('ProposalEnded')
+        await t.settle()
+        expect(await t.ports.grants.accepted(t.agent)).toEqual({ ok: true, value: new Map() })
+        expect(await view()).toMatchObject({ skills: null })
+      })
   })
