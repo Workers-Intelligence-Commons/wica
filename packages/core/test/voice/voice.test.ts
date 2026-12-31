@@ -33,9 +33,9 @@ const rows = () =>
     sql`select amount, seconds, characters, state from spendings where used_for = 'voice' order by at`,
   )
 const voiced = () => t.net.calls.filter(({ url }) => url.includes('/audio/'))
-/** An answer of the Wicamarade, by its id. */
-async function answered(): Promise<string> {
-  await ok('ada', 'POST', `/api/conversations/${t.agent}/messages`, { text: 'Hello.' })
+/** An answer of the Wicamarade to a message of `person`, by its id. */
+async function answered(person = 'ada'): Promise<string> {
+  await ok(person, 'POST', `/api/conversations/${t.agent}/messages`, { text: 'Hello.' })
   await t.settle()
   // As the interface knows it: by its item in the conversation's stream.
   const { entries } = await ok<{ entries: { value: { item: { id: string; kind: string } } }[] }>(
@@ -103,6 +103,22 @@ for (const [name, world] of Object.entries(spendingWorlds))
       const free = JSON.stringify({ text: 'Say this for free.', item: 3 })
       expect((await t.sends('ada', at(t.agent, '/reading'), free)).status).toBe(400)
       expect(await rows()).toHaveLength(1)
+    })
+
+    test('is asked by whoever speaks or listens, whoever else wrote what is said', async () => {
+      t = await world({})
+      await connects('ada')
+      const bob = { with: { kind: 'person', id: 'bob' } }
+      await ok('ada', 'PUT', `/api/access/agent/${t.agent}`, { ...bob, level: 'use' })
+      const item = await answered('bob')
+      await ok('ada', 'DELETE', `/api/access/agent/${t.agent}`, bob)
+      expect((await listen('ada', t.agent, item)).status).toBe(200)
+      expect((await dictate('ada', t.agent)).status).toBe(200)
+      const by = await rowsFrom<{ asked_by: string }>(
+        t.db,
+        sql`select asked_by from spendings where used_for = 'voice'`,
+      )
+      expect(by.map((row) => row.asked_by)).toEqual(['ada', 'ada'])
     })
 
     test('refuses a recording whose length is not what it says', async () => {

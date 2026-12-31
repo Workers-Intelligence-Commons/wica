@@ -2,6 +2,7 @@
 // it hands on, such as an answer to another agent or a page, needs the access of whoever wrote them.
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { cardId } from '@workers-intelligence-commons/wica-client/api'
 import { call, chain, LIMITED, type Reading, reading, SECRET } from './fixtures/reads-others.ts'
 import { everywhere } from './fixtures/two-people.ts'
 
@@ -112,6 +113,19 @@ for (const [composition, compose] of Object.entries(everywhere))
         expect(timer).toContain(NOT_SET)
         expect(await timers()).toEqual([])
       })
+
+    test('a Wiconseil whose agents read them gets every answer and its card', async () => {
+      const members = [await made('ada', 'Helper'), await made('ada', 'Accounts')]
+      const [tool, input] = await reads('Weeds.')
+      const question = call(tool, input)
+      const { id } = await does('ada', 'POST', '/api/wiconseils', { question, agents: members })
+      await t.settle()
+      const said = await items(id as string)
+      // The question, two answers and the card.
+      expect(said.filter(({ kind }) => kind === 'message')).toHaveLength(4)
+      expect(said.map((item) => item.id)).toContain(cardId(id as string))
+      expect(JSON.stringify(said)).not.toContain('does not answer this message')
+    })
 
     test('a timer asked from the answer of another agent is not kept for whoever wrote it', async () => {
       const helper = await made('ada', 'Helper')
