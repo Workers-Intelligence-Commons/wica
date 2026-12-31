@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { cardId } from '@workers-intelligence-commons/wica-client/api'
+import { BEGUN, HOLDS } from './fixtures/holds.ts'
 import { call, chain, LIMITED, type Reading, reading, SECRET } from './fixtures/reads-others.ts'
 import { everywhere } from './fixtures/two-people.ts'
 
@@ -19,12 +20,12 @@ const between = (said: string) => {
 
 for (const [composition, compose] of Object.entries(everywhere))
   describe(composition, () => {
-    let { t, does, read, says, calls, made, share, diary } = {} as Reading
+    let { t, headers, does, read, says, calls, made, share, diary } = {} as Reading
     /** Calls Bob's text is read by, though he may not use Ada's agents: a link he gave her. */
     let reads: (about: string) => Promise<readonly [string, unknown]>
 
     beforeEach(async () => {
-      ;({ t, does, read, says, calls, made, share, diary } = await reading(compose))
+      ;({ t, headers, does, read, says, calls, made, share, diary } = await reading(compose))
       const his = await made('bob', 'Gardener')
       reads = async (about) => {
         const { token } = await does('bob', 'POST', `/api/agents/${his}/copies`, {
@@ -90,6 +91,62 @@ for (const [composition, compose] of Object.entries(everywhere))
       await t.settle()
       expect(await read(channel)).toContain(SECRET)
     })
+
+    /** What the agent waits for before it goes on, and how Ada has it go on. */
+    const goesOn = {
+      'a new message': async (link: readonly [string, unknown]) => {
+        await says(chain(link, ['fails']))
+        return ['messages', { text: HOLDS }] as const
+      },
+      'the answer to a question': async (link: readonly [string, unknown]) => {
+        await says(chain(link, ['ask_user', { kind: 'text', question: 'Which day?' }]))
+        const callId = (await items()).findLast(({ kind }) => kind === 'tool_call')?.callId
+        return ['answers', { callId, answer: { kind: 'text', text: HOLDS } }] as const
+      },
+      'the answer to a permission': async (link: readonly [string, unknown]) => {
+        const level = { kind: 'person', personId: 'ada' } as const
+        await t.ports.permissions.set(level, { action: 'save_note' }, 'ask')
+        await says(chain(link, ['save_note', { path: 'own/weeds.md', text: 'Weeds.' }]))
+        const callId = (await items()).findLast(({ kind }) => kind === 'tool_call')?.callId
+        return ['decisions', { callId, decision: { answer: 'deny', reason: HOLDS } }] as const
+      },
+    }
+    for (const [after, prepare] of Object.entries(goesOn))
+      test(`an answer after ${after} goes on when whoever it read loses access`, async () => {
+        await share('ada', 'agent', t.agent, 'bob', 'use')
+        const [answer, given] = await prepare(await reads('Weeds.'))
+        const room = `/api/conversations/${t.agent}`
+        // Asked without waiting for the turn to end, which it never does.
+        const asks = async (method: string, path: string, body?: unknown) => {
+          const answered = await t.fetch(
+            new Request(`http://localhost${path}`, {
+              method,
+              headers: {
+                ...headers.ada,
+                'content-type': 'application/json',
+                origin: 'http://localhost',
+              },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            }),
+          )
+          expect([path, answered.status < 300]).toEqual([path, true])
+          return answered.text()
+        }
+        const said = () => asks('GET', `${room}/messages`)
+        await asks('POST', `${room}/${answer}`, given)
+        for (let tries = 0; tries < 200 && !(await said()).includes(HOLDS); tries++)
+          await Bun.sleep(10)
+        await Bun.sleep(100)
+        await asks('DELETE', `/api/access/agent/${t.agent}`, {
+          with: { kind: 'person', id: 'bob' },
+        })
+        await Bun.sleep(200)
+        expect(await said()).not.toContain(BEGUN)
+        // It was still being written: what Ada stops holds what had come of it.
+        await asks('POST', `${room}/interrupt`)
+        await t.settle()
+        expect(await said()).toContain(BEGUN)
+      })
 
     for (const place of ['in the conversation', 'on the shelf'])
       test(`a page shown after it read them, ${place}, still answers the person`, async () => {
