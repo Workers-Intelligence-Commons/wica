@@ -65,6 +65,12 @@ test('every page reads back from its address', () => {
       { page: 'pair', code: id },
       { page: 'spending', of: null, bank: id },
       { page: 'settings', place: { group: 'you', section: 'wicamarades' }, agentId: id },
+      {
+        page: 'settings',
+        place: { group: 'you', section: 'wicamarades' },
+        agentId: id,
+        skillId: id,
+      },
       { page: 'consent', requestId: id },
       { page: 'sign-in-code', code: id, error: null },
       { page: 'sign-in-code', code: null, error: id },

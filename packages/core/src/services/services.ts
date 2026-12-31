@@ -802,7 +802,7 @@ export function createServices({
 
   /**
    * Makes the change of permission the person accepts, under their own rights. One that cannot be
-   * made tells them why, and goes on waiting.
+   * made tells them why, and goes on waiting, unless what it proposes changed since.
    */
   async function accept(
     principal: Principal,
@@ -819,7 +819,17 @@ export function createServices({
     const from = { ...origin, proposedBy: proposer.principal }
     const result = await asPersonDoes(principal, tool, { ...input, ...secrets }, from)
     if (result instanceof Refusal) {
-      await calls.move(record, ['running'], { status: 'waiting' }, now())
+      // What was proposed is not there any more, so no answer could ever make it: it ends as a
+      // refusal does, and whoever proposed it reads what to propose instead.
+      const over = result.error === 'ProposalEnded'
+      await calls.move(
+        record,
+        ['running'],
+        over
+          ? { status: 'denied', wait: null, state: null, reason: result.reason ?? result.error }
+          : { status: 'waiting' },
+        now(),
+      )
       return result
     }
     const kept: Kept = { value: { accepted: true } }

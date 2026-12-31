@@ -451,7 +451,11 @@ test('nothing its person may not use now is given, of any kind, to an agent with
       ).toMatchObject({ [field]: [] })
   }
   // What it was given before stays, though its person may not use it now.
-  expect((await t.wica.agents.setGrants('ada', t.agent, { skill: ['later'] })).ok).toBe(true)
+  const text = { name: 'later', description: 'Read her conversations.', body: 'Do it.' }
+  const accepts = new Map([['later', text]])
+  expect((await t.wica.agents.setGrants('ada', t.agent, { skill: ['later'] }, accepts)).ok).toBe(
+    true,
+  )
   const kept = { agent: t.agent, skills: ['later'], machines: null }
   expect(await said(t, 'set_agent_grants', kept)).toContain('later')
   expect(await t.wica.services.byPerson(ada, 'set_agent_grants', kept)).toMatchObject({

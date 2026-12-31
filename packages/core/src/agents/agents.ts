@@ -862,18 +862,24 @@ export function createAgents(deps: AgentsDeps): Agents & {
    * Gives the conversation `grants`. In the fixed mode its tools were listed when its journal
    * opened, so the change rewrites it at the person's next message (ADR 0033); in the other modes the
    * tools are listed at each call, and only a change of the skills, or of a text accepted, which its
-   * instructions list, needs a rewrite.
+   * instructions list, needs a rewrite, in the channels it is in too.
    */
-  function regrant(
+  async function regrant(
     conversation: Conversation,
     grants: Grants,
     accepts?: ConversationChange['accepts'],
   ) {
-    const rewrite =
-      conversation.toolMode === 'fixed' ||
-      conversation.toolsChanged ||
-      accepts !== undefined ||
-      !sameSkills(grants, conversation.grants)
+    const skillsChanged = accepts !== undefined || !sameSkills(grants, conversation.grants)
+    const rewrite = conversation.toolMode === 'fixed' || conversation.toolsChanged || skillsChanged
+    if (skillsChanged) {
+      // Before the change, so that one that fails on the way costs a rewrite and never misses one.
+      const seats = await store.seatsOf(conversation.id)
+      if (!seats.ok) return seats
+      for (const { id } of seats.value) {
+        const marked = await store.updateConversation(id, { toolsChanged: true })
+        if (!marked.ok) return marked
+      }
+    }
     return store.updateConversation(conversation.id, {
       grants,
       toolsChanged: rewrite,

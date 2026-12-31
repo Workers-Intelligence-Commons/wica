@@ -272,7 +272,7 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(await uses(t.agent)).toEqual(GIVEN)
       const listed = await read(t.agent, 'CALL list_skills {}')
       const last = JSON.stringify(listed.at(-1)?.view.at(-1))
-      for (const said of [ORDER, TEXT, 'Its author wrote a new text']) expect(last).toContain(said)
+      for (const said of [ORDER, TEXT, 'This skill has a new text']) expect(last).toContain(said)
       expect(leaks(listed)).toEqual([])
       expect((await view()).newSkillTexts).toEqual([bobs])
       const { agents } = await does('ada', 'GET', '/agents')
@@ -330,12 +330,19 @@ for (const [composition, compose] of Object.entries(everywhere))
       const { requests: waiting } = await does('ada', 'GET', '/requests')
       const [{ caller, callId }] = waiting
       await rewrite()
+      const from = requests.length
       const allow = { caller, callId, decision: { answer: 'allow' } }
-      expect((await asks('ada', 'POST', '/requests', allow)).body).toMatchObject({
-        error: 'Changed',
+      expect(await asks('ada', 'POST', '/requests', allow)).toMatchObject({
+        status: 409,
+        body: { error: 'ProposalEnded' },
       })
       await t.settle()
       expect(await view()).not.toHaveProperty('sharedSkills')
+      // Nothing waits any more, and whoever proposed it reads what to propose instead.
+      expect((await does('ada', 'GET', '/requests')).requests).toEqual([])
+      expect(JSON.stringify(requests.slice(from).at(-1)?.view.at(-1))).toContain(
+        'then propose the version it shows',
+      )
     })
 
     test('leaves with the text accepted when its sharing ends, and waits once shared again', async () => {
@@ -387,5 +394,86 @@ for (const [composition, compose] of Object.entries(everywhere))
         { body: TEXT },
         { name: 'letters' },
       ])
+    })
+
+    test('has its new text accepted by the owner of the agent alone, not by its author', async () => {
+      await give()
+      await does('ada', 'PUT', `/access/agent/${t.agent}`, {
+        with: { kind: 'person', id: 'bob' },
+        level: 'manage',
+      })
+      await rewrite()
+      const version = await shown()
+      const path = `/agents/${t.agent}/grants/skill/${bobs}`
+      expect((await asks('bob', 'PUT', path, { version })).status).toBe(403)
+      expect((await view()).newSkillTexts).toEqual([bobs])
+      expect(await does('bob', 'GET', `/agents/${t.agent}`)).not.toHaveProperty('newSkillTexts')
+      expect(await uses(t.agent)).toEqual(GIVEN)
+      await does('ada', 'PUT', path, { version })
+      expect(await view()).not.toHaveProperty('newSkillTexts')
+    })
+
+    test('is left out of a list its person sets, which shows no text', async () => {
+      const { id } = await does('ada', 'POST', '/agents', { name: 'Named', skills: [bobs, hers] })
+      expect((await view(id)).skills).toEqual([hers])
+      await does('ada', 'PUT', `/agents/${id}/grants`, { skills: [hers, bobs] })
+      expect((await view(id)).skills).toEqual([hers])
+      expect(await uses(id)).toMatchObject({ own: true, bobs: false, loads: false })
+    })
+
+    for (const [how, leaves] of [
+      ['its author shared it anew', [unshare, () => rewrite(), share]],
+      [
+        'its person took it back',
+        [() => does('ada', 'DELETE', `/agents/${t.agent}/grants/skill/${bobs}`), () => rewrite()],
+      ],
+    ] as const)
+      test(`is not given by a list proposed before ${how}`, async () => {
+        await give()
+        const input = { agent: t.agent, skills: [hers, bobs] }
+        const proposal = JSON.stringify({ tool: 'set_agent_grants', input })
+        await read(t.agent, `CALL propose_change ${proposal}`)
+        const [{ caller, callId }] = (await does('ada', 'GET', '/requests')).requests
+        for (const step of leaves) await step()
+        const allow = { caller, callId, decision: { answer: 'allow' } }
+        expect((await asks('ada', 'POST', '/requests', allow)).body.error).toBe('ProposalEnded')
+        await t.settle()
+        expect(await t.ports.grants.accepted(t.agent)).toEqual({ ok: true, value: new Map() })
+        expect(await view()).toMatchObject({ skills: null })
+      })
+
+    test('is read under its new name in a channel already open, once accepted', async () => {
+      await give()
+      const { id } = await does('ada', 'POST', '/channels', { name: 'Open', agents: [t.agent] })
+      await t.settle()
+      expect((await read(id, '@Vie-perso hello.'))[0]?.instructions).toContain('- helper: ')
+      await rewrite()
+      expect((await read(id, '@Vie-perso hello.'))[0]?.instructions).toContain('- helper: ')
+      await give()
+      const spoken = await read(id, '@Vie-perso CALL load_skill {"name":"aide"}')
+      expect(spoken[0]?.instructions).toContain('- aide: ')
+      expect(spoken[0]?.instructions).not.toContain('- helper: ')
+      expect(JSON.stringify(spoken.at(-1)?.view)).toContain(NEW.body)
+    })
+
+    test('waits when someone else than its author edited it, its agent’s person included', async () => {
+      await give()
+      await does('bob', 'PUT', `/access/skill/${bobs}`, { ...withAda, level: 'manage' })
+      await does('ada', 'PATCH', `/skills/${bobs}`, NEW)
+      expect((await view()).newSkillTexts).toEqual([bobs])
+      expect(await uses(t.agent)).toEqual(GIVEN)
+    })
+
+    test('is taken back under the name its person accepted', async () => {
+      await give()
+      await rewrite()
+      const input = { agent: t.agent, kind: 'skill', resource: bobs }
+      await read(
+        t.agent,
+        `CALL propose_change ${JSON.stringify({ tool: 'take_from_agent', input })}`,
+      )
+      const [{ wait }] = (await does('ada', 'GET', '/requests')).requests
+      expect(wait.says).toContain('helper')
+      expect(wait.says).not.toContain(NEW.name)
     })
   })

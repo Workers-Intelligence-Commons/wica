@@ -69,6 +69,8 @@ export const failures: Translated<typeof english> = {
   thisNoteChangedMeanwhileOpenIt:
     'Cette note a changé entre-temps. Rouvre-la pour voir le nouveau texte.',
   whatThisShowsHasChangedRead: 'Ce qui est affiché a changé. Relis avant de répondre.',
+  whatWasProposedChanged:
+    'Ce qui était proposé a changé depuis : cette demande est terminée et rien n’a été fait. Elle peut t’être proposée à nouveau.',
   itIsWorkingTryAgainOnce: 'Il travaille. Réessaie quand il aura fini.',
   itIsOnABreakResume: 'Il est en pause. Reprends-le d’abord.',
   itsTimeHasJustChanged: 'Son heure vient de changer.',

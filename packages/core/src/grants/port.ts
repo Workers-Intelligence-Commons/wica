@@ -22,8 +22,8 @@ export interface GrantStore {
     grants: Grants,
     /**
      * What the person accepts now of skills someone else wrote, by the skill's identifier. One newly
-     * given without it is accepted as it is at this moment, and one already given keeps the text
-     * accepted before (ADR 0082).
+     * named without it is left out, since nobody was shown its text, and one already given keeps
+     * the text accepted before (ADR 0082).
      */
     accepts?: ReadonlyMap<string, SkillText>,
   ): Promise<Result<void, GrantFailure | { readonly _tag: 'NotFound' }>>

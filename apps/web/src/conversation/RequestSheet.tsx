@@ -138,7 +138,11 @@ function KeptCall(props: {
         onModelSignIn={setModelSignIn}
         onAnswer={async (given) => {
           const answered = await answer.run({ caller: call.caller, callId: call.callId, ...given })
-          if (!answered.ok) return
+          if (!answered.ok) {
+            // It waits no more, so it leaves what waits as an answered one does.
+            if (answered.failure._tag === 'ProposalEnded') props.onAnswered?.()
+            return
+          }
           forgetForm(formPlace(call.caller, call.callId))
           showOnce(answered.value.secret)
           props.onAnswered?.()

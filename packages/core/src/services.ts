@@ -1237,6 +1237,7 @@ export function wicaServices(options: WicaOptions): Services {
           whoIs: offersOf(options).giver,
         }),
         warned: (personId) => ports.permissions.warned(personId),
+        accepted: (agentId) => ports.grants.accepted(agentId),
         newTexts: (agentIds) => ports.grants.newer(agentIds),
         yolo: (personId, found) => goingAhead(ports.permissions, personId, found),
         async nameOf(personId) {

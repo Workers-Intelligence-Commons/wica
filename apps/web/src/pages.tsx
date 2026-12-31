@@ -102,6 +102,7 @@ export function SettingsPage() {
     <Settings
       place={route.place}
       agentId={route.agentId ?? null}
+      skillId={route.skillId ?? null}
       menu={route.menu === true}
       onSignOut={frame.onSignOut}
     />

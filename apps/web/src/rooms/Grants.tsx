@@ -2,7 +2,7 @@
 // its person chooses for it among those the person may use, and what it does without asking. They
 // sit in Settings, under its name, and a press gives one or takes it back. A Wicamarade that was
 // given nothing of a kind uses all of that kind its person may use, but for a skill someone else wrote:
-// that one waits, and its whole text shows before the button that gives it. A new text of its author
+// that one waits, and its whole text shows before the button that gives it. A new text
 // waits the same way, while the Wicamarade goes on with the one the person accepted (ADR 0082).
 
 import type { GrantKind } from '@workers-intelligence-commons/wica-client'
@@ -32,16 +32,20 @@ const KINDS = [
 ] as const
 
 /** The machines, skills and models of a Wicamarade, and what it does without asking. */
-export function AgentResources(props: { readonly receiver: Receiver }) {
+export function AgentResources(props: {
+  readonly receiver: Receiver
+  /** The skill whose waiting text shows from the start. */
+  readonly reads?: string | null
+}) {
   const t = useWords()
   const { receiver } = props
   const client = useWicaClient()
   const notice = useNotice()
   const options = useResource((c) => c.agentResources(receiver.id), receiver.id)
   const agent = useResource((c) => c.agent(receiver.id), receiver.id)
-  const [reading, setReading] = useState<string | null>(null)
+  const [reading, setReading] = useState(props.reads ?? null)
   // The one read last takes the focus back, given or not.
-  const [last, setLast] = useState<string | null>(null)
+  const [last, setLast] = useState(props.reads ?? null)
   const opener = useFocusBack(reading !== null)
   const [busy, setBusy] = useState(false)
   const press = async (kind: GrantKind, id: string, take: boolean, version?: string) => {
@@ -53,7 +57,7 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
       return true
     }
     notice({ text: describe(saved.failure), warn: true })
-    // Its author wrote another text while the person read: the newest shows in its place.
+    // The skill got another text while the person read: the newest shows in its place.
     if (saved.failure._tag === 'Changed') await options.reload()
     return false
   }
@@ -78,7 +82,12 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
       {KINDS.map(({ kind, list, title }) => {
         const all: readonly GrantableSkillView[] = options.value[list]
         if (all.length === 0) return null
-        const read = kind === 'skill' ? all.find(({ id }) => id === reading) : undefined
+        const read =
+          kind === 'skill'
+            ? all.find(
+                ({ id }) => id === reading && (hasNewText(id) || !usesNow(view, kind, id, true)),
+              )
+            : undefined
         return (
           <WebView key={kind} role="group" aria-label={t(title)}>
             <WebText style={classes('wica-tray-hint')}>{t(title)}</WebText>
@@ -98,7 +107,7 @@ export function AgentResources(props: { readonly receiver: Receiver }) {
                       {...(reads ? { 'aria-expanded': id === reading } : { 'aria-pressed': on })}
                       aria-label={
                         newer
-                          ? t('rooms:pressToReadNew', { tool: name, name: receiver.name, who })
+                          ? t('rooms:pressToReadNew', { tool: name, name: receiver.name })
                           : on
                             ? t('rooms:pressToTake', { tool: name, name: receiver.name })
                             : waits
@@ -168,10 +177,9 @@ function SkillToGive(props: {
           <Heading level={3}>{skill.name}</Heading>
         </WebView>
         <P>
-          {t(newer ? 'rooms:skillChangedBy' : 'rooms:skillWrittenBy', {
-            who: handleOf(shared.by),
-            name: to,
-          })}
+          {newer
+            ? t('rooms:skillHasNewText', { name: to })
+            : t('rooms:skillWrittenBy', { who: handleOf(shared.by), name: to })}
         </P>
         <Help>{t('rooms:skillUsedWhen')}</Help>
         <WebText style={classes('wica-gifted')} selectable>

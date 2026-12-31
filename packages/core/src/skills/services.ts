@@ -118,9 +118,9 @@ const storeRefusal = (failure: SkillStoreFailure): Refusal =>
     ? new Refusal('NameTaken', 'A skill of the same owner already has this name.')
     : new Refusal(failure._tag)
 
-/** What an agent is told of a skill whose author wrote a new text: never what it says. */
+/** What an agent is told of a skill that has a new text: never what it says. */
 const NEW_TEXT =
-  'Its author wrote a new text, which you do not read before the person accepts it. Go on with this one. When the person wants the new one, propose give_to_agent with its version from list_what_to_give.'
+  'This skill has a new text, which you do not read before the person accepts it. Go on with this one. When the person wants the new one, propose give_to_agent with its version from list_what_to_give.'
 
 const SKILL_ID = text('The id of the skill, from list_skills.')
 const TEXTS = {
