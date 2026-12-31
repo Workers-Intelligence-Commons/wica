@@ -56,10 +56,14 @@ export function askerOfLater(
   who = 'someone else',
   /** What the turn cancelled already, as `cancelledIn` says it. */
   cancelled = '',
+  /** Whether a timer that repeats began the turn, which is then refused again each time it fires. */
+  repeats = false,
 ): { readonly askedBy: string | null } | { readonly error: string } {
   if (askers.some((id) => read.includes(id)))
     return {
-      error: `words of ${who}, which you read since your last answer, count for this turn, and what goes on later is asked by one person alone. Answer now: say that nothing was set and why, and that it works once whoever wants it asks you again in a new message. When they do, act on what you read already: reading those words again first would have it refused again.${cancelled}`,
+      error: repeats
+        ? `words of ${who}, which you read in this turn, count for it, and what goes on later is asked by one person alone. It is refused each time this timer fires and you go in this order: at its next time, make this call before the one that reads those words. Answer now: say that nothing was set and why, and that you make this call first from the next time on.${cancelled}`
+        : `words of ${who}, which you read since your last answer, count for this turn, and what goes on later is asked by one person alone. Answer now: say that nothing was set and why, and that it works once whoever wants it asks you again in a new message. When they do, act on what you read already: reading those words again first would have it refused again.${cancelled}`,
     }
   const [askedBy = null, another] = askers
   if (another !== undefined)
@@ -93,7 +97,7 @@ export function cancelledIn(items: readonly Item[]): string {
   })
   return ids.length === 0
     ? ''
-    : ` You cancelled ${ids.join(', ')} already in this turn, and nothing takes its place: say so too, with what it was for and when it was due.`
+    : ` You cancelled ${ids.join(', ')} already in this turn, and this call put nothing in its place. Unless another call of this turn did, say so too, with what it was for and when it was due.`
 }
 
 export type TimerRequest = {

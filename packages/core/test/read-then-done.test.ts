@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { cardId } from '@workers-intelligence-commons/wica-client/api'
+import { BEGUN, HOLDS } from './fixtures/holds.ts'
 import { call, chain, LIMITED, type Reading, reading, SECRET } from './fixtures/reads-others.ts'
 import { everywhere } from './fixtures/two-people.ts'
 
@@ -19,12 +20,12 @@ const between = (said: string) => {
 
 for (const [composition, compose] of Object.entries(everywhere))
   describe(composition, () => {
-    let { t, does, read, says, calls, made, share, diary } = {} as Reading
+    let { t, headers, does, read, says, calls, made, share, diary } = {} as Reading
     /** Calls Bob's text is read by, though he may not use Ada's agents: a link he gave her. */
     let reads: (about: string) => Promise<readonly [string, unknown]>
 
     beforeEach(async () => {
-      ;({ t, does, read, says, calls, made, share, diary } = await reading(compose))
+      ;({ t, headers, does, read, says, calls, made, share, diary } = await reading(compose))
       const his = await made('bob', 'Gardener')
       reads = async (about) => {
         const { token } = await does('bob', 'POST', `/api/agents/${his}/copies`, {
@@ -89,6 +90,85 @@ for (const [composition, compose] of Object.entries(everywhere))
       await calls('write_to_agent', { agent: helper, text: then })
       await t.settle()
       expect(await read(channel)).toContain(SECRET)
+    })
+
+    /** What the agent waits for before it goes on, and how Ada has it go on. */
+    const goesOn = {
+      'a new message': async (link: readonly [string, unknown]) => {
+        await says(chain(link, ['fails']))
+        return ['messages', { text: HOLDS }] as const
+      },
+      'the answer to a question': async (link: readonly [string, unknown]) => {
+        await says(chain(link, ['ask_user', { kind: 'text', question: 'Which day?' }]))
+        const callId = (await items()).findLast(({ kind }) => kind === 'tool_call')?.callId
+        return ['answers', { callId, answer: { kind: 'text', text: HOLDS } }] as const
+      },
+      'the answer to a permission': async (link: readonly [string, unknown]) => {
+        const level = { kind: 'person', personId: 'ada' } as const
+        await t.ports.permissions.set(level, { action: 'save_note' }, 'ask')
+        await says(chain(link, ['save_note', { path: 'own/weeds.md', text: 'Weeds.' }]))
+        const callId = (await items()).findLast(({ kind }) => kind === 'tool_call')?.callId
+        return ['decisions', { callId, decision: { answer: 'deny', reason: HOLDS } }] as const
+      },
+    }
+    for (const [after, prepare] of Object.entries(goesOn))
+      test(`an answer after ${after} goes on when whoever it read loses access`, async () => {
+        await share('ada', 'agent', t.agent, 'bob', 'use')
+        const [answer, given] = await prepare(await reads('Weeds.'))
+        const room = `/api/conversations/${t.agent}`
+        // Asked without waiting for the turn to end, which it never does.
+        const asks = async (method: string, path: string, body?: unknown) => {
+          const answered = await t.fetch(
+            new Request(`http://localhost${path}`, {
+              method,
+              headers: {
+                ...headers.ada,
+                'content-type': 'application/json',
+                origin: 'http://localhost',
+              },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            }),
+          )
+          expect([path, answered.status < 300]).toEqual([path, true])
+          return answered.text()
+        }
+        const said = () => asks('GET', `${room}/messages`)
+        await asks('POST', `${room}/${answer}`, given)
+        for (let tries = 0; tries < 200 && !(await said()).includes(HOLDS); tries++)
+          await Bun.sleep(10)
+        await Bun.sleep(100)
+        await asks('DELETE', `/api/access/agent/${t.agent}`, {
+          with: { kind: 'person', id: 'bob' },
+        })
+        await Bun.sleep(200)
+        expect(await said()).not.toContain(BEGUN)
+        // It was still being written: what Ada stops holds what had come of it.
+        await asks('POST', `${room}/interrupt`)
+        await t.settle()
+        expect(await said()).toContain(BEGUN)
+      })
+
+    test('what waits says who asked for it, not whose words were read', async () => {
+      const level = { kind: 'person', personId: 'ada' } as const
+      await t.ports.permissions.set(level, { action: 'save_note' }, 'ask')
+      const save = ['save_note', { path: 'own/weeds.md', text: 'Weeds.' }] as const
+      await says(chain(await reads('Weeds.'), save))
+      const waits = async () =>
+        (await does('ada', 'GET', '/api/requests')).requests as { caller: string; callId: string }[]
+      const [request] = await waits()
+      expect(request).toBeDefined()
+      expect(request).not.toHaveProperty('askedBy')
+      const room = `/api/conversations/${t.agent}`
+      const lasting = `${room}/calls/${request?.callId}/lasting`
+      // His words count all the same: this one is agreed to by itself.
+      expect(await does('ada', 'GET', lasting)).toMatchObject({ askedBy: [], allow: null })
+      // Another agent of hers that reads it is limited by the words of his it may hold.
+      const helper = await made('ada', 'Helper')
+      const { caller, callId } = request ?? {}
+      const opens = ['read_waiting_request', { caller, callId }] as const
+      const then = await says(chain(opens, ['read_messages', { conversation: diary }]), helper)
+      expect(then).toContain('Weeds.')
+      expect(then).toContain(LIMITED)
     })
 
     for (const place of ['in the conversation', 'on the shelf'])
@@ -168,6 +248,20 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(said).toContain(NOT_SET)
       expect(said).toContain(`You cancelled ${String(timer?.id)} already in this turn`)
       expect(await timers()).toEqual([])
+      // One set before the old one was cancelled may take its place, and the refusal of another one
+      // does not say otherwise.
+      await calls('set_timer', { note: 'Water', in_minutes: 60 })
+      const old = (await timers())[0]?.id
+      const then = await says(
+        chain(['set_timer', later], ['cancel_timer', { id: old }], await reads('Weeds.'), [
+          'set_timer',
+          { note: 'Weed', in_minutes: 180 },
+        ]),
+      )
+      expect(then).toContain(`You cancelled ${String(old)} already in this turn`)
+      expect(then).toContain('Unless another call of this turn did')
+      expect(then).not.toContain('nothing takes its place')
+      expect(await timers()).toHaveLength(1)
     })
 
     test('editing the message that had it read them frees the turn', async () => {
@@ -195,6 +289,28 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(said).not.toContain(LIMITED + ' since')
       // In a message of the person's own, asking again is what helps.
       expect(await says(chain(await reads('Weeds.'), secret))).toContain(LIMITED + ' since')
+    })
+
+    test('what lasts, or changes a permission, is refused to a timer that repeats with what helps', async () => {
+      const refused = [
+        ['set_timer', { note: 'Weed', in_minutes: 60 }],
+        ['set_check', { note: 'Weed', script: 'return { wake: false }', every_minutes: 60 }],
+        ['propose_change', { tool: 'create_agent', input: { name: 'Weeder' } }],
+      ] as const
+      await calls('set_timer', {
+        note: chain(await reads('Weeds.'), ...refused),
+        every_minutes: 5,
+      })
+      const before = (await read(t.agent)).length
+      await t.later(6)
+      const said = (await read(t.agent)).slice(before - 1)
+      expect(said.split('refused each time this timer fires')).toHaveLength(refused.length + 2)
+      expect(said).not.toContain('in a new message')
+      expect(await timers()).toHaveLength(1)
+      // In a message of the person's own, asking again is what helps.
+      const then = await says(chain(await reads('Weeds.'), ...refused))
+      expect(then).not.toContain('each time this timer fires')
+      expect(then.split('in a new message')).toHaveLength(refused.length + 2)
     })
 
     test('who one of her agents is shared with is refused with why', async () => {

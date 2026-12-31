@@ -8,7 +8,7 @@ import {
   waitIn,
 } from '@workers-intelligence-commons/wica-client/api'
 import type { Principal } from '../auth/port.ts'
-import { asPerson, askersIn, isLimitedByReading, readIn } from '../authz/port.ts'
+import { asPerson, askersIn, isLimitedByReading, isRepeated, readIn } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 import type { Known } from '../secrets/port.ts'
 import { languageAsked } from '../texts/port.ts'
@@ -30,8 +30,13 @@ export type RequestServicesOptions = {
   readonly programOf: (call: CallRecord) => Promise<string | null | Refusal>
   /** The check whose script calls, when one does and it is still there (ADR 0076). */
   readonly checkOf: (call: CallRecord) => Promise<RequestView['check'] | null | Refusal>
-  /** Those, besides its owner, who asked an agent for the call (ADR 0082). */
-  readonly askersOf: (call: CallRecord) => Promise<readonly string[]>
+  /**
+   * Those, besides its owner, whose words count for the call of an agent (ADR 0082): `begun` asked
+   * for it, and `all` holds those whose words the agent only read too.
+   */
+  readonly askersOf: (
+    call: CallRecord,
+  ) => Promise<{ readonly all: readonly string[]; readonly begun: readonly string[] }>
   /** How the person reads them. */
   readonly askerNames: (askers: readonly string[]) => Promise<readonly string[]>
   /** What a person is called; `null` when that cannot be read. */
@@ -118,12 +123,12 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
           if (program instanceof Refusal) return program
           const check = await options.checkOf(call)
           if (check instanceof Refusal) return check
-          const askers = await options.askersOf(call)
-          const from = { program, check, askedBy: await options.askerNames(askers) }
+          const { all: writers, begun } = await options.askersOf(call)
+          const from = { program, check, askedBy: await options.askerNames(begun) }
           const names = await namesOf(call.input)
           const views = viewOf(call, from, names, principal, known.value, language)
           requests.push(
-            ...views.map((view) => inList(writtenBy(view, askers, ['input', 'note', 'why']))),
+            ...views.map((view) => inList(writtenBy(view, writers, ['input', 'note', 'why']))),
           )
         }
         return { requests }
@@ -149,10 +154,11 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
         const found = await options.knownTo(person)
         if (!found.ok) return new Refusal('StorageUnavailable')
         const known = found.value
+        const { all: writers } = await options.askersOf(call)
         return {
           call: writtenBy(
             { input: waitingSeenBy(principal, call.input, true, (it) => known.value(it)) },
-            await options.askersOf(call),
+            writers,
           ),
         }
       },
@@ -172,6 +178,11 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
             'You propose a change only in a turn that your owner alone asks for. Answer whoever asked you: say so, and that your owner can ask you for it in a new message.',
           )
         const who = await writersNamed(readIn(principal), options.nameOf)
+        if (isRepeated(principal))
+          return new Refusal(
+            'Forbidden',
+            `You read words of ${who} in this turn, and you propose a change only in a turn that follows nobody else’s words, so it is refused each time this timer fires and you go in this order. At its next time, make this call before the one that reads those words. Answer now: say what you read, what you would propose, and that you propose it first from the next time on.`,
+          )
         return new Refusal(
           'Forbidden',
           `You read words of ${who} since your last answer, and you propose a change only in a turn that follows nobody else’s words. Answer now: say what you read, what you would propose, and that it works once your owner asks you for it in a new message. When they do, propose it from what you read already: reading those words again first would have it refused again.`,

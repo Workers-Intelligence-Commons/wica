@@ -542,6 +542,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           read,
           await who(),
           cancelledIn(await deps.readJournal(agent.id)),
+          isRepeated(asAgent(agent)),
         )
         if ('error' in asker) return done(`The timer was not set: ${asker.error}`, true)
         // The call identifier names the timer, so a call run twice sets one timer.

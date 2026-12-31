@@ -449,7 +449,7 @@ export function createRunner(deps: RunnerDeps): Runner {
     const look = async () => {
       if (
         (await mayWork(agent.id)) === false ||
-        (await mayAsk(agent.id, agent.askedBy ?? [])) === false
+        (await mayAsk(agent.id, agent.begunBy ?? agent.askedBy ?? [])) === false
       )
         stopHere({ kind: 'access' })
     }
