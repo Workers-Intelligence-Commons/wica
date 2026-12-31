@@ -1,6 +1,6 @@
 // A skill someone else wrote, in a real browser (ADR 0082): the pages of the person say that it waits,
 // show its whole text and who wrote it, then give it to one Wicamarade, which keeps the others. A new
-// text of its author waits there the same way, and only the text that was shown is accepted.
+// text waits there the same way, and only the text that was shown is accepted.
 //
 //   bun test test/browser/skill-given.browser.ts   # in apps/web, after `bun run build`
 

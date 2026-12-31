@@ -1171,7 +1171,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'read',
       right: 'agent.manage',
       description:
-        'List what the person may give an agent: services (Connectors), machines, skills and accesses to models. A skill with `shared` was written by someone else, and no agent uses it before the person gives it by name: propose give_to_agent with its `version`, also when its author wrote a new text and the person has not accepted it yet.',
+        'List what the person may give an agent: services (Connectors), machines, skills and accesses to models. A skill with `shared` was written by someone else, and no agent uses it before the person gives it by name: propose give_to_agent with its `version`, also when it has a new text the person has not accepted yet.',
       input: NOTHING,
       async run({ principal, person }) {
         const all = await offered(person)
