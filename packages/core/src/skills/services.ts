@@ -122,6 +122,10 @@ const storeRefusal = (failure: SkillStoreFailure): Refusal =>
 const NEW_TEXT =
   'This skill has a new text, which you do not read before the person accepts it. Go on with this one. When the person wants the new one, propose give_to_agent with its version from list_what_to_give.'
 
+/** Why an agent does not write over a text it has not read (ADR 0082). */
+const UNREAD_TEXT =
+  'This skill has a text you have not read, which your change would erase. Change nothing and tell the person. Either they accept that text first, which you propose with give_to_agent and its version from list_what_to_give, and you then read the skill again before you change it. Or they change the skill themselves in Settings, Skills.'
+
 const SKILL_ID = text('The id of the skill, from list_skills.')
 const TEXTS = {
   name: text('1 to 64 lowercase letters, digits and single hyphens.'),
@@ -249,6 +253,14 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
         if (skill instanceof Refusal) return skill
         const patch = readPatch(input)
         if (patch === null) return new Refusal('InvalidRequest')
+        const { principal, person } = call
+        const words = patch.description !== undefined || patch.body !== undefined
+        if (principal.kind === 'agent' && words) {
+          const accepted = await options.grants.accepted(principal.agentId)
+          if (!accepted.ok) return new Refusal('StorageUnavailable')
+          const read = readAsAccepted(skill, person, accepted.value)
+          if (read === null || read.newer) return new Refusal('Changed', UNREAD_TEXT)
+        }
         const next = {
           name: patch.name ?? skill.name,
           description: patch.description?.trim() ?? skill.description,

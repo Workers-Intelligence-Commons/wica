@@ -480,4 +480,27 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(wait.says).toContain('helper')
       expect(wait.says).not.toContain(NEW.name)
     })
+
+    for (const who of ['bob', 'ada'] as const)
+      test(`is not written over by an agent while a text of ${who} waits`, async () => {
+        await does('bob', 'PUT', `/access/skill/${bobs}`, { ...withAda, level: 'manage' })
+        await give()
+        await t.ports.permissions.set({ kind: 'person', personId: 'ada' }, {}, 'yolo')
+        const kept = async () =>
+          (await does('bob', 'GET', '/skills')).skills.find(({ id }: { id: string }) => id === bobs)
+        const change = async (fields: object) => {
+          const input = JSON.stringify({ skill: bobs, ...fields })
+          return JSON.stringify((await read(t.agent, `CALL update_skill ${input}`)).at(-1)?.view)
+        }
+        await does(who, 'PATCH', `/skills/${bobs}`, { body: NEW.body })
+        for (const fields of [{ body: 'By the agent.' }, { description: 'By the agent.' }]) {
+          const told = await change(fields)
+          expect(told).toContain('they accept that text first')
+          expect(told).not.toContain(NEW.body)
+        }
+        expect(await kept()).toMatchObject({ description: ORDER, body: NEW.body })
+        await give()
+        await change({ body: 'By the agent.' })
+        expect(await kept()).toMatchObject({ body: 'By the agent.' })
+      })
   })
