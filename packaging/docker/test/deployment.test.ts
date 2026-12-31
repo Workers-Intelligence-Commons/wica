@@ -2,7 +2,7 @@
 // sends Wica's paths to Wica and every other path to the interface.
 
 import { expect, test } from 'bun:test'
-import { apiPaths, interfacePages } from '../../../packages/wica-client/src/api/protocol.ts'
+import { apiPaths, interfacePages } from '../../../packages/client/src/api/protocol.ts'
 import { wicaVersion } from '../scripts/compose.ts'
 
 test('both images take the version of Wica as their tag and their label', async () => {
@@ -54,10 +54,13 @@ async function caddyPassesToWica(): Promise<(path: string) => boolean> {
 
 test("Caddy passes every path of Wica's client on to Wica", async () => {
   const passes = await caddyPassesToWica()
-  // Every function of `apiPaths` takes identifiers only, so any text stands for them.
-  const paths = Object.values(apiPaths).map((pathOf) =>
-    (pathOf as (...ids: string[]) => string)('x', 'y'),
-  )
+  // Every other function of `apiPaths` takes identifiers only, so any text stands for them.
+  const { permissionsAt, ...named } = apiPaths
+  const levels = ['instance', 'organization', 'person', 'agent', 'program'] as const
+  const paths = [
+    ...Object.values(named).map((pathOf) => (pathOf as (...ids: string[]) => string)('x', 'y')),
+    ...levels.map((level) => permissionsAt({ level, id: 'x' })),
+  ]
   expect(paths.length).toBeGreaterThan(10)
   expect(paths.filter((path) => !passes(path))).toEqual([])
 })

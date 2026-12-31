@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readCommand, UsageError, usageLine, VERSION } from '../src/config.ts'
 
-const COMMANDS = ['start', 'acp', 'login', 'pair', 'machine'] as const
+const COMMANDS = ['pair', 'machine', 'status', 'folders', 'startup', 'login', 'acp'] as const
 
 const mistake = (args: string[]) => {
   try {
@@ -29,7 +29,6 @@ describe('the arguments', () => {
           [name, help, 'extra'],
         ])
           expect(readCommand(args)).toEqual({ name: 'help', of: name })
-    expect(readCommand(['--no-browser', '--help'])).toEqual({ name: 'help', of: 'start' })
     expect(readCommand(['help', 'pair'])).toEqual({ name: 'help', of: 'pair' })
     expect(readCommand(['-h'])).toEqual({ name: 'help', of: null })
   })
@@ -40,63 +39,84 @@ describe('the arguments', () => {
   })
 
   test('reads each command and its options, in both forms of a value', () => {
-    expect(readCommand([])).toEqual({ name: 'start', port: 0, browser: true })
-    expect(readCommand(['--no-browser', '--port', '3000'])).toEqual({
-      name: 'start',
-      port: 3000,
-      browser: false,
-    })
-    expect(readCommand(['start', '--port=8080'])).toEqual({
-      name: 'start',
-      port: 8080,
-      browser: true,
-    })
-    expect(readCommand(['login', 'https://wica.example/x', '--no-browser'])).toEqual({
-      name: 'login',
-      wica: 'https://wica.example',
-      browser: false,
-    })
-    expect(readCommand(['pair', 'http://wica.test', '--name', 'build-server'])).toEqual({
+    expect(readCommand([])).toEqual({ name: 'screens' })
+    expect(readCommand(['pair', 'wica.example'])).toEqual({
       name: 'pair',
-      wica: 'http://wica.test',
-      machineName: 'build-server',
+      address: 'https://wica.example',
+      machineName: null,
+      folders: [],
+      startup: false,
       browser: true,
     })
+    expect(
+      readCommand([
+        'pair',
+        'http://wica.test',
+        '--name=build-server',
+        '--folder',
+        '~/a',
+        '--write-folder',
+        '/srv/b',
+        '--folder=/srv/c',
+        '--startup',
+        '--no-browser',
+      ]),
+    ).toEqual({
+      name: 'pair',
+      address: 'http://wica.test',
+      machineName: 'build-server',
+      folders: [
+        { path: '~/a', write: false },
+        { path: '/srv/b', write: true },
+        { path: '/srv/c', write: false },
+      ],
+      startup: true,
+      browser: false,
+    })
+    expect(readCommand(['status', '--json'])).toEqual({ name: 'status', json: true })
+    expect(readCommand(['folders'])).toEqual({ name: 'folders', change: null })
+    expect(readCommand(['folders', 'add', '~/a', '--write'])).toEqual({
+      name: 'folders',
+      change: { do: 'add', path: '~/a', write: true },
+    })
+    expect(readCommand(['folders', 'remove', '~/a'])).toEqual({
+      name: 'folders',
+      change: { do: 'remove', path: '~/a' },
+    })
+    expect(readCommand(['startup'])).toEqual({ name: 'startup', on: null })
+    expect(readCommand(['startup', 'off'])).toEqual({ name: 'startup', on: false })
+    expect(readCommand(['login', 'https://wica.example', '--no-browser'])).toEqual({
+      name: 'login',
+      address: 'https://wica.example',
+      browser: false,
+    })
+    expect(readCommand(['acp'])).toEqual({ name: 'acp', address: null })
     expect(readCommand(['acp', '--server', 'https://wica.example'])).toEqual({
       name: 'acp',
-      wica: 'https://wica.example',
+      address: 'https://wica.example',
     })
   })
 
   test('a mistake is one line that says what is wrong and points to the help', () => {
-    expect(mistake(['start', '--prot', '3000'])).toBe(
-      'wica: wica start has no option --prot. See: wica help start',
-    )
-    // Options alone mean `start`: an unknown one never starts the server silently.
-    expect(mistake(['--prot', '3000', '--no-browser'])).toBe(
-      'wica: wica start has no option --prot. See: wica help start',
-    )
-    expect(mistake(['--no-browser', '--port', '3000', 'extra'])).toBe(
-      'wica: wica start takes no argument extra. See: wica help start',
-    )
-    expect(mistake(['logn', 'http://wica.test'])).toBe(
-      'wica: there is no command logn. See: wica help',
-    )
-    expect(mistake(['login'])).toBe(
-      'wica: wica login needs the address of a server, such as https://wica.example. See: wica help login',
-    )
-    expect(mistake(['login', 'wica.test'])).toBe(
-      'wica: wica.test is not the address of a server: write it with http:// or https://, such as https://wica.test. See: wica help login',
-    )
-    expect(mistake(['pair', 'http://wica.test', '--name'])).toBe(
-      'wica: --name needs a value. See: wica help pair',
-    )
-    expect(mistake(['start', '--port', 'abc'])).toBe(
-      'wica: --port takes a port number from 0 to 65535, not abc. See: wica help start',
-    )
-    expect(mistake(['machine', 'now'])).toBe(
-      'wica: wica machine takes no argument now. See: wica help machine',
-    )
+    for (const [args, problem, help] of [
+      // The command line holds no Wica of its own: nothing starts one.
+      [['start'], 'there is no command start', ''],
+      [['logn', 'http://wica.test'], 'there is no command logn', ''],
+      [['pair'], '', ' pair'],
+      [['pair', 'my wica'], '', ' pair'],
+      [['pair', 'http://wica.test', '--name'], '--name', ' pair'],
+      [['pair', 'http://wica.test', '--port', '1'], '--port', ' pair'],
+      [['machine', 'now'], 'now', ' machine'],
+      [['startup', 'maybe'], 'maybe', ' startup'],
+      [['folders', 'add'], '', ' folders'],
+      [['folders', 'open', '~/a'], 'open', ' folders'],
+    ] as const) {
+      const said = mistake([...args])
+      expect(said).toStartWith('wica: ')
+      expect(said).toContain(problem)
+      expect(said).toEndWith(`See: wica help${help}`)
+      expect(said.split('\n')).toHaveLength(1)
+    }
   })
 })
 
@@ -137,7 +157,7 @@ describe('wica as a program', () => {
     for (const name of COMMANDS) {
       const ran = await wica([name, '--help'])
       expect(ran.code).toBe(0)
-      expect(ran.stdout).toStartWith(`Usage: wica ${name === 'start' ? '[start]' : name}`)
+      expect(ran.stdout).toStartWith(`Usage: wica ${name}`)
       expect(ran.stderr).toBe('')
       // Nothing was written: no state, no database, no key.
       expect(ran.files).toEqual([])
@@ -150,11 +170,11 @@ describe('wica as a program', () => {
   })
 
   test('a mistake prints one line on standard error and exits with 2, running nothing', async () => {
-    const ran = await wica(['--prot', '3000'])
+    const ran = await wica(['pair', '--prot', '3000'])
     expect(ran).toMatchObject({
       code: 2,
       stdout: '',
-      stderr: 'wica: wica start has no option --prot. See: wica help start\n',
+      stderr: 'wica: wica pair has no option --prot. See: wica help pair\n',
       files: [],
     })
   })

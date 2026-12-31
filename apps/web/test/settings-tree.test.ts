@@ -3,8 +3,8 @@
 
 import { expect, test } from 'bun:test'
 import type { AccountView, RoleName } from '@workers-intelligence-commons/wica-client'
-import { ROLE_ACTIONS } from '../../../packages/wica/src/authz/adapters/fixed-roles/authorization.ts'
-import type { Action } from '../../../packages/wica/src/authz/port.ts'
+import { ROLE_ACTIONS } from '../../../packages/core/src/authz/adapters/fixed-roles/authorization.ts'
+import type { Action } from '../../../packages/core/src/authz/port.ts'
 import {
   manages,
   type SettingsContext,
@@ -16,15 +16,24 @@ import {
 const account = (roles: readonly RoleName[] = [], administrator = false): AccountView => ({
   id: 'p1',
   name: 'Ada',
+  username: 'ada',
   administrator,
+  awaitsAdministrator: false,
+  move: null,
+  turnedAwaySince: null,
+  email: null,
   signedInAt: null,
   setupEndedAt: null,
+  theme: null,
+  language: 'system',
+  systemLanguage: null,
+  textSize: null,
   organizations: roles.map((role, i) => ({ id: `o${i}`, name: `Org ${i}`, role })),
 })
 
 const context = (given: Partial<SettingsContext> & { account: AccountView }): SettingsContext => ({
   singlePerson: false,
-  official: false,
+  several: true,
   ...given,
 })
 
@@ -39,13 +48,15 @@ const YOU = [
   'Profile',
   'Appearance',
   'Sign-in',
+  'Wicamarades',
   'Models',
   'Connectors',
   'Skills',
   'Machines',
   'Notifications',
-  'Tool approvals',
-  'API keys',
+  'Permissions',
+  'Connected programs',
+  'What Wicamarades know',
   'Your data',
 ]
 
@@ -58,24 +69,8 @@ test('each role sees its sections of the organization', () => {
     ['You', ...YOU],
     ['Org 0 (Viewer)', 'Members'],
     ['Org 1 (Member)', 'Members', 'Connectors', 'Skills'],
-    [
-      'Org 2 (Admin)',
-      'Members',
-      'Connectors',
-      'Skills',
-      'Models',
-      'Usage limits',
-      'Tool approvals',
-    ],
-    [
-      'Org 3 (Owner)',
-      'Members',
-      'Connectors',
-      'Skills',
-      'Models',
-      'Usage limits',
-      'Tool approvals',
-    ],
+    ['Org 2 (Admin)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Permissions'],
+    ['Org 3 (Owner)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Permissions'],
   ])
 })
 
@@ -86,25 +81,21 @@ test('an administrator sees This Wica, and manages every organization as an owne
   })
   expect(column(admin)).toEqual([
     ['You', ...YOU],
+    ['Org 0 (Viewer)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Permissions'],
+    ['Acme', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Permissions'],
     [
-      'Org 0 (Viewer)',
-      'Members',
-      'Connectors',
-      'Skills',
-      'Models',
-      'Usage limits',
-      'Tool approvals',
-    ],
-    ['Acme', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Tool approvals'],
-    [
-      'For everyone',
+      'This Wica Instance',
       'Accounts',
+      'How people sign in',
       'Organizations',
       'Everyone’s models',
       'Everyone’s Connectors',
       'Everyone’s skills',
       'Usage limits',
-      'Everyone’s tool approvals',
+      'Everyone’s permissions',
+      'Email',
+      'Search by meaning',
+      'Files',
     ],
   ])
   expect(sees(admin, { group: 'organization', organizationId: 'acme', section: 'models' })).toBe(
@@ -137,11 +128,28 @@ test('a person sees no section their role does not give', () => {
   )
 })
 
-test('sign-in hides for one person without sign-in, and the commons shows on the official Wica', () => {
+test('a Wica of one person shows only the settings that make sense for them', () => {
+  const alone = context({
+    account: { ...account(), administrator: true },
+    singlePerson: true,
+    several: false,
+  })
+  expect(column(alone).at(-1)).toEqual([
+    'This Wica Instance',
+    'Subscriptions',
+    'Registered services',
+    'Email',
+    'Search by meaning',
+    'Limits',
+  ])
+  expect(sees(alone, { group: 'wica', section: 'files' })).toBe(false)
+  const titles = settingsTree(alone).flatMap((group) => group.sections.map((s) => s.title))
+  expect(new Set(titles).size).toBe(titles.length)
+})
+
+test('sign-in hides for one person without sign-in', () => {
   const single = settingsTree(context({ account: account(), singlePerson: true }))[0]
   expect(single?.sections.map((s) => s.title)).not.toContain('Sign-in')
-  const official = settingsTree(context({ account: account(), official: true }))[0]
-  expect(official?.sections.map((s) => s.title)).toContain('Give to the commons')
 })
 
 /** Whether Wica's authorization lets `role` do every one of `actions` in its organization. */
@@ -155,7 +163,7 @@ test("the sections of each role follow what Wica's authorization lets that role 
       'Members',
       ...(may(role, 'connector.use', 'skill.use') ? ['Connectors', 'Skills'] : []),
       ...(may(role, 'model.manage', 'quota.set') ? ['Models', 'Usage limits'] : []),
-      ...(may(role, 'organization.administer') ? ['Tool approvals'] : []),
+      ...(may(role, 'organization.administer') ? ['Permissions'] : []),
     ]
     expect(column(context({ account: account([role]) }))[1]?.slice(1)).toEqual(expected)
     expect(manages(role)).toBe(may(role, 'organization.administer'))

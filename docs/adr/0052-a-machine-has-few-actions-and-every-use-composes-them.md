@@ -1,6 +1,6 @@
 # 0052. A machine offers four actions, each run and checked in one place, and every use of Wica composes them
 
-Status: enforced, 2026-12-16. A check fails when any part of the machine other than the code of an action starts a process, touches the file system or opens a network connection, apart from the machine's own settings, state, key, pairing and socket, and tests show that each action refuses what the settings deny even when called directly.
+Status: enforced, 2026-12-16. A check fails when any part of the machine other than the code of an action starts a process, touches the file system or opens a network connection, apart from the machine's own settings, state, key, pairing and socket, and tests show that each action refuses what the settings deny even when called directly. [ADR 0070](0070-a-computer-opens-its-shell-to-one-account.md) replaces what it says of the rules a machine checks a command against.
 
 ## Context
 

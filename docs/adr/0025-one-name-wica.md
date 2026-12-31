@@ -1,6 +1,6 @@
 # 0025. Wica is the only name, and the word hub is gone
 
-Status: accepted, 2026-12-08
+Status: accepted, 2026-12-08. [ADR 0079](0079-five-packages-and-five-applications.md) replaces the name of the server's package. [ADR 0091](0091-the-application-keeps-its-engine-in-a-process-of-its-own.md) moves the local Wica from the command line to the desktop application.
 
 ## Context
 

@@ -12,7 +12,7 @@ import { AttachedTools } from '../src/attach/attached.ts'
 import { LiveSettings, readSettings } from '../src/config/settings.ts'
 import { LocalServers } from '../src/tools/local-servers.ts'
 import { type Answer, type Ask, settingsGuard } from '../src/tools/outcome.ts'
-import { Processes } from '../src/tools/processes.ts'
+import { Processes, runningAccount } from '../src/tools/processes.ts'
 
 const folders: string[] = []
 afterAll(async () => {
@@ -51,8 +51,8 @@ const exists = (path: string) =>
     () => false,
   )
 
-test('a command the settings deny is refused by the code that runs it', async () => {
-  const m = await machine({ folders: [], commands: { allow: ['*'], deny: ['touch *'] } })
+test('a command is refused under an account the settings do not name, by the code that runs it', async () => {
+  const m = await machine({ folders: [], shell: 'another-account' })
   await writeFile(join(m.home, 'keep'), '')
   const processes = new Processes(m.guard)
   const run = await processes.run('touch ran', m.home, { timeoutMs: 5000, maxOutput: 1000 })
@@ -67,7 +67,7 @@ test('a command the settings deny is refused by the code that runs it', async ()
 })
 
 test('a denied Local server is never started, even once the settings deny it after it was allowed', async () => {
-  const m = await machine({ localServers: ['notes'], commands: { allow: ['notes-server'] } })
+  const m = await machine({ localServers: ['notes'], shell: runningAccount() })
   const opened: string[] = []
   const servers = new LocalServers(m.guard, (config) => {
     opened.push(config.name)
@@ -83,6 +83,19 @@ test('a denied Local server is never started, even once the settings deny it aft
   const called = await servers.call('notes__read', {})
   expect(called.ok ? null : called.failure._tag).toBe('LocalServerNotAllowed')
   expect(opened).toEqual([])
+})
+
+test("a command does not receive Wica's own variables, some of which hold its passwords", async () => {
+  const m = await machine({ shell: runningAccount() })
+  await m.live.add([{ list: ['folders'], value: m.home }])
+  process.env.WICA_CHECKED = 'the-password'
+  try {
+    const ran = await new Processes(m.guard).run('env', m.home, { timeoutMs: 5000, maxOutput: 1e5 })
+    expect(ran.ok && ran.value).toContain('PATH=')
+    expect(ran.ok && ran.value).not.toContain('the-password')
+  } finally {
+    delete process.env.WICA_CHECKED
+  }
 })
 
 /** A program that lends one tool, `echo`, under the name `name`. */

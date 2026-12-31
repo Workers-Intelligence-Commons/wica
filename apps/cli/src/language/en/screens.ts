@@ -1,0 +1,90 @@
+// The screens of `wica`, which connect this computer step by step.
+
+export const screens = {
+  // The keys
+  keysChoose: 'Up and Down: move   Enter: choose',
+  keysWrite: 'Enter: go on',
+  keyBack: 'Esc: {{what}}',
+  keyLeave: 'Ctrl-C: leave',
+  goBack: 'go back',
+  backRefuse: 'refuse',
+  backStop: 'stop',
+  moment: 'One moment.',
+  goOn: 'Go on',
+
+  // What a Wicamarade asks
+  askedTitle: 'A Wicamarade asks to use this computer',
+  asked: 'It wants to {{request}}.',
+  refuse: 'Refuse',
+  allowOnce: 'Allow this time',
+  allowAlways: 'Always allow {{what}}',
+  refuseAlways: 'Always refuse {{what}}',
+  and: ' and ',
+
+  // The folders
+  foldersTitle: 'Folders of this computer',
+  foldersText:
+    'Your Wicamarades open only the folders you list here. You can change the list later.',
+  folderChange: '{{path}}, to read and change',
+  folderRead: '{{path}}, to read',
+  addFolder: 'Add a folder',
+  addFolderText: 'Write where it is on this computer. ~ is your home folder.',
+  folderAsk: 'What may your Wicamarades do there?',
+  read: 'Read it',
+  readChange: 'Read and change it',
+  takeOff: 'Nothing: take it off the list',
+  done: 'Done',
+
+  // The steps that connect this computer
+  connectTitle: 'Connect this computer to Wica',
+  connectText:
+    'Your Wicamarades will be able to work here: open the folders you choose, and nothing else.',
+  connectAddress: 'What is the address of your Wica? It is the one you open in a browser.',
+  nameTitle: 'The name of this computer',
+  nameText: 'You and your Wicamarades will know it by this name.',
+  nameMissing: 'Write a name.',
+  startTitle: 'Start with the computer',
+  startAsk: 'Should this computer connect to Wica by itself each time it starts?',
+  yes: 'Yes',
+  noOnlyOpen: 'No, only while these screens are open',
+  notConnected: 'This computer is not connected',
+  tryAgain: 'Try again',
+  backToAddress: 'Go back to the address',
+  approveTitle: 'Approve this computer in Wica',
+  approveAsking: 'Asking {{wica}} for a code.',
+  approveOpen: 'Open this address in a browser where you use Wica, on any device:',
+  approveCheck: 'Check that it shows the code {{code}}, then accept.',
+  approveAlone: 'These screens go on by themselves once you did.',
+  momentTitle: 'One moment',
+  connects: 'This computer connects to Wica.',
+  stops: 'The connection stops.',
+  startFailed: 'It does not start with the computer',
+
+  // How it stands, and what can change
+  settingsUnread: 'The settings of this computer cannot be read',
+  lookAgain: 'Look again',
+  leave: 'Leave',
+  homeTitle: 'This computer and Wica',
+  homeByItself: 'It connects by itself, also when these screens are closed.',
+  homeLeaving: 'Leaving these screens disconnects it.',
+  folders: 'Folders',
+  foldersNone: 'None is open to your Wicamarades',
+  startsYes: 'Start with the computer: yes',
+  startsNo: 'Start with the computer: no',
+  startsStop: 'Stop connecting by itself',
+  startsBegin: 'Connect by itself each time it starts',
+  commandsYes: 'Commands: yes',
+  commandsNo: 'Commands: no',
+  commandsStop: 'Stop letting your Wicamarades run commands',
+  commandsBegin: 'Let your Wicamarades run commands here',
+  another: 'Another Wica',
+  anotherText: 'Connect this computer elsewhere instead',
+  shellTitle: 'Let your Wicamarades run commands',
+  shellText:
+    'They can then do all that the account {{account}} can: read, change or delete any of its files, those of Wica included.',
+  shellTextUnknown:
+    'They can then do all that the account of this session can: read, change or delete any of its files, those of Wica included.',
+  no: 'No',
+  yesLet: 'Yes, let them',
+  nothingChanged: 'Nothing changed',
+} as const

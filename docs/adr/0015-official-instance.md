@@ -1,6 +1,6 @@
 # 0015. Contributing to the commons exists only on the official instance
 
-Status: accepted, 2026-12-05
+Status: accepted, 2026-12-05. Its contributor setting, its text for contributing and its mark on a conversation are replaced by [ADR 0078](0078-nobody-gives-a-conversation-to-the-commons-from-wica.md). The acceptance of the association's other texts stays. [ADR 0080](0080-the-screen-sets-wica-and-its-variables-only-start-it.md) replaces how the official instance is marked.
 
 ## Context
 

@@ -40,7 +40,6 @@ export {
   openWebSocket,
   type SocketEvents,
 } from './connection/socket.ts'
-export type { FrameSocket } from './protocol/wire.ts'
 export { fileKeyStore } from './keys/adapters/file.ts'
 export {
   type CommandRunner,
@@ -51,6 +50,7 @@ export {
 export type { KeyStore, KeyStoreFailure } from './keys/port.ts'
 export {
   keyStores,
+  openOffer,
   type RunningMachine,
   type StartFailure,
   type StartOptions,
@@ -63,14 +63,18 @@ export {
   type PairingPrompt,
   type PairOptions,
 } from './pairing/pairing.ts'
+export type { MachineOffer, OfferFailure, OfferView } from './config/offer.ts'
+export { runningAccount } from './tools/processes.ts'
 export {
   checkCommand,
   checkDestination,
+  checkComputer,
   checkLocalServer,
   checkPath,
   checkProgram,
   closedPolicy,
   CONFIRMABLE,
+  type ComputerUse,
   type ConfirmableAction,
   type Decision,
   type Destination,
@@ -82,6 +86,8 @@ export {
 } from './policy/policy.ts'
 export type { Result } from './result.ts'
 export { describeMachine } from './tools/description.ts'
+export { inRange, parseAddress, parseRange } from './policy/addresses.ts'
+export { Computer, computerCommand, type ComputerDriver, computerLimits } from './tools/computer.ts'
 export { LocalServers, type LocalServersStatus, stdioLocalServer } from './tools/local-servers.ts'
 export {
   type ForwarderOptions,
@@ -101,5 +107,4 @@ export {
   type ToolFailure,
 } from './tools/outcome.ts'
 export { Processes, type ProcessTask, type TaskStatus } from './tools/processes.ts'
-export { FAILURE_META, MACHINE_TOOLS } from './protocol/tools.ts'
 export { type MachineServices, machineServer } from './tools/server.ts'

@@ -1,5 +1,5 @@
 // The words of the interface (the wica-interface skill, "Words"): outside Settings, the person
-// reads Wicamarade and Wichild, never the words of how Wica works, such as agent, token or MCP.
+// reads Wicamarade, never the words of how Wica works, such as agent, token or MCP.
 // The check reads every sentence the sources write: their texts between tags and their strings
 // that hold a space, which code names such as the page `agent` never do.
 
@@ -20,7 +20,15 @@ const allowed = (text: string) =>
   SENDS_TO_SETTINGS.test(text) ? text.replace(/\bConnectors?\b/gu, '') : text
 
 /** Settings name the technical things the person deals with there, under their own names. */
-const SETTINGS = [/^settings\//u, /^screens\/Settings\.tsx$/u]
+const SETTINGS = [
+  /^settings\//u,
+  /^screens\/Settings\.tsx$/u,
+  // Their texts, in each language (ADR 0098).
+  /^language\/[a-z]+\/(settings|instance|connectors|models|machines)\.ts$/u,
+]
+
+/** The page of spending counts what was used in tokens, as the person asks (ADR 0088). */
+const COUNTS_TOKENS = /^(spending\/|language\/[a-z]+\/spending\.ts$)/u
 
 /** The sentences of a source that use a forbidden word, with their line. */
 export function forbiddenWords(path: string, source: string): string[] {
@@ -28,7 +36,10 @@ export function forbiddenWords(path: string, source: string): string[] {
   const found: string[] = []
   const check = (node: ts.Node, text: string) => {
     if (!/\s/u.test(text) && !ts.isJsxText(node)) return
-    if (!FORBIDDEN.test(allowed(text))) return
+    // The name of a value in a text, such as `{{agent}}`, is code.
+    const words = text.replace(/\{\{\w+\}\}/gu, '')
+    const counted = COUNTS_TOKENS.test(path) ? words.replace(/\btokens?\b/giu, '') : words
+    if (!FORBIDDEN.test(allowed(counted))) return
     const { line } = file.getLineAndCharacterOfPosition(node.getStart(file))
     found.push(`${path}:${line + 1} ${text.trim()}`)
   }
@@ -53,6 +64,10 @@ test('the check finds a forbidden word in a sentence, and lets code names throug
     'sample.tsx:1 Your tokens',
     'sample.tsx:1 Ask  its token',
     'sample.tsx:1 Connectors it uses',
+  ])
+  expect(forbiddenWords('spending/sample.tsx', source)).toEqual([
+    'spending/sample.tsx:1 Make an agent',
+    'spending/sample.tsx:1 Connectors it uses',
   ])
 })
 

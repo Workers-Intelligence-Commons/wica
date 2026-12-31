@@ -1,0 +1,1 @@
+ALTER TABLE `conversations` ADD `stop_by` text;

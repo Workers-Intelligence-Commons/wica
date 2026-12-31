@@ -26,9 +26,10 @@ import {
   Status,
   TextInput,
 } from '@workers-intelligence-commons/components'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { describe, SIGN_IN_GONE, signInReason } from '../failures.ts'
+import { say, useWords } from '../language/i18n.ts'
+import { describe, signInGone, signInReason } from '../failures.ts'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
 import { OutLink, OutButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
@@ -60,33 +61,41 @@ const accessOwner = (scope: Scope): ModelAccessOwner =>
 function description(scope: Scope, singlePerson: boolean): string {
   switch (scope.kind) {
     case 'person':
-      if (singlePerson) return 'Connect the providers whose models write your replies.'
-      return 'Connect the providers whose models write your replies. Yours come first, then those this Wica gives everyone.'
+      if (singlePerson) return say('models:yoursAlone')
+      return say('models:yours')
     case 'organization':
-      return `Access to models that ${scope.name} pays for. Wicamarades that work for ${scope.name} use it, and so do its members when they start a conversation for ${scope.name}.`
+      return say('models:ofOrganization', { name: scope.name })
     case 'instance':
-      return "Access to models that everyone on this Wica can use, after their own access and their organization's."
+      return say('models:ofWica')
   }
 }
+
+/** The Test provider's id (ADR 0022), whose replies are written in advance. */
+export const TEST_PROVIDER = 'test'
+
+/** What a provider that is always there gives: Test's replies, or a model of this Wica. */
+export const alwaysText = (provider: Pick<ProviderAccessView, 'id'>) =>
+  provider.id === TEST_PROVIDER ? say('models:testReplies') : say('models:ready')
 
 /** The state a provider's row says. */
 function stateText(provider: ProviderAccessView): string | null {
   const { connection } = provider
   if (connection === null) return null
-  if (connection.kind === 'always')
-    return 'Always on. It answers with replies written in advance, so you can try Wica for free.'
-  if (connection.kind === 'key')
-    return `Connected with an API key on ${dateText(connection.since)}.`
+  if (connection.kind === 'always') return `${say('models:alwaysOn')} ${alwaysText(provider)}`
+  if (connection.kind === 'key') return say('models:keySince', { date: dateText(connection.since) })
   return provider.signIn?.subscription
-    ? `Your plan, connected on ${dateText(connection.since)}.`
-    : `Signed in on ${dateText(connection.since)}.`
+    ? say('models:planSince', { date: dateText(connection.since) })
+    : say('models:signedInSince', { date: dateText(connection.since) })
 }
 
 export function Models(props: {
   readonly scope: Scope
   /** On a Wica for one person, there is no other access than the person's. */
   readonly singlePerson?: boolean
+  /** Called once a sign-in connected a provider, for the page that goes on from there. */
+  readonly onSignedIn?: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const owner = accessOwner(props.scope)
   const access = useModelAccess(owner)
@@ -96,7 +105,8 @@ export function Models(props: {
   const [addingServer, setAddingServer] = useState(false)
   const machines = useResource((c) => c.machines())
   const disconnect = useConfirm(
-    (provider: ProviderAccessView) => client.disconnectModel(provider.id, owner),
+    (provider: Pick<ProviderAccessView, 'id' | 'name'>) =>
+      client.disconnectModel(provider.id, owner),
     access.reload,
     organization,
   )
@@ -114,7 +124,7 @@ export function Models(props: {
         label={loading(props.scope)}
         {...(organization ? { organization } : {})}
       >
-        {({ notice, providers, servers }) => {
+        {({ notice, providers, servers, withdrawn }) => {
           const row = (provider: ProviderAccessView) => (
             <RowItem key={provider.id} named={provider.id}>
               <View style={styles.logo} aria-hidden>
@@ -138,16 +148,40 @@ export function Models(props: {
           return (
             <>
               <Rows>{providers.map(row)}</Rows>
-              <Heading level={3}>Your own model servers</Heading>
-              <P>
-                A model server runs models on a computer of yours, such as llama.cpp or vLLM. Wica
-                reaches it at its address, or through one of your machines when only that machine
-                can reach it.
-              </P>
+              {withdrawn.length === 0 ? null : (
+                <>
+                  <Heading level={3}>{t('models:withdrawn')}</Heading>
+                  <P>{t('models:withdrawnWhy')}</P>
+                  <Rows>
+                    {withdrawn.map((provider) => (
+                      <RowItem key={provider.id} named={provider.id}>
+                        <View style={styles.logo} aria-hidden>
+                          <ProviderLogo provider={provider} />
+                        </View>
+                        <View style={styles.provider}>
+                          <WebText style={text.cue}>{provider.name}</WebText>
+                          <Help>{t('models:keptSince', { date: dateText(provider.since) })}</Help>
+                        </View>
+                        <Spacer />
+                        <Button
+                          variant="quiet"
+                          onClick={() => disconnect.ask(provider)}
+                          label={t('settings:disconnect')}
+                        />
+                      </RowItem>
+                    ))}
+                  </Rows>
+                </>
+              )}
+              <Heading level={3}>{t('models:servers')}</Heading>
+              <P>{t('models:serversWhat')}</P>
               {servers.length === 0 ? null : (
                 <Rows>
                   {servers.map((server) => (
                     <RowItem key={server.id} named={server.id}>
+                      <View style={styles.logo} aria-hidden>
+                        <ProviderLogo provider={{ ...server, logo: null }} />
+                      </View>
                       <View style={styles.provider}>
                         <WebText style={text.cue}>{server.name}</WebText>
                         <Help>{serverLine(server, machineList)}</Help>
@@ -156,7 +190,7 @@ export function Models(props: {
                       <Button
                         variant="quiet"
                         onClick={() => removeServer.ask(server)}
-                        label="Remove"
+                        label={t('settings:remove')}
                       />
                     </RowItem>
                   ))}
@@ -166,14 +200,14 @@ export function Models(props: {
                 <Button
                   variant="quiet"
                   onClick={() => setAddingServer(true)}
-                  label="Add a model server"
+                  label={t('models:addServer')}
                 />
               </Row>
               <Confirm
                 {...removeServer.props}
-                title="Remove the server"
-                action="Remove"
-                question={`Remove ${removeServer.asked?.name ?? ''}? Your conversations and Wicamarades stop using its models. The server itself keeps running.`}
+                title={t('models:removeServer')}
+                action={t('settings:remove')}
+                question={t('models:removeServerAsk', { name: removeServer.asked?.name ?? '' })}
               />
               {addingServer ? (
                 <ServerWindow
@@ -188,9 +222,9 @@ export function Models(props: {
               ) : null}
               <Confirm
                 {...disconnect.props}
-                title="Disconnect"
-                action="Disconnect"
-                question={`Disconnect ${disconnect.asked?.name ?? ''}? Your conversations and Wicamarades stop using it, unless this Wica or an organization gives access to it.`}
+                title={t('settings:disconnect')}
+                action={t('settings:disconnect')}
+                question={t('models:disconnectAsk', { name: disconnect.asked?.name ?? '' })}
               />
               {keyFor ? (
                 <KeyWindow
@@ -213,6 +247,15 @@ export function Models(props: {
                     setSignInTo(null)
                     void access.reload()
                   }}
+                  {...(props.onSignedIn
+                    ? {
+                        onConnected: () => {
+                          setSignInTo(null)
+                          void access.reload()
+                          props.onSignedIn?.()
+                        },
+                      }
+                    : {})}
                 />
               ) : null}
             </>
@@ -225,10 +268,10 @@ export function Models(props: {
 
 const loading = (scope: Scope) =>
   scope.kind === 'person'
-    ? 'Loading your models'
+    ? say('models:loading')
     : scope.kind === 'organization'
-      ? `Loading the models of ${scope.name}`
-      : 'Loading the models of this Wica'
+      ? say('models:loadingOf', { name: scope.name })
+      : say('models:loadingHere')
 
 function ProviderButtons(props: {
   readonly provider: ProviderAccessView
@@ -236,26 +279,31 @@ function ProviderButtons(props: {
   readonly onSignIn: () => void
   readonly onDisconnect: () => void
 }) {
+  const t = useWords()
   const { provider } = props
   const { connection } = provider
   if (connection?.kind === 'always') return null
   if (connection?.kind === 'key')
     return (
       <Row gap={space[1]}>
-        <Button variant="quiet" onClick={props.onKey} label="Replace the key" />
-        <Button variant="quiet" onClick={props.onDisconnect} label="Disconnect" />
+        <Button variant="quiet" onClick={props.onKey} label={t('models:replaceKey')} />
+        <Button variant="quiet" onClick={props.onDisconnect} label={t('settings:disconnect')} />
       </Row>
     )
   if (connection?.kind === 'sign-in')
-    return <Button variant="quiet" onClick={props.onDisconnect} label="Disconnect" />
+    return <Button variant="quiet" onClick={props.onDisconnect} label={t('settings:disconnect')} />
   // The sign-in comes first where there is one, and the key last (ADR 0050).
   return (
     <Row gap={space[1]}>
       {provider.signIn ? (
-        <Button variant="quiet" onClick={props.onSignIn} label={provider.signIn.name} />
+        <Button
+          variant="quiet"
+          onClick={props.onSignIn}
+          label={t('models:signInWith', { name: provider.signIn.name })}
+        />
       ) : null}
       {provider.apiKey ? (
-        <Button variant="quiet" onClick={props.onKey} label="Add an API key" />
+        <Button variant="quiet" onClick={props.onKey} label={t('models:addKey')} />
       ) : null}
     </Row>
   )
@@ -269,6 +317,7 @@ export function KeyWindow(props: {
   readonly onClose: () => void
   readonly onConnected: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { provider } = props
   const settings = provider.apiKey?.settings ?? []
@@ -282,7 +331,7 @@ export function KeyWindow(props: {
   const connect = async () => {
     if (changes.busy) return
     if (!key.trim()) {
-      changes.setFailure('Paste a key before you connect.')
+      changes.setFailure(t('models:pasteFirst'))
       return
     }
     const values = Object.fromEntries(
@@ -302,25 +351,23 @@ export function KeyWindow(props: {
     if (done === null) return
     if (done.warning !== undefined)
       notice({
-        text: `${provider.name} took the key, but the model Wica tried could not answer: ${done.warning} Turn on the models you want on ${provider.name}'s side.`,
+        text: t('models:keyWarning', { name: provider.name, warning: done.warning }),
       })
     props.onConnected()
   }
   return (
-    <Dialog open onClose={props.onClose} title={`Add an API key for ${provider.name}`}>
+    <Dialog open onClose={props.onClose} title={t('models:addKeyFor', { name: provider.name })}>
       <View style={styles.window}>
         {page === undefined ? null : (
-          <OutLink href={page} newTab>
-            {`Create a key on ${provider.name}’s site`}
+          <OutLink href={page} newTab alone>
+            {t('models:createKey', { name: provider.name })}
           </OutLink>
         )}
         <SecretField
           ref={field}
-          label="API key"
+          label={t('models:key')}
           hint={
-            page === undefined
-              ? `Create a key on ${provider.name}’s site, then paste it here. Wica never shows it again.`
-              : 'Paste it here. Wica never shows it again.'
+            page === undefined ? t('models:keyHint', { name: provider.name }) : t('models:keyPaste')
           }
           value={key}
           onChange={(e) => setKey(e.target.value)}
@@ -349,9 +396,9 @@ export function KeyWindow(props: {
         <Row>
           <Button
             variant="primary"
-            disabled={changes.busy}
+            busy={changes.busy}
             onClick={() => void connect()}
-            label="Connect"
+            label={t('models:connect')}
           />
         </Row>
       </View>
@@ -367,9 +414,9 @@ export function keyFailure(provider: string, tag: string): string | null {
   switch (tag) {
     case 'KeyRefused':
     case 'InvalidRequest':
-      return `${provider} refused this key. Check that you copied all of it, or create a new one.`
+      return say('models:keyRefused', { provider })
     case 'ProviderUnreachable':
-      return `Wica could not reach ${provider} to check this key. Try again in a moment.`
+      return say('models:keyUnchecked', { provider })
     default:
       return null
   }
@@ -390,11 +437,20 @@ export function SignInWindow(props: {
   readonly notice: string
   readonly owner: ModelAccessOwner
   readonly onClose: () => void
+  /**
+   * Called once the provider is connected, with no click when the sign-in has nothing to warn
+   * about, and after the person read the warning when it has one: the page that opened the window
+   * goes on from there. Absent, the window ends with a button the person presses.
+   */
+  readonly onConnected?: () => void
 }) {
+  const t = useWords()
   const { provider } = props
   const signIn = useModelSignIn(props.owner)
   const [answer, setAnswer] = useState('')
-  const title = provider.signIn?.name ?? `Sign in to ${provider.name}`
+  const title = provider.signIn
+    ? t('models:signInWith', { name: provider.signIn.name })
+    : t('models:signInTo', { name: provider.name })
   const close = () => {
     signIn.cancel()
     props.onClose()
@@ -408,27 +464,33 @@ export function SignInWindow(props: {
     await signIn.answer(reply)
     setAnswer('')
   }
-  const page = `${provider.name}'s page`
   // The sign-in starts as the window opens, under the notice about the provider's terms.
   const { start } = signIn
   useEffect(() => start(provider.id), [start, provider.id])
+  const connected = useRef(props.onConnected)
+  connected.current = props.onConnected
+  const needsReading = Boolean(done?.warning)
+  const isDone = done !== undefined
+  useEffect(() => {
+    if (isDone && !needsReading) connected.current?.()
+  }, [isDone, needsReading])
 
   return (
-    <Dialog open onClose={close} title={title} closeLabel="Close">
+    <Dialog open onClose={close} title={title} closeLabel={t('common:close')}>
       <View style={styles.window}>
         {signIn.status === 'done' ? null : <Aside>{props.notice}</Aside>}
         {signIn.status === 'running' ? (
           <>
             {step?.type === 'open' ? (
               <>
-                <P>Sign in on {page}. Wica connects it once you come back here.</P>
+                <P>{t('models:signInOn', { name: provider.name })}</P>
                 <Row>
                   {/* Once the page asks for a code, sending it is the next step, and the red. */}
                   <OutButton
                     href={step.url}
                     newTab
                     look={signIn.prompt === null ? 'primary' : 'ink'}
-                    label={`Open ${page}`}
+                    label={t('models:openPage', { name: provider.name })}
                   />
                 </Row>
                 {/* The prompt's own words say it again, so the instructions step back for it. */}
@@ -439,21 +501,27 @@ export function SignInWindow(props: {
             ) : null}
             {step?.type === 'device-code' ? (
               <>
-                <P>Open {page} and type this code:</P>
+                <P>{t('models:typeCode', { name: provider.name })}</P>
                 <WebText selectable style={styles.code}>
                   {step.code}
                 </WebText>
                 <Row gap={space[2]}>
                   <Button
                     onClick={() => void navigator.clipboard?.writeText(step.code)}
-                    label="Copy the code"
+                    label={t('models:copyCode')}
                   />
-                  <OutButton href={step.url} newTab look="primary" label={`Open ${page}`} />
+                  <OutButton
+                    href={step.url}
+                    newTab
+                    look="primary"
+                    label={t('models:openPage', { name: provider.name })}
+                  />
                 </Row>
                 {step.expiresInSeconds ? (
                   <Help>
-                    This code works for {Math.max(1, Math.round(step.expiresInSeconds / 60))}{' '}
-                    minutes.
+                    {t('models:codeWorks', {
+                      count: Math.max(1, Math.round(step.expiresInSeconds / 60)),
+                    })}
                   </Help>
                 ) : null}
               </>
@@ -464,7 +532,7 @@ export function SignInWindow(props: {
                 <View key={i} style={styles.info}>
                   <P>{event.message}</P>
                   {event.links?.map((link) => (
-                    <OutLink key={link.url} href={link.url} newTab>
+                    <OutLink key={link.url} href={link.url} newTab alone>
                       {link.label ?? link.url}
                     </OutLink>
                   ))}
@@ -504,7 +572,11 @@ export function SignInWindow(props: {
                   />
                 )}
                 <Row>
-                  <Button variant="primary" onClick={() => void send(answer.trim())} label="Send" />
+                  <Button
+                    variant="primary"
+                    onClick={() => void send(answer.trim())}
+                    label={t('models:send')}
+                  />
                 </Row>
               </>
             )}
@@ -512,23 +584,27 @@ export function SignInWindow(props: {
               <Status kind="running">{progress.message}</Status>
             ) : null}
             {step === undefined && signIn.prompt === null && progress === undefined ? (
-              <Status kind="running">Waiting for {provider.name}</Status>
+              <Status kind="running">{t('models:waiting', { name: provider.name })}</Status>
             ) : null}
           </>
         ) : null}
         {signIn.status === 'done' && done ? (
           <>
-            <P>{provider.name} is connected.</P>
+            <P>{t('models:connected', { name: provider.name })}</P>
             {done.warning ? (
               <>
-                <Notice title="about subscriptions">{done.warning}</Notice>
+                <Notice title={t('models:aboutSubscriptions')}>{done.warning}</Notice>
                 <Row>
-                  <Button variant="primary" onClick={props.onClose} label="I understand" />
+                  <Button
+                    variant="primary"
+                    onClick={props.onConnected ?? props.onClose}
+                    label={t('models:understood')}
+                  />
                 </Row>
               </>
             ) : (
               <Row>
-                <Button variant="primary" onClick={props.onClose} label="Done" />
+                <Button variant="primary" onClick={props.onClose} label={t('models:done')} />
               </Row>
             )}
           </>
@@ -537,7 +613,7 @@ export function SignInWindow(props: {
           <>
             <Failure>
               {failed?.code === 'expired' || signIn.failure?._tag === 'UnknownSignIn'
-                ? SIGN_IN_GONE
+                ? signInGone()
                 : failed
                   ? signInReason(failed.reason)
                   : signIn.failure
@@ -548,14 +624,14 @@ export function SignInWindow(props: {
               <Button
                 variant="primary"
                 onClick={() => signIn.start(provider.id)}
-                label="Start again"
+                label={t('models:startAgain')}
               />
             </Row>
           </>
         ) : null}
         {signIn.status === 'running' && signIn.failure ? (
           <Failure>
-            {signIn.failure._tag === 'UnknownSignIn' ? SIGN_IN_GONE : describe(signIn.failure)}
+            {signIn.failure._tag === 'UnknownSignIn' ? signInGone() : describe(signIn.failure)}
           </Failure>
         ) : null}
       </View>
@@ -566,8 +642,14 @@ export function SignInWindow(props: {
 /** Where a server is and how Wica reaches it, as its row says it. */
 export function serverLine(server: ModelServerView, machines: readonly MachineView[]): string {
   const machine = machines.find((m) => m.id === server.machine)?.name ?? server.machine
-  const path = machine === null ? 'directly' : `through ${machine}`
-  return `${server.baseUrl}, reached ${path}${server.key ? ', with a key' : ''}.`
+  const address = server.baseUrl
+  if (machine === null)
+    return server.key
+      ? say('models:serverDirectKey', { address })
+      : say('models:serverDirect', { address })
+  return server.key
+    ? say('models:serverThroughKey', { address, machine })
+    : say('models:serverThrough', { address, machine })
 }
 
 const DIRECT = ''
@@ -579,6 +661,7 @@ function ServerWindow(props: {
   readonly onClose: () => void
   readonly onAdded: () => void
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const changes = useChanges()
   const [name, setName] = useState('')
@@ -591,7 +674,7 @@ function ServerWindow(props: {
   const add = async () => {
     if (changes.busy) return
     if (!name.trim() || !baseUrl.trim()) {
-      changes.setFailure('Give the server a name and its address.')
+      changes.setFailure(t('models:serverMissing'))
       return
     }
     const done = await changes.run(
@@ -611,27 +694,29 @@ function ServerWindow(props: {
     if (done !== null) props.onAdded()
   }
   return (
-    <Dialog open onClose={props.onClose} title="Add a model server">
+    <Dialog open onClose={props.onClose} title={t('models:addServer')}>
       <View style={styles.window}>
         <TextInput
           ref={field}
-          label="Name"
-          hint="How you will recognize its models, such as Llama at home."
+          label={t('settings:name')}
+          hint={t('models:serverNameHint')}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <TextInput
-          label="Address"
+          label={t('models:address')}
           type="url"
-          hint="The address of its API, such as http://192.168.1.20:8080/v1."
+          hint={t('models:addressHint')}
           value={baseUrl}
           onChange={(e) => setBaseUrl(e.target.value)}
         />
         <Choice
-          label="It speaks"
-          hint="llama.cpp, vLLM and Ollama speak Chat Completions."
+          label={t('models:speaks')}
+          hint={t('models:speaksHint')}
           options={[
+            // no translation: these two are the names of an API.
             { value: 'chat-completions', label: 'Chat Completions' },
+            // no translation: as above.
             { value: 'responses', label: 'Responses' },
           ]}
           value={api}
@@ -639,19 +724,22 @@ function ServerWindow(props: {
         />
         {props.machines.length === 0 ? null : (
           <Choice
-            label="Wica reaches it"
-            hint="Through a machine when the server is on a network only that machine reaches."
+            label={t('models:reaches')}
+            hint={t('models:reachesHint')}
             options={[
-              { value: DIRECT, label: 'Directly' },
-              ...props.machines.map((m) => ({ value: m.id, label: `Through ${m.name}` })),
+              { value: DIRECT, label: t('models:directly') },
+              ...props.machines.map((m) => ({
+                value: m.id,
+                label: t('models:through', { name: m.name }),
+              })),
             ]}
             value={machine}
             onChange={setMachine}
           />
         )}
         <SecretField
-          label="Key"
-          hint="Only if the server asks for one. Wica never shows it again."
+          label={t('models:serverKey')}
+          hint={t('models:serverKeyHint')}
           value={key}
           onChange={(e) => setKey(e.target.value)}
           {...submitOnEnter(() => void add())}
@@ -660,9 +748,9 @@ function ServerWindow(props: {
         <Row>
           <Button
             variant="primary"
-            disabled={changes.busy}
+            busy={changes.busy}
             onClick={() => void add()}
-            label="Add"
+            label={t('settings:add')}
           />
         </Row>
       </View>
@@ -674,13 +762,13 @@ function ServerWindow(props: {
 export function serverFailure(tag: string, machine?: string): string | null {
   switch (tag) {
     case 'KeyRefused':
-      return 'The server refused this key.'
+      return say('models:serverRefused')
     case 'ProviderUnreachable':
       return machine === undefined
-        ? 'Wica could not reach a model server at this address. Check the address, and that the server runs.'
-        : `${machine} could not reach a model server at this address. Check the address, that the server runs, and that ${machine} is online.`
+        ? say('models:serverUnreached')
+        : say('models:serverUnreachedBy', { machine })
     case 'InvalidRequest':
-      return 'This address cannot be a model server’s. It starts with http:// or https:// and holds no key.'
+      return say('models:serverAddressWrong')
     default:
       return null
   }

@@ -1,0 +1,275 @@
+// The Wica on this computer (ADR 0003, 0091): SQLite storage, one person who signs in with the
+// launch token, the agents with their streams, the machine endpoints, email notifications once an
+// SMTP server is set in the settings, and the web build of the interface, served on the loopback
+// address only.
+
+import type { ScriptMode } from '@workers-intelligence-commons/harness'
+import { existsSync, renameSync } from 'node:fs'
+import * as fs from 'node:fs/promises'
+import type { AddressInfo, Socket } from 'node:net'
+import type { Server } from 'node:http'
+import { serve, upgradeWebSocket } from '@hono/node-server'
+import {
+  type InstanceModel,
+  type MasterKey,
+  type SqliteSyncDatabase,
+  type ThisComputer,
+} from '@workers-intelligence-commons/wica-core'
+import {
+  createInstanceSettings,
+  DEFAULT_SETTINGS,
+} from '@workers-intelligence-commons/wica-core/platform/settings'
+import { smtpSender } from '@workers-intelligence-commons/wica-core/platform/smtp'
+import { assembleWica } from '@workers-intelligence-commons/wica-core/platform/assemble'
+import { folderObjects } from '@workers-intelligence-commons/wica-core/platform/files'
+import { notificationChannels } from '@workers-intelligence-commons/wica-core/platform/notifications'
+import {
+  createSecrets,
+  rawMasterKey,
+} from '@workers-intelligence-commons/wica-core/platform/secrets'
+import type { Scripts } from '@workers-intelligence-commons/wica-core/platform/scripts'
+import { withEndpointLinks } from '@workers-intelligence-commons/wica-core/platform/links'
+import {
+  inProcessLinks,
+  inProcessWake,
+  accessEndedOn,
+} from '@workers-intelligence-commons/wica-core/platform/process'
+import {
+  sqliteAgentsStorage,
+  sqlitePorts,
+} from '@workers-intelligence-commons/wica-core/platform/sqlite'
+import type { KeyStore } from '@workers-intelligence-commons/wica-machine'
+import { defaultSuite, type Suite } from '@workers-intelligence-commons/wica-core/protocol/suites'
+import { Hono } from 'hono'
+import { WebSocketServer } from 'ws'
+import { webBuild } from './web.ts'
+
+const unavailable = (failure: unknown) =>
+  new Error('the key store of the local server is unavailable', { cause: failure })
+
+/** The entry of `store` that holds the master key of the local server's secrets. */
+export const MASTER_KEY_ENTRY = 'wica-master-key'
+/** The entry's name before Wica was its only name (ADR 0025); its key moves once to the new one. */
+export const OLD_MASTER_KEY_ENTRY = 'wica-hub-master-key'
+
+/**
+ * The key under `name` in `store`. A key still under `old` moves to `name` first: it is written
+ * under `name`, then removed from `old`, so a failure leaves it under at least one of them.
+ */
+async function moved(store: KeyStore, name: string, old: string): Promise<Uint8Array | null> {
+  const found = await store.get(name)
+  if (!found.ok) throw unavailable(found.failure)
+  if (found.value !== null) return found.value
+  const earlier = await store.get(old)
+  if (!earlier.ok) throw unavailable(earlier.failure)
+  if (earlier.value === null) return null
+  const put = await store.put(name, earlier.value)
+  if (!put.ok) throw unavailable(put.failure)
+  // The key is under its new name: an old copy left by a failed removal is read no more.
+  await store.remove(old)
+  return earlier.value
+}
+
+/**
+ * The database of the local server at `path`, moved from `old` with its journal files when only the
+ * old one exists. Returns whether it moved.
+ */
+export function moveOldDatabase(path: string, old: string): boolean {
+  if (existsSync(path) || !existsSync(old)) return false
+  // The journal files first, so the database never sits under its new name without them.
+  for (const suffix of ['-wal', '-shm'])
+    if (existsSync(old + suffix)) renameSync(old + suffix, path + suffix)
+  renameSync(old, path)
+  return true
+}
+
+/**
+ * The master key of the local server's secrets, kept in `store` and created there at the first
+ * use (ADR 0013). A key the `older` stores hold still opens the secrets it encrypted, as when the
+ * key of a session without the keychain was kept in a file.
+ */
+export function localMasterKey(store: KeyStore, older: readonly KeyStore[] = []): MasterKey {
+  return rawMasterKey(async () => {
+    let current = await moved(store, MASTER_KEY_ENTRY, OLD_MASTER_KEY_ENTRY)
+    if (current === null) {
+      current = crypto.getRandomValues(new Uint8Array(32))
+      const put = await store.put(MASTER_KEY_ENTRY, current)
+      if (!put.ok) throw unavailable(put.failure)
+    }
+    const others: Uint8Array<ArrayBuffer>[] = []
+    for (const other of older) {
+      const found = await other.get(MASTER_KEY_ENTRY)
+      if (found.ok && found.value !== null) others.push(new Uint8Array(found.value))
+    }
+    return [new Uint8Array(current), ...others]
+  })
+}
+
+/** Where the master key of the local server's secrets lives, and why, in the person's words. */
+export type MasterKeyPlace = {
+  readonly store: KeyStore
+  readonly older: readonly KeyStore[]
+  /** A sentence that says where the key is kept. */
+  readonly said: string
+}
+
+/**
+ * Chooses where the master key lives: the system keychain whenever it answers, otherwise the
+ * file store `file`, which only the person can read, as the machine keys do (ADR 0012). A key
+ * kept in the file while the keychain did not answer still opens what it encrypted.
+ */
+export async function masterKeyPlace(
+  keychain: KeyStore | null,
+  file: KeyStore,
+  filePath: string,
+): Promise<MasterKeyPlace> {
+  const inFile = (why: string) => ({
+    store: file,
+    older: [],
+    said: `The secrets you save are encrypted with a key kept in ${filePath}, which only you can read: ${why}.`,
+  })
+  if (keychain === null) return inFile('this system has no keychain Wica knows')
+  const probe = await keychain.get(MASTER_KEY_ENTRY)
+  if (!probe.ok) return inFile('the system keychain did not answer')
+  return {
+    store: keychain,
+    older: [file],
+    said: 'The secrets you save are encrypted with a key kept in the system keychain.',
+  }
+}
+
+/** The largest file a local Wica keeps, in megabytes, until its person sets another size. */
+const FILE_MAX_MB = 1000
+
+export type LocalServerOptions = {
+  readonly db: SqliteSyncDatabase
+  /** The folder of the files (ADR 0072), made when the first one is kept. */
+  readonly files: string
+  /** The secret of this launch, which the browser exchanges for a session. */
+  readonly launchToken: string
+  /** The instance's own model, which the instance's access reaches; absent, it has none. */
+  readonly model?: InstanceModel
+  /** The machine suites Wica accepts; new keys use the default one. */
+  readonly suites: readonly Suite[]
+  /**
+   * Encrypts the data keys of the person's secrets, such as the system keychain's entry; absent,
+   * Wica keeps no secret.
+   */
+  readonly masterKey?: MasterKey
+  /** The folder of the interface's web build; absent, only the API is served. */
+  readonly web?: string
+  /** Runs the agents' scripts. */
+  readonly scripts: Scripts
+  /** Runs the scripts agents call their tools from (ADR 0104); absent, they call each tool themselves. */
+  readonly turnScripts?: ScriptMode
+  /**
+   * The page that may call this server with the person's cookie when the interface is not served
+   * by it (ADR 0042), such as the development server of `bun run dev:web`.
+   */
+  readonly interfaceAddress?: string
+  readonly now?: () => Date
+  /** This computer, whose person opens it to their agents from the page (ADR 0071). */
+  readonly computer?: ThisComputer
+}
+
+export type LocalServer = {
+  /** Wica, then the interface for every address Wica does not answer. */
+  readonly app: Hono
+  /** Fires the agents' timers and runs their waiting queues. */
+  readonly agents: { tick(): Promise<{ ok: true; value: Date | null } | { ok: false }> }
+  /** Settles the files and finishes what stopped half-way; the process calls it on a timer. */
+  readonly tidyFiles: () => Promise<unknown>
+}
+
+export function localServer(options: LocalServerOptions): LocalServer {
+  const now = options.now ?? (() => new Date())
+  const wake = inProcessWake()
+  const ports = sqlitePorts(options.db, {}, accessEndedOn(wake))
+  const sockets = inProcessLinks()
+  const secrets = options.masterKey
+    ? createSecrets({ store: ports.secrets, masterKey: options.masterKey, now })
+    : null
+  const wica = assembleWica({
+    ports,
+    agentsStorage: sqliteAgentsStorage(options.db),
+    files: { objects: folderObjects({ folder: options.files, fs }) },
+    settings: createInstanceSettings({
+      store: ports.settings,
+      secrets,
+      now,
+      defaults: { limits: { ...DEFAULT_SETTINGS.limits, fileMaxMb: FILE_MAX_MB } },
+    }),
+    // One person: no visitor, no price to count and no place for files but this computer.
+    instance: {
+      several: false,
+      email: {
+        kind: 'smtp',
+        sender: ({ from, smtp }) => smtpSender({ host: '', ...smtp, from }),
+      },
+    },
+    wake,
+    upgradeWebSocket,
+    auth: { mode: { kind: 'single-person', launchToken: options.launchToken } },
+    // `serveLoopback` binds the server on 127.0.0.1 alone; the request gives only its port.
+    ownAddress: (request) => `http://127.0.0.1:${new URL(request.url).port}`,
+    ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
+    now,
+    ...(options.model ? { defaultModel: options.model } : {}),
+    // A single-person instance has no quota (ADR 0003).
+    alone: true,
+    channels: (email) => notificationChannels({ now, email, secrets }),
+    ...(secrets ? { secrets } : {}),
+    scripts: options.scripts,
+    ...(options.turnScripts ? { turnScripts: options.turnScripts } : {}),
+    // The machines this server pairs are the tools of its agents.
+    machines: {
+      links: withEndpointLinks(ports.machines, sockets),
+      routes: {
+        host: sockets,
+        suites: options.suites,
+        suite: defaultSuite,
+        // The one person of this server runs it on their own computer, whose network they reach
+        // anyway: any address of an MCP server they register is theirs to reach.
+        endpoints: { allow: () => true },
+        ...(options.computer ? { computer: options.computer } : {}),
+      },
+    },
+  })
+  const app = new Hono().route('/', wica.app)
+  if (options.web !== undefined) app.route('/', webBuild(options.web))
+  return { app, agents: wica.agents, tidyFiles: wica.tidyFiles }
+}
+
+/** Serves `app` on the loopback address only, on `port`, or on a free one for `0`. */
+export async function serveLoopback(app: Hono, port: number) {
+  const server = serve({
+    fetch: app.fetch,
+    hostname: '127.0.0.1',
+    port,
+    // The rest of the program keeps the `Response` of its platform.
+    overrideGlobalObjects: false,
+    websocket: { server: new WebSocketServer({ noServer: true }) },
+    // A file may take as long as it needs to come from a program of this computer, which closes its
+    // connection when it ends.
+    serverOptions: { requestTimeout: 0 },
+  }) as Server
+  // Node forgets a connection once it is a WebSocket, so what is left to end is kept here.
+  const open = new Set<Socket>()
+  server.on('connection', (socket) => {
+    open.add(socket)
+    socket.once('close', () => open.delete(socket))
+  })
+  await new Promise<void>((resolve, reject) => {
+    if (server.listening) return resolve()
+    server.once('listening', resolve)
+    server.once('error', reject)
+  })
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    stop: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve())
+        for (const socket of open) socket.destroy()
+      }),
+  }
+}

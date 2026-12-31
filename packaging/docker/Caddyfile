@@ -4,7 +4,7 @@
 # routes all load its `index.html`. `/oauth/consent` is a page of the interface, though under
 # Wica's `/oauth/`.
 
-{$WICA_DOMAIN:localhost} {
+{$WICA_URL} {
 	@wica {
 		path /api/* /auth/* /oauth/* /.well-known/* /mcp /mcp/* /machines /machines/* /agents/* /health /scim/*
 		not path /oauth/consent
@@ -14,6 +14,9 @@
 			# The address each request came from, which counts guests' messages; it replaces any
 			# value the request sent.
 			header_up X-Wica-Client-Address {remote_host}
+			# What a proxy in front of this one wrote, for the one an administrator sets in Wica:
+			# Caddy replaces X-Forwarded-For with its own.
+			header_up X-Wica-Forwarded-For {header.X-Forwarded-For}
 		}
 	}
 	handle {

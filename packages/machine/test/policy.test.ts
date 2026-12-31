@@ -12,9 +12,10 @@ import {
   closedPolicy,
   type Decision,
   parseDestination,
-  type Policy,
+  sameAccount,
 } from '../src/policy/policy.ts'
 import { readTextFile, writeTextFile } from '../src/tools/files.ts'
+import { runningAccount } from '../src/tools/processes.ts'
 
 const folders: string[] = []
 const temp = async () => {
@@ -26,14 +27,6 @@ afterAll(async () => {
   for (const folder of folders) await rm(folder, { recursive: true, force: true })
 })
 
-const policy = (
-  commands: { allow: string[]; deny?: string[] },
-  localServers: string[] = [],
-): Policy => ({
-  ...closedPolicy,
-  commands: { allow: commands.allow, deny: commands.deny ?? [] },
-  localServers,
-})
 const tag = (result: { ok: boolean; failure?: { _tag: string } }) =>
   result.ok ? 'ok' : result.failure?._tag
 /** `ok`, or whether the settings deny the request or leave it to the person, and with what refusal. */
@@ -41,91 +34,55 @@ const decided = (decision: Decision) =>
   decision.kind === 'allow' ? 'ok' : `${decision.kind}:${decision.refusal._tag}`
 
 describe('commands', () => {
-  test('each part between shell operators must match an allowed pattern and no denied one', () => {
-    const p = policy({ allow: ['git *', 'bun test', 'ls'], deny: ['git push *'] })
-    expect(decided(checkCommand(p, 'git status'))).toBe('ok')
-    expect(decided(checkCommand(p, 'git'))).toBe('ok')
-    // A part no pattern names is left to the person; a part a denied pattern names is refused.
-    expect(decided(checkCommand(p, 'gitk'))).toBe('ask:CommandNotAllowed')
-    expect(decided(checkCommand(p, 'bun test'))).toBe('ok')
-    expect(decided(checkCommand(p, 'bun test --watch'))).toBe('ask:CommandNotAllowed')
-    expect(decided(checkCommand(p, 'git push origin main'))).toBe('deny:CommandNotAllowed')
-    for (const joined of [
-      'ls && rm -rf ~',
-      'ls; rm x',
-      'ls | sh',
-      'ls || rm x',
-      'ls & rm x',
-      'ls\nrm x',
-    ]) {
-      expect(decided(checkCommand(p, joined))).toBe('ask:CommandNotAllowed')
+  const opened = { ...closedPolicy, shell: 'ada' }
+
+  test('any command runs under the account the settings name, and none under another', () => {
+    for (const command of ['git status', 'ls && rm x', 'echo $(date) > /tmp/out']) {
+      expect(decided(checkCommand(opened, command, 'ada'))).toBe('ok')
+      // The administrator is another account like any other.
+      for (const other of ['root', 'bob', 'Ada'])
+        expect(decided(checkCommand(opened, command, other))).toBe('deny:CommandNotAllowed')
     }
-    expect(decided(checkCommand(p, 'ls && git push x'))).toBe('deny:CommandNotAllowed')
-    expect(decided(checkCommand(p, 'git log && ls'))).toBe('ok')
-    for (const hidden of ['git log $(rm -rf ~)', 'git log `rm x`', 'git diff <(rm x)']) {
-      expect(decided(checkCommand(p, hidden))).toBe('deny:CommandNotAllowed')
-    }
-    expect(decided(checkCommand(p, '  '))).toBe('deny:CommandNotAllowed')
   })
 
-  test('a redirection to a file passes only when every command is allowed', () => {
-    const p = policy({ allow: ['echo *', 'git *'] })
-    for (const writing of [
-      'echo key >> /home/x/.ssh/authorized_keys',
-      'git status > /tmp/out',
-      'git status >| /tmp/out',
-      'git status &> /tmp/out',
-      'git status 2> /tmp/err',
-      'git apply < /home/x/secret',
-      'echo x>/tmp/out',
-    ]) {
-      expect(decided(checkCommand(p, writing))).toBe('deny:CommandNotAllowed')
-    }
-    expect(decided(checkCommand(p, 'git status 2>&1'))).toBe('ok')
-    expect(decided(checkCommand(p, 'git status > /dev/null 2>&1'))).toBe('ok')
-    expect(decided(checkCommand(p, 'git fetch &>/dev/null'))).toBe('ok')
-    expect(decided(checkCommand(policy({ allow: ['*'] }), 'echo x > /tmp/out'))).toBe('ok')
+  test('no command runs, and nobody is asked, without an account in the settings or from the system', () => {
+    expect(decided(checkCommand(closedPolicy, 'ls', 'ada'))).toBe('deny:CommandNotAllowed')
+    expect(decided(checkCommand(opened, 'ls', null))).toBe('deny:CommandNotAllowed')
   })
 
-  test('a closed policy runs nothing, and `*` runs everything but what is denied', () => {
-    expect(decided(checkCommand(closedPolicy, 'ls'))).toBe('ask:CommandNotAllowed')
-    const open = policy({ allow: ['*'], deny: ['rm *'] })
-    expect(decided(checkCommand(open, 'echo $(date)'))).toBe('ok')
-    expect(decided(checkCommand(open, 'echo a; rm -rf /'))).toBe('deny:CommandNotAllowed')
-  })
-
-  test('a Local server runs only when its name is listed and its command line is allowed', () => {
-    const server = { name: 'git', command: 'uvx', args: ['mcp-server-git', '--repo', 'a b'] }
-    expect(decided(checkLocalServer(policy({ allow: ['uvx *'] }, ['git']), server))).toBe('ok')
-    expect(decided(checkLocalServer(policy({ allow: ['uvx *'] }, ['*']), server))).toBe('ok')
-    expect(decided(checkLocalServer(policy({ allow: ['uvx *'] }, ['other']), server))).toBe(
-      'ask:LocalServerNotAllowed',
+  test('the account is the one the system gives, whatever the environment says', () => {
+    const asked = Bun.spawnSync(
+      [
+        process.execPath,
+        '-e',
+        `const { runningAccount } = await import(${JSON.stringify(join(import.meta.dir, '../src/tools/processes.ts'))}); console.log(runningAccount())`,
+      ],
+      { env: { ...process.env, USER: 'root-in-name', LOGNAME: 'root-in-name', USERNAME: 'x' } },
     )
-    expect(decided(checkLocalServer(policy({ allow: ['npx *'] }, ['git']), server))).toBe(
-      'ask:LocalServerNotAllowed',
+    expect(asked.stdout.toString().trim()).toBe(runningAccount() ?? 'no account')
+    expect(runningAccount()).not.toBeNull()
+  })
+
+  test('Windows names an account with its computer or without it, in any case', () => {
+    expect(sameAccount('Ada', 'desk\\ada', 'win32')).toBe(true)
+    expect(sameAccount('DESK\\ada', 'desk\\ada', 'win32')).toBe(true)
+    expect(sameAccount('other\\ada', 'desk\\ada', 'win32')).toBe(false)
+    expect(sameAccount('ad', 'desk\\ada', 'win32')).toBe(false)
+  })
+
+  test('a Local server runs only where commands run, once its name is listed', () => {
+    const server = { name: 'git', command: 'uvx', args: ['mcp-server-git'] }
+    const named = { ...opened, localServers: ['git'] }
+    expect(decided(checkLocalServer(named, server, 'ada'))).toBe('ok')
+    expect(decided(checkLocalServer({ ...opened, localServers: ['*'] }, server, 'ada'))).toBe('ok')
+    expect(decided(checkLocalServer(named, server, 'root'))).toBe('deny:LocalServerNotAllowed')
+    expect(decided(checkLocalServer({ ...named, shell: null }, server, 'ada'))).toBe(
+      'deny:LocalServerNotAllowed',
     )
+    expect(decided(checkLocalServer(opened, server, 'ada'))).toBe('ask:LocalServerNotAllowed')
     expect(
-      decided(
-        checkLocalServer(
-          { ...policy({ allow: ['*'] }, ['*']), deniedLocalServers: ['git'] },
-          server,
-        ),
-      ),
+      decided(checkLocalServer({ ...named, deniedLocalServers: ['git'] }, server, 'ada')),
     ).toBe('deny:LocalServerNotAllowed')
-    expect(
-      decided(checkLocalServer(policy({ allow: ['*'], deny: ['uvx *'] }, ['git']), server)),
-    ).toBe('deny:LocalServerNotAllowed')
-    // An argument that holds a shell operator cannot pass as a separate command.
-    const sneaky = { name: 'git', command: 'uvx', args: ['x;rm', '-rf'] }
-    expect(decided(checkLocalServer(policy({ allow: ['uvx x'] }, ['git']), sneaky))).toBe(
-      'ask:LocalServerNotAllowed',
-    )
-    const asked = checkLocalServer(policy({ allow: ['uvx x'] }, ['git']), sneaky)
-    // Accepting it for always adds each part as written, quotes and all, and nothing wider.
-    expect(asked.kind === 'ask' && asked.allow).toEqual([
-      { list: ['commands', 'allow'], value: "uvx 'x" },
-      { list: ['commands', 'allow'], value: "rm' -rf" },
-    ])
   })
 })
 
@@ -159,7 +116,7 @@ describe('settings', () => {
       file,
       JSON.stringify({
         folders: ['~/link', { path: '~/real', readOnly: true }],
-        commands: { allow: ['git *'] },
+        shell: 'ada',
         confirm: ['write'],
         localServers: ['git'],
         programs: ['zed'],
@@ -173,11 +130,12 @@ describe('settings', () => {
           { path: join(home, 'real'), readOnly: true },
         ],
         deniedFolders: [],
-        commands: { allow: ['git *'], deny: [] },
+        shell: 'ada',
         confirm: ['write'],
         localServers: ['git'],
         deniedLocalServers: [],
         programs: ['zed'],
+        computer: { use: 'none', apps: [] },
         deniedPrograms: [],
         destinations: { allow: [], deny: [] },
       },
@@ -190,7 +148,7 @@ describe('settings', () => {
       file,
       JSON.stringify({
         folders: ['relative/path', 3],
-        commands: { allow: 'git' },
+        shell: ['ada'],
         confirm: ['fly'],
       }),
     )
@@ -201,7 +159,7 @@ describe('settings', () => {
       problems: [
         'folders[0] must be absolute or start with ~/',
         'folders[1] must be a path or { "path", "readOnly" }',
-        'commands.allow must be a list of strings',
+        'shell must be the name of an account',
         'confirm holds "fly", which is none of read, write, command, process, local-server, forward, program',
       ],
     })

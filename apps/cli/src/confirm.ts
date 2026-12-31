@@ -5,12 +5,14 @@
 import { closeSync, createReadStream, createWriteStream, openSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
+import type { Language } from '@workers-intelligence-commons/wica-client/api'
 import type {
   Answer,
   Ask,
   Confirm,
   SettingsAddition,
 } from '@workers-intelligence-commons/wica-machine'
+import { request as inWords, say, spoken } from './language/language.ts'
 
 /** A terminal to ask on, which the question closes once answered. */
 export type Terminal = { readonly input: Readable; readonly output: Writable; close(): void }
@@ -60,7 +62,20 @@ function answer(terminal: Terminal, question: string): Promise<string | null> {
 
 /** What an "always" answer adds, as the question shows it. */
 const additions = (added: readonly SettingsAddition[]) =>
-  added.map((a) => `${JSON.stringify(a.value)} to "${a.list.join('.')}"`).join(' and ')
+  added
+    .map((a) =>
+      say('commands', 'addition', { value: JSON.stringify(a.value), list: a.list.join('.') }),
+    )
+    .join(say('commands', 'and'))
+
+/**
+ * `summary` with the characters that move or hide text on a terminal written out, so that the
+ * person reads the whole of what an agent asks for.
+ */
+export const shown = (summary: string) =>
+  summary.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (it) =>
+    it === '\n' || it === '\t' ? it : `\\u${it.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  )
 
 const ANSWERS: Readonly<Record<string, Answer>> = {
   y: 'once',
@@ -72,6 +87,27 @@ const ANSWERS: Readonly<Record<string, Answer>> = {
   '': 'not-now',
   d: 'never',
   never: 'never',
+}
+
+/** The letters the French question shows; those of the English one stay understood. */
+const FRENCH_ANSWERS: Readonly<Record<string, Answer>> = {
+  o: 'once',
+  oui: 'once',
+  t: 'always',
+  toujours: 'always',
+  non: 'not-now',
+  j: 'never',
+  jamais: 'never',
+}
+const YES: Readonly<Record<Language, RegExp>> = {
+  en: /^\s*y(es)?\s*$/i,
+  fr: /^\s*(o(ui)?|y(es)?)\s*$/i,
+}
+
+/** The answer in the line typed; anything but the answers it offers refuses this time. */
+function answerIn(typed: string): Answer {
+  const word = typed.trim().toLowerCase()
+  return (spoken() === 'fr' ? FRENCH_ANSWERS[word] : undefined) ?? ANSWERS[word] ?? 'not-now'
 }
 
 /**
@@ -98,26 +134,21 @@ export function terminalQuestions(open: () => Terminal | null = controllingTermi
     return asked.catch(() => nobody)
   }
   return {
-    // Only "y" or "yes" is a yes.
+    // Only "y" or "yes", or what the French question offers, is a yes.
     confirm: (request) =>
       question(
-        `An agent asks this machine to ${request.summary}.\nAllow it? [y/N] `,
-        (line) => line !== null && /^\s*y(es)?\s*$/i.test(line),
+        say('commands', 'confirm', { request: shown(inWords(request.summary)) }),
+        (line) => line !== null && YES[spoken()].test(line),
         false,
       ),
-    // Anything but the four answers refuses this time.
     ask: (request) =>
       question<Answer | null>(
-        [
-          `An agent asks this machine to ${request.summary}.`,
-          'Your settings neither allow nor deny it.',
-          '  y  accept this time',
-          `  a  always accept: adds ${additions(request.always)} in settings.json`,
-          '  n  refuse this time',
-          `  d  always refuse: adds ${additions(request.never)} in settings.json`,
-          'Your answer? [y/a/N/d] ',
-        ].join('\n'),
-        (line) => (line === null ? 'not-now' : (ANSWERS[line.trim().toLowerCase()] ?? 'not-now')),
+        say('commands', 'ask', {
+          request: shown(inWords(request.summary)),
+          always: additions(request.always),
+          never: additions(request.never),
+        }),
+        (line) => answerIn(line ?? ''),
         null,
       ),
   }

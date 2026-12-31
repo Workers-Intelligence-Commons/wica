@@ -1,19 +1,8 @@
-// The command line's settings: its arguments, and for the local server a few environment variables,
-// read once at start. A malformed one stops the command with one line naming it.
+// The arguments of the command line. A malformed one stops the command with one line naming it.
 
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import type { DefaultModelOptions } from '@workers-intelligence-commons/wica/platform/models'
-import type { ModelWays } from '@workers-intelligence-commons/wica/platform/settings'
-import {
-  defaultModelSetting,
-  modelWaysSetting,
-  smtpSetting,
-} from '@workers-intelligence-commons/wica/platform/settings'
-import type { SmtpOptions } from '@workers-intelligence-commons/wica/platform/smtp'
-import { defaultSuite, type Suite } from '@workers-intelligence-commons/wica-machine/suites'
-import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/node'
-import { embedded, type EmbeddedFiles } from './embedded.ts'
+import { writtenAddress } from '@workers-intelligence-commons/wica-machine/programs'
+import { say } from './language/language.ts'
 
 /** Set by scripts/build.ts in a compiled `wica`, from the same field the sources read. */
 declare const WICA_VERSION: string | undefined
@@ -28,115 +17,38 @@ export const VERSION: string =
         }
       ).version
 
-/** Every suite this runtime knows; one it cannot run answers that it is unavailable. */
-export const SUITES: readonly Suite[] = [defaultSuite, slhDsaSuite]
+export type CommandName = 'pair' | 'machine' | 'status' | 'folders' | 'startup' | 'login' | 'acp'
 
-/** The name a server shows the person when the command line asks to sign in. */
-export const CLIENT_NAME = 'Wica command line'
-
-export type CommandName = 'start' | 'acp' | 'login' | 'pair' | 'machine'
+/** A folder agents may open here, and whether they may change it. */
+export type OpenedFolder = { readonly path: string; readonly write: boolean }
 
 export type Command =
-  | { readonly name: 'start'; readonly port: number; readonly browser: boolean }
-  | { readonly name: 'acp'; readonly wica: string | null }
-  | { readonly name: 'login'; readonly wica: string; readonly browser: boolean }
+  /** The screens, where everything below is done too. */
+  | { readonly name: 'screens' }
   | {
       readonly name: 'pair'
-      readonly wica: string
+      readonly address: string
       readonly machineName: string | null
+      readonly folders: readonly OpenedFolder[]
+      readonly startup: boolean
       readonly browser: boolean
     }
   | { readonly name: 'machine' }
+  | { readonly name: 'status'; readonly json: boolean }
+  | {
+      readonly name: 'folders'
+      readonly change:
+        | null
+        | ({ readonly do: 'add' } & OpenedFolder)
+        | { readonly do: 'remove'; readonly path: string }
+    }
+  /** `on` is `null` to say whether it starts with the computer. */
+  | { readonly name: 'startup'; readonly on: boolean | null }
+  | { readonly name: 'login'; readonly address: string; readonly browser: boolean }
+  | { readonly name: 'acp'; readonly address: string | null }
   /** The help of every command, or of one. */
   | { readonly name: 'help'; readonly of: CommandName | null }
   | { readonly name: 'version' }
-
-const SETTINGS_FILE = `This machine offers Wica what ~/.config/wica/settings.json allows
-(or $XDG_CONFIG_HOME/wica/settings.json). About a request the file neither allows
-nor denies, the machine asks you on its terminal: accept this time, always accept,
-refuse this time, or always refuse. An "always" answer adds its rule to the file.
-With no terminal to ask on, the machine refuses.
-The file holds the "folders" it exposes and the "deniedFolders" it never does, the
-"commands" it allows or denies, the "localServers" it runs and the
-"deniedLocalServers" it never does, the "programs" whose tools it passes on to
-Wica, such as the editor of wica acp by the name it gives, and the
-"deniedPrograms" whose tools it never does, the "destinations" it sends HTTP
-requests to for Wica, and the actions it asks you to "confirm", for example:
-  {"folders": ["~/projects"], "commands": {"allow": ["git *", "ls *"]},
-   "destinations": {"allow": ["api.example.com"]}, "confirm": ["write"]}`
-
-/** The help of each command, which `wica help <command>` and `wica <command> --help` print. */
-export const COMMAND_HELP: Record<CommandName, string> = {
-  start: `Usage: wica [start] [--port <port>] [--no-browser]
-
-Runs the local server on this computer, connects this computer to it as a machine,
-and opens the interface in the browser, signed in. It runs until you press Ctrl-C.
-A second wica start while one runs prints its address and opens it again.
-
-  --port <port>   the port of the local server on 127.0.0.1; by default a free one
-  --no-browser    prints the address to open instead of opening it
-
-The local server reads WICA_MODEL_URL, WICA_MODEL and WICA_API_KEY for its model,
-WICA_MACHINE_SUITE for the suite of new machine keys, WICA_WEB for the folder
-of the interface's web build, and for email notifications WICA_SMTP_HOST,
-WICA_SMTP_PORT, WICA_SMTP_SECURITY, WICA_SMTP_USER, WICA_SMTP_PASSWORD and
-WICA_EMAIL_FROM. Two ways to the providers stay off until you set them to true:
-WICA_OFFER_CHATGPT_PLAN offers your ChatGPT plan, which OpenAI opens to
-open-source applications that run on their user's computer, and
-WICA_OFFER_OPENCODE_GO offers OpenCode Go, which its terms open to coding agents
-that a person runs for their own use, not for others.
-
-${SETTINGS_FILE}`,
-  acp: `Usage: wica acp [--server <address>]
-
-Serves the Agent Client Protocol to the editor that starts it, on standard input
-and output. Without --server it uses the local server, and starts one when none
-runs. With --server it uses the remote server at <address>, which wica login
-signed the command line in to.
-
-  --server <address>   a remote server, such as https://wica.example`,
-  login: `Usage: wica login <address> [--no-browser]
-
-Signs the command line in to the remote server at <address>, such as
-https://wica.example, so that wica acp --server reaches it. It opens the server
-in the browser, where you allow the command line.
-
-  --no-browser   for a computer without a browser, or over SSH: open the address
-                 it prints in any browser, allow the command line, and paste
-                 the code the page shows back here
-
-Without an answer within 10 minutes, the sign-in stops.`,
-  pair: `Usage: wica pair <address> [--name <name>] [--no-browser]
-
-Pairs this computer, as a machine, with the remote server at <address>, so that
-its Wicamarades run tools here. You approve the code it prints on the server,
-within 10 minutes. Then run wica machine to connect it.
-
-  --name <name>   the machine's name on the server; by default this computer's name
-  --no-browser    prints the code and the address instead of opening the browser
-
-${SETTINGS_FILE}`,
-  machine: `Usage: wica machine
-
-Connects this computer to the remote server it paired with (wica pair), and keeps
-it connected until you press Ctrl-C. Only one wica machine runs at a time.
-
-${SETTINGS_FILE}`,
-}
-
-export const USAGE = `Usage: wica [command] [options]
-
-  wica [start]            runs the local server and this machine, and opens the interface
-  wica acp                serves an editor through the Agent Client Protocol
-  wica login <address>    signs the command line in to a remote server
-  wica pair <address>     pairs this computer with a remote server, as a machine
-  wica machine            connects this computer to the server it paired with
-  wica help [<command>]   prints this help, or the help of a command
-  wica --version          prints the version
-
-Each command takes -h or --help, which prints its help and runs nothing.
-
-${SETTINGS_FILE}`
 
 /** A mistake in the arguments: one line, and the help that shows the right ones. */
 export class UsageError extends Error {
@@ -151,46 +63,42 @@ export class UsageError extends Error {
 
 /** The line a usage error prints. */
 export const usageLine = (error: UsageError) =>
-  `wica: ${error.message} See: wica help${error.command ? ` ${error.command}` : ''}`
+  error.command
+    ? say('commands', 'mistakeOf', { what: error.message, command: error.command })
+    : say('commands', 'mistake', { what: error.message })
 
-const COMMANDS: readonly CommandName[] = ['start', 'acp', 'login', 'pair', 'machine']
-const isCommand = (name: string): name is CommandName =>
-  (COMMANDS as readonly string[]).includes(name)
+const isCommand = (name: string): name is CommandName => Object.hasOwn(OPTIONS, name)
 
-/** What each command accepts: flags with a value, flags without one, and its positionals. */
+/** What each command accepts: flags with a value, flags without one, and how many positionals. */
 const OPTIONS: Record<
   CommandName,
-  { values: readonly string[]; flags: readonly string[]; positionals: readonly string[] }
+  { values: readonly string[]; flags: readonly string[]; positionals: number }
 > = {
-  start: { values: ['--port'], flags: ['--no-browser'], positionals: [] },
-  acp: { values: ['--server'], flags: [], positionals: [] },
-  login: { values: [], flags: ['--no-browser'], positionals: ['address'] },
-  pair: { values: ['--name'], flags: ['--no-browser'], positionals: ['address'] },
-  machine: { values: [], flags: [], positionals: [] },
+  pair: {
+    values: ['--name', '--folder', '--write-folder'],
+    flags: ['--startup', '--no-browser'],
+    positionals: 1,
+  },
+  machine: { values: [], flags: [], positionals: 0 },
+  status: { values: [], flags: ['--json'], positionals: 0 },
+  folders: { values: [], flags: ['--write'], positionals: 2 },
+  startup: { values: [], flags: [], positionals: 1 },
+  login: { values: [], flags: ['--no-browser'], positionals: 1 },
+  acp: { values: ['--server'], flags: [], positionals: 0 },
 }
 
-/** A server's address as its origin, or a usage error that says how to write it. */
+/** The address of a Wica as written, or a usage error that says how to write it. */
 const wicaAddress = (value: string | undefined, command: CommandName) => {
   if (value === undefined)
-    throw new UsageError(
-      `wica ${command} needs the address of a server, such as https://wica.example.`,
-      command,
-    )
-  try {
-    const url = new URL(value)
-    if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin
-  } catch {
-    // Falls through to the error below.
-  }
-  const hint = /^[\w.-]+(:\d+)?(\/.*)?$/.test(value) ? `, such as https://${value}` : ''
-  throw new UsageError(
-    `${value} is not the address of a server: write it with http:// or https://${hint}.`,
-    command,
-  )
+    throw new UsageError(say('commands', 'needsAddress', { command }), command)
+  const url = writtenAddress(value)
+  if (url === null) throw new UsageError(say('commands', 'notAnAddress', { value }), command)
+  return url.href.replace(/\/$/, '')
 }
 
 type Parsed = {
-  readonly values: ReadonlyMap<string, string>
+  /** Each option with a value, in the order written. */
+  readonly values: readonly (readonly [string, string])[]
   readonly flags: ReadonlySet<string>
   readonly positionals: readonly string[]
 }
@@ -198,7 +106,7 @@ type Parsed = {
 /** The options of `command` in `args`, refusing any it does not take. */
 function parseOptions(command: CommandName, args: readonly string[]): Parsed {
   const spec = OPTIONS[command]
-  const values = new Map<string, string>()
+  const values: [string, string][] = []
   const flags = new Set<string>()
   const positionals: string[] = []
   for (let i = 0; i < args.length; i++) {
@@ -209,113 +117,98 @@ function parseOptions(command: CommandName, args: readonly string[]): Parsed {
       if (spec.values.includes(name)) {
         const value = equals === -1 ? args[++i] : arg.slice(equals + 1)
         if (value === undefined || (equals === -1 && value.startsWith('--')))
-          throw new UsageError(`${name} needs a value.`, command)
-        values.set(name, value)
+          throw new UsageError(say('commands', 'needsValue', { option: name }), command)
+        values.push([name, value])
       } else if (spec.flags.includes(name) && equals === -1) {
         flags.add(name)
       } else {
-        throw new UsageError(`wica ${command} has no option ${name}.`, command)
+        throw new UsageError(say('commands', 'noOptionOf', { command, option: name }), command)
       }
     } else positionals.push(arg)
   }
-  if (positionals.length > spec.positionals.length) {
-    const extra = positionals[spec.positionals.length] as string
-    throw new UsageError(`wica ${command} takes no argument ${extra}.`, command)
-  }
+  if (positionals.length > spec.positionals)
+    throw new UsageError(
+      say('commands', 'noArgument', { command, argument: positionals[spec.positionals] ?? '' }),
+      command,
+    )
   return { values, flags, positionals }
+}
+
+function foldersCommand({ positionals, flags }: Parsed): Command {
+  const [verb, path] = positionals
+  if (verb === undefined) return { name: 'folders', change: null }
+  if (verb !== 'add' && verb !== 'remove')
+    throw new UsageError(say('commands', 'addOrRemove', { word: verb }), 'folders')
+  if (path === undefined) throw new UsageError(say('commands', 'needsPath', { verb }), 'folders')
+  return {
+    name: 'folders',
+    change:
+      verb === 'add' ? { do: 'add', path, write: flags.has('--write') } : { do: 'remove', path },
+  }
 }
 
 /** The command the arguments name. */
 export function readCommand(args: readonly string[]): Command {
-  const [first, ...rest] = args
+  const [first, ...options] = args
+  if (first === undefined) return { name: 'screens' }
   if (first === '--version' || first === '-V') {
-    if (rest.length > 0) throw new UsageError(`--version takes no argument ${rest[0]}.`)
+    if (options.length > 0)
+      throw new UsageError(say('commands', 'versionAlone', { argument: options[0] ?? '' }))
     return { name: 'version' }
   }
   if (first === 'help' || first === '-h' || first === '--help') {
-    const [of, ...more] = rest
+    const [of, ...more] = options
     if (of === undefined) return { name: 'help', of: null }
-    if (!isCommand(of)) throw new UsageError(`there is no command ${of}.`)
-    if (more.length > 0) throw new UsageError(`wica help takes one command, not ${more[0]}.`)
+    if (!isCommand(of)) throw new UsageError(say('commands', 'noCommand', { command: of }))
+    if (more.length > 0) throw new UsageError(say('commands', 'helpOne', { word: more[0] ?? '' }))
     return { name: 'help', of }
   }
-  // Without a command, or with options only, the command is `start`.
-  const named = first !== undefined && !first.startsWith('-')
-  const name = named ? first : 'start'
-  if (!isCommand(name)) throw new UsageError(`there is no command ${name}.`)
-  const options = named ? rest : args
+  if (!isCommand(first))
+    throw new UsageError(
+      first.startsWith('-')
+        ? say('commands', 'noOption', { option: first })
+        : say('commands', 'noCommand', { command: first }),
+    )
+  const name = first
   // Help wins over everything else, so that asking for it never runs the command.
   if (options.some((o) => o === '-h' || o === '--help')) return { name: 'help', of: name }
   if (options.includes('--version')) return { name: 'version' }
   const parsed = parseOptions(name, options)
-  const browser = !parsed.flags.has('--no-browser')
+  const { flags, positionals } = parsed
+  const value = (option: string) => parsed.values.findLast(([it]) => it === option)?.[1]
   switch (name) {
-    case 'start': {
-      const written = parsed.values.get('--port') ?? '0'
-      const port = Number(written)
-      if (!/^\d+$/.test(written) || port > 65_535)
-        throw new UsageError(`--port takes a port number from 0 to 65535, not ${written}.`, name)
-      return { name, port, browser }
-    }
-    case 'acp': {
-      const wica = parsed.values.get('--server')
-      return { name, wica: wica === undefined ? null : wicaAddress(wica, name) }
-    }
-    case 'login':
-      return { name, wica: wicaAddress(parsed.positionals[0], name), browser }
     case 'pair':
       return {
         name,
-        wica: wicaAddress(parsed.positionals[0], name),
-        machineName: parsed.values.get('--name') ?? null,
-        browser,
+        address: wicaAddress(positionals[0], name),
+        machineName: value('--name') ?? null,
+        folders: parsed.values.flatMap(([option, path]) =>
+          option === '--name' ? [] : [{ path, write: option === '--write-folder' }],
+        ),
+        startup: flags.has('--startup'),
+        browser: !flags.has('--no-browser'),
       }
     case 'machine':
       return { name }
-  }
-}
-
-export type LocalServerSettings = {
-  /** Absent, agents tell the person that no model is configured. */
-  readonly model: DefaultModelOptions | null
-  readonly suite: Suite
-  /** The folder of the interface's web build, or the build a compiled `wica` carries. */
-  readonly web: string | EmbeddedFiles
-  /** The SMTP server of email notifications; absent, Wica sends no email. */
-  readonly smtp: SmtpOptions | null
-  /** The ways to the providers the person turned on (ADR 0050); none unless set. */
-  readonly modelWays: ModelWays
-}
-
-export function readLocalServerSettings(
-  env: Readonly<Record<string, string | undefined>>,
-): LocalServerSettings {
-  const suiteId = env.WICA_MACHINE_SUITE || defaultSuite.id
-  const suite = SUITES.find((s) => s.id === suiteId)
-  if (suite === undefined)
-    throw new UsageError(
-      `WICA_MACHINE_SUITE names no known suite: ${suiteId}. The suites are ${SUITES.map((s) => s.id).join(', ')}.`,
-      'start',
-    )
-  let smtp: SmtpOptions | null
-  let model: DefaultModelOptions | null
-  let modelWays: ModelWays
-  try {
-    smtp = smtpSetting(env)
-    model = defaultModelSetting(env)
-    modelWays = modelWaysSetting(env)
-  } catch (error) {
-    throw new UsageError(`${(error as Error).message}.`, 'start')
-  }
-  return {
-    model,
-    suite,
-    web:
-      env.WICA_WEB ||
-      (embedded !== null && Object.keys(embedded.web).length > 0
-        ? embedded.web
-        : fileURLToPath(new URL('../../web/dist', import.meta.url))),
-    smtp,
-    modelWays,
+    case 'status':
+      return { name, json: flags.has('--json') }
+    case 'folders':
+      return foldersCommand(parsed)
+    case 'startup': {
+      const [on] = positionals
+      if (on !== undefined && on !== 'on' && on !== 'off')
+        throw new UsageError(say('commands', 'onOrOff', { word: on }), name)
+      return { name, on: on === undefined ? null : on === 'on' }
+    }
+    case 'login':
+      return {
+        name,
+        address: wicaAddress(positionals[0], name),
+        browser: !flags.has('--no-browser'),
+      }
+    case 'acp': {
+      const address = value('--server')
+      return { name, address: address === undefined ? null : wicaAddress(address, name) }
+    }
   }
 }

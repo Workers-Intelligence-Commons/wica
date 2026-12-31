@@ -1,115 +1,182 @@
+import { say } from './language/i18n.ts'
 import type { ClientFailure, ModelSignInBack } from '@workers-intelligence-commons/wica-client'
 
 /** Why an account could not be created, and what to do (ADR 0036). */
-export const SIGN_UP_CLOSED =
-  'This Wica creates accounts on invitation. Ask its administrator to invite your address.'
+export const signUpClosed = () => say('failures:thisWicaCreatesAccountsOnInvitation')
 
 /** What the person reads when an action failed, by the failure's tag. */
 export function describe(failure: ClientFailure): string {
   switch (failure._tag) {
     case 'InvalidRequest':
-      return 'Wica refused what was sent: check the fields.'
+      return say('failures:wicaRefusedWhatWasSentCheck')
     case 'Unauthenticated':
-      return 'You are signed out. Sign in again.'
+      return say('failures:youAreSignedOutSignIn')
     case 'Forbidden':
-      return 'You may not do this.'
+      return say('failures:youMayNotDoThis')
     case 'UnknownConversation':
-      return 'This conversation does not exist, or is not yours.'
+      return say('failures:thisConversationDoesNotExistOr')
     case 'NotAnAgent':
-      return 'This conversation has no Wicamarade: give it one first.'
+      return say('failures:thisConversationHasNoWicamaradeGive')
     case 'HasAgent':
-      return 'This conversation already has a Wicamarade.'
+      return say('failures:thisConversationAlreadyHasAWicamarade')
+    case 'InvalidName':
+      return say('failures:giveANameOf1To')
+    case 'RightsTooWide':
+      return say('failures:aKeyCannotDoMoreThan')
+    case 'NotFound':
+      return say('failures:thisDoesNotExistAnyMore')
+    case 'UnknownRequest':
+      return say('failures:thisDoesNotWaitForYou')
     case 'UnknownMessage':
-      return 'This message is no longer in the conversation.'
+      return say('failures:thisMessageIsNoLongerIn')
+    case 'UnknownBranch':
+      return say('failures:thisVersionIsNoLongerIn')
+    case 'UnknownNote':
+      return say('failures:thisNoteIsNotThereAny')
+    case 'UnknownThing':
+      return say('failures:thisIsNotOnTheShelf')
+    case 'ThingChanged':
+      return say('failures:thisChangedMeanwhileTryAgain')
+    case 'NoteChanged':
+      return say('failures:thisNoteChangedMeanwhileOpenIt')
+    case 'Changed':
+      return say('failures:whatThisShowsHasChangedRead')
+    case 'ProposalEnded':
+      return say('failures:whatWasProposedChanged')
+    case 'Working':
+      return say('failures:itIsWorkingTryAgainOnce')
     case 'AgentStopped':
-      return 'This conversation is stopped. Start it again first.'
+      return say('failures:itIsOnABreakResume')
+    case 'TimerMoved':
+      return say('failures:itsTimeHasJustChanged')
+    case 'TooManyChecks':
+      return say('failures:thisWicamaradeAlreadyWatchesForAs')
     case 'InvalidTimer':
     case 'InvalidLimit':
-      return failure.reason ?? 'Wica refused this value.'
+      return failure.reason ?? say('failures:wicaRefusedThisValue')
     case 'NotAMember':
-      return 'You are not a member of this organization.'
+      return say('failures:yourRoleInThisOrganizationDoes')
     case 'NotOffered':
-      return failure.reason ?? 'This Wica does not offer this.'
+      return failure.reason ?? say('failures:thisWicaDoesNotOfferThis')
     case 'OutdatedVersion':
-      return failure.reason ?? 'The text changed since you read it.'
+      return failure.reason ?? say('failures:theTextChangedSinceYouRead')
     case 'UnknownOrganization':
-      return 'This organization does not exist.'
+      return say('failures:thisOrganizationDoesNotExist')
     case 'OrganizationExists':
-      return 'An organization with this identifier exists already.'
+      return say('failures:anOrganizationWithThisIdentifierExists')
     case 'LastOwner':
-      return failure.reason ?? 'The organization needs another owner first.'
+      return failure.reason ?? say('failures:theOrganizationNeedsAnotherOwnerFirst')
     case 'SignUpClosed':
-      return SIGN_UP_CLOSED
+      return signUpClosed()
     case 'LastAdministrator':
-      return 'This Wica needs another administrator first. Make someone else an administrator, then try again.'
+      return say('failures:thisWicaNeedsAnotherAdministratorFirst')
     case 'InvalidSetupToken':
-      return failure.reason ?? 'This code is not valid, or it was used already.'
+      return failure.reason ?? say('failures:thisCodeIsNotValidOr')
     case 'DailyLimitReached':
-      return failure.reason ?? 'You sent your messages of the day. Come back tomorrow, or sign in.'
+      return failure.reason ?? say('failures:youSentYourMessagesOfThe')
     case 'UnknownConnector':
-      return 'This tool does not exist, or you may not see it.'
+      return say('failures:thisToolDoesNotExistOr')
     case 'UnknownAccount':
-      return 'This account is not on this tool any more.'
+      return say('failures:thisAccountIsNotOnThis')
     case 'LastAccount':
-      return 'A tool keeps one account at least. Remove the tool instead.'
+      return say('failures:aToolKeepsOneAccountAt')
     case 'UnknownCatalogEntry':
-      return 'Wica does not know this service.'
+      return say('failures:wicaDoesNotKnowThisService')
     case 'NameTaken':
       return failure.reason === undefined
-        ? 'A tool with this name exists already. Choose another name.'
-        : `This name is taken: ${failure.reason} Choose another one.`
+        ? say('failures:aToolWithThisNameExists')
+        : say('failures:thisNameIsTakenChooseAnother', { reason: failure.reason })
+    case 'UnknownFile':
+      return say('failures:thisFileDoesNotExistAny')
+    case 'FileTooLarge':
+      return failure.reason ?? say('failures:thisFileIsLargerThanThis')
+    case 'FilesFull':
+      return failure.reason ?? say('failures:thisFileDoesNotFit')
+    case 'NoVoice':
+      return say('failures:nobodyConnectedAVoiceForThis')
+    case 'VoiceFailed':
+      return failure.reason ?? say('failures:theVoiceDidNotAnswerTry')
+    case 'FilesApart':
+      return failure.reason ?? say('failures:thisServerOfWicaCannotKeep')
     case 'UnknownSkill':
-      return 'This skill does not exist, or you may not see it.'
+      return say('failures:thisSkillDoesNotExistOr')
+    case 'UnknownDevice':
+      return say('failures:thisDeviceDoesNotReceiveNotifications')
+    case 'TestedJustNow':
+      return say('failures:aTestWasSentJustNow')
     case 'UnknownConfirmation':
-      return 'This confirmation link is used up or was replaced. Add the address again.'
+      return say('failures:thisConfirmationLinkIsUsedUp')
     case 'UnknownMachine':
-      return failure.reason ?? 'This machine does not exist, or is not yours.'
+      return failure.reason ?? say('failures:thisMachineDoesNotExistOr')
     case 'UnknownPairing':
-      return 'This pairing does not exist. Start it again from the machine.'
+      return say('failures:thisPairingDoesNotExistStart')
     case 'PairingClosed':
-      return 'This pairing code expired or was used. Start the pairing again from the machine.'
+      return say('failures:thisPairingCodeExpiredOrWas')
     case 'SignInFailed':
-      return "The service refused the sign-in. Try again, or check the account on the service's side."
+      return say('failures:theServiceRefusedTheSignIn')
     case 'MachineUnreachable':
-      return failure.reason ?? 'The machine this goes through could not reach the service.'
+      return failure.reason ?? say('failures:theMachineThisGoesThroughCould')
     case 'SecretWithheld':
-      return (
-        failure.reason ??
-        'Wica does not send this key or sign-in through this machine, because the person whose machine it is does not manage it.'
-      )
+      return failure.reason ?? say('failures:wicaDoesNotSendThisKey')
     case 'UnknownProvider':
-      return 'This provider does not exist, or cannot be connected this way.'
+      return say('failures:thisProviderDoesNotExistOr')
     case 'KeyRefused':
-      return `The provider refused this key${failure.reason ? `: ${failure.reason}` : '.'} Check it and try again.`
+      return failure.reason
+        ? say('failures:theProviderRefusedThisKeyCheck', { reason: failure.reason })
+        : say('failures:theProviderRefusedThisKeyCheck2')
     case 'ProviderUnreachable':
-      return 'Wica could not reach the provider to check this key, so it did not keep it. Try again in a moment.'
+      return say('failures:wicaCouldNotReachTheProvider')
     case 'UnknownSignIn':
-      return 'This sign-in ended. Start it again.'
+      return say('failures:thisSignInEndedStartIt')
+    case 'UnknownButton':
+      return say('failures:thisButtonIsNotThereAny')
+    case 'TooManyButtons':
+      return failure.reason ?? say('failures:youHaveAsManyButtonsAs')
+    case 'UnknownBank':
+      return say('failures:thisBankDoesNotExistAny')
     case 'UnknownServer':
-      return 'This model server is not on this Wica any more.'
+      return say('failures:thisModelServerIsNotOn')
     case 'InTrash':
-      return 'This conversation is in the trash. Restore it to write in it again.'
+      return say('failures:thisConversationIsInTheTrash')
     case 'NotInTrash':
-      return 'Only a conversation in the trash can be erased. Delete it first.'
+      return say('failures:onlyAConversationInTheTrash')
     case 'SignInAgain':
-      return 'Sign in again, then delete your account within 5 minutes.'
+      return say('failures:signInAgainFirstSoThat')
     case 'UnknownPerson':
-      return 'No account on this Wica uses this address.'
-    case 'AmbiguousEmail':
-      return 'Several accounts use this address. Pick the person from the list instead.'
-    case 'LastIdentity':
-      return 'This is your only way to sign in. Add another one before you remove it.'
+      return say('failures:noAccountOnThisWicaUses')
+    case 'LastWayIn':
+      return say('failures:nothingElseLetsYouInAdd')
+    case 'WrongPassword':
+      return failure.reason ?? say('failures:thisIsNotYourPassword')
+    case 'PasskeyRefused':
+      return failure.reason ?? say('failures:thisPasskeyDidNotWorkTry')
+    case 'TooManyTries':
+      return failure.reason ?? say('failures:tooManyWrongPasswordsWereTried')
+    case 'PasswordRefused':
+      return failure.reason ?? say('failures:chooseAnotherPassword')
+    case 'SsoUnreachable':
+      return say('failures:theServerThatSignsPeopleIn')
+    case 'LinkEnded':
+      return say('failures:thisLinkWasUsedAlreadyOr')
+    case 'OtherPerson':
+      return say('failures:thisLinkIsForAnotherAccount')
+    case 'PersonDeactivated':
+      return say('failures:thisAccountHasNoAccessTo')
+    case 'EmailUnavailable':
+      return say('failures:thisWicaCannotSendEmailsNow')
+    case 'NotWorking':
+      return failure.reason ?? say('failures:thisDoesNotWorkYetCheck')
     case 'StorageUnavailable':
-      return 'Wica could not do this right now. Try again in a moment.'
+      return say('failures:wicaCouldNotDoThisRight')
     case 'NetworkFailed':
-      return 'Wica did not answer. Check your connection.'
+      return say('failures:wicaDidNotAnswerCheckYour')
     case 'UnexpectedResponse':
-      return `Wica answered in a way this page does not understand (status ${failure.status}).`
+      return say('failures:wicaAnsweredInAWayThis', { status: failure.status })
   }
 }
 
 /** What the person reads when a model sign-in is gone: it expired, or it was already used. */
-export const SIGN_IN_GONE = 'This sign-in expired or was already used. Start it again.'
+export const signInGone = () => say('failures:thisSignInExpiredOrWas')
 
 /** Why a sign-in to a model provider did not finish, and what to do, in daily words. */
 type ReasonWords = { readonly why: string; readonly next: string }
@@ -118,38 +185,40 @@ type ReasonWords = { readonly why: string; readonly next: string }
  * ChatGPT refuses the code of an account whose plan does not let other applications use it, and
  * says only `invalid_grant` when it does.
  */
-const CHATGPT_PLAN: ReasonWords = {
-  why: 'ChatGPT refused this account. Most often, it has no paid ChatGPT plan that lets other apps use it.',
-  next: 'Connect an OpenAI API key instead, or sign in with an account on such a plan.',
-}
+const chatgptPlan = (): ReasonWords => ({
+  why: say('failures:chatgptRefusedThisAccountMostOften'),
+  next: say('failures:connectAnOpenaiApiKeyInstead'),
+})
+
+const CHATGPT_PLAN = /ChatGPT refused the code: invalid_grant/u
 
 /**
  * The provider's library writes its reasons for programmers ("OAuth state mismatch", a status and
  * a body of JSON), so only a reason that already reads as a plain sentence is shown as it is.
  */
 function reasonWords(reason: string): ReasonWords {
-  if (/ChatGPT refused the code: invalid_grant/u.test(reason)) return CHATGPT_PLAN
+  if (CHATGPT_PLAN.test(reason)) return chatgptPlan()
   if (
     /state mismatch|invalid[ _]grant|invalid[ _]code|code[ _]verifier|authorization code/iu.test(
       reason,
     )
   )
     return {
-      why: 'The code did not match this sign-in.',
-      next: 'Copy the whole code again, or start again.',
+      why: say('failures:theCodeDidNotMatchThis'),
+      next: say('failures:copyTheWholeCodeAgainOr'),
     }
   if (/denied|cancel/iu.test(reason))
-    return { why: 'The sign-in was refused on the provider’s page.', next: 'Start again to retry.' }
+    return { why: say('failures:theSignInWasRefusedOn'), next: say('failures:startAgainToRetry') }
   if (/fetch failed|ENOTFOUND|ECONN|timed? ?out|network/iu.test(reason))
     return {
-      why: 'Wica could not reach the provider.',
-      next: 'Check the connection, then start again.',
+      why: say('failures:wicaCouldNotReachTheProvider2'),
+      next: say('failures:checkTheConnectionThenStartAgain'),
     }
   const technical = /oauth|[{}[\]<>_]|\b[1-5]\d\d\b|https?:|token|pkce|undefined|null/iu.test(
     reason,
   )
   return technical || reason.trim() === ''
-    ? { why: 'The provider did not accept the sign-in.', next: 'Start again.' }
+    ? { why: say('failures:theProviderDidNotAcceptThe'), next: say('failures:startAgain') }
     : { why: reason, next: '' }
 }
 
@@ -168,7 +237,7 @@ export type SignInBackWords = {
   readonly failed: boolean
 }
 
-const GO_BACK = 'Go back to Wica and start the sign-in again.'
+const goBack = () => say('failures:goBackToWicaAndStart')
 
 /**
  * What the page a provider sends the browser back to says about the sign-in: `back` is how it
@@ -176,9 +245,9 @@ const GO_BACK = 'Go back to Wica and start the sign-in again.'
  */
 export function signInBackWords(back: ModelSignInBack | null): SignInBackWords {
   const ended = {
-    title: 'This sign-in has ended',
-    said: 'It ended, or it was already finished, so this page has nothing more to do.',
-    next: 'Go back to Wica and start it again.',
+    title: say('failures:thisSignInHasEnded'),
+    said: say('failures:itEndedOrItWasAlready'),
+    next: say('failures:goBackToWicaAndStart2'),
     failed: true,
   }
   if (back === null) return ended
@@ -186,37 +255,34 @@ export function signInBackWords(back: ModelSignInBack | null): SignInBackWords {
   const { end } = back
   if (end === null)
     return {
-      title: 'Wica is still finishing',
-      said: `Wica received ${name}’s answer and is still finishing the sign-in.`,
-      next: 'Look at the Wica window: it says when the sign-in is done.',
+      title: say('failures:wicaIsStillFinishing'),
+      said: say('failures:wicaReceivedSAnswerAndIs', { name }),
+      next: say('failures:lookAtTheWicaWindowIt'),
       failed: false,
     }
   if (end.type === 'done')
     return {
-      title: `${name} is connected`,
-      said: `Wica can use ${name} from now on.`,
-      next: 'You can close this page and go back to Wica.',
+      title: say('failures:isConnected', { name }),
+      said: say('failures:wicaCanUseFromNowOn', { name }),
+      next: say('failures:youCanCloseThisPageAnd'),
       failed: false,
     }
   if (end.code === 'expired')
-    return { ...ended, said: 'Nothing came back from the provider in time.' }
+    return { ...ended, said: say('failures:nothingCameBackFromTheProvider') }
   if (end.code === 'cancelled')
-    return { ...ended, said: 'The Wica window that started it was closed or left.' }
+    return { ...ended, said: say('failures:theWicaWindowThatStartedIt') }
   if (/access_denied|^You did not allow/u.test(end.reason))
     return {
-      title: `You did not connect ${name}`,
-      said: `You refused on ${name}’s page, so Wica keeps nothing.`,
-      next: `To connect ${name}, go back to Wica and start the sign-in again.`,
+      title: say('failures:youDidNotConnect', { name }),
+      said: say('failures:youRefusedOnSPageSo', { name }),
+      next: say('failures:toConnectGoBackToWica', { name }),
       failed: true,
     }
   const words = reasonWords(end.reason)
   return {
-    title: `${name} is not connected`,
+    title: say('failures:isNotConnected', { name }),
     said: words.why,
-    next:
-      words === CHATGPT_PLAN
-        ? 'In Wica, connect an OpenAI API key instead, or sign in with an account on such a plan.'
-        : GO_BACK,
+    next: CHATGPT_PLAN.test(end.reason) ? say('failures:inWicaConnectAnOpenaiApi') : goBack(),
     failed: true,
   }
 }

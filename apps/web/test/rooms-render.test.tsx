@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { AgentRow, ModelsView, WicaClient } from '@workers-intelligence-commons/wica-client'
 import { ICONS } from '@workers-intelligence-commons/icons'
+import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 // oxlint-disable-next-line import/no-unassigned-import
@@ -14,10 +15,11 @@ const { PresenceDot } = await import('../src/rooms/Avatar.tsx')
 const { Room, openingView } = await import('../src/rooms/Room.tsx')
 const { backRoomViews } = await import('../src/rooms/BackRoom.tsx')
 const { Toast } = await import('../src/notices.tsx')
-const { choiceWords } = await import('../src/composer/MessageComposer.tsx')
-const { waitingOf, doorsOf, alsoWaiting, doorWords, offersTools } =
-  await import('../src/rooms/Hall.tsx')
-const { EntryView, LiveLine } = await import('../src/conversation/Conversation.tsx')
+const { buttonWords } = await import('../src/composer/choice.ts')
+const { doorsOf, doorWords, offersTools } = await import('../src/rooms/Hall.tsx')
+const { alsoWaiting, asksWords, roomOf, waitingOf, withHeld } =
+  await import('../src/rooms/waiting.ts')
+const { EntryView } = await import('../src/conversation/Conversation.tsx')
 const { HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
 const { withRooms } = await import('../src/screens/Shell.tsx')
 const { Text } = await import('react-native')
@@ -29,7 +31,9 @@ const { Aside, Empty, Help } = await import('../src/ui/kit.tsx')
 const { Rename } = await import('../src/ui/Rename.tsx')
 const { WicaProvider } = await import('@workers-intelligence-commons/wica-react')
 
-const html = renderToStaticMarkup
+/** Nothing reads the client while the page is drawn on the server, so an empty one does. */
+const html = (page: ReactNode) =>
+  renderToStaticMarkup(<WicaProvider client={{} as WicaClient}>{page}</WicaProvider>)
 
 describe('an icon alone', () => {
   test('says its words to screen readers and in a tooltip, and draws an icon of wic-icons', () => {
@@ -58,12 +62,11 @@ describe('a model failure in the conversation', () => {
     const out = html(
       <EntryView
         entry={{ type: 'failure', key: 'f1', text: raw }}
+        room="r"
+        conversationId="c1"
         replier="Garden"
         entering={false}
         actions={null}
-        onDecide={async () => {}}
-        onAnswer={async () => {}}
-        onAnswerTool={async () => {}}
       />,
     )
     expect(out).toContain('>Garden<')
@@ -79,7 +82,7 @@ describe('the presence dot', () => {
     for (const [presence, word] of [
       ['working', 'Working'],
       ['waiting', 'Waits for you'],
-      ['stopped', 'Stopped'],
+      ['stopped', 'On a break'],
     ] as const) {
       const out = html(<PresenceDot presence={presence} />)
       expect(out).toContain(`aria-label="${word}"`)
@@ -90,8 +93,20 @@ describe('the presence dot', () => {
 
 describe('a room', () => {
   const views = [
-    { id: 'did', icon: 'list-checks', label: 'What Papers did', render: () => 'steps' },
-    { id: 'markdown', icon: 'markdown-logo', label: 'As Markdown', render: () => 'text' },
+    {
+      id: 'told',
+      icon: 'bell',
+      label: 'What Wica told you here',
+      word: 'Notices',
+      render: () => 'notices',
+    },
+    {
+      id: 'transcript',
+      icon: 'markdown-logo',
+      label: 'As Markdown',
+      word: 'Transcript',
+      render: () => 'text',
+    },
   ] as const
 
   test('opens with its dock closed, its tabs on the edge, and its name on the wall', () => {
@@ -107,7 +122,7 @@ describe('a room', () => {
     expect(out.match(/role="tab"/gu)).toHaveLength(2)
     expect(out).not.toContain('aria-selected="true"')
     expect(out).not.toContain('role="tabpanel"')
-    expect(out).not.toContain('steps')
+    expect(out).not.toContain('notices')
   })
 
   test("has no view of the Wicamarade's instructions, which Wica writes itself", () => {
@@ -118,13 +133,30 @@ describe('a room', () => {
       replier: 'Papers',
       place: '/c/c1',
     }).map((view) => view.id)
-    expect(ids).toEqual(['did', 'texts', 'machines', 'markdown'])
+    expect(ids).toEqual(['shelf', 'told', 'notes', 'machines', 'transcript'])
+  })
+
+  test('names its tabs for what they hold: the notes the Wicamarade keeps, and the transcript', () => {
+    const named = backRoomViews({
+      conversationId: 'c1',
+      agentId: 'c1',
+      title: 'Papers',
+      replier: 'Basil',
+      place: '/c/c1',
+    }).map((view) => [view.word, view.label])
+    expect(named).toEqual([
+      ['Shelf', 'The shelf'],
+      ['Notices', 'What Wica told you here'],
+      ['Notes', 'What Basil keeps in its notes'],
+      ['Machines', 'Machines'],
+      ['Transcript', 'The whole conversation, to copy or download'],
+    ])
   })
 
   test('opens its dock on the view used last, or on the first one', () => {
-    expect(openingView(views, 'markdown')).toBe('markdown')
-    expect(openingView(views, 'machines')).toBe('did')
-    expect(openingView(views, null)).toBe('did')
+    expect(openingView(views, 'transcript')).toBe('transcript')
+    expect(openingView(views, 'machines')).toBe('told')
+    expect(openingView(views, null)).toBe('told')
     expect(openingView([], null)).toBeNull()
   })
 })
@@ -156,9 +188,11 @@ describe('a toast', () => {
   })
 })
 
-describe('the model icon of the composer', () => {
+describe('the model button of the composer', () => {
   const models: ModelsView = {
     default: 'test/replies',
+    defaultReasoning: null,
+    defaultLevel: 'test',
     models: [
       {
         id: 'test/replies',
@@ -179,22 +213,59 @@ describe('the model icon of the composer', () => {
     ],
   }
 
-  test('names the model and the reasoning level the next message goes with', () => {
-    expect(choiceWords(null, { model: null, reasoning: null })).toBe('Loading the models')
-    expect(choiceWords(models, { model: null, reasoning: null })).toBe(
-      'Model: Replies, default reasoning',
+  test('names the provider, the model and the thinking level the next message goes with, without hovering', () => {
+    expect(buttonWords(null, { model: null, reasoning: null })).toEqual({
+      provider: null,
+      text: 'Loading the models',
+      label: 'Loading the models',
+    })
+    const testProvider = { id: 'test', name: 'Test', logo: null }
+    expect(buttonWords(models, { model: null, reasoning: null })).toEqual({
+      provider: testProvider,
+      text: 'Replies · Default',
+      label: 'Replies · Default, through Test. Change the model.',
+    })
+    expect(buttonWords(models, { model: 'test/replies', reasoning: 'high' }).text).toBe(
+      'Replies · High',
     )
-    expect(choiceWords(models, { model: 'test/replies', reasoning: 'high' })).toBe(
-      'Model: Replies, high reasoning',
+    // A model that does not reason has no level to say.
+    expect(buttonWords(models, { model: 'test/plain', reasoning: null }).text).toBe('Plain')
+    // The level the levels above choose goes with the model they choose (ADR 0065).
+    const leveled = { ...models, defaultReasoning: 'low' as const }
+    expect(buttonWords(leveled, { model: null, reasoning: null }).text).toBe('Replies · Low')
+    expect(buttonWords(leveled, { model: 'test/replies', reasoning: null }).text).toBe(
+      'Replies · Default',
     )
-    expect(choiceWords(models, { model: 'test/plain', reasoning: null })).toBe('Model: Plain')
+  })
+
+  test("shows a model's short name, and the logo of the provider whose credit it uses", () => {
+    const openRouter = { id: 'openrouter', name: 'OpenRouter', logo: 'openrouter' }
+    const qwen: ModelsView = {
+      ...models,
+      models: [
+        {
+          id: 'openrouter/qwen/qwen4-35b-a3b',
+          name: 'Qwen: Qwen4 35B',
+          provider: openRouter,
+          reasoningLevels: ['low', 'medium', 'high'],
+          contextSize: 1000,
+          access: 'person',
+        },
+      ],
+    }
+    expect(
+      buttonWords(qwen, { model: 'openrouter/qwen/qwen4-35b-a3b', reasoning: 'medium' }),
+    ).toEqual({
+      provider: openRouter,
+      text: 'Qwen4 35B · Medium',
+      label: 'Qwen4 35B · Medium, through OpenRouter. Change the model.',
+    })
   })
 })
 
 const agent = (id: string): AgentRow => ({
   id,
   kind: 'agent',
-  parentId: null,
   name: id,
   model: null,
   organizationId: null,
@@ -214,7 +285,14 @@ const state = (requests: number, unread: number) => ({
     input: { kind: 'confirm' as const, question: 'Now?' },
   })),
   lastReply: { key: 'r', text: 'Done.' },
+  news: Array.from({ length: unread }, (_, i) => ({
+    key: `t${i}`,
+    text: 'Done.',
+    places: [i + 1],
+  })),
   failure: null as string | null,
+  tools: [],
+  crab: 'rest' as const,
 })
 
 describe('the hall', () => {
@@ -231,6 +309,43 @@ describe('the hall', () => {
       ['request', 'papers'],
       ['result', 'garden'],
     ])
+  })
+
+  test('lists what a Wicamarade asks in a channel, with the channel it goes into', () => {
+    const channel = { id: 'kitchen', title: 'Kitchen', held: false } as never
+    const waiting = waitingOf(
+      [agent('garden'), agent('cook')],
+      new Map<string, import('../src/rooms/watch.tsx').RoomState>([
+        ['garden', state(0, 0)],
+        ['cook', state(0, 0)],
+        ['kitchen:cook', { ...state(1, 0), seat: { channel: 'kitchen', agent: 'cook' } }],
+      ]),
+      [channel],
+    )
+    expect(waiting.map((w) => [w.kind, w.agent.id])).toEqual([['request', 'cook']])
+    expect(roomOf(waiting[0]!)).toEqual({ page: 'conversation', conversationId: 'kitchen' })
+    expect(waiting[0]).toMatchObject({ seat: { conversationId: 'kitchen:cook' } })
+    // The hall says where it asks, since the Wicamarade's own room holds no request.
+    expect(asksWords(waiting[0] as never)).toBe('cook asks you in Kitchen')
+    const own = waitingOf([agent('cook')], new Map([['cook', state(1, 0)]]))
+    expect(asksWords(own[0] as never)).toBe('cook asks you')
+  })
+
+  test('lists a channel whose Wicamarades wait to go on, after the requests and before the replies', () => {
+    const held = { id: 'chat', title: 'Chat', held: true, members: ['garden'] } as never
+    const waiting = withHeld(
+      waitingOf(
+        [agent('garden'), agent('papers')],
+        new Map([
+          ['garden', state(0, 2)],
+          ['papers', state(1, 0)],
+        ]),
+      ),
+      [held, { id: 'calm', title: 'Calm', held: false } as never],
+    )
+    expect(waiting.map((w) => w.kind)).toEqual(['request', 'held', 'result'])
+    expect(roomOf(waiting[1]!)).toEqual({ page: 'conversation', conversationId: 'chat' })
+    expect(alsoWaiting(waiting).map((w) => w.kind)).toEqual(['request', 'held'])
   })
 
   test('puts first a Wicamarade stopped on a failure, which nothing moves until the person acts', () => {
@@ -260,38 +375,15 @@ describe('the hall', () => {
   })
 
   test("says on a door what its Wicamarade does in the sidebar's words", () => {
-    expect(doorWords('idle', 0)).toBe('Resting')
+    // A door with nothing to announce says the last thing said there.
+    expect(doorWords('idle', 0, 'The **receipt** is kept.')).toBe('The receipt is kept.')
+    expect(doorWords('waiting', 0, 'The receipt is kept.')).toBe('Waits for you')
     expect(doorWords('idle', 2)).toBe('Answered')
     expect(doorWords('waiting', 0)).toBe('Waits for you')
   })
 })
 
 const named = (id: string) => ({ id, name: id }) as unknown as AgentRow
-
-const line = (reasoning: readonly string[]) =>
-  html(
-    <LiveLine
-      doing="Searching your notes…"
-      reasoning={reasoning}
-      crab="agt_3c6ef362"
-      replier="Papers"
-      onStop={() => {}}
-    />,
-  )
-
-describe('the live line', () => {
-  test('keeps what the Wicamarade reasoned so far behind an icon, folded', () => {
-    const out = line(['It is likely in my notes.'])
-    expect(out).toContain('aria-label="Show how Papers thinks about it"')
-    expect(out).toContain('aria-expanded="false"')
-    expect(out).not.toContain('It is likely in my notes.')
-    expect(out).toContain('aria-label="Stop Papers"')
-  })
-
-  test('shows no icon while there is no reasoning', () => {
-    expect(line([])).not.toContain('thinks about it')
-  })
-})
 
 describe('the house crab', () => {
   test('holds its text up on its card, and says nothing itself', () => {
@@ -305,11 +397,13 @@ describe('the house crab', () => {
 })
 
 describe('the hall', () => {
-  test('shows the Wicamarade in front only once, as its big door', () => {
+  test('shows a Wicamarade that waits only once, above the doors', () => {
     const agents = [named('a'), named('b')]
-    const focal = { kind: 'result', agent: agents[1]!, unread: 1, text: 'Done.' } as const
-    expect(doorsOf(agents, focal).map((a) => a.id)).toEqual(['a'])
-    expect(doorsOf(agents, undefined).map((a) => a.id)).toEqual(['a', 'b'])
+    const focal = { kind: 'result', agent: agents[1]!, journal: 'garden', news: [] } as const
+    const other = { kind: 'failure', agent: agents[0]!, failure: 'Refused.' } as const
+    expect(doorsOf(agents, [focal]).map((a) => a.id)).toEqual(['a'])
+    expect(doorsOf(agents, [focal, other])).toEqual([])
+    expect(doorsOf(agents, []).map((a) => a.id)).toEqual(['a', 'b'])
   })
 
   test('has the list of rooms beside it, as every room has, but not Settings or the trash', () => {
@@ -324,7 +418,7 @@ describe('the hall', () => {
 })
 
 describe('the New Wicamarade dialog', () => {
-  test('asks for a name and no instructions, because Wica writes them (ADR 0035)', () => {
+  test('asks for a name and, if the person likes, what it should know, but no instructions, because Wica writes them (ADR 0035)', () => {
     // Nothing reads the client while the page is drawn on the server, so an empty one does.
     const out = html(
       <WicaProvider client={{} as WicaClient}>
@@ -335,7 +429,9 @@ describe('the New Wicamarade dialog', () => {
     expect(out).toContain('>Name<')
     expect(out).toContain('You shape it by talking to it.')
     expect(out).not.toMatch(/instructions/iu)
-    expect(out).not.toContain('<textarea')
+    // One text, which it reads once as it is born, and nothing else to write.
+    expect(out.match(/<textarea/gu)).toHaveLength(1)
+    expect(out).toContain('What it should know (optional)')
   })
 })
 
@@ -404,17 +500,15 @@ describe('a menu behind the three dots', () => {
 describe('a row of the trash', () => {
   test('names what it holds in the words of the interface', () => {
     expect(trashedKind({ agent: 'agent' })).toBe('Wicamarade')
-    expect(trashedKind({ agent: 'sub-agent' })).toBe('Wichild')
+    expect(trashedKind({ agent: 'channel' })).toBe('channel')
     expect(trashedKind({ agent: null })).toBe('quick question')
   })
 
   test('says what it holds and when Wica erases it in one piece', () => {
-    expect(trashedLine({ agent: 'agent', deletedAt: '2026-12-09T12:00:00.000Z' }, false)).toBe(
+    expect(trashedLine({ agent: 'agent', deletedAt: '2026-12-09T12:00:00.000Z' })).toBe(
       'Wicamarade · erased on 8 January 2027',
     )
-    expect(trashedLine({ agent: null, deletedAt: null }, true)).toBe(
-      'quick question, given to the commons',
-    )
+    expect(trashedLine({ agent: null, deletedAt: null })).toBe('quick question')
   })
 })
 
@@ -422,7 +516,7 @@ describe('a permission', () => {
   test('shows what the call would send without the tool’s field name, cut after a few lines', async () => {
     const { sentShown } = await import('../src/conversation/Question.tsx')
     expect(sentShown([{ name: 'Text', value: 'Buy seeds' }], false)).toEqual({
-      lines: [{ name: null, value: 'Buy seeds' }],
+      lines: [{ name: null, value: 'Buy seeds', level: 0 }],
       cut: false,
     })
     const long = sentShown([{ name: 'Text', value: 'a'.repeat(400) }], false)
@@ -439,5 +533,28 @@ describe('a permission', () => {
       false,
     )
     expect(two.lines.map((l) => l.name)).toEqual(['Title', 'Body'])
+  })
+
+  test('a long field never hides another, such as who would own what the call makes', async () => {
+    const { sentShown } = await import('../src/conversation/Question.tsx')
+    const { plainSent } = await import('../src/conversation/plain.ts')
+    const input = {
+      name: 'tidy',
+      body: 'a'.repeat(5000),
+      owner: { kind: 'organization', id: 'org_1' },
+      visibility: { level: 'instance' },
+      given: { on: ['x'], off: [], nothing: null },
+    }
+    const { lines, cut } = sentShown(plainSent(input, { org_1: 'Acme' }).lines, false)
+    expect(cut).toBe(true)
+    expect(lines.filter(({ name }) => name !== 'Body')).toEqual([
+      { name: 'Name', value: 'tidy', level: 0 },
+      { name: 'Belongs to', value: 'Acme, the organization', level: 0 },
+      { name: 'Who can use it', value: 'everyone on this Wica', level: 0 },
+      { name: 'Given', value: '', level: 0 },
+      { name: 'On', value: 'x', level: 1 },
+      { name: 'Off', value: 'nothing', level: 1 },
+      { name: 'Nothing', value: 'nothing', level: 1 },
+    ])
   })
 })

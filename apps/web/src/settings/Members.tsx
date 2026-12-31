@@ -10,10 +10,12 @@ import {
 import {
   useOrganization,
   useResource,
+  useWayIn,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { say, useWords } from '../language/i18n.ts'
 import {
   Aside,
   Choice,
@@ -30,21 +32,18 @@ import {
 import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { Confirm, Loaded, Panel, type Scope, useChanges, useConfirm } from './frame.tsx'
-import { manages, ROLE_TITLES } from './tree.ts'
+import { manages, momentText, ROLE_TITLES } from './tree.ts'
 import { basePath } from '../navigation.ts'
 
-const ROLE_OPTIONS = ROLE_NAMES.map((role) => ({ value: role, label: ROLE_TITLES[role] }))
+const roleOptions = () => ROLE_NAMES.map((role) => ({ value: role, label: ROLE_TITLES[role] }))
 
 /** What each role allows, each line adding to the one before it. */
 function allowed(role: RoleName, organization: string): string[] {
   const lines: string[] = []
-  if (role === 'viewer') return [`You can read what ${organization} shares with its members.`]
-  lines.push(
-    `You can talk to ${organization}'s Wicamarades and use its models, machines, Connectors and skills.`,
-  )
-  if (role === 'admin' || role === 'owner')
-    lines.push('You can also manage them, the members and the usage limits.')
-  if (role === 'owner') lines.push('You can also make and remove owners.')
+  if (role === 'viewer') return [say('settings:viewerMay', { organization })]
+  lines.push(say('settings:memberMay', { organization }))
+  if (role === 'admin' || role === 'owner') lines.push(say('settings:adminMay'))
+  if (role === 'owner') lines.push(say('settings:ownerMay'))
   return lines
 }
 
@@ -54,23 +53,31 @@ export function Members(props: {
   readonly ownRole: RoleName | null
   readonly account: AccountView
 }) {
+  const t = useWords()
   const { scope } = props
   const client = useWicaClient()
   const organization = useOrganization(scope.id)
   const canManage = manages(scope.role)
   // Only an owner, or an administrator of this Wica, makes, changes or removes an owner.
   const owns = props.ownRole === null || props.ownRole === 'owner'
-  const roles = owns ? ROLE_OPTIONS : ROLE_OPTIONS.filter((option) => option.value !== 'owner')
+  const roles = owns ? roleOptions() : roleOptions().filter((option) => option.value !== 'owner')
   const changes = useChanges(organization.reload, scope.name)
   const memberFailure = (failure: { _tag: string }) =>
     failure._tag === 'LastOwner'
-      ? `${scope.name} needs at least one owner. Make someone else owner first.`
+      ? t('settings:lastOwner', { name: scope.name })
       : failure._tag === 'Forbidden'
-        ? 'Only an owner can make or remove an owner.'
+        ? t('settings:ownersOnly')
         : null
   const remove = useConfirm(
     (member: MemberView) => client.removeMember(scope.id, member.personId),
     organization.reload,
+    scope.name,
+    memberFailure,
+  )
+  // Lowering one's own role cannot be taken back alone, so it asks first.
+  const lower = useConfirm(
+    (role: RoleName) => client.setMember(scope.id, props.account.id, role),
+    async () => location.reload(),
     scope.name,
     memberFailure,
   )
@@ -79,17 +86,15 @@ export function Members(props: {
     async () => location.assign(`${basePath()}/settings/profile`),
     scope.name,
     (failure) =>
-      failure._tag === 'LastOwner'
-        ? `${scope.name} needs at least one owner. Make someone else owner first.`
-        : null,
+      failure._tag === 'LastOwner' ? t('settings:lastOwner', { name: scope.name }) : null,
   )
   return (
     <Stack>
       {props.ownRole === null ? (
-        <P>You manage {scope.name} as an administrator of this Wica.</P>
+        <P>{t('settings:managedAsAdmin', { name: scope.name })}</P>
       ) : (
         <Stack gap={space[1]}>
-          <P>Your role: {ROLE_TITLES[props.ownRole]}.</P>
+          <P>{t('settings:yourRole', { role: ROLE_TITLES[props.ownRole] })}</P>
           {allowed(props.ownRole, scope.name).map((line) => (
             <P key={line}>{line}</P>
           ))}
@@ -97,38 +102,66 @@ export function Members(props: {
       )}
       <Loaded
         resource={organization}
-        label={`Loading the members of ${scope.name}`}
+        label={t('settings:membersLoading', { name: scope.name })}
         organization={scope.name}
       >
-        {({ members }) => (
+        {({ members, setAside }) => (
           <Rows>
             {members.map((member) => (
               <RowItem key={member.personId}>
                 <WebText style={text.cue}>
-                  {member.name}
-                  {member.personId === props.account.id ? ' (you)' : ''}
+                  {member.personId === props.account.id
+                    ? t('settings:memberYou', { name: member.name })
+                    : member.name}
                 </WebText>
+                {member.until === null ? null : (
+                  <Aside>
+                    {t('settings:roleUntil', {
+                      role: ROLE_TITLES[member.role],
+                      date: momentText(member.until),
+                    })}
+                  </Aside>
+                )}
                 <Spacer />
                 {canManage && (owns || member.role !== 'owner') ? (
                   <>
                     <Choice
-                      label={`Role of ${member.name}`}
+                      label={t('settings:roleOf', { name: member.name })}
                       labelHidden
                       options={roles}
                       value={member.role}
                       disabled={changes.busy}
-                      onChange={(role) =>
+                      busyWith={
+                        roles.find((r) => changes.on(`${member.personId}:${r.value}`))?.value
+                      }
+                      onChange={(role) => {
+                        if (role === member.role) return
+                        if (member.personId === props.account.id) return lower.ask(role)
                         void changes.run(
                           () => client.setMember(scope.id, member.personId, role),
                           memberFailure,
+                          `${member.personId}:${role}`,
                         )
-                      }
+                      }}
                     />
-                    <Button variant="quiet" onClick={() => remove.ask(member)} label="Remove" />
+                    {/* The person leaves with the button under the list, which says what they lose. */}
+                    {member.personId === props.account.id ? null : (
+                      <Button
+                        variant="quiet"
+                        onClick={() => remove.ask(member)}
+                        label={t('settings:remove')}
+                      />
+                    )}
                   </>
                 ) : (
                   <Aside>{ROLE_TITLES[member.role]}</Aside>
                 )}
+              </RowItem>
+            ))}
+            {setAside.map((person) => (
+              <RowItem key={person.personId}>
+                <WebText style={text.cue}>{person.name}</WebText>
+                <Aside>{t('settings:notMemberUntil', { date: momentText(person.until) })}</Aside>
               </RowItem>
             ))}
           </Rows>
@@ -138,19 +171,35 @@ export function Members(props: {
       {canManage ? <AddMember scope={scope} roles={roles} reload={organization.reload} /> : null}
       {props.ownRole === null ? null : (
         <Row>
-          <Button variant="quiet" onClick={() => leave.ask(null)} label={`Leave ${scope.name}`} />
+          <Button
+            variant="quiet"
+            onClick={() => leave.ask(null)}
+            label={t('settings:leaveOrganization')}
+          />
         </Row>
       )}
       <Confirm
         {...remove.props}
-        title="Remove a member"
-        question={`Remove ${remove.asked?.name ?? ''} from ${scope.name}? They lose access to what ${scope.name} shares.`}
+        title={t('settings:removeMember')}
+        question={t('settings:removeMemberAsk', {
+          name: remove.asked?.name ?? '',
+          organization: scope.name,
+        })}
+      />
+      <Confirm
+        {...lower.props}
+        title={t('settings:changeOwnRole')}
+        action={t('settings:changeMyRole')}
+        question={t('settings:becomeAsk', {
+          role: lower.asked === null ? '' : ROLE_TITLES[lower.asked],
+          name: scope.name,
+        })}
       />
       <Confirm
         {...leave.props}
-        title={`Leave ${scope.name}`}
-        action="Leave"
-        question={`Leave ${scope.name}? You lose access to what it shares, until an admin adds you again.`}
+        title={t('settings:leaveOrganization')}
+        action={t('settings:leave')}
+        question={t('settings:leaveAsk', { name: scope.name })}
       />
     </Stack>
   )
@@ -162,19 +211,20 @@ function AddMember(props: {
   readonly roles: readonly { readonly value: RoleName; readonly label: string }[]
   readonly reload: () => Promise<void>
 }) {
+  const t = useWords()
   const { scope } = props
   const client = useWicaClient()
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<RoleName>('member')
-  // Wica finds a person by an address they confirmed, by email or through a provider that vouches
-  // for it. Accounts with a password on a Wica that sends no email confirm none, so the list of
-  // people shows at once there.
-  const methods = useResource((c) => c.signInMethods())
+  // Wica finds a person by the address they confirmed. On a Wica that sends no email nobody
+  // confirms any, so the list of people shows at once there.
+  const way = useWayIn()
   const unconfirmed =
-    methods.state === 'ready' &&
-    methods.value.methods.some((m) => m.flow === 'accounts' && !m.emailLinks)
-  // No account, or several, use the address as one confirmed it: the admin picks the person by
-  // name instead.
+    way.state === 'ready' &&
+    way.value.mode === 'sign-in' &&
+    way.value.way === 'wica' &&
+    !way.value.emailLinks
+  // An address nobody confirmed: the admin picks the person by name instead.
   const [asked, setPicking] = useState(false)
   const picking = asked || unconfirmed
   const candidates = useResource(
@@ -188,13 +238,9 @@ function AddMember(props: {
   const failure = (f: { _tag: string }) => {
     if (f._tag === 'UnknownPerson') {
       setPicking(true)
-      return 'No account on this Wica has confirmed this address. Pick the person in the list below.'
+      return t('settings:addressUnconfirmed')
     }
-    if (f._tag === 'AmbiguousEmail') {
-      setPicking(true)
-      return 'Several accounts use this address. Pick the person in the list below.'
-    }
-    return f._tag === 'Forbidden' ? 'Only an owner can make or remove an owner.' : null
+    return f._tag === 'Forbidden' ? t('settings:ownersOnly') : null
   }
   const add = async () => {
     if (changes.busy || !email.trim()) return
@@ -205,36 +251,33 @@ function AddMember(props: {
     if (done !== null) setEmail('')
   }
   return (
-    <Panel label="Add a member">
-      <Heading level={3}>Add a member</Heading>
+    <Panel label={t('settings:addMember')}>
+      <Heading level={3}>{t('settings:addMember')}</Heading>
       <TextInput
-        label="Email address"
+        label={t('settings:emailAddress')}
         type="email"
-        hint={
-          unconfirmed
-            ? 'An address the person confirmed through a sign-in provider. For someone who signs in with a password, pick them in the list below.'
-            : 'An address the person confirmed on their account. They need an account on this Wica first.'
-        }
+        hint={unconfirmed ? t('settings:memberNoEmail') : t('settings:memberAddress')}
         value={email}
         onChange={(e) => setEmail(e.target.value)}
         {...submitOnEnter(() => void add())}
       />
-      <Choice label="Role" options={props.roles} value={role} onChange={setRole} />
+      <Choice label={t('settings:role')} options={props.roles} value={role} onChange={setRole} />
       <Failure>{changes.failure}</Failure>
       <Row>
         <Button
           variant="primary"
+          busy={changes.on('')}
           disabled={changes.busy || !email.trim()}
           onClick={() => void add()}
-          label="Add"
+          label={t('settings:add')}
         />
       </Row>
       {picking ? (
-        <Loaded resource={candidates} label="Loading the accounts">
+        <Loaded resource={candidates} label={t('settings:candidatesLoading')}>
           {({ candidates: list }) => (
             <Rows>
               {list.length === 0 ? (
-                <WebText style={text.body}>Everyone on this Wica is a member already.</WebText>
+                <WebText style={text.body}>{t('settings:allMembers')}</WebText>
               ) : null}
               {list.map((candidate) => (
                 <RowItem key={candidate.id}>
@@ -242,17 +285,23 @@ function AddMember(props: {
                   <Spacer />
                   <Button
                     variant="quiet"
+                    busy={changes.on(candidate.id)}
                     disabled={changes.busy}
                     onClick={() =>
                       void changes
-                        .run(() => client.setMember(scope.id, candidate.id, role), failure)
+                        .run(
+                          () => client.setMember(scope.id, candidate.id, role),
+                          failure,
+                          candidate.id,
+                        )
                         .then((done) => {
                           if (done === null) return
                           setPicking(false)
                           setEmail('')
                         })
                     }
-                    label={`Add ${candidate.name}`}
+                    aria-label={t('settings:addNamed', { name: candidate.name })}
+                    label={t('settings:add')}
                   />
                 </RowItem>
               ))}

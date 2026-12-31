@@ -6,12 +6,10 @@ import {
   DRAG_FROM,
   drags,
   GIFT_NAME,
-  toggled,
   GIFT_TO,
   giftTargetOf,
   giftWords,
-  withoutTool,
-  withTool,
+  usesNow,
 } from '../src/rooms/gift.ts'
 
 /** An element of the page, inside the closest place that takes a tool, if any. */
@@ -42,16 +40,18 @@ describe('a dropped tool', () => {
   })
 })
 
-describe('the list of tools', () => {
-  test('takes a tool once', () => {
-    expect(withTool(['n'], 'c')).toEqual(['n', 'c'])
-    expect(withTool(['n', 'c'], 'c')).toBeNull()
-  })
-
-  test('gives a tool back once', () => {
-    expect(withoutTool(['n', 'c'], 'n')).toEqual(['c'])
-    expect(withoutTool(['c'], 'n')).toBeNull()
-  })
+test('a Wicamarade uses what its lists give, and everything where it has no list', () => {
+  const agent = { connectors: ['mail'], machines: null, skills: [], models: [] }
+  expect(usesNow(agent, 'connector', 'mail')).toBe(true)
+  expect(usesNow(agent, 'connector', 'notion')).toBe(false)
+  expect(usesNow(agent, 'skill', 'tidy')).toBe(false)
+  // No list of a kind means every one of it (ADR 0040).
+  expect(usesNow(agent, 'machine', 'desk')).toBe(true)
+  // A skill someone else wrote waits to be given by name (ADR 0082).
+  const every = { ...agent, skills: null, sharedSkills: ['given'] }
+  expect(usesNow(every, 'skill', 'tidy')).toBe(true)
+  expect(usesNow(every, 'skill', 'helper', true)).toBe(false)
+  expect(usesNow(every, 'skill', 'given', true)).toBe(true)
 })
 
 describe('the toast', () => {
@@ -72,12 +72,4 @@ describe('the toast', () => {
     for (const change of ['given', 'taken', 'had', 'lacked'] as const)
       expect(giftWords(change, 'Papers', 'notion').match(/\.\s|\.$/gu)).toHaveLength(1)
   })
-})
-
-test('a press on a machine, a skill or a model takes back one of all, or gives one more (ADR 0040)', () => {
-  const all = [{ id: 'a' }, { id: 'b' }]
-  // Nothing chosen means everything of the kind, so taking one back keeps the others.
-  expect(toggled(null, all, 'a')).toEqual(['b'])
-  expect(toggled(['b'], all, 'a')).toEqual(['b', 'a'])
-  expect(toggled(['a', 'b'], all, 'b')).toEqual(['a'])
 })

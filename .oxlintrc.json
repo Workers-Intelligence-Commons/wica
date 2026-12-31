@@ -11,10 +11,41 @@
       {
         "allow": ["_tag"]
       }
-    ]
+    ],
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }]
   },
   "ignorePatterns": ["node_modules", "vendor/**"],
   "overrides": [
+    {
+      "files": ["**/*.tsx"],
+      "plugins": ["typescript", "unicorn", "oxc", "import", "react"],
+      "rules": {
+        "react/rules-of-hooks": "error"
+      }
+    },
+    {
+      "files": ["packages/*/src/**", "apps/*/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@workers-intelligence-commons/multi-provider",
+                "importNames": ["multiProviderModel"],
+                "message": "ADR 0088: spending/calls.ts makes the model of a call, from the line the meter opened for it."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/core/src/spending/calls.ts"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
     {
       "files": ["packages/machine/src/**"],
       "rules": {
@@ -47,10 +78,17 @@
       "files": [
         "packages/machine/src/tools/forward.ts",
         "packages/machine/src/pairing/pairing.ts",
-        "packages/machine/src/connection/socket.ts"
+        "packages/machine/src/connection/socket.ts",
+        "packages/machine/src/programs/**"
       ],
       "rules": {
         "no-restricted-globals": "off"
+      }
+    },
+    {
+      "files": ["apps/desktop/src/main/engine.ts"],
+      "rules": {
+        "unicorn/require-post-message-target-origin": "off"
       }
     }
   ]

@@ -1,61 +1,113 @@
 // The one composer of Wica (ADR 0026): it writes a new conversation's first message, a reply, and
 // the edit of an earlier message, with the model and the reasoning level of that message.
 
+import { useWords } from '../language/i18n.ts'
 import type {
+  AnsweringModelView,
   ModelProviderView,
   ModelsView,
   ReasoningLevel,
 } from '@workers-intelligence-commons/wica-client'
 import type { Resource } from '@workers-intelligence-commons/wica-react'
-import { Composer, TextInput } from '@workers-intelligence-commons/components'
+import { Composer, TextInput, Tip } from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
 import { Choice, Empty } from '../ui/kit.tsx'
-import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from 'react'
-import { IconButton } from '../ui/IconButton.tsx'
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
+import {
+  commentsOf,
+  draftOf,
+  flightOf,
+  keepComments,
+  keepWritten,
+  onComments,
+  whileSent,
+  writtenIn,
+} from '../conversation/kept.ts'
+import { writeInto } from '../ui/write-into.ts'
+import { type SharedDraft, shareDraft } from './shared-draft.ts'
 import { Popover } from '@workers-intelligence-commons/components'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import {
+  buttonWords,
+  type Choice as Picked,
   groupModels,
   keptLevel,
   LEVEL_CHIPS,
-  LEVEL_NAMES,
   nameUnder,
   levelsOf,
-  modelName,
   modelOf,
   modelOptions,
+  saidWords,
   UNAVAILABLE,
 } from './choice.ts'
+import {
+  commentedOn,
+  type Comments,
+  isOnItsWay,
+  messageWith,
+  NO_COMMENTS,
+  putBack,
+  takesComments,
+  withoutPassage,
+  withText,
+  type Written,
+} from './comments.ts'
+import { takesWords } from './field.ts'
+import { useFolded } from './fold.ts'
+import { type Attached, detach, useAttached } from './attached.ts'
+import { AttachButtons, AttachedFiles, useDropped } from './Attach.tsx'
+import { Dictate } from '../voice/Dictate.tsx'
+import type { VoiceAt } from '../voice/voice.ts'
+import { PassagesWritten } from './Passages.tsx'
 import { ProviderLogo } from './ProviderLogo.tsx'
 import { explains } from '../explain/explanations.ts'
 
 /** What the person chose for the next message: `null` leaves it to the conversation. */
-export type Choice = {
-  readonly model: string | null
-  readonly reasoning: ReasoningLevel | null
-}
+export type Choice = Picked
 
 export type ChoiceState = Choice & {
   readonly setModel: (model: string) => void
   readonly setReasoning: (level: ReasoningLevel | null) => void
 }
 
+/** A model and a level the person chose, the model named even when it was the default. */
+export type Chosen = { readonly model: string; readonly reasoning: ReasoningLevel | null }
+
 /**
  * The model and level of the next message, starting from `initial`, such as the conversation's
- * model. A new model keeps the chosen level only if it takes it.
+ * model. A new model keeps the chosen level only if it takes it. `chosen` hears each choice, as a
+ * Wicamarade's room keeps it as the Wicamarade's from then on (ADR 0065).
  */
-export function useChoice(models: ModelsView | null, initial: Choice): ChoiceState {
+export function useChoice(
+  models: ModelsView | null,
+  initial: Choice,
+  chosen?: (choice: Chosen) => void,
+): ChoiceState {
   const [choice, setChoice] = useState(initial)
   return {
     ...choice,
-    setModel: (model) =>
-      setChoice((before) => ({
-        model,
-        reasoning: keptLevel(before.reasoning, levelsOf(models, model)),
-      })),
-    setReasoning: (reasoning) => setChoice((before) => ({ ...before, reasoning })),
+    setModel: (model) => {
+      const next = { model, reasoning: keptLevel(choice.reasoning, levelsOf(models, model)) }
+      setChoice(next)
+      chosen?.(next)
+    },
+    setReasoning: (reasoning) => {
+      setChoice({ ...choice, reasoning })
+      const model = choice.model ?? models?.default
+      if (model !== undefined) chosen?.({ model, reasoning })
+    },
   }
 }
 
@@ -68,7 +120,19 @@ export const sentChoice = (choice: Choice) => ({
 export function MessageComposer(props: {
   readonly models: Resource<ModelsView>
   readonly choice: ChoiceState
-  readonly onSend: (text: string) => Promise<void>
+  /**
+   * What answers, for someone who may not choose it (ADR 0082): the composer says it, and offers no
+   * choice. `null` where nobody can tell, as in a channel, where each Wicamarade has its own model;
+   * absent, the person chooses.
+   */
+  readonly answersWith?: AnsweringModelView | null | undefined
+  readonly onSend: (text: string, files: readonly Attached[]) => Promise<void>
+  /** Where a voice would write down the message, for the button that dictates; it needs a `draft`. */
+  readonly speaks?: VoiceAt
+  /** The button that talks out loud with whoever answers, before the one that dictates. */
+  readonly talk?: ReactNode
+  /** Whether a photo or a file may go with the message; it needs a `draft`. */
+  readonly attaches?: boolean
   readonly running?: boolean
   readonly onStop?: () => void
   /** For an edit: the text it starts from, and how to leave it. */
@@ -77,60 +141,332 @@ export function MessageComposer(props: {
   readonly label?: string
   readonly placeholder?: string
   readonly sendLabel?: string
+  /** Where the message begun is kept until it is sent: a conversation's id, or `NEW_DRAFT`. */
+  readonly draft?: string
+  /**
+   * When the field takes the cursor as it appears: `always`, or `keyboard`, only where a keyboard
+   * is at hand, since on a touch screen the cursor would open one over the page.
+   */
+  readonly focus?: 'always' | 'keyboard'
+  /** What stands at the bottom of the field, such as the person's own buttons. */
+  readonly buttons?: ReactNode
+  /** Whether it is the field of a room, one row on a phone until the person goes to it. */
+  readonly folds?: boolean
 }) {
+  const t = useWords()
+
   const models = props.models.state === 'ready' ? props.models.value : null
+  const { draft, focus, onCancel } = props
+  const zone = useRef<unknown>(null)
+  const place = props.attaches === true ? draft : undefined
+  const files = useAttached(place)
+  const comes = useDropped(zone, place)
+  /** What the field starts from, and which field this is: another one takes other words. */
+  const [begun, setBegun] = useState(() => {
+    if (props.defaultValue !== undefined) {
+      // An edit starts from the whole message: its last words are the field's.
+      const stretches = stretchesOf(props.defaultValue)
+      const last = stretches.at(-1)!
+      const comments = { before: stretches.slice(0, -1), about: last.about }
+      return { field: 0, text: last.text, comments, kept: '', sent: false }
+    }
+    if (draft === undefined)
+      return { field: 0, text: undefined, comments: NO_COMMENTS, kept: '', sent: false }
+    const kept = writtenIn(draft)
+    const flight = flightOf(draft)
+    // What is on its way from a field that left the page is not written again in this one.
+    const sent = flight !== undefined && isOnItsWay(flight.sent, kept)
+    return {
+      field: 0,
+      text: sent ? undefined : kept.field,
+      comments: sent ? NO_COMMENTS : kept.comments,
+      /** What was kept then. */
+      kept: kept.field,
+      sent,
+    }
+  })
+  /** Whether the field holds words, which take the files along. */
+  const [worded, setWorded] = useState(() => (begun.text ?? '').trim() !== '')
+  const [comments, setComments] = useState<Comments>(begun.comments)
+  const latest = useRef(comments)
+  const commented = comments.before.length > 0 || comments.about !== null
+  const folded = useFolded(
+    zone,
+    props.folds === true ? draft : undefined,
+    worded || commented || files.length > 0 || comes,
+  )
+  const field = useCallback(
+    () =>
+      (zone.current as HTMLElement | null)?.querySelector<HTMLTextAreaElement>(
+        '.wic-composer-field',
+      ) ?? null,
+    [],
+  )
+  const shared = useRef<SharedDraft | null>(null)
+  const show = useCallback((next: Comments) => {
+    latest.current = next
+    setComments(next)
+  }, [])
+  const comment = useCallback(
+    (next: Comments) => {
+      show(next)
+      if (draft !== undefined) keepComments(draft, next)
+    },
+    [draft, show],
+  )
+  useEffect(() => {
+    if (draft === undefined) return
+    if (begun.sent) keepComments(draft, latest.current)
+    const heard = onComments(draft, show)
+    // A tab the browser put to sleep heard nothing of what the others changed.
+    const element = zone.current as HTMLElement | null
+    const read = () => {
+      const kept = commentsOf(draft)
+      if (JSON.stringify(kept) !== JSON.stringify(latest.current)) show(kept)
+    }
+    window.addEventListener('focus', read)
+    element?.addEventListener('focusin', read)
+    // Drawn before React hears of the letter typed, the field would lose it.
+    const typed = () => void setTimeout(read)
+    element?.addEventListener('input', typed)
+    return () => {
+      heard()
+      window.removeEventListener('focus', read)
+      element?.removeEventListener('focusin', read)
+      element?.removeEventListener('input', typed)
+    }
+  }, [draft, begun, show])
+  /** Changes the passages and the words of the field together, and goes on in the field. */
+  const rewrite = useCallback(
+    (change: (now: Written) => Written) => {
+      const element = field()
+      if (element === null) return
+      if (draft !== undefined) show(commentsOf(draft))
+      shared.current?.meet()
+      const next = change({ comments: latest.current, field: element.value })
+      comment(next.comments)
+      element.focus({ preventScroll: true })
+      writeInto(element, next.field, next.field.length, next.field.length)
+      shared.current?.meet()
+    },
+    [comment, draft, field, show],
+  )
+  useEffect(
+    () =>
+      draft === undefined
+        ? undefined
+        : takesComments(draft, (ref) => rewrite((now) => commentedOn(now, ref))),
+    [draft, rewrite],
+  )
+  useEffect(
+    () =>
+      draft === undefined
+        ? undefined
+        : takesWords(draft, (change) => rewrite((now) => ({ ...now, field: change(now.field) }))),
+    [draft, rewrite],
+  )
+  // The design system's composer holds its own text, so what is typed is kept from its field.
+  useEffect(() => {
+    const element = field()
+    if (element === null || draft === undefined) return
+    const its = shareDraft(element, draft, begun.kept)
+    shared.current = its
+    return () => {
+      its.stop()
+      shared.current = null
+    }
+  }, [draft, begun, field])
+  // What was sent comes back, before what was written since, when Wica did not take it.
+  useEffect(() => {
+    const flight = draft === undefined ? undefined : flightOf(draft)
+    if (draft === undefined || flight === undefined) return
+    let here = true
+    flight.done.catch(() => {
+      if (!here) return
+      shared.current?.meet()
+      const next = putBack(flight.sent, {
+        comments: latest.current,
+        field: field()?.value ?? '',
+      })
+      keepWritten(draft, next)
+      setBegun((now) => ({
+        ...now,
+        field: now.field + 1,
+        text: next.field,
+        kept: draftOf(draft),
+        sent: false,
+      }))
+    })
+    return () => {
+      here = false
+    }
+  }, [draft, field])
+  useEffect(() => {
+    if (focus === undefined || (focus === 'keyboard' && !matchMedia(KEYBOARD).matches)) return
+    // After the page that closes a dialog gave the focus back to the dialog's button.
+    const frame = requestAnimationFrame(() => {
+      const element = field()
+      // A field the person reached first keeps the caret or the selection they made there.
+      if (element === null || element === document.activeElement) return
+      element.focus({ preventScroll: true })
+      element.setSelectionRange(element.value.length, element.value.length)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [focus, field])
+  const cancel = useRef(onCancel)
+  cancel.current = onCancel
+  // Escape leaves an edit, unless it closes the list of models first.
+  useEffect(() => {
+    const element = zone.current as HTMLElement | null
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && element?.querySelector('.wic-pop') === null) cancel.current?.()
+    }
+    element?.addEventListener('keydown', escape)
+    return () => element?.removeEventListener('keydown', escape)
+  }, [])
+  useEffect(() => {
+    const element = zone.current as HTMLElement | null
+    if (element === null) return
+    const read = () => setWorded(field()?.value.trim() !== '')
+    read()
+    // React reads the field after this listener: drawn before it did, the field would take back what
+    // was just typed.
+    let soon: ReturnType<typeof setTimeout> | undefined
+    const later = () => {
+      clearTimeout(soon)
+      soon = setTimeout(read)
+    }
+    element.addEventListener('input', later)
+    return () => {
+      clearTimeout(soon)
+      element.removeEventListener('input', later)
+    }
+  }, [field, begun])
+  const post = async (sent: Written) => {
+    const done = props.onSend(messageWith(sent), files).then(() => {
+      if (place !== undefined) detach(place, files)
+    })
+    await (draft === undefined ? done : whileSent(draft, sent, done))
+    // The field then drops what was sent by itself, which no input says.
+    setTimeout(() => {
+      shared.current?.meet()
+      setWorded(field()?.value.trim() !== '')
+    })
+  }
   return (
-    <WebView {...explains('composer')} style={classes('wica-explain-zone')}>
+    <WebView
+      ref={zone as never}
+      {...explains('composer')}
+      style={classes(
+        `wica-explain-zone${commented ? ' wica-commenting' : ''}${comes ? ' wica-dropping' : ''}${folded ? ' wica-folded' : ''}`,
+      )}
+    >
+      <PassagesWritten
+        comments={comments}
+        onText={(index, text) => comment(withText(latest.current, index, text))}
+        onRemove={(index) => rewrite((now) => withoutPassage(now, index))}
+        onDone={() => field()?.focus()}
+      />
+      {place === undefined ? null : (
+        <AttachedFiles
+          place={place}
+          files={files}
+          onSend={
+            worded || commented
+              ? undefined
+              : // What went wrong is told where the message is sent.
+                () => post({ comments: NO_COMMENTS, field: '' }).catch(() => {})
+          }
+        />
+      )}
       <Composer
-        label={props.label ?? 'Message'}
+        label={props.label ?? t('composer:message')}
         placeholder={props.placeholder}
-        defaultValue={props.defaultValue}
+        key={begun.field}
+        defaultValue={begun.text}
         sendLabel={props.sendLabel}
         running={props.running}
         onStop={props.onStop}
         onCancel={props.onCancel}
-        onSend={props.onSend}
-        tools={<ModelChoice models={models} choice={props.choice} />}
+        onSend={(text) => post({ comments: latest.current, field: text })}
+        tools={
+          <>
+            {props.answersWith === undefined ? (
+              <ModelChoice models={models} choice={props.choice} />
+            ) : props.answersWith === null ? null : (
+              <ModelSaid model={props.answersWith} />
+            )}
+            {place === undefined ? null : <AttachButtons place={place} />}
+            {props.talk}
+            {draft === undefined || props.speaks === undefined ? null : (
+              <Dictate at={props.speaks} place={draft} />
+            )}
+            {props.buttons}
+          </>
+        }
       />
     </WebView>
   )
 }
 
-/** The words of the model icon: the model and the level the next message goes with. */
-export function choiceWords(models: ModelsView | null, choice: Choice): string {
-  if (models === null) return 'Loading the models'
-  const model = modelName(models, choice.model)
-  const levels = levelsOf(models, choice.model)
-  if (levels.length === 0) return `Model: ${model}`
-  const level =
-    choice.reasoning === null
-      ? 'default reasoning'
-      : LEVEL_NAMES[choice.reasoning].toLocaleLowerCase()
-  return `Model: ${model}, ${level}`
-}
+/** A window with a mouse, wide enough not to be a phone's, where a keyboard is at hand. */
+const KEYBOARD = '(hover: hover) and (pointer: fine) and (min-width: 768px)'
 
 /**
- * The model and the reasoning level of the next message, behind one icon whose tooltip names the
- * current choice (the wica-interface skill, "Shown or hidden"); a click opens the list.
+ * The model and the thinking level of the next message, on a button that shows the logo of the
+ * provider whose credit the call uses, the model's short name and the level in words, without
+ * hovering (the wica-interface skill, "Shown or hidden"); a click opens the list.
  */
-function ModelChoice(props: { readonly models: ModelsView | null; readonly choice: ChoiceState }) {
-  const words = choiceWords(props.models, props.choice)
+export function ModelChoice(props: {
+  readonly models: ModelsView | null
+  readonly choice: ChoiceState
+}) {
+  const t = useWords()
+
+  const words = buttonWords(props.models, props.choice)
   return (
     <Popover
-      label="Model and reasoning"
+      label={t('composer:modelAndReasoning')}
       side="above"
       trigger={(open, toggle) => (
-        <IconButton
-          icon="cpu"
-          label={`${words}. Change it.`}
-          expanded={open}
+        <Pressable
+          {...explains('model')}
+          role="button"
+          aria-label={words.label}
+          aria-expanded={open}
+          aria-haspopup="dialog"
           disabled={props.models === null}
           onPress={toggle}
-        />
+          style={classes('wic-picker-button wica-model-button wic-focus')}
+        >
+          {words.provider === null ? null : <ProviderLogo provider={words.provider} />}
+          <WebText style={classes('wica-model-button-words')}>{words.text}</WebText>
+        </Pressable>
       )}
     >
       {(close) => <ModelMenus models={props.models} choice={props.choice} onPicked={close} />}
     </Popover>
+  )
+}
+
+/**
+ * The model that answers and its thinking level, in the words of the button, for someone who does
+ * not choose them.
+ */
+export function ModelSaid({ model }: { readonly model: AnsweringModelView }) {
+  const words = saidWords(model)
+  return (
+    <WebView
+      {...explains('model-said')}
+      role="note"
+      tabIndex={0}
+      aria-label={words.label}
+      style={classes('wica-model-said wic-tipped wic-tip-up wic-focus')}
+    >
+      <ProviderLogo provider={model.provider} />
+      <WebText style={classes('wica-model-button-words')}>{words.text}</WebText>
+      <Tip>{words.label}</Tip>
+    </WebView>
   )
 }
 
@@ -162,6 +498,8 @@ function ModelMenus(props: {
   readonly choice: ChoiceState
   readonly onPicked: () => void
 }) {
+  const t = useWords()
+
   const { models, choice } = props
   const box = useRef<unknown>(null)
   const layout = useLayout()
@@ -248,10 +586,10 @@ function ModelMenus(props: {
   return (
     <WebView ref={box as never} style={classes('wica-model-choice')}>
       <TextInput
-        label="Filter the models"
+        label={t('composer:filterTheModels')}
         className="wica-model-filter"
         value={filter}
-        placeholder="Filter, or provider/name"
+        placeholder={t('composer:findAModelOrAProvider')}
         role="combobox"
         aria-expanded
         aria-controls={listId}
@@ -267,7 +605,11 @@ function ModelMenus(props: {
       />
       <WebView style={classes('wica-model-body')}>
         {column ? (
-          <WebView role="tablist" aria-label="Providers" style={classes('wica-model-rail')}>
+          <WebView
+            role="tablist"
+            aria-label={t('composer:providers')}
+            style={classes('wica-model-rail')}
+          >
             {all.map((group) => {
               const on = group.name === shownProvider && !filtering
               return (
@@ -290,12 +632,16 @@ function ModelMenus(props: {
           </WebView>
         ) : null}
         {flat.length === 0 ? (
-          <Empty style={classes('wica-model-empty')}>Nothing matches.</Empty>
+          <Empty style={classes('wica-model-empty')}>{t('composer:nothingMatches')}</Empty>
         ) : (
           <WebView
             role="listbox"
             nativeID={listId}
-            aria-label={column && !filtering ? `${shownProvider} models` : 'Model'}
+            aria-label={
+              column && !filtering
+                ? t('composer:modelsOf', { provider: shownProvider })
+                : t('composer:model')
+            }
             style={classes('wica-model-list')}
           >
             {groups.map((group) => (
@@ -343,9 +689,9 @@ function ModelMenus(props: {
       {levels.length === 0 ? null : (
         <WebView style={classes('wica-model-levels')}>
           <Choice
-            label="Reasoning"
+            label={t('composer:reasoning')}
             options={[
-              { value: 'default', label: 'Default' },
+              { value: 'default', label: t('composer:default') },
               ...levels.map((level) => ({ value: level, label: LEVEL_CHIPS[level] })),
             ]}
             value={choice.reasoning ?? 'default'}

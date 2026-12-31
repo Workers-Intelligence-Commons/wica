@@ -7,11 +7,14 @@ import { createServer, type Server } from 'node:http'
 import type { KeyRef, MachineState } from '../config/state.ts'
 import { writeState } from '../config/state.ts'
 import type { KeyStore } from '../keys/port.ts'
-import { randomBytes, toBase64Url } from '../protocol/bytes.ts'
-import { pairingMessage } from '../protocol/channel.ts'
-import type { MachineDescription } from '../protocol/frames.ts'
+import {
+  randomBytes,
+  toBase64Url,
+  pairingMessage,
+  type MachineDescription,
+} from '@workers-intelligence-commons/wica-core/protocol'
 import { fail, ok, type Result } from '../result.ts'
-import type { Suite } from '../suites/port.ts'
+import type { Suite } from '@workers-intelligence-commons/wica-core/protocol/suites'
 
 export type PairingFailure =
   | { readonly _tag: 'WicaUnreachable'; readonly cause: unknown }

@@ -1,16 +1,18 @@
-// Who the person is on this Wica: their name, which they change, and their organizations.
+// Who the person is on this Wica: their name and their username, which they change, and their
+// organizations.
 
 import type { AccountView } from '@workers-intelligence-commons/wica-client'
-import { useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { useAround, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { Link } from '../Link.tsx'
+import { usernameIn } from '../people/ShareWindow.tsx'
 import {
   Aside,
   Failure,
   Heading,
   Help,
-  P,
   Row,
   RowItem,
   Rows,
@@ -19,7 +21,7 @@ import {
 } from '../ui/kit.tsx'
 import { text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
-import { Panel, useChanges } from './frame.tsx'
+import { useChanges } from './frame.tsx'
 import { ROLE_TITLES } from './tree.ts'
 
 export function Profile(props: {
@@ -28,8 +30,8 @@ export function Profile(props: {
   readonly onSignOut: (() => void) | null
   /** On a Wica for one person, nobody else sees the name. */
   readonly singlePerson: boolean
-  readonly onBecameAdministrator: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { account } = props
   const [name, setName] = useState(account.name)
@@ -43,7 +45,7 @@ export function Profile(props: {
     setSaved(false)
     const trimmed = name.trim()
     if (trimmed.length < 1 || trimmed.length > 100) {
-      changes.setFailure('Your name was not saved. Use 1 to 100 characters.')
+      changes.setFailure(t('settings:nameNotSaved'))
       return
     }
     void changes
@@ -51,7 +53,7 @@ export function Profile(props: {
         () => client.rename(trimmed),
         (failure) =>
           failure._tag === 'UnexpectedResponse' && failure.status === 400
-            ? 'Your name was not saved. Use 1 to 100 characters.'
+            ? t('settings:nameNotSaved')
             : null,
       )
       .then((done) => {
@@ -61,10 +63,10 @@ export function Profile(props: {
   }
   return (
     <Stack>
-      {account.administrator ? <Help>You administer this Wica.</Help> : null}
+      {account.administrator ? <Help>{t('settings:administers')}</Help> : null}
       <TextInput
-        label="Name"
-        hint={props.singlePerson ? 'Your name in Wica.' : 'How other people on this Wica see you.'}
+        label={t('settings:name')}
+        hint={props.singlePerson ? t('settings:nameAlone') : t('settings:nameSeen')}
         value={name}
         onChange={(e) => {
           setName(e.target.value)
@@ -74,21 +76,20 @@ export function Profile(props: {
         {...submitOnEnter(save)}
       />
       <Failure>{changes.failure}</Failure>
-      <WebView role="status">{saved ? <Aside>Saved.</Aside> : null}</WebView>
+      <WebView role="status">{saved ? <Aside>{t('settings:saved')}</Aside> : null}</WebView>
       <Row>
         <Button
           variant={changed ? 'primary' : 'ink'}
-          disabled={changes.busy || !changed}
+          busy={changes.busy}
+          disabled={!changed}
           onClick={save}
-          label="Save"
+          label={t('settings:save')}
         />
       </Row>
-      {account.administrator || props.singlePerson ? null : (
-        <SetupToken onDone={props.onBecameAdministrator} />
-      )}
+      {props.singlePerson ? null : <Username />}
       {account.organizations.length === 0 ? null : (
         <>
-          <Heading level={3}>Your organizations</Heading>
+          <Heading level={3}>{t('settings:yourOrganizations')}</Heading>
           <Rows>
             {account.organizations.map((organization) => (
               <RowItem key={organization.id}>
@@ -113,54 +114,67 @@ export function Profile(props: {
       )}
       {props.onSignOut === null ? null : (
         <Row>
-          <Button onClick={props.onSignOut} label="Sign out" />
+          <Button onClick={props.onSignOut} label={t('settings:signOut')} />
         </Row>
       )}
     </Stack>
   )
 }
 
-/**
- * The setup token a new Wica prints in its log until someone administers it (ADR 0040): whoever
- * runs the server gives it here, once, and becomes this Wica's administrator.
- */
-function SetupToken(props: { readonly onDone: () => Promise<void> }) {
+/** The name others find the person by (ADR 0085), which Wica gave and they may change. */
+function Username() {
+  const t = useWords()
   const client = useWicaClient()
-  const [token, setToken] = useState('')
+  const { around, reload } = useAround()
+  const [typed, setTyped] = useState<string | null>(null)
+  const [said, setSaid] = useState('')
   const changes = useChanges()
-  const send = () => {
-    if (changes.busy || !token.trim()) return
+  const kept = around?.me.username
+  if (kept === undefined || kept === null) return null
+  const value = typed ?? `@${kept}`
+  const username = usernameIn(value)
+  const save = () => {
+    if (changes.busy || username === '' || username === kept) return
+    setSaid('')
     void changes
       .run(
-        () => client.useSetupToken(token.trim()),
-        (failure) =>
-          failure._tag === 'InvalidSetupToken'
-            ? 'This setup token is not valid, or it was used already. A new Wica prints a new one in its log when it starts.'
-            : null,
+        () => client.changeUsername(username),
+        (failure) => ('reason' in failure && failure.reason ? failure.reason : null),
       )
-      .then((done) => (done === null ? undefined : props.onDone()))
+      .then(async (done) => {
+        if (done === null) return
+        setSaid(t('settings:usernameSaved', { username: done.username }))
+        await reload()
+        setTyped(null)
+      })
   }
   return (
-    <Panel label="Set up this Wica">
-      <Heading level={3}>Set up this Wica</Heading>
-      <P>
-        If you run this Wica, its log shows a setup token until someone administers it. Give it here
-        to become its administrator.
-      </P>
+    <>
       <TextInput
-        label="Setup token"
-        value={token}
-        onChange={(e) => setToken(e.target.value)}
-        {...submitOnEnter(send)}
+        label={t('settings:username')}
+        hint={t('settings:usernameHint')}
+        value={value}
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        maxLength={60}
+        onChange={(e) => {
+          setTyped(e.target.value)
+          setSaid('')
+        }}
+        {...submitOnEnter(save)}
       />
       <Failure>{changes.failure}</Failure>
+      <WebView role="status">{said === '' ? null : <Aside>{said}</Aside>}</WebView>
       <Row>
         <Button
-          disabled={changes.busy || !token.trim()}
-          onClick={send}
-          label="Become the administrator"
+          variant="ink"
+          busy={changes.busy}
+          disabled={username === '' || username === kept}
+          onClick={save}
+          label={t('settings:usernameSave')}
         />
       </Row>
-    </Panel>
+    </>
   )
 }

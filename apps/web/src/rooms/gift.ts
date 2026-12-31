@@ -4,6 +4,9 @@
 // which then costs more once, because its conversation is read again from its start (ADR 0033).
 // Pure: the tray and the doors use it.
 
+import type { AgentView, GrantKind } from '@workers-intelligence-commons/wica-client/api'
+import { say } from '../language/i18n.ts'
+
 /** The attribute a door, a row or a wall carries when a tool can be dropped on it. */
 export const GIFT_TO = 'data-gift-to'
 /** The name of the Wicamarade it stands for, for the toast. */
@@ -30,13 +33,17 @@ export function giftTargetOf(
   return { id, name: place.getAttribute(GIFT_NAME) ?? '' }
 }
 
-/** The list of tools with `tool` added, or `null` when the Wicamarade already has it. */
-export const withTool = (tools: readonly string[], tool: string): string[] | null =>
-  tools.includes(tool) ? null : [...tools, tool]
-
-/** The list of tools without `tool`, or `null` when the Wicamarade does not have it. */
-export const withoutTool = (tools: readonly string[], tool: string): string[] | null =>
-  tools.includes(tool) ? tools.filter((t) => t !== tool) : null
+/** Whether a Wicamarade uses the resource; a skill of `another` person waits to be named (ADR 0082). */
+export function usesNow(
+  agent: Pick<AgentView, 'connectors' | 'machines' | 'skills' | 'models' | 'sharedSkills'>,
+  kind: GrantKind,
+  id: string,
+  another = false,
+): boolean {
+  const given = agent[`${kind}s`]
+  if (given !== null) return given.includes(id)
+  return !another || (agent.sharedSkills?.includes(id) ?? false)
+}
 
 /** What the toast says once the list of a Wicamarade changed, or did not need to. */
 export function giftWords(
@@ -46,29 +53,16 @@ export function giftWords(
 ): string {
   switch (change) {
     case 'given':
-      return `${wicamarade} gets ${tool} from your next message, which costs a little more once.`
+      return say('rooms:toolGiven', { name: wicamarade, tool })
     case 'taken':
-      return `${wicamarade} stops using ${tool} from your next message, which costs a little more once.`
+      return say('rooms:toolTaken', { name: wicamarade, tool })
     case 'had':
-      return `${wicamarade} already uses ${tool}.`
+      return say('rooms:toolHad', { name: wicamarade, tool })
     case 'lacked':
-      return `${wicamarade} does not use ${tool}.`
+      return say('rooms:toolLacked', { name: wicamarade, tool })
   }
 }
 
 /** Whether a tool can work, and so be given: one of its accounts at least is signed in. */
 export const usable = (connector: { readonly accounts: readonly { readonly status: string }[] }) =>
   connector.accounts.some((a) => a.status === 'ready')
-
-/**
- * The list a press on `id` leaves: `null` means every resource of the kind, so taking one back
- * lists all the others.
- */
-export function toggled(
-  granted: readonly string[] | null,
-  all: readonly { readonly id: string }[],
-  id: string,
-): readonly string[] {
-  const now = granted ?? all.map((r) => r.id)
-  return now.includes(id) ? now.filter((x) => x !== id) : [...now, id]
-}

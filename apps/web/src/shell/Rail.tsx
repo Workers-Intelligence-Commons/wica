@@ -6,11 +6,14 @@
 
 import { IconButton, IconLink } from '../ui/IconButton.tsx'
 import { Popover } from '@workers-intelligence-commons/components'
+import { MenuRow, MenuRows } from '../ui/Menu.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import type { Layout } from '../ui/layout.ts'
+import { say, useWords } from '../language/i18n.ts'
 import { navigate, type Route } from '../navigation.ts'
+import { useAlone, useIsGuest } from '../people/people.ts'
 import { CostMeter, useMonthCost } from '../rooms/Cost.tsx'
-import { useRoomStates, waitingCount } from '../rooms/watch.tsx'
+import { useWaitingCount } from '../rooms/watch.tsx'
 import { Pressable } from 'react-native'
 import { useEffect, useRef, useState } from 'react'
 import { initialsOf } from './organization.tsx'
@@ -21,10 +24,15 @@ import { explains } from '../explain/explanations.ts'
 export type Organization = { readonly id: string | null; readonly name: string }
 
 /** The person alone, as the first organization of the rail. */
-export const JUST_ME: Organization = { id: null, name: 'Just me' }
+export const JUST_ME: Organization = {
+  id: null,
+  get name() {
+    return say('shell:justMe')
+  },
+}
 
 const shortName = (organization: Organization) =>
-  organization.id === null ? 'Me' : initialsOf(organization.name)
+  organization.id === null ? say('shell:me') : initialsOf(organization.name)
 
 function OrganizationButton(props: {
   readonly organization: Organization
@@ -61,23 +69,30 @@ export function Rail(props: {
   /** `null` where no one signs out, on a Wica that runs for one person. */
   readonly onSignOut: (() => void) | null
 }) {
-  const waiting = waitingCount(useRoomStates())
+  const t = useWords()
+  const waiting = useWaitingCount()
   const cost = useMonthCost(props.organizationId)
   const [searching, setSearching] = useState(false)
   const phone = props.layout === 'phone'
+  const alone = useAlone()
+  // Contacts, a profile and the trash come with an account.
+  const guest = useIsGuest()
   const current = props.organizations.find((o) => o.id === props.organizationId) ?? JUST_ME
   const choose = (id: string | null) => {
     props.onOrganization(id)
     navigate({ page: 'home' })
   }
   const home = props.route.page === 'home'
-  const rail = useRef<unknown>(null)
-  useTipsOnScreen(rail)
+  // The organization the person is in is in sight in the column, even far down it.
+  const column = useRef<unknown>(null)
+  useEffect(() => {
+    const box = column.current as HTMLElement | null
+    box?.querySelector('.wica-org-current')?.scrollIntoView({ block: 'nearest' })
+  }, [props.organizationId, props.organizations.length, phone])
   return (
     <WebView
-      ref={rail as never}
       role="navigation"
-      aria-label="Everywhere"
+      aria-label={t('shell:everywhere')}
       {...explains('rail')}
       style={classes('wica-rail')}
     >
@@ -89,11 +104,7 @@ export function Rail(props: {
           to={{ page: 'home' }}
           current={home}
           explain="home"
-          label={
-            waiting === 0
-              ? 'Home'
-              : `Home: ${waiting === 1 ? 'one thing waits' : `${waiting} things wait`} for you`
-          }
+          label={waiting === 0 ? t('shell:home') : t('shell:homeWaiting', { count: waiting })}
         />
         {waiting > 0 ? (
           <WebText style={classes('wica-count')} aria-hidden>
@@ -108,12 +119,12 @@ export function Rail(props: {
       {phone ? (
         props.organizations.length > 1 ? (
           <Popover
-            label="Organizations"
+            label={t('shell:organizations')}
             side="below"
             trigger={(open, toggle) => (
               <Pressable
                 role="button"
-                aria-label={`${current.name}: change the organization`}
+                aria-label={t('shell:changeOrganization', { name: current.name })}
                 aria-expanded={open}
                 {...explains('organizations')}
                 onPress={toggle}
@@ -124,59 +135,128 @@ export function Rail(props: {
             )}
           >
             {(close) => (
-              <WebView style={classes('wic-menu')}>
-                {props.organizations.map((o) => (
-                  <Pressable
-                    key={o.id ?? ''}
-                    role="button"
-                    aria-pressed={o.id === props.organizationId}
-                    onPress={() => {
-                      close()
-                      choose(o.id)
-                    }}
-                    style={classes('wic-menu-item wic-focus')}
-                  >
-                    <WebText>{o.name}</WebText>
-                  </Pressable>
-                ))}
-              </WebView>
+              <OrganizationNames
+                organizations={props.organizations}
+                organizationId={props.organizationId}
+                onChoose={(id) => {
+                  close()
+                  choose(id)
+                }}
+              />
             )}
           </Popover>
         ) : null
       ) : (
-        props.organizations.map((o) => (
-          <OrganizationButton
-            key={o.id ?? ''}
-            organization={o}
-            current={o.id === props.organizationId}
-            onPress={() => choose(o.id)}
-          />
-        ))
+        <>
+          <WebView ref={column} style={classes('wica-rail-orgs')}>
+            {props.organizations.map((o) => (
+              <OrganizationButton
+                key={o.id ?? ''}
+                organization={o}
+                current={o.id === props.organizationId}
+                onPress={() => choose(o.id)}
+              />
+            ))}
+          </WebView>
+          {/* Two letters no longer tell many organizations apart: their names are one click away. */}
+          {props.organizations.length <= TOLD_BY_LETTERS ? null : (
+            <Popover
+              label={t('shell:organizations')}
+              side="right"
+              trigger={(open, toggle) => (
+                <IconButton
+                  icon="dots-three"
+                  tip="right"
+                  label={t('shell:organizationsByName')}
+                  explain="organizations"
+                  expanded={open}
+                  onPress={toggle}
+                />
+              )}
+            >
+              {(close) => (
+                <OrganizationNames
+                  organizations={props.organizations}
+                  organizationId={props.organizationId}
+                  onChoose={(id) => {
+                    close()
+                    choose(id)
+                  }}
+                />
+              )}
+            </Popover>
+          )}
+        </>
       )}
       <WebView style={classes('wica-rail-grow')} />
+      {phone || alone || guest ? null : (
+        <IconLink
+          icon="users"
+          size={24}
+          tip="right"
+          label={t('common:contacts')}
+          explain="contacts"
+          to={{ page: 'contacts' }}
+          current={props.route.page === 'contacts'}
+        />
+      )}
       <IconButton
         icon="magnifying-glass"
         tip={phone ? 'down' : 'right'}
-        label="Find a room"
+        label={t('shell:find')}
         explain="search"
         onPress={() => setSearching(true)}
       />
       {cost === null ? null : (
-        <CostMeter cost={cost} look="rail" side={phone ? 'below-end' : 'right'} />
+        <CostMeter cost={cost} look="rail" current={props.route.page === 'spending'} />
       )}
       <IconLink
         icon="gear"
         size={24}
         tip={phone ? 'down' : 'right'}
-        label="Settings"
+        label={t('common:settings')}
         explain="settings"
-        to={{ page: 'settings', place: { group: 'you', section: 'profile' }, menu: true }}
+        to={{
+          page: 'settings',
+          place: { group: 'you', section: guest ? 'wicamarades' : 'profile' },
+          menu: true,
+        }}
         current={props.route.page === 'settings'}
       />
       <AskButton phone={phone} />
-      <PersonMenu name={props.name} phone={phone} onSignOut={props.onSignOut} />
+      {guest ? null : (
+        <PersonMenu
+          name={props.name}
+          phone={phone}
+          contacts={phone && !alone}
+          onSignOut={props.onSignOut}
+        />
+      )}
       <SearchDialog open={searching} onClose={() => setSearching(false)} />
     </WebView>
+  )
+}
+
+/** How many organizations the rail tells apart by their letters alone, the person's own included. */
+const TOLD_BY_LETTERS = 7
+
+/** The organizations by their names, in a menu. */
+function OrganizationNames(props: {
+  readonly organizations: readonly Organization[]
+  readonly organizationId: string | null
+  readonly onChoose: (id: string | null) => void
+}) {
+  return (
+    <MenuRows>
+      {props.organizations.map((o) => (
+        <MenuRow
+          key={o.id ?? ''}
+          label={o.name}
+          current={o.id === props.organizationId}
+          onPress={() => props.onChoose(o.id)}
+        />
+      ))}
+    </MenuRows>
   )
 }
 
@@ -185,12 +265,13 @@ export function Rail(props: {
  * the part they click next. It is the rail's, because asking acts on every screen.
  */
 function AskButton(props: { readonly phone: boolean }) {
+  const t = useWords()
   const asking = useAsking()
   return (
     <IconButton
       icon="question"
       tip={props.phone ? 'down' : 'right'}
-      label={asking.on ? 'Stop asking what things are' : 'What is this? Click any part'}
+      label={asking.on ? t('shell:stopAsking') : t('shell:ask')}
       pressed={asking.on}
       dataSet={{ explainToggle: '' }}
       onPress={() => asking.toggle(document.querySelector('[data-explain-toggle]'))}
@@ -198,71 +279,15 @@ function AskButton(props: { readonly phone: boolean }) {
   )
 }
 
-/**
- * The rail scrolls when it is taller than the window, so it clips what sticks out of it: the
- * tooltips on its right are placed on the screen instead, from their button's place, which the
- * button gives them in `--tip-x` and `--tip-y` when it is hovered or focused. On a phone the rail
- * is the top bar, and a tooltip under a button would stick out of the screen at its edges: it
- * starts at its button's left edge on the left half of the bar, and ends at its right edge on the
- * right half (`tipBelow`).
- */
-function useTipsOnScreen(rail: { readonly current: unknown }) {
-  useEffect(() => {
-    const element = rail.current as HTMLElement | null
-    if (!element) return
-    const place = (event: Event) => {
-      const button = (event.target as Element | null)?.closest<HTMLElement>(
-        '.wic-tip-right, .wic-tip-down',
-      )
-      if (!button || !element.contains(button)) return
-      const box = button.getBoundingClientRect()
-      if (button.classList.contains('wic-tip-down')) {
-        const below = tipBelow(box, window.innerWidth)
-        button.style.setProperty('--tip-left', below.left)
-        button.style.setProperty('--tip-right', below.right)
-        button.style.setProperty('--tip-room', below.room)
-        button.style.setProperty('--tip-y', `${box.bottom + 6}px`)
-        return
-      }
-      button.style.setProperty('--tip-x', `${box.right + 6}px`)
-      button.style.setProperty('--tip-y', `${box.top + box.height / 2}px`)
-    }
-    element.addEventListener('pointerover', place)
-    element.addEventListener('focusin', place)
-    // A click opens what the button holds and shows its tooltip as well, without either of the
-    // two above: a finger on a phone never hovers.
-    element.addEventListener('click', place)
-    return () => {
-      element.removeEventListener('pointerover', place)
-      element.removeEventListener('focusin', place)
-      element.removeEventListener('click', place)
-    }
-  }, [rail])
-}
-
-/**
- * Where a tooltip under a button of the top bar goes, as CSS `left` and `right`: from the button's
- * left edge on the left half of a screen `width` wide, to its right edge on the right half.
- */
-export function tipBelow(
-  box: { readonly left: number; readonly right: number },
-  width: number,
-): { readonly left: string; readonly right: string; readonly room: string } {
-  // A tooltip that starts at its button's left edge may only run as far as the screen lets it,
-  // and one that ends at its right edge only as far as the button's left side is away.
-  const start = Math.max(4, box.left)
-  const end = Math.max(4, width - box.right)
-  return (box.left + box.right) / 2 < width / 2
-    ? { left: `${start}px`, right: 'auto', room: `${Math.max(120, width - start - 8)}px` }
-    : { left: 'auto', right: `${end}px`, room: `${Math.max(120, width - end - 8)}px` }
-}
-
 /** The person's menu: their profile, the trash, and signing out. */
 function PersonMenu(props: {
   readonly name: string
   readonly phone: boolean
+  /** The contacts are found here, where the rail has no place for them. */
+  readonly contacts: boolean
   readonly onSignOut: (() => void) | null
 }) {
+  const t = useWords()
   const initial = [...props.name.trim()][0]?.toLocaleUpperCase() ?? '?'
   return (
     <Popover
@@ -271,7 +296,9 @@ function PersonMenu(props: {
       trigger={(open, toggle) => (
         <Pressable
           role="button"
-          aria-label={`${props.name}: ${props.onSignOut === null ? 'profile and trash' : 'profile, trash and sign out'}`}
+          aria-label={t(props.onSignOut === null ? 'shell:menuAlone' : 'shell:menu', {
+            name: props.name,
+          })}
           aria-expanded={open}
           {...explains('person')}
           onPress={toggle}
@@ -291,10 +318,15 @@ function PersonMenu(props: {
             to={{ page: 'settings', place: { group: 'you', section: 'profile' } }}
             onGo={close}
           >
-            Profile
+            {t('shell:profile')}
           </MenuLink>
+          {props.contacts ? (
+            <MenuLink to={{ page: 'contacts' }} onGo={close}>
+              {t('common:contacts')}
+            </MenuLink>
+          ) : null}
           <MenuLink to={{ page: 'trash' }} onGo={close}>
-            Trash
+            {t('common:trash')}
           </MenuLink>
           {props.onSignOut === null ? null : (
             <Pressable
@@ -302,7 +334,7 @@ function PersonMenu(props: {
               onPress={props.onSignOut}
               style={classes('wic-menu-item wic-focus')}
             >
-              <WebText>Sign out</WebText>
+              <WebText>{t('shell:signOut')}</WebText>
             </Pressable>
           )}
         </WebView>

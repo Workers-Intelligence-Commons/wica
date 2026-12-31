@@ -1,17 +1,37 @@
 // The Wica that the Node entry composes, on PGlite in place of the Postgres server.
 
-import { expect, test } from 'bun:test'
+import { afterAll, expect, test } from 'bun:test'
+import * as fs from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
-import type { PostgresNotifications } from '@workers-intelligence-commons/wica/platform/postgres'
+import {
+  postgresPorts,
+  type PostgresNotifications,
+} from '@workers-intelligence-commons/wica-core/platform/postgres'
 import { drizzle } from 'drizzle-orm/pglite'
 import { migrate } from 'drizzle-orm/pglite/migrator'
-import { fakeSmtp } from '../../../../packages/wica/test/email/fake-smtp.ts'
+import { folderObjects } from '@workers-intelligence-commons/wica-core/platform/files'
+import { environmentMasterKey } from '@workers-intelligence-commons/wica-core/platform/secrets'
+import { fakeSmtp } from '../../../../packages/core/test/email/fake-smtp.ts'
+import { signedIn } from '../../../../packages/core/test/fixtures/signed-in.ts'
+import type { NodeConfig } from '../../src/node/config.ts'
 import { nodeWica } from '../../src/node/wica.ts'
 
 const migrations = fileURLToPath(
-  new URL('../../../../packages/wica/migrations/postgres', import.meta.url),
+  new URL('../../../../packages/core/migrations/postgres', import.meta.url),
 )
+
+const folder = await fs.mkdtemp(join(tmpdir(), 'wica-server-files-'))
+const objects = folderObjects({ folder, fs })
+const config: NodeConfig = {
+  url: 'https://wica.example.org',
+  interfaceAddress: '',
+  masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
+  signIn: { way: 'wica' },
+}
+afterAll(() => fs.rm(folder, { recursive: true, force: true }))
 
 const notificationsOf = (pg: PGlite): PostgresNotifications => ({
   listen: (channel, onPayload) => pg.listen(channel, onPayload),
@@ -24,18 +44,7 @@ test('serves the health, the API and the Wica MCP over Postgres', async () => {
   const pg = new PGlite()
   const db = drizzle(pg)
   await migrate(db, { migrationsFolder: migrations })
-  const wica = await nodeWica(
-    {
-      publicUrl: 'https://wica.example.org',
-      accountsSecret: null,
-      model: { baseUrl: 'https://serving.example.org/v1', model: 'some-model' },
-      dailyWakes: 100,
-      testMode: false,
-      settings: {},
-    },
-    db,
-    notificationsOf(pg),
-  )
+  const wica = await nodeWica(config, db, notificationsOf(pg), objects)
   const health = await wica.app.request('/health')
   expect(health.status).toBe(200)
   const { version } = (await Bun.file(
@@ -51,45 +60,45 @@ test('serves the health, the API and the Wica MCP over Postgres', async () => {
   await pg.close()
 })
 
-test('sends the sign-in links by SMTP and offers email notifications once SMTP is set', async () => {
+test('an administrator sets the email server, which sends the sign-in links and notifications at once', async () => {
   const smtp = await fakeSmtp({ security: 'none' })
   const pg = new PGlite()
   const db = drizzle(pg)
   await migrate(db, { migrationsFolder: migrations })
-  const wica = await nodeWica(
-    {
-      publicUrl: 'https://wica.example.org',
-      accountsSecret: 'a-test-secret-of-at-least-thirty-two-characters',
-      model: { baseUrl: 'https://serving.example.org/v1', model: 'some-model' },
-      dailyWakes: 100,
-      testMode: false,
-      settings: {
-        WICA_SMTP_HOST: smtp.host,
-        WICA_SMTP_PORT: String(smtp.port),
-        WICA_SMTP_SECURITY: 'none',
-        WICA_EMAIL_FROM: 'Wica <wica@example.org>',
-      },
-    },
-    db,
-    notificationsOf(pg),
-  )
-  const methods = await (await wica.app.request('/auth/methods')).json()
-  expect(methods).toEqual({
-    mode: 'sign-in',
-    methods: [{ id: 'accounts', label: 'Email and password', flow: 'accounts', emailLinks: true }],
+  const wica = await nodeWica(config, db, notificationsOf(pg), objects)
+  const way = async () => (await wica.app.request('/auth/way')).json()
+  expect(await way()).toMatchObject({ way: 'wica', emailLinks: false })
+  const ports = postgresPorts(db)
+  const at = new Date()
+  await ports.auth.people.create({ id: 'root', name: 'Root', at })
+  await ports.orgs.setInstanceAdmin('root', true)
+  const saved = await wica.app.request('/api/admin/instance/settings/email', {
+    method: 'PUT',
+    headers: { ...(await signedIn(ports.auth, 'root')), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      from: 'Wica <wica@example.org>',
+      host: smtp.host,
+      port: smtp.port,
+      security: 'none',
+    }),
   })
-  const asked = await wica.app.request('/auth/methods/accounts/sign-in/magic-link', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', origin: 'https://wica.example.org' },
-    body: JSON.stringify({ email: 'ada@example.org', callbackURL: '/' }),
-  })
-  expect(asked.status).toBe(200)
-  expect(smtp.delivered.map((d) => [d.recipients, d.subject])).toEqual([
-    [['ada@example.org'], 'Your sign-in link'],
-  ])
+  expect(saved.status).toBe(200)
+  expect(await way()).toMatchObject({ way: 'wica', emailLinks: true })
+  await ports.auth.signUp.invite({ email: 'ada@example.org', invitedBy: 'root', invitedAt: at })
+  const post = (path: string, body: object) =>
+    wica.app.request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://wica.example.org' },
+      body: JSON.stringify(body),
+    })
+  expect((await post('/auth/wica/link', { email: 'ada@example.org' })).status).toBe(202)
+  // The answer never waits for the email, which would tell who has an account.
+  for (let i = 0; i < 100 && smtp.delivered.length === 0; i++) await Bun.sleep(20)
+  expect(smtp.delivered.map((d) => d.recipients)).toEqual([['ada@example.org']])
   const link = new URL(smtp.delivered[0]?.text.match(/https:\/\/\S+/u)?.[0] ?? '')
   expect(link.origin).toBe('https://wica.example.org')
-  const opened = await wica.app.request(`${link.pathname}${link.search}`)
+  const opened = await post('/auth/wica/link/enter', { token: link.hash.slice(1), name: 'Ada' })
+  expect(opened.status).toBe(204)
   const cookie = opened.headers
     .getSetCookie()
     .map((line) => line.split(';')[0])
@@ -97,7 +106,7 @@ test('sends the sign-in links by SMTP and offers email notifications once SMTP i
   const channels = await wica.app.request('/api/settings/notification-channels', {
     headers: { cookie },
   })
-  expect(await channels.json()).toEqual({ channels: ['ntfy', 'email'] })
+  expect(((await channels.json()) as { channels: string[] }).channels).toContain('email')
   await wica.close()
   await pg.close()
   await smtp.close()

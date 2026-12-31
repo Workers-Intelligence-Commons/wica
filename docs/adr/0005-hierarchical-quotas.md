@@ -1,6 +1,6 @@
 # 0005. Usage quotas are hierarchical caps
 
-Status: accepted, 2026-12-05
+Status: accepted, 2026-12-05. [ADR 0088](0088-each-spending-is-a-row-and-a-limit-holds-for-one-key.md) replaces what counts at a level, which is what the key of that level pays, and when it is counted, which is before the call.
 
 ## Context
 

@@ -11,6 +11,7 @@ import { fail, ok, type Result } from '../result.ts'
 export type ToolFailure =
   | PolicyRefusal
   | { readonly _tag: 'NotConfirmed'; readonly action: ConfirmableAction }
+  /** The machine asks its person each time, for the reason `why`, and nobody could answer. */
   | { readonly _tag: 'InvalidInput'; readonly message: string }
   | { readonly _tag: 'NotFound'; readonly what: string }
   | { readonly _tag: 'Failed'; readonly message: string }
@@ -106,8 +107,8 @@ export async function authorize(
   action: ConfirmableAction,
   summary: string,
 ): Promise<Result<void, ToolFailure>> {
-  if (decision.kind === 'allow') return confirmed(guard, action, summary)
   if (decision.kind === 'deny') return fail(decision.refusal)
+  if (decision.kind === 'allow') return confirmed(guard, action, summary)
   const answer = await (guard.ask ?? noOneToAsk)({
     action,
     summary,
@@ -138,7 +139,9 @@ export async function confirmed(
 export function describeFailure(failure: ToolFailure): string {
   switch (failure._tag) {
     case 'OutsideFolders':
-      return `The machine's policy does not expose ${failure.path}.`
+      return failure.open.length === 0
+        ? `${failure.path} is not open to agents: no folder of this machine is. Only its person opens one.`
+        : `${failure.path} is not open to agents. The open folders are: ${failure.open.join(', ')}. Only the person of this machine opens another.`
     case 'DeniedFolder':
       return `The machine's policy never exposes ${failure.path}.`
     case 'ReadOnlyFolder':
@@ -149,6 +152,8 @@ export function describeFailure(failure: ToolFailure): string {
       return `The machine's policy does not run the Local server ${failure.name}: ${failure.reason}.`
     case 'ProgramNotAllowed':
       return `The machine's policy does not pass on the tools of the program ${failure.name}: ${failure.reason}.`
+    case 'ComputerNotAllowed':
+      return `Agents may not use the applications of this machine: ${failure.reason}. Only its person changes that, on the machine itself.`
     case 'DestinationNotAllowed':
       return `The machine's policy does not forward to ${failure.url}: ${failure.reason}.`
     case 'NotConfirmed':

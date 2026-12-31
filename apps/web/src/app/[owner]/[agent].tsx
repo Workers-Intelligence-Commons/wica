@@ -1,2 +1,2 @@
-// The room of a Wicamarade or a Wichild: /<owner>/<agent>.
+// The room of a Wicamarade: /<owner>/<agent>.
 export { AgentPage as default } from '../../pages.tsx'

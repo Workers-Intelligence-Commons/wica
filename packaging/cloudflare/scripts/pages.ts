@@ -32,6 +32,15 @@ async function policyOf(folder: string): Promise<string> {
   return line.slice(line.indexOf(':') + 1).trim()
 }
 
+/** The rules of a build's `_headers` for paths other than all of them, such as `/page-frame.html`. */
+async function ownRulesOf(folder: string): Promise<string[]> {
+  const headers = await readFile(join(folder, '_headers'), 'utf8').catch(() => '')
+  return headers
+    .split(/\n(?=\/)/u)
+    .filter((rule) => rule.startsWith('/') && !rule.startsWith('/*'))
+    .map((rule) => rule.trimEnd())
+}
+
 /**
  * Lays the site and the interface out for one host, with each one's policy on its own paths. The
  * interface's rule comes last, so it replaces the site's for `/space`.
@@ -39,6 +48,7 @@ async function policyOf(folder: string): Promise<string> {
 export async function assemblePages({ site, interface: api, out }: Pages): Promise<void> {
   const sitePolicy = await policyOf(site)
   const interfacePolicy = await policyOf(api)
+  const interfaceRules = await ownRulesOf(api)
   await rm(out, { recursive: true, force: true })
   await mkdir(out, { recursive: true })
   await cp(site, out, { recursive: true })
@@ -55,6 +65,8 @@ export async function assemblePages({ site, interface: api, out }: Pages): Promi
       `/space/*`,
       `  Content-Security-Policy: ${interfacePolicy}`,
       '',
+      // The interface's rules for its own paths come after, so they change what both gave.
+      ...interfaceRules.flatMap((rule) => [`/space${rule}`, '']),
     ].join('\n'),
   )
   // Every page of the interface loads its `index.html`, under the base path it was built for.

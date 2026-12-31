@@ -2,6 +2,6 @@
 // started stop, with their workerd processes.
 
 import { afterAll } from 'bun:test'
-import { stopMiniflares } from '../packages/wica/test/miniflare.ts'
+import { stopMiniflares } from '../packages/core/test/miniflare.ts'
 
 afterAll(stopMiniflares)

@@ -14,6 +14,10 @@ export type Rules = {
   readonly reachable: () => string[]
   /** A live region with nothing to say yet takes no room, so a form shows no empty gap. */
   readonly silent: () => string[]
+  /** No words run past the window or the box that clips them, unless an ellipsis says so. */
+  readonly cut: () => string[]
+  /** Nothing that floats over the page is measured from a block of the page. */
+  readonly floats: () => string[]
 }
 
 declare global {
@@ -222,5 +226,95 @@ export function installRules(): void {
     return problems
   }
 
-  globalThis.wicaRules = { replies, popover, toast, reachable, silent }
+  /**
+   * Every line of words ends inside the window and inside each box around it that clips what
+   * overflows. Words that end in an ellipsis say themselves that there is more, so they pass.
+   */
+  const cut = (): string[] => {
+    const problems: string[] = []
+    const told = new Set<Element>()
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    const shortened = (style: CSSStyleDeclaration) =>
+      style.textOverflow === 'ellipsis' || style.webkitLineClamp !== 'none'
+    for (let node = texts.nextNode(); node !== null; node = texts.nextNode()) {
+      const holder = node.parentElement
+      if ((node.textContent ?? '').trim() === '' || holder === null || told.has(holder)) continue
+      // A tooltip not asked for waits outside the page, and words for screen readers show nowhere.
+      const unseen = '.wic-tip, .wica-hidden, .wic-unseen, .wica-bare-field > .wic-label, svg'
+      if (!shown(holder) || holder.closest(unseen) !== null) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const box = range.getBoundingClientRect()
+      if (box.width < 2 || box.height < 2) continue
+      let left = 0
+      let right = innerWidth
+      let ends = false
+      for (let around: Element | null = holder; around !== null; around = around.parentElement) {
+        const style = getComputedStyle(around)
+        if (shortened(style)) ends = true
+        if (ends) break
+        if (style.overflowX === 'visible' && !around.matches('dialog:modal')) continue
+        const clip = around.getBoundingClientRect()
+        left = Math.max(left, clip.left)
+        right = Math.min(right, clip.right)
+        // An open dialog is in the browser's top layer: no box around it clips what it holds.
+        if (around.matches('dialog:modal')) break
+      }
+      if (ends || (box.left >= left - 1.5 && box.right <= right + 1.5)) continue
+      told.add(holder)
+      problems.push(
+        `${describe(holder)} is cut: its words span ${Math.round(box.left)} to ${Math.round(box.right)} in a box showing ${Math.round(left)} to ${Math.round(right)}`,
+      )
+    }
+    return problems
+  }
+
+  /**
+   * A box placed on the window (`position: fixed`) is measured from the window only when no box
+   * around it moves, turns, filters or contains: the browser otherwise measures it from that box,
+   * and a menu opens beside its button, or outside the screen. A box in the browser's top layer, as
+   * a popover or an open dialog is, has the window for its measure whatever is around it.
+   */
+  const floats = (): string[] => {
+    const problems: string[] = []
+    const holds = (style: CSSStyleDeclaration): string | null => {
+      for (const name of [
+        'transform',
+        'translate',
+        'rotate',
+        'scale',
+        'perspective',
+        'filter',
+        'backdrop-filter',
+      ])
+        if (!['', 'none'].includes(style.getPropertyValue(name)))
+          return `${name}: ${style.getPropertyValue(name)}`
+      if (/paint|layout|strict|content/u.test(style.contain)) return `contain: ${style.contain}`
+      if (style.containerType !== 'normal' && style.containerType !== '')
+        return `container-type: ${style.containerType}`
+      if (/transform|translate|rotate|scale|perspective|filter/u.test(style.willChange))
+        return `will-change: ${style.willChange}`
+      return null
+    }
+    const onTop = (element: Element) =>
+      element.matches(':popover-open') || element.matches('dialog:modal')
+    for (const element of document.querySelectorAll('body *')) {
+      if (getComputedStyle(element).position !== 'fixed' || !shown(element)) continue
+      for (
+        let at: Element | null = element;
+        at !== null && !onTop(at) && at.parentElement !== null;
+        at = at.parentElement
+      ) {
+        const held = holds(getComputedStyle(at.parentElement))
+        if (held === null) continue
+        problems.push(
+          `${describe(element)} floats but is measured from ${describe(at.parentElement)} (class "${at.parentElement.getAttribute('class') ?? ''}"), which has ${held}`,
+        )
+        break
+      }
+    }
+    return problems
+  }
+
+  globalThis.wicaRules = { replies, popover, toast, reachable, silent, cut, floats }
 }

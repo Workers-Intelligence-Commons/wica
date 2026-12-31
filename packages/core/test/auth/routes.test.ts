@@ -1,0 +1,158 @@
+import { describe, expect, test } from 'bun:test'
+import { SESSION_TTL_MS } from '../../src/auth/authenticator.ts'
+import { ALL_RIGHTS, type Principal } from '../../src/auth/port.ts'
+import { SOLE_PERSON } from '../../src/auth/routes.ts'
+import { signInAs, trusting } from './fake-sign-in.ts'
+import { browserOf, WICA, type Site, testWica } from './harness.ts'
+
+const get = (path: string, headers: Record<string, string> = {}) =>
+  new Request(`${WICA}${path}`, { headers })
+const send = (method: string, path: string, body?: unknown) =>
+  new Request(`${WICA}${path}`, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+
+async function principal(fetch: Site, request: Request) {
+  const response = await fetch(request)
+  if (response.status !== 200) return response.status
+  return ((await response.json()) as { principal: Principal }).principal
+}
+
+describe('sessions', () => {
+  test('a sign-in opens a session until the person signs out', async () => {
+    const { fetch } = await testWica(trusting)
+    const browser = browserOf({ 'wica.test': fetch })
+    expect(await principal(browser.fetch, get('/auth/session'))).toBe(401)
+    const { personId } = (await (await browser.fetch(signInAs('ada'))).json()) as {
+      personId: string
+    }
+    expect(await principal(browser.fetch, get('/auth/session'))).toMatchObject({
+      kind: 'person',
+      personId,
+      credential: 'session',
+      rights: [ALL_RIGHTS],
+    })
+    expect((await browser.fetch(send('DELETE', '/auth/session'))).status).toBe(204)
+    expect(await principal(browser.fetch, get('/auth/session'))).toBe(401)
+  })
+
+  test('a session ends when it expires', async () => {
+    let now = new Date('2026-12-05T10:00:00Z')
+    const { fetch } = await testWica(trusting, () => now)
+    const browser = browserOf({ 'wica.test': fetch })
+    await browser.fetch(signInAs('ada'))
+    now = new Date(now.getTime() + SESSION_TTL_MS)
+    expect(await principal(browser.fetch, get('/auth/session'))).toBe(401)
+  })
+
+  test('a deactivated person is not signed in, by their session or anew', async () => {
+    const { fetch, stores } = await testWica(trusting)
+    const browser = browserOf({ 'wica.test': fetch })
+    const { personId } = (await (await browser.fetch(signInAs('ada'))).json()) as {
+      personId: string
+    }
+    await stores.people.setDeactivated(personId, { at: new Date(), by: 'sso' })
+    expect(await principal(browser.fetch, get('/auth/session'))).toBe(401)
+    const again = await browser.fetch(signInAs('ada'))
+    expect(await again.json()).toEqual({ error: 'PersonDeactivated' })
+  })
+})
+
+describe('API keys', () => {
+  test('act for their person with their rights until revoked', async () => {
+    const { fetch } = await testWica(trusting)
+    const browser = browserOf({ 'wica.test': fetch })
+    const { personId } = (await (await browser.fetch(signInAs('ada'))).json()) as {
+      personId: string
+    }
+    const created = await browser.fetch(
+      send('POST', '/auth/api-keys', { name: 'backup', rights: ['files'] }),
+    )
+    expect(created.status).toBe(201)
+    const { key, token } = (await created.json()) as { key: { id: string }; token: string }
+    const withKey = { authorization: `Bearer ${token}` }
+    expect(await principal(fetch, get('/auth/session', withKey))).toEqual({
+      kind: 'person',
+      personId,
+      credential: 'api-key',
+      rights: ['files'],
+    })
+    // A key does not manage keys: that takes the person's browser.
+    expect((await fetch(new Request(`${WICA}/auth/api-keys`, { headers: withKey }))).status).toBe(
+      403,
+    )
+    expect(
+      (await browser.fetch(send('PATCH', `/auth/api-keys/${key.id}`, { name: 'old' }))).status,
+    ).toBe(204)
+    const listed = (await (await browser.fetch(get('/auth/api-keys'))).json()) as {
+      keys: { name: string }[]
+    }
+    expect(listed.keys.map((k) => k.name)).toEqual(['old'])
+    expect((await browser.fetch(send('DELETE', `/auth/api-keys/${key.id}`))).status).toBe(204)
+    expect(await principal(fetch, get('/auth/session', withKey))).toBe(401)
+  })
+
+  test('a request with a bad bearer token acts as no one, even with a session cookie', async () => {
+    const { fetch } = await testWica(trusting)
+    const browser = browserOf({ 'wica.test': fetch })
+    await browser.fetch(signInAs('ada'))
+    expect(
+      await principal(
+        browser.fetch,
+        get('/auth/session', { authorization: 'Bearer wica_key_nope' }),
+      ),
+    ).toBe(401)
+  })
+})
+
+describe('single-person instance', () => {
+  const mode = { kind: 'single-person', launchToken: 'launch-secret' } as const
+
+  test('exchanges the launch token for a session of its one person', async () => {
+    const { fetch } = await testWica(mode)
+    const browser = browserOf({ 'wica.test': fetch })
+    expect((await browser.fetch(get('/auth/launch?token=wrong'))).status).toBe(401)
+    expect(await principal(browser.fetch, get('/auth/session'))).toBe(401)
+    const launched = await browser.fetch(get('/auth/launch?token=launch-secret'))
+    expect(launched.status).toBe(303)
+    expect(await principal(browser.fetch, get('/auth/session'))).toMatchObject({
+      kind: 'person',
+      personId: SOLE_PERSON,
+      credential: 'local',
+    })
+    const second = browserOf({ 'wica.test': fetch })
+    await second.fetch(get('/auth/launch?token=launch-secret'))
+    expect(await principal(second.fetch, get('/auth/session'))).toMatchObject({
+      personId: SOLE_PERSON,
+    })
+  })
+
+  test('has no way in', async () => {
+    const { fetch } = await testWica(mode)
+    expect(await (await fetch(get('/auth/way'))).json()).toEqual({ mode: 'single-person' })
+    for (const path of ['/auth/wica/password/enter', '/auth/sso/start', '/scim/v2/Users'])
+      expect((await fetch(send('POST', path, {}))).status).toBe(404)
+  })
+
+  test('gives an editor of this computer a token for the same launch token, and only for it', async () => {
+    const { fetch } = await testWica(mode)
+    const launch = (token: string) => fetch(send('POST', '/auth/launch', { token }))
+    expect((await launch('wrong')).status).toBe(401)
+    const { access_token: token } = (await (await launch('launch-secret')).json()) as {
+      access_token: string
+    }
+    // A program's token, never the browser's session: what it may answer for the person is limited.
+    const asked = get('/auth/session', { authorization: `Bearer ${token}` })
+    expect(await principal(fetch, asked)).toMatchObject({
+      personId: SOLE_PERSON,
+      credential: 'oauth',
+    })
+  })
+
+  test('a server people sign in to has no launch', async () => {
+    const { fetch } = await testWica(trusting)
+    expect((await fetch(get('/auth/launch?token=launch-secret'))).status).toBe(404)
+  })
+})

@@ -1,9 +1,9 @@
 // What just happened, said in a toast (the wica-interface skill, "Toasts, unless the person must
-// act"): a conversation that went to the trash and its Undo, the conversations a guest brought to
-// their account, an action that failed. A toast is one sentence, an icon and a close button, in a
+// act"): a conversation that went to the trash and its Undo, an
+// action that failed. A toast is one sentence, an icon and a close button, in a
 // slot kept for it in the wall of the place, so it never covers anything. One shows at a time,
 // with the count of those waiting; each stays 6 seconds, and longer while it is hovered or
-// focused. Every toast is kept with the place it was shown in, for the dock's "What it did".
+// focused. Every toast is kept with the place it was shown in, for the dock's "Notices".
 
 import { Icon } from '@workers-intelligence-commons/icons'
 import {
@@ -17,6 +17,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { Pressable } from 'react-native'
+import { useWords } from './language/i18n.ts'
 import { countdown } from './ui/countdown.ts'
 import { IconButton } from './ui/IconButton.tsx'
 import { classes, WebText, WebView } from './ui/web.ts'
@@ -64,6 +65,7 @@ const placeNow = () => (typeof location === 'undefined' ? '/' : location.pathnam
 export function createNotices(place: () => string = placeNow, now: () => Date = () => new Date()) {
   let state: NoticeState = { queue: [], log: [] }
   let next = 0
+  let windows = 0
   const listeners = new Set<() => void>()
   const set = (changed: NoticeState) => {
     state = changed
@@ -82,6 +84,16 @@ export function createNotices(place: () => string = placeNow, now: () => Date = 
       return () => void listeners.delete(listener)
     },
     snapshot: () => state,
+    /** A window over the page holds the slot until the function it returns is called. */
+    cover: () => {
+      windows++
+      set({ ...state })
+      return () => {
+        windows--
+        set({ ...state })
+      }
+    },
+    covered: () => windows > 0,
   }
 }
 
@@ -110,13 +122,16 @@ export function useNoticeLog(place: string): readonly ShownNotice[] {
 
 /**
  * The slot of the toasts, in the wall of a place: empty, it keeps no room; with a toast, it holds
- * the first one and the count of the others.
+ * the first one and the count of the others. `over`: the slot of a window over the page, which has
+ * the toasts while it is open, since nothing behind it can be pressed.
  */
-export function ToastSlot() {
-  const { close } = useContext(NoticesContext)
+export function ToastSlot({ over = false }: { readonly over?: boolean }) {
+  const { close, cover, covered, subscribe } = useContext(NoticesContext)
   const { queue } = useNotices()
+  const behind = useSyncExternalStore(subscribe, covered, covered) && !over
+  useEffect(() => (over ? cover() : undefined), [over, cover])
   const current = queue[0]
-  if (current === undefined) return null
+  if (current === undefined || behind) return null
   return (
     <Toast
       key={current.id}
@@ -135,6 +150,7 @@ export function Toast(props: {
   readonly more: number
   readonly onClose: () => void
 }) {
+  const t = useWords()
   const { notice, onClose } = props
   const [busy, setBusy] = useState(false)
   const [hovered, setHovered] = useState(false)
@@ -164,16 +180,20 @@ export function Toast(props: {
       <Icon name={notice.warn ? 'warning' : 'info'} size={16} />
       <WebText style={classes('wica-toast-text')}>{notice.text}</WebText>
       {props.more > 0 ? (
-        <WebText style={classes('wica-toast-more')} aria-label={`${props.more} more`}>
+        <WebText
+          style={classes('wica-toast-more')}
+          aria-label={t('common:more', { number: props.more })}
+        >
           +{props.more}
         </WebText>
       ) : null}
       {action ? (
         <Pressable
           role="button"
-          disabled={busy}
-          style={classes('wica-toast-action wic-focus')}
+          aria-busy={busy}
+          style={classes('wica-toast-action wic-busy wic-focus')}
           onPress={() => {
+            if (busy) return
             setBusy(true)
             void Promise.resolve(action.run()).finally(() => {
               setBusy(false)
@@ -187,7 +207,7 @@ export function Toast(props: {
       <IconButton
         icon="x"
         size={16}
-        label="Close"
+        label={t('common:close')}
         tip="down"
         look="wica-toast-close"
         onPress={onClose}

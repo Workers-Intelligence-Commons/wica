@@ -1,314 +1,231 @@
-// Setup, full screen, with no rail and no sidebar (the wica-interface skill, "The house crab"): three
-// steps, a model, the tools, then the first Wicamarade. On each step the house crab walks over the
-// screen holding the step's text up on its card, the focal point; the step's choices are pieces of
-// paper laid around it; three stones say how far the person is; "Next" is the only red button.
-// Every step can be skipped and found again later: the models and the services in Settings, a new
-// Wicamarade in the hall. Once setup ends, finished or skipped, Wica keeps that for the person and
-// it never shows again.
+// Setup, full screen, with no rail and no sidebar: one conversation with the house crab, which
+// leads it and holds what it says on its card. A model of the person's own talks there, or else one
+// an organization of theirs pays for, which the Wicamarades made there then work for. Without any,
+// the crab speaks with words written in advance and the providers lie under its welcome, each on
+// its paper; once a model answers, that model takes the same conversation over, reads
+// what was said and asks about the person's days. Setup ends when the person finishes or skips
+// it, which Wica keeps for them, and it never shows by itself again: a button of the settings opens
+// the same conversation, to read it or to ask for more Wicamarades.
 
 import type {
   AccountView,
-  CatalogEntryView,
-  ConnectorView,
+  ConversationView,
+  ModelsView,
+  ModelView,
   ProviderAccessView,
 } from '@workers-intelligence-commons/wica-client'
 import {
   type Resource,
-  useConnectorCatalog,
+  useAccount,
   useModelAccess,
-  useResource,
+  useModels,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
-import {
-  Badge,
-  Button,
-  Dialog,
-  Skeleton,
-  TextInput,
-} from '@workers-intelligence-commons/components'
+import { Badge, Button, Skeleton } from '@workers-intelligence-commons/components'
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { Crab } from '@workers-intelligence-commons/wica-crab'
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
+import { Conversation } from '../conversation/Conversation.tsx'
+import type { Answers, Led } from '../conversation/led.ts'
+import { CRAB } from '../conversation/TurnView.tsx'
 import { describe } from '../failures.ts'
-import type { Route } from '../navigation.ts'
-import { HouseCrab } from '../rooms/HouseCrab.tsx'
-import {
-  ConnectorWindow,
-  type ConnectorWindowState,
-  ServiceLogo,
-  signInOutcome,
-  useServiceSignIn,
-} from '../settings/Connectors.tsx'
-import { useChanges } from '../settings/frame.tsx'
-import { KeyWindow, Models, SignInWindow } from '../settings/Models.tsx'
-import { Failure, submitOnEnter, WicaMark } from '../ui/kit.tsx'
+import { say, useWords } from '../language/i18n.ts'
+import { navigate, type Route } from '../navigation.ts'
+import { KeyWindow, SignInWindow } from '../settings/Models.tsx'
+import { keepOrganization, keptOrganization } from '../shell/organization.tsx'
+import { ConnectionLine } from '../shell/ConnectionLine.tsx'
+import { Failure, Unread, WicaMark } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import {
-  keepPlace,
-  type SetupPlace,
-  type SetupStep,
-  STEP_WORDS,
-  STEPS,
-  stepAfter,
-  stepBefore,
-} from './setup.ts'
+import { providerWords, setupName, setupProviders } from './setup.ts'
 
-/** How long the crab takes to walk to its place for a step, under the 500 ms of every move. */
-export const WALK_MS = 450
+/** The languages the crab offers, each in its own words; the person writes any other. */
+// no translation: each language names itself.
+const LANGUAGES = 'English|Français|Español|Deutsch|Português|Italiano|العربية|中文'.split('|')
 
-/** The text the house crab holds up on each step. */
-export const CARDS: Readonly<Record<SetupStep, { readonly title: string; readonly text: string }>> =
-  {
-    welcome: {
-      title: 'What Wica is',
-      text: 'You talk with Wicamarades here: helpers that work for you, each in its own room.',
-    },
-    model: {
-      title: 'A model',
-      text: 'A model writes the replies. Connect yours, or try Wica for free with Test.',
-    },
-    tools: {
-      title: 'Your tools',
-      text: 'A Wicamarade can work in the services you already use. Connect the ones you want.',
-    },
-    wicamarade: {
-      title: 'Your first Wicamarade',
-      text: 'It works for you: you talk to it and ask it things. Give it a name.',
-    },
-  }
+/** The languages stand under the crab's question about them. */
+const languagesOf: Led['answersTo'] = (last): Answers | null =>
+  last.meta?.['house'] === 'language'
+    ? {
+        label: say('setup:languages'),
+        choices: LANGUAGES,
+        placeholder: say('setup:otherLanguage'),
+      }
+    : null
 
-/** The card once the first Wicamarade is born. */
-export const bornCard = (name: string) => ({
-  title: `${name} is here`,
-  text: 'Go into its room and ask it what it can do.',
-})
+/** The section of the settings that opens the conversation again. */
+const FROM_SETTINGS: Route = {
+  page: 'settings',
+  place: { group: 'you', section: 'wicamarades' },
+}
 
-/** The Test provider's id (ADR 0022), whose replies are written in advance. */
-const TEST_PROVIDER = 'test'
-
-/** How many providers setup lays out as cards; every other one is in the list of all providers. */
-const PROVIDERS_SHOWN = 4
-
-/** Connected first, then the others in the order Wica gives them, and the Test provider last. */
-const rank = (p: ProviderAccessView) =>
-  p.connection?.kind === 'always' ? 2 : p.connection !== null ? 0 : 1
+/** The conversation with the house crab, and whether a model answers in it. */
+type Opened = { readonly conversation: ConversationView; readonly talks: boolean }
 
 /**
- * The providers setup lays out, most useful first: the ones already connected, then the others
- * in the order people prefer them, as Wica lists them (ADR 0050), and the Test provider last,
- * which is always there.
+ * The models setup offers: only those `payer` pays for, the person or the organization the
+ * conversation works for, the first one chosen, since Wica lends none to set things up.
  */
-export function shownProviders(providers: readonly ProviderAccessView[]): ProviderAccessView[] {
-  const sorted = providers.toSorted((a, b) => rank(a) - rank(b))
-  const test = sorted.filter((p) => p.connection?.kind === 'always')
-  const others = sorted.filter((p) => p.connection?.kind !== 'always').slice(0, PROVIDERS_SHOWN)
-  return [...others, ...test]
+export function ownOnly(
+  models: Resource<ModelsView>,
+  payer: 'person' | 'organization' = 'person',
+): Resource<ModelsView> {
+  return offered(models, (model) => model.access === payer)
+}
+
+/** The models that `may` answer, the first of them the default when the default is not one. */
+export function offered(
+  models: Resource<ModelsView>,
+  may: (model: ModelView) => boolean,
+): Resource<ModelsView> {
+  if (models.state !== 'ready') return models
+  const own = models.value.models.filter(may)
+  const [first] = own
+  const kept = own.some((m) => m.id === models.value.default)
+  return {
+    ...models,
+    value: {
+      ...models.value,
+      models: own,
+      ...(kept || first === undefined
+        ? {}
+        : {
+            default: first.id,
+            defaultLevel: first.access === 'shared' ? 'reachable' : (first.access ?? 'reachable'),
+          }),
+    },
+  }
 }
 
 export function Setup(props: {
-  readonly personId: string
   readonly account: AccountView
-  readonly place: SetupPlace
-  /** Setup ended, finished or skipped; the page goes to `to`. */
+  /** The person came back to the conversation from the settings, once their setup was over. */
+  readonly reopened?: boolean
+  /** Setup ended, finished or skipped, or the person leaves the conversation; the page goes to `to`. */
   readonly onEnd: (to: Route) => void
 }) {
+  const t = useWords()
+  const reopened = props.reopened === true
   const client = useWicaClient()
-  const [place, setPlace] = useState(props.place)
+  const [opened, setOpened] = useState<Opened | null>(null)
+  const organizationId = opened?.conversation.organizationId ?? null
+  const models = useModels(organizationId ?? undefined)
   const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [name, setName] = useState('')
-  const connectors = useResource((c) => c.connectors())
-  const { step } = place
-  const at = STEPS.indexOf(step)
-
-  const go = (next: SetupPlace) => {
-    keepPlace(props.personId, next)
+  // Opening again once a provider is connected lets the crab ask about the person's days.
+  // Setup shows by itself to whoever began this conversation, so someone it was never due to ends it
+  // before they open the conversation: otherwise it would take their next visit.
+  const neverEnded = reopened && props.account.setupEndedAt === null
+  const open = useCallback(async () => {
+    if (neverEnded) {
+      const ended = await client.endSetup()
+      if (!ended.ok) return setFailure(describe(ended.failure))
+    }
+    const answer = await client.openSetup(keptOrganization())
+    if (!answer.ok) return setFailure(describe(answer.failure))
     setFailure(null)
-    setPlace(next)
-  }
-  const end = async (to: Route) => {
+    setOpened(answer.value)
+  }, [client, neverEnded])
+  useEffect(() => {
+    void open()
+  }, [open])
+  const end = async () => {
+    if (busy) return
+    if (reopened) return props.onEnd(FROM_SETTINGS)
+    // The Wicamarades made for an organization are among its rooms, so the person arrives there.
+    if (organizationId !== null) keepOrganization(organizationId)
     setBusy(true)
     const ended = await client.endSetup()
     setBusy(false)
     if (!ended.ok) return setFailure(describe(ended.failure))
-    props.onEnd(to)
+    props.onEnd({ page: 'home' })
   }
-  const born = place.born
-  const bornName = name.trim() || 'Your Wicamarade'
-
-  const next = async () => {
-    if (busy) return
-    const after = stepAfter(step)
-    if (after !== null) return go({ step: after, born: null })
-    if (born !== null) return end({ page: 'agent', agentId: born })
-    if (!name.trim()) return setFailure('Give it a name first, or skip this step.')
-    setBusy(true)
-    setFailure(null)
-    // Like a Wicamarade made in the hall, it uses every service the person connected.
-    const made = await client.createAgent({
-      name: name.trim(),
-      connectors: connectors.state === 'ready' ? connectors.value.connectors.map((c) => c.id) : [],
-    })
-    setBusy(false)
-    if (!made.ok) return setFailure(describe(made.failure))
-    go({ step, born: made.value.id })
-  }
-  /** Back to the step before, which keeps what the person chose there. */
-  const back = () => {
-    if (busy) return
-    const before = stepBefore(step)
-    if (before !== null) go({ step: before, born: null })
-  }
-  const skip = () => {
-    if (busy) return
-    const after = stepAfter(step)
-    if (after !== null) go({ step: after, born: null })
-    else void end({ page: 'home' })
-  }
-
-  const card = born !== null ? bornCard(bornName) : CARDS[step]
-  const walker = useWalk(step)
-  // Each step moves the focus to the text of its card, which a screen reader then reads.
-  const first = useRef(true)
-  useLayoutEffect(() => {
-    if (first.current) {
-      first.current = false
-      return
-    }
-    const carrier = walker.current as HTMLElement | null
-    const title = carrier?.querySelector<HTMLElement>('h1, [role="heading"]')
-    title?.setAttribute('tabindex', '-1')
-    title?.focus({ preventScroll: true })
-  }, [step, born])
+  const own = useMemo(
+    () => ownOnly(models, organizationId === null ? 'person' : 'organization'),
+    [models, organizationId],
+  )
+  const payer = props.account.organizations.find((o) => o.id === organizationId)
 
   return (
-    <WebView role="main" style={classes(`wica-setup wica-setup-${step}`)}>
+    // Reopened, it is a page of the frame, which has the main region and the line on the connection.
+    <WebView {...(reopened ? {} : { role: 'main' as const })} style={classes('wica-setup')}>
+      {reopened ? null : <ConnectionLine />}
       <WebView style={classes('wica-setup-head')}>
-        <WicaMark height={36} />
-      </WebView>
-      <WebView style={classes('wica-setup-floor')}>
-        <WebView ref={walker as never} style={classes('wica-setup-carrier')}>
-          <HouseCrab look="wica-setup-crab">
-            <WebView
-              role="region"
-              aria-label={`Step ${at + 1} of ${STEPS.length}: ${card.title}`}
-              style={classes('wica-setup-card')}
-            >
-              <WebText style={classes('wica-tape wica-setup-tape')}>
-                Step {at + 1} of {STEPS.length}
-              </WebText>
-              <WebText role="heading" aria-level={1} style={classes('wica-setup-title')}>
-                {card.title}
-              </WebText>
-              <WebText style={classes('wica-setup-text')}>{card.text}</WebText>
-            </WebView>
-          </HouseCrab>
+        <WebView style={classes('wica-setup-mark')}>
+          <WicaMark height={36} />
+          <WebText role="heading" aria-level={1} style={classes('wica-setup-title')}>
+            {reopened ? t('common:houseCrab') : t('setup:title')}
+          </WebText>
         </WebView>
-        <WebView
-          key={step}
-          role="group"
-          aria-label={STEP_WORDS[step]}
-          style={classes('wica-setup-choices')}
-        >
-          {step === 'model' ? <ModelChoices /> : null}
-          {step === 'tools' ? (
-            <ToolChoices account={props.account} connectors={connectors} />
-          ) : null}
-          {step === 'wicamarade' ? (
-            <NameChoice
-              name={name}
-              onName={setName}
-              born={born}
-              bornName={bornName}
-              onSubmit={() => void next()}
-            />
-          ) : null}
-        </WebView>
-      </WebView>
-      <WebView role="navigation" aria-label="Setup" style={classes('wica-setup-foot')}>
-        <WebView role="list" aria-label="Setting up" style={classes('wica-stones')}>
-          {STEPS.map((s, i) => (
-            <WebView
-              key={s}
-              role="listitem"
-              aria-label={`${STEP_WORDS[s]}${i < at ? ', done' : i === at ? ', now' : ''}`}
-              {...(i === at ? { 'aria-current': 'step' as const } : {})}
-              style={classes(
-                `wica-stone-item${i < at ? ' wica-stone-done' : i === at ? ' wica-stone-now' : ''}`,
-              )}
-            >
-              <WebView style={classes('wica-stone')} aria-hidden />
-              <WebText style={classes('wica-stone-word')}>{STEP_WORDS[s]}</WebText>
-            </WebView>
-          ))}
-        </WebView>
-        <WebText style={classes('wica-setup-later')}>
-          {step === 'wicamarade'
-            ? 'You can make more Wicamarades from Home.'
-            : 'You can change this later in Settings.'}
-        </WebText>
-        <WebView style={classes('wica-setup-buttons')}>
-          {at > 0 && born === null ? (
-            <Button variant="quiet" disabled={busy} onClick={back} label="Back" />
-          ) : null}
-          {born === null ? (
-            <Button variant="quiet" disabled={busy} onClick={skip} label="Skip" />
-          ) : null}
+        <WebView style={classes('wica-setup-end')}>
           <Button
-            variant="primary"
-            disabled={busy}
-            onClick={() => void next()}
-            label={born === null ? 'Next' : 'Go in'}
+            variant="quiet"
+            busy={busy}
+            onClick={() => void end()}
+            label={
+              reopened ? t('setup:goBack') : opened?.talks ? t('setup:finish') : t('setup:skip')
+            }
           />
         </WebView>
-        {failure === null ? null : (
-          <WebView style={classes('wica-setup-failure')}>
-            <Failure>{failure}</Failure>
-          </WebView>
+      </WebView>
+      {failure === null || opened === null ? null : (
+        <WebView style={classes('wica-setup-failure')}>
+          <Failure>{failure}</Failure>
+        </WebView>
+      )}
+      {payer === undefined ? null : (
+        <WebText style={classes('wica-setup-payer')}>
+          {t('setup:pays', { name: payer.name })}
+        </WebText>
+      )}
+      <WebView style={classes('wica-setup-talk')}>
+        {opened === null ? (
+          failure === null ? (
+            <Skeleton
+              lines={4}
+              label={reopened ? t('setup:openingConversation') : t('setup:openingSetup')}
+            />
+          ) : (
+            <Unread onRetry={open}>{failure}</Unread>
+          )
+        ) : (
+          <Conversation
+            conversation={opened.conversation}
+            models={own}
+            replier={t('common:houseCrab')}
+            crab={null}
+            placeholder={t('setup:write')}
+            led={{
+              figure: () => <Crab house pose="hold" size={CRAB} />,
+              look: 'wica-house-turn',
+              answersTo: languagesOf,
+              instead: opened.talks ? null : (
+                <ProviderPapers
+                  onConnected={() => {
+                    void models.reload()
+                    void open()
+                  }}
+                />
+              ),
+            }}
+          />
         )}
       </WebView>
     </WebView>
   )
 }
 
-const reducedMotion = () =>
-  typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
-
-/**
- * The crab walks to its place for each step: from where it stood, or in from the left edge the
- * first time and wherever its place does not move, such as on a phone, in under 500 ms, its feet
- * bobbing on the way. Under reduced motion it simply stands there.
- */
-function useWalk(step: SetupStep) {
-  const element = useRef<unknown>(null)
-  const last = useRef<number | null>(null)
-  useLayoutEffect(() => {
-    const node = element.current as HTMLElement | null
-    if (!node) return
-    const left = node.getBoundingClientRect().left
-    const from = last.current
-    last.current = left
-    if (reducedMotion() || typeof node.animate !== 'function') return
-    const dx = from === null || Math.abs(from - left) < 2 ? -Math.min(160, left + 80) : from - left
-    node.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], {
-      duration: WALK_MS,
-      easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
-    })
-    node
-      .querySelector('svg')
-      ?.animate(
-        [
-          { transform: 'translateY(0) rotate(0deg)' },
-          { transform: 'translateY(-6px) rotate(1.5deg)' },
-          { transform: 'translateY(0) rotate(0deg)' },
-        ],
-        { duration: WALK_MS / 3, iterations: 3 },
-      )
-  }, [step])
-  return element
+/** The conversation opened again from the settings, once setup is over, full screen as setup is. */
+export function HouseAgain() {
+  const t = useWords()
+  const account = useAccount()
+  if (account.state === 'loading')
+    return <Skeleton lines={6} label={t('setup:openingConversation')} />
+  if (account.state === 'failed')
+    return <Unread onRetry={account.reload}>{describe(account.failure)}</Unread>
+  return <Setup account={account.value} reopened onEnd={navigate} />
 }
 
-/** A piece of paper laid around the crab: one choice of the step. */
+/** A piece of paper laid under the crab's card: one provider to connect. */
 function Paper(props: { readonly label: string; readonly children: ReactNode }) {
   return (
     <WebView role="group" aria-label={props.label} style={classes('wica-paper')}>
@@ -317,103 +234,73 @@ function Paper(props: { readonly label: string; readonly children: ReactNode }) 
   )
 }
 
-function PaperHead(props: { readonly logo: ReactNode; readonly name: string }) {
-  return (
-    <WebView style={classes('wica-paper-head')}>
-      <WebView style={classes('wica-paper-logo')} aria-hidden>
-        {props.logo}
-      </WebView>
-      <WebText style={classes('wica-paper-name')}>{props.name}</WebText>
-    </WebView>
-  )
-}
-
-/** What a provider's card says it is: a subscription, a key, or the free Test provider. */
-export function providerLine(provider: ProviderAccessView): string {
-  if (provider.connection?.kind === 'always')
-    return provider.id === TEST_PROVIDER
-      ? 'Replies written in advance, to try Wica for free.'
-      : 'Ready on this Wica: nothing to connect.'
-  const key = provider.apiKey ? ', or an API key' : ''
-  if (provider.signIn?.subscription) {
-    const offer = subscriptionOf(provider.signIn.name)
-    return `Your ${offer === null ? '' : `${offer} `}subscription${key}.`
-  }
-  if (provider.signIn) return `A sign-in${key}.`
-  return 'An API key.'
-}
-
 /**
- * The offer a subscription's sign-in names, such as Claude Pro/Max in "Anthropic (Claude
- * Pro/Max)" or Muse in "Meta (Muse subscription)"; `null` when it names none beside the word.
+ * The providers to connect, each on its paper: first those joined by signing in, then those that
+ * need a key, then OpenCode Go apart.
  */
-export function subscriptionOf(signIn: string): string | null {
-  const inside = /\(([^)]*)\)/u.exec(signIn)?.[1] ?? signIn
-  const offer = inside.replace(/\s*subscription\s*$/iu, '').trim()
-  return offer === '' ? null : offer
-}
-
-/** Step 1: the providers to connect, each on its card, and the list of every provider. */
-function ModelChoices() {
+export function ProviderPapers(props: { readonly onConnected: () => void }) {
+  const t = useWords()
   const access = useModelAccess({ kind: 'person' })
   const [keyFor, setKeyFor] = useState<ProviderAccessView | null>(null)
   const [signInTo, setSignInTo] = useState<ProviderAccessView | null>(null)
-  const [all, setAll] = useState(false)
-  const listed = access.state === 'ready' ? access.value.providers : null
-  // The list opens on the providers the cards did not show: the person asked for the ones below,
-  // not for the four they already read.
-  useEffect(() => {
-    if (!all || listed === null) return
-    const extra = listed.find((p) => !shownProviders(listed).some((s) => s.id === p.id))
-    if (extra === undefined) return
-    let tries = 0
-    const find = () => {
-      const row = document.querySelector<HTMLElement>(`[data-named="${extra.id}"]`)
-      if (row !== null) return row.scrollIntoView({ block: 'center' })
-      if (++tries < 20) setTimeout(find, 100)
-    }
-    find()
-  }, [all, listed])
-  if (access.state === 'loading') return <Skeleton lines={3} label="Loading the providers" />
-  if (access.state === 'failed') return <Failure>{describe(access.failure)}</Failure>
+  if (access.state === 'loading') return <Skeleton lines={3} label={t('setup:loadingProviders')} />
+  if (access.state === 'failed')
+    return <Unread onRetry={access.reload}>{describe(access.failure)}</Unread>
   const { notice, providers } = access.value
+  const { first, keys, apart } = setupProviders(providers)
+  const paper = (provider: ProviderAccessView) => {
+    const name = setupName(provider)
+    // A provider of the first group connects by its sign-in; the others by a key.
+    const signs = first.includes(provider) && provider.signIn !== null
+    return (
+      <Paper key={provider.id} label={name}>
+        <WebView style={classes('wica-paper-head')}>
+          <WebView style={classes('wica-paper-logo')} aria-hidden>
+            <ProviderLogo provider={provider} />
+          </WebView>
+          <WebText style={classes('wica-paper-name')}>{name}</WebText>
+        </WebView>
+        <WebText style={classes('wica-paper-text')}>{providerWords(provider)}</WebText>
+        <WebView style={classes('wica-paper-act')}>
+          {provider.connection !== null ? (
+            <Badge status="admitted">{t('setup:connected')}</Badge>
+          ) : (
+            <Button
+              onClick={() => (signs ? setSignInTo(provider) : setKeyFor(provider))}
+              label={
+                signs
+                  ? provider.signIn
+                    ? t('models:signInWith', { name: provider.signIn.name })
+                    : t('setup:signIn')
+                  : t('setup:addKey')
+              }
+            />
+          )}
+        </WebView>
+      </Paper>
+    )
+  }
+  const group = (label: string, list: readonly ProviderAccessView[]) =>
+    list.length === 0 ? null : (
+      <WebView role="group" aria-label={label} style={classes('wica-setup-papers')}>
+        {list.map(paper)}
+      </WebView>
+    )
   return (
-    <>
-      {shownProviders(providers).map((provider) => (
-        <Paper key={provider.id} label={provider.name}>
-          <PaperHead logo={<ProviderLogo provider={provider} />} name={provider.name} />
-          <WebText style={classes('wica-paper-text')}>{providerLine(provider)}</WebText>
-          <WebView style={classes('wica-paper-act')}>
-            {provider.connection?.kind === 'always' ? (
-              <Badge status="admitted">Always on</Badge>
-            ) : provider.connection !== null ? (
-              <Badge status="admitted">Connected</Badge>
-            ) : (
-              <>
-                <Button
-                  onClick={() => (provider.signIn ? setSignInTo(provider) : setKeyFor(provider))}
-                  label={provider.signIn && provider.apiKey ? 'Sign in' : 'Connect'}
-                />
-                {/* The card offers both ways it names: a sign-in, or a key. */}
-                {provider.signIn && provider.apiKey ? (
-                  <Button variant="quiet" onClick={() => setKeyFor(provider)} label="Use a key" />
-                ) : null}
-              </>
-            )}
-          </WebView>
-        </Paper>
-      ))}
-      {providers.length > shownProviders(providers).length ? (
-        <Paper label="Every provider">
-          <WebText style={classes('wica-paper-name')}>Another provider</WebText>
-          <WebText style={classes('wica-paper-text')}>
-            Every provider Wica knows, with a key or a sign-in.
-          </WebText>
-          <WebView style={classes('wica-paper-act')}>
-            <Button onClick={() => setAll(true)} label="See them all" />
-          </WebView>
-        </Paper>
-      ) : null}
+    <WebView style={classes('wica-setup-providers')}>
+      {group(t('setup:signIn'), first)}
+      {keys.length === 0 ? null : (
+        <WebText role="heading" aria-level={2} style={classes('wica-setup-group')}>
+          {t('setup:withKey')}
+        </WebText>
+      )}
+      {group(t('setup:withKey'), keys)}
+      {apart.length === 0 ? null : (
+        <WebText role="heading" aria-level={2} style={classes('wica-setup-group')}>
+          {t('setup:forCoding')}
+        </WebText>
+      )}
+      {group(t('setup:forCoding'), apart)}
       {keyFor ? (
         <KeyWindow
           provider={keyFor}
@@ -423,6 +310,7 @@ function ModelChoices() {
           onConnected={() => {
             setKeyFor(null)
             void access.reload()
+            props.onConnected()
           }}
         />
       ) : null}
@@ -435,170 +323,14 @@ function ModelChoices() {
             setSignInTo(null)
             void access.reload()
           }}
-        />
-      ) : null}
-      <Dialog
-        open={all}
-        title="Every provider"
-        onClose={() => {
-          setAll(false)
-          void access.reload()
-        }}
-      >
-        {all ? <Models scope={{ kind: 'person' }} /> : null}
-      </Dialog>
-    </>
-  )
-}
-
-/** Whether a service of the catalog has an account ready among the person's own services. */
-const readyFor = (entry: CatalogEntryView, connectors: readonly ConnectorView[]) =>
-  connectors.some(
-    (c) =>
-      c.catalogId === entry.id &&
-      c.owner.kind === 'person' &&
-      c.accounts.some((a) => a.status === 'ready'),
-  )
-
-/** A service that cannot be connected yet, and that the person has not connected before. */
-const waits = (entry: CatalogEntryView, connectors: readonly ConnectorView[]) =>
-  !entry.available && !readyFor(entry, connectors)
-
-/**
- * The one paper for every service that waits for this Wica's administrator (ADR 0024). The
- * administrator reads where they set the services up, never a sentence about someone else.
- */
-export function soonText(
-  entries: readonly Pick<CatalogEntryView, 'name'>[],
-  administrator = false,
-): string {
-  const names = entries.map((entry) => entry.name)
-  const list =
-    names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-  const them = names.length === 1 ? 'it' : 'them'
-  return administrator
-    ? `${list}: you can set ${them} up for everyone later, in Settings.`
-    : `${list}, once the administrator of this Wica sets ${them} up.`
-}
-
-/** Step 2: the services of Wica's catalog, each on its card; those that wait share one. */
-function ToolChoices(props: {
-  readonly account: AccountView
-  readonly connectors: Resource<{ connectors: ConnectorView[] }>
-}) {
-  const { connectors } = props
-  const catalog = useConnectorCatalog()
-  const reload = async () => {
-    await Promise.all([connectors.reload(), catalog.reload()])
-  }
-  const changes = useChanges(reload)
-  const [window, setWindow] = useState<ConnectorWindowState | null>(null)
-  /** The service the person last tried to connect, whose card says what went wrong. */
-  const [trying, setTrying] = useState<string | null>(null)
-  const entries = catalog.state === 'ready' ? catalog.value.entries : []
-  const service = useServiceSignIn({
-    scope: { kind: 'person' },
-    connectors,
-    entries,
-    changes,
-    onWindow: setWindow,
-  })
-  const outcome = signInOutcome(typeof location === 'undefined' ? '' : location.search)
-  if (catalog.state === 'loading' || connectors.state === 'loading')
-    return <Skeleton lines={3} label="Loading the services" />
-  if (catalog.state === 'failed') return <Failure>{describe(catalog.failure)}</Failure>
-  const own = connectors.state === 'ready' ? connectors.value.connectors : []
-  const soon = entries.filter((entry) => waits(entry, own))
-  return (
-    <>
-      {outcome ? (
-        <WebView role="status" style={classes('wica-setup-outcome')}>
-          <WebText>{outcome}</WebText>
-        </WebView>
-      ) : null}
-      {entries
-        .filter((entry) => !waits(entry, own))
-        .map((entry) => (
-          <Paper key={entry.id} label={entry.name}>
-            <PaperHead
-              logo={<ServiceLogo name={entry.name} logo={entry.logo} />}
-              name={entry.name}
-            />
-            <WebText style={classes('wica-paper-text')}>{entry.description}</WebText>
-            <WebView style={classes('wica-paper-act')}>
-              {readyFor(entry, own) ? (
-                <Badge status="admitted">Connected</Badge>
-              ) : (
-                <Button
-                  disabled={changes.busy}
-                  onClick={() => {
-                    setTrying(entry.id)
-                    void service.connect(entry)
-                  }}
-                  label={trying === entry.id && changes.failure !== null ? 'Try again' : 'Connect'}
-                />
-              )}
-            </WebView>
-            {trying === entry.id && changes.failure !== null ? (
-              <Failure>{changes.failure}</Failure>
-            ) : null}
-          </Paper>
-        ))}
-      {soon.length === 0 ? null : (
-        <Paper label="Coming soon">
-          <WebText style={classes('wica-paper-name')}>Coming soon</WebText>
-          <WebText style={classes('wica-paper-text')}>
-            {soonText(soon, props.account.administrator)}
-          </WebText>
-        </Paper>
-      )}
-      {changes.failure === null || trying !== null ? null : <Failure>{changes.failure}</Failure>}
-      {window ? (
-        <ConnectorWindow
-          window={window}
-          entry={service.entryOf(window.connector)}
-          service={service.serviceName(window.connector)}
-          account={props.account}
-          organization={undefined}
-          onClose={() => setWindow(null)}
-          onDone={async (next) => {
-            setWindow(next)
-            await reload()
+          // The sign-in happened on the provider's page, in another tab: setup goes on by itself.
+          onConnected={() => {
+            setSignInTo(null)
+            void access.reload()
+            props.onConnected()
           }}
-          onSignIn={(connector, a) => void service.signIn(connector, a)}
         />
       ) : null}
-    </>
-  )
-}
-
-/** Step 3: the name of the first Wicamarade, then its crab, born. */
-function NameChoice(props: {
-  readonly name: string
-  readonly onName: (name: string) => void
-  readonly born: string | null
-  readonly bornName: string
-  readonly onSubmit: () => void
-}) {
-  if (props.born !== null)
-    return (
-      <WebView style={classes('wica-paper wica-born')}>
-        <WebText style={classes('wica-door-plate wica-born-plate')}>{props.bornName}</WebText>
-        <WebView style={classes('wica-born-crab')}>
-          <Crab seed={props.born} size={120} label={`The crab of ${props.bornName}`} />
-        </WebView>
-      </WebView>
-    )
-  return (
-    <WebView style={classes('wica-paper')}>
-      <TextInput
-        label="Its name"
-        hint="Who it is for you, such as Paperwork or Garden."
-        value={props.name}
-        onChange={(e) => props.onName(e.target.value)}
-        maxLength={200}
-        {...submitOnEnter(props.onSubmit)}
-      />
     </WebView>
   )
 }

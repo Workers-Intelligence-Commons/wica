@@ -1,0 +1,343 @@
+/* What was spent (ADR 0088, 0089): the money of the month, its days as bars, the keys and the banks. */
+
+#root .wica-spent-help {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#root .wica-start {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* ---------- The money, the first thing the eye meets. */
+#root .wica-spent-total {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 560px;
+}
+#root .wica-spent-amount {
+  font-family: var(--font-display);
+  font-size: 72px;
+  line-height: 76px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#root .wica-spent-what {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--ink);
+}
+#root .wica-spent-total .wica-meter {
+  margin-top: var(--space-2);
+}
+#root .wica-spent-limit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 560px;
+}
+
+/* ---------- Its days. */
+#root .wica-spent-days {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+#root .wica-spent-filters {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+#root .wica-spent-only {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+#root .wica-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--paper-raised);
+}
+#root .wica-chart-head {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  /* Two lines, so that a longer sentence never moves the bars under the pointer. */
+  min-height: 48px;
+}
+#root .wica-chart-said {
+  flex: 1;
+  min-width: 200px;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink);
+}
+#root .wica-chart-legend {
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-4);
+}
+#root .wica-chart-name,
+#root .wica-chart-mark {
+  font-family: var(--font-gothic);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink);
+}
+#root .wica-chart-name {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+}
+#root .wica-chart-swatch {
+  width: 12px;
+  height: 12px;
+  background: var(--ink);
+}
+#root .wica-chart-field {
+  position: relative;
+  display: flex;
+  height: 220px;
+  /* The word of the highest line stands over it. */
+  margin-top: var(--space-6);
+  padding-left: 56px;
+}
+#root .wica-chart-steps {
+  position: absolute;
+  inset: 0;
+}
+#root .wica-chart-step {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-bottom: 1px solid var(--line);
+}
+#root .wica-chart-step .wica-chart-mark {
+  position: absolute;
+  left: 0;
+  bottom: 1px;
+}
+#root .wica-chart-empty {
+  position: absolute;
+  inset: 0 0 0 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--ink);
+}
+#root .wica-chart-plot {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: row;
+  align-items: stretch;
+  min-width: 0;
+  cursor: pointer;
+  /* A finger that moves up or down still scrolls the page. */
+  touch-action: pan-y;
+}
+#root .wica-chart-place {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 1px;
+}
+#root .wica-chart-bar {
+  flex: none;
+  width: 100%;
+  max-width: 24px;
+  min-height: 2px;
+  background: var(--ink);
+  clip-path: polygon(0 3px, 100% 0, 100% 100%, 0 100%);
+}
+#root .wica-chart-bar.wica-chart-included,
+#root .wica-chart-swatch.wica-chart-included {
+  background: var(--ochre);
+}
+#root .wica-chart-chosen {
+  background: var(--line);
+}
+#root .wica-chart-days {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-left: 56px;
+}
+#root .wica-numbers {
+  display: flex;
+  flex-direction: column;
+}
+#root .wica-number {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink);
+}
+
+/* ---------- The keys, and the banks: papers one under the other. */
+#root .wica-keys {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+#root .wica-key {
+  background: var(--paper-raised);
+  clip-path: polygon(0 3px, 100% 0, 99.6% 100%, 0.4% calc(100% - 2px));
+}
+#root .wica-key:nth-child(2n) {
+  clip-path: polygon(0.4% 0, 99.6% 3px, 100% calc(100% - 2px), 0 100%);
+}
+#root .wica-key-face {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-3) var(--space-4);
+  color: var(--ink);
+  text-decoration: none;
+  outline-offset: -4px;
+}
+#root .wica-key-face:is([role='button'], a, [role='link']) {
+  cursor: pointer;
+}
+#root .wica-key-face:is([role='button'], a, [role='link']):hover .wica-strong {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+#root .wica-key-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+#root .wica-key-words .wica-strong {
+  overflow-wrap: anywhere;
+}
+#root .wica-key-amount {
+  max-width: 45%;
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 18px;
+  line-height: 24px;
+  text-align: right;
+  color: var(--ink);
+}
+#root .wica-key-cost {
+  max-width: 45%;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 22px;
+  text-align: right;
+  color: var(--ink);
+}
+#root .wica-key-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0 var(--space-4) var(--space-4);
+}
+#root .wica-key-part .wica-side-label {
+  margin-inline: 0;
+}
+#root .wica-key-line {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+#root .wica-key-line .wica-key-words {
+  flex-basis: 180px;
+}
+
+/* ---------- Who pays for a guest, on every page of theirs. */
+#root .wica-paid {
+  flex: none;
+  margin: 0;
+  padding: var(--space-2) var(--space-6);
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+#root .wica-paid .wica-keep-words {
+  flex: 1;
+  min-width: 220px;
+}
+#root .wica-paid-ways {
+  display: flex;
+  max-width: 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+@media (max-width: 767px) {
+  #root .wica-spent-amount {
+    font-size: 56px;
+    line-height: 60px;
+  }
+  #root .wica-chart {
+    padding: var(--space-3);
+  }
+  /* What it cost goes under its name, which keeps the width. */
+  #root .wica-key-face {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  #root .wica-key-amount {
+    grid-row: 2;
+    grid-column: 2;
+    max-width: none;
+    text-align: left;
+  }
+  #root .wica-key-face:not(:has(.wica-key-amount + .wic-icon)) .wica-key-amount {
+    grid-column: 2 / -1;
+  }
+  #root .wica-key-line .wica-key-cost {
+    max-width: none;
+    text-align: left;
+  }
+  #root .wica-paid {
+    padding-inline: var(--space-3);
+  }
+  #root .wica-paid-ways .wic-btn {
+    padding-inline: var(--space-3);
+  }
+}

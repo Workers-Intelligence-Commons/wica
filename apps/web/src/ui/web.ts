@@ -2,8 +2,10 @@
 // level, the `data-*` attributes, the roles it turns into the page's own elements, and the design system's classes on a
 // React Native component. On iOS and Android these props have no effect.
 
-import type { ComponentType, Ref } from 'react'
+import type { ComponentType, ReactNode, Ref } from 'react'
 import {
+  Pressable,
+  type PressableProps,
   Text,
   type TextProps,
   type TextStyle,
@@ -20,6 +22,7 @@ type WebRole =
   | 'strong'
   | 'emphasis'
   | 'deletion'
+  | 'insertion'
   | 'blockquote'
   | 'label'
   | 'search'
@@ -40,6 +43,8 @@ export type WebTextProps = Omit<TextProps, 'role'> &
     /** Makes the text a link to this address. */
     readonly href?: string
     readonly hrefAttrs?: { readonly target?: '_blank'; readonly rel?: string }
+    /** The element of the page, on the web. */
+    readonly ref?: Ref<unknown>
   }
 
 export type WebViewProps = Omit<ViewProps, 'role'> &
@@ -48,6 +53,18 @@ export type WebViewProps = Omit<ViewProps, 'role'> &
     readonly ref?: Ref<unknown>
   }
 
+/** A button of the interface's own, for what the design system's buttons do not draw. */
+export type WebPressableProps = Omit<PressableProps, 'role' | 'style' | 'children'> & {
+  readonly role?: 'button' | 'checkbox'
+  readonly style?: ReturnType<typeof classes>
+  readonly dataSet?: Readonly<Record<string, string>>
+  readonly 'aria-pressed'?: boolean
+  readonly children?: ReactNode
+  /** Keeps the focus where it is, with `preventDefault`, for a tool of a field. */
+  readonly onMouseDown?: (event: { preventDefault(): void }) => void
+}
+
+export const WebPressable = Pressable as unknown as ComponentType<WebPressableProps>
 export const WebText = Text as unknown as ComponentType<WebTextProps>
 export const WebView = View as unknown as ComponentType<WebViewProps>
 

@@ -2,10 +2,11 @@
 // dotfiles repository. The machine reads it, and adds to it only the rules its person asks for by
 // answering "always" (ADR 0048); Wica never reads nor writes it.
 
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   CONFIRMABLE,
+  type ComputerUse,
   type ConfirmableAction,
   closedPolicy,
   type Destination,
@@ -15,7 +16,7 @@ import {
   type SettingsAddition,
 } from '../policy/policy.ts'
 import { fail, ok, type Result } from '../result.ts'
-import { addToList } from './json-edit.ts'
+import { addToList, setKey } from './json-edit.ts'
 
 export type SettingsFailure =
   | { readonly _tag: 'SettingsUnreadable'; readonly path: string; readonly cause: unknown }
@@ -36,9 +37,55 @@ const strings = (value: unknown, field: string, problems: string[]): string[] =>
   return []
 }
 
+/** `path` as written, with `~` for the home folder. */
+export const homePath = (path: string, home: string): string =>
+  path === '~' ? home : path.startsWith('~/') ? join(home, path.slice(2)) : path
+
+/** The real path of the folder at `path`, or `null` when no folder is there. */
+export async function folderAt(path: string): Promise<string | null> {
+  try {
+    const real = await realpath(path)
+    return (await stat(real)).isDirectory() ? real : null
+  } catch {
+    return null
+  }
+}
+
+/** How many letters to add, remove or change to go from `a` to `b`, whatever their case. */
+function distance(a: string, b: string): number {
+  const [from, to] = [[...a.toLowerCase()], [...b.toLowerCase()]]
+  let row = to.map((_, i) => i + 1)
+  for (const [i, letter] of from.entries()) {
+    let [left, above] = [i + 1, i]
+    row = row.map((up, j) => {
+      left = Math.min(left + 1, up + 1, above + (letter === to[j] ? 0 : 1))
+      above = up
+      return left
+    })
+  }
+  return row.at(-1) ?? from.length
+}
+
+/**
+ * The one folder beside the missing `path` whose name is a slip away from its own, such as
+ * `Projects` for `project`; `null` when there is none, or when several are as close.
+ */
+export async function folderNear(path: string): Promise<string | null> {
+  const [parent, name] = [dirname(path), basename(path)]
+  const entries = await readdir(parent, { withFileTypes: true }).catch(() => [])
+  const close = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => ({ name: entry.name, far: distance(name, entry.name) }))
+    // A short name is a slip away from too many others.
+    .filter(({ far }) => far <= Math.min(2, Math.floor(name.length / 3)))
+    .toSorted((a, b) => a.far - b.far)
+  const [first, second] = close
+  return first === undefined || first.far === second?.far ? null : join(parent, first.name)
+}
+
 /** A folder as written, with `~` for the home folder, as its absolute real path. */
-async function realFolder(path: string, home: string): Promise<string | null> {
-  const expanded = path === '~' ? home : path.startsWith('~/') ? join(home, path.slice(2)) : path
+export async function realFolder(path: string, home: string): Promise<string | null> {
+  const expanded = homePath(path, home)
   if (!isAbsolute(expanded)) return null
   try {
     return await realpath(expanded)
@@ -91,10 +138,9 @@ export async function readSettings(
     }
   }
 
-  const commands = raw.commands ?? {}
-  if (!isObject(commands)) problems.push('commands must be { "allow": [...], "deny": [...] }')
-  const allow = isObject(commands) ? strings(commands.allow, 'commands.allow', problems) : []
-  const deny = isObject(commands) ? strings(commands.deny, 'commands.deny', problems) : []
+  const shell = raw.shell ?? null
+  if (shell !== null && (typeof shell !== 'string' || shell.trim() === ''))
+    problems.push('shell must be the name of an account')
 
   const confirm = strings(raw.confirm, 'confirm', problems)
   for (const action of confirm) {
@@ -130,16 +176,23 @@ export async function readSettings(
     })
   }
 
+  const rawComputer = raw.computer ?? {}
+  const use = isObject(rawComputer) ? (rawComputer.use ?? 'none') : null
+  if (use !== 'none' && use !== 'apps' && use !== 'all')
+    problems.push('computer must be { "use": "none", "apps" or "all", "apps": [...] }')
+  const apps = strings(isObject(rawComputer) ? rawComputer.apps : [], 'computer.apps', problems)
+
   const policy: Policy = {
     folders,
     deniedFolders,
-    commands: { allow, deny },
+    shell: typeof shell === 'string' ? shell.trim() : null,
     confirm: confirm as ConfirmableAction[],
     localServers,
     deniedLocalServers,
     programs,
     deniedPrograms,
     destinations: { allow: destinations('allow'), deny: destinations('deny') },
+    computer: { use: use as ComputerUse['use'], apps },
   }
   if (problems.length > 0) return fail({ _tag: 'SettingsInvalid', path, problems })
   return ok(policy)
@@ -156,21 +209,35 @@ export function writtenPath(path: string, home: string): string {
  * The machine's settings while it runs: the policy every request is checked against, and the
  * rules its person's answers add. Each addition rewrites settings.json with only the added values
  * changed, then reads the file again, so the policy holds what the person wrote meanwhile too.
+ * Whatever the file exposes, the policy never exposes `own`, the folders where Wica keeps what
+ * opens it as the person and what decides for the machine: no agent reads or widens them.
  */
 export class LiveSettings {
   readonly #path: string
   readonly #home: string
+  readonly #own: readonly string[]
+  readonly #listeners = new Set<() => void>()
   #policy: Policy
   #writing: Promise<unknown> = Promise.resolve()
 
-  constructor(path: string, home: string, policy: Policy) {
+  constructor(path: string, home: string, policy: Policy, own: readonly string[] = []) {
     this.#path = path
     this.#home = home
-    this.#policy = policy
+    this.#own = own
+    this.#policy = this.#closing(policy)
   }
 
   get policy(): Policy {
     return this.#policy
+  }
+
+  #closing(policy: Policy): Policy {
+    return { ...policy, deniedFolders: [...policy.deniedFolders, ...this.#own] }
+  }
+
+  /** Hears each time the settings were read again. */
+  onChange(listener: () => void): void {
+    this.#listeners.add(listener)
   }
 
   get path(): string {
@@ -184,12 +251,51 @@ export class LiveSettings {
 
   /** Adds `additions` to settings.json, one write at a time. */
   add(additions: readonly SettingsAddition[]): Promise<Result<void, SettingsWriteFailure>> {
-    const done = this.#writing.then(() => this.#add(additions))
+    return this.#change(async (text) => {
+      let next = text
+      for (const { list, value } of additions) next = addToList(next, list, value)
+      return next
+    })
+  }
+
+  /** Sets the top-level `key` of settings.json to what `next` makes of its value. */
+  set(
+    key: string,
+    next: (current: unknown) => Promise<unknown>,
+  ): Promise<Result<void, SettingsWriteFailure>> {
+    return this.#change(async (text) => {
+      const raw: unknown = text === null || text.trim() === '' ? {} : JSON.parse(text)
+      return setKey(text, key, await next(isObject(raw) ? raw[key] : undefined))
+    })
+  }
+
+  /** Reads settings.json again, as another program may have changed it. */
+  reload(): Promise<Result<void, SettingsFailure>> {
+    const done = this.#writing.then(() => this.#read())
     this.#writing = done.catch(() => undefined)
     return done
   }
 
-  async #add(additions: readonly SettingsAddition[]): Promise<Result<void, SettingsWriteFailure>> {
+  async #read(): Promise<Result<void, SettingsFailure>> {
+    const read = await readSettings(this.#path, this.#home)
+    if (!read.ok) return read
+    this.#policy = this.#closing(read.value)
+    for (const listener of this.#listeners) listener()
+    return ok(undefined)
+  }
+
+  /** Rewrites settings.json as `edit` gives it, one write at a time. */
+  #change(
+    edit: (text: string | null) => Promise<string | null>,
+  ): Promise<Result<void, SettingsWriteFailure>> {
+    const done = this.#writing.then(() => this.#write(edit))
+    this.#writing = done.catch(() => undefined)
+    return done
+  }
+
+  async #write(
+    edit: (text: string | null) => Promise<string | null>,
+  ): Promise<Result<void, SettingsWriteFailure>> {
     const path = this.#path
     let text: string | null
     try {
@@ -201,12 +307,12 @@ export class LiveSettings {
     }
     let next = text
     try {
-      for (const { list, value } of additions) next = addToList(next, list, value)
+      next = await edit(text)
     } catch {
       return fail({
         _tag: 'SettingsInvalid',
         path,
-        problems: ['the file is not a JSON object whose lists the machine can add to'],
+        problems: ['the file is not a JSON object the machine can change'],
       })
     }
     if (next !== text) {
@@ -222,9 +328,6 @@ export class LiveSettings {
         return fail({ _tag: 'SettingsUnwritable', path, cause })
       }
     }
-    const read = await readSettings(path, this.#home)
-    if (!read.ok) return read
-    this.#policy = read.value
-    return ok(undefined)
+    return this.#read()
   }
 }

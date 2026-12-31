@@ -1,6 +1,6 @@
 # 0030. Administrators come from the configuration, and a company's directory gives roles in organizations
 
-Status: accepted, 2026-12-08. Its section "No separate token administers Wica" is replaced by [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md): the database alone names the administrators, a one-time setup token names the first one, and `WICA_ADMINS` is removed.
+Status: accepted, 2026-12-08. Its section "No separate token administers Wica" is replaced by [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md): the database alone names the administrators, a one-time setup token names the first one, and `WICA_ADMINS` is removed. Its sections "OIDC claims give organizations and roles" and "SCIM decides when it manages a directory" are replaced by [ADR 0081](0081-one-way-in-at-a-time-and-accounts-that-belong-to-wica.md).
 
 ## Context
 

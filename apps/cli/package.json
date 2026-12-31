@@ -11,19 +11,12 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@workers-intelligence-commons/acp": "workspace:*",
-    "@workers-intelligence-commons/harness": "workspace:*",
-    "@workers-intelligence-commons/wica": "workspace:*",
-    "@workers-intelligence-commons/wica-acp": "workspace:*",
+    "@opentui/core": "0.9.19",
     "@workers-intelligence-commons/wica-client": "workspace:*",
-    "@workers-intelligence-commons/wica-json-files": "workspace:*",
-    "@workers-intelligence-commons/wica-machine": "workspace:*",
-    "@workers-intelligence-commons/wica-oauth-client": "workspace:*",
-    "drizzle-orm": "0.45.4",
-    "hono": "4.13.23"
+    "@workers-intelligence-commons/wica-machine": "workspace:*"
   },
   "devDependencies": {
-    "@agentclientprotocol/sdk": "2.2.0",
-    "@workers-intelligence-commons/testing": "workspace:*"
+    "@workers-intelligence-commons/testing": "workspace:*",
+    "@workers-intelligence-commons/wica-core": "workspace:*"
   }
 }

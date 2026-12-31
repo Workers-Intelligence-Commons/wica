@@ -1,13 +1,16 @@
 import { drawBody } from './body.ts'
-import { cut, move, place, rotatePoint, type Point, type Scrap } from './geometry.ts'
+import { cut, grow, move, place, rotatePoint, type Point, type Scrap } from './geometry.ts'
+import type { State } from './gestures.ts'
 import {
   BASE_PARTS,
+  drawBandana,
   DECORATION_SHAPES,
   HATS,
   HOUSE_PARTS,
   PALETTES,
-  partsFor,
+  partsWorn,
   type Parts,
+  type Wears,
 } from './parts.ts'
 import { type Token } from './tokens.ts'
 
@@ -15,16 +18,32 @@ export interface CrabOptions {
   // Height in pixels. At 40 and under the crab is drawn in its avatar cut.
   size?: number
   // `still` is the crab at rest; `card` raises the claws to hold up a blank
-  // card above the head, for the house crab's words.
-  pose?: 'still' | 'card'
+  // card above the head, for the house crab's words; `hold` raises them the same
+  // way with no card, for a card the page draws itself, as tall as its text.
+  pose?: 'still' | 'card' | 'hold'
+  // What the agent is doing, at rest without one. A crab that changes state is
+  // given one all the time, `rest` included, because every state shares one
+  // frame, with the room its gestures take. The house crab and a raised pose
+  // have no state.
+  state?: State
   // The house crab, Wica itself: fixed, the seed is ignored.
   house?: boolean
+  // A crab cut from white paper, with no hat, no colour and no decoration yet:
+  // a Wicamarade that does not exist. The seed is ignored.
+  blank?: boolean
   // The bare base crab, without parts: for documentation only.
   base?: boolean
   // Drawn on its own scrap of paper, for a ground cut from one of the
   // crab's inks, such as the ochre strip of the current row of a list, on
   // which its ochre or red pieces would vanish.
   scrap?: boolean
+  // What someone chose for this crab, over what its id draws. The house crab,
+  // the blank one and the base crab never wear it.
+  wears?: Wears
+  // A bandana tied round the head, under the hat: the agent goes ahead without
+  // asking its person. The house crab, the blank one and the base crab never
+  // wear it.
+  bandana?: boolean
   // Accessible name. Without one the drawing is hidden from screen readers,
   // for when the name is written beside it, as with the Mark.
   label?: string
@@ -32,9 +51,12 @@ export interface CrabOptions {
 
 export interface CrabDrawing {
   viewBox: string
+  // Cut from white paper: the page keeps it light in the dark theme too.
+  blank: boolean
   width: number
   height: number
   scraps: Scrap[]
+  state?: State
   // The card's box in viewBox units, for the text set on it; card pose only.
   card?: { x: number; y: number; w: number; h: number }
 }
@@ -42,7 +64,11 @@ export interface CrabDrawing {
 const AVATAR_MAX = 40
 const FRAME_STILL = { x: -4, y: -8, w: 136, h: 136 }
 const FRAME_AVATAR = { x: 2, y: 6, w: 124, h: 118 }
+// Every state in one frame, so that the crab keeps its place and its size when
+// its state changes.
+const FRAME_STATE = { x: -4, y: -10, w: 142, h: 134 }
 const FRAME_CARD = { x: -2, y: -92, w: 132, h: 216 }
+const FRAME_HOLD = { x: -2, y: -20, w: 132, h: 144 }
 // The card the house crab holds up, in the frame of the card pose.
 export const CARD = { x: 6, y: -84, w: 116, h: 70 }
 // The house crab rests tilted by tilt-3; its card stays at tilt-1, so the
@@ -55,11 +81,24 @@ const CARD_TILT = -1
 export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
   const size = options.size ?? 128
   const card = options.pose === 'card'
-  const small = size <= AVATAR_MAX && !card
+  const raised = card || options.pose === 'hold'
+  const small = size <= AVATAR_MAX && !raised
   const house = options.house ?? false
-  const parts: Parts = house ? HOUSE_PARTS : options.base ? BASE_PARTS : partsFor(seed)
+  const parts: Parts = house
+    ? HOUSE_PARTS
+    : options.base || options.blank
+      ? BASE_PARTS
+      : partsWorn(seed, options.wears)
   const palette = PALETTES[parts.palette]!
-  const body = drawBody({ palette, small, house, gaze: parts.gaze, card })
+  const state = house || raised ? undefined : options.state
+  const body = drawBody({
+    palette,
+    small,
+    house,
+    gaze: parts.gaze,
+    card: raised,
+    state: state ?? 'rest',
+  })
   let scraps = body.scraps
   const a = body.anchors
 
@@ -82,9 +121,14 @@ export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
       scraps.push({
         token: shape.on === 'shell' ? onShell : s.second ? second : onPaper,
         points: s.points,
+        ...(parts.decoration === 'flower' && a.hand.part ? { part: a.hand.part } : {}),
       })
     }
   }
+  scraps.push(...body.front)
+
+  if (options.bandana && !house && !options.blank && !options.base)
+    scraps.push(...drawBandana(parts.hatInk, small))
 
   // hat
   if (parts.hat !== 'none') {
@@ -99,9 +143,12 @@ export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
       scraps.push({
         token: s.role === 'main' ? parts.hatInk : band,
         points: place(s.points, a.hat.x, a.hat.y, a.hat.w / 40, parts.hatTilt),
+        part: 'hat',
       })
     }
   }
+
+  if (options.blank) scraps = inPaper(scraps, small)
 
   if (house)
     scraps = scraps.map((s) => ({
@@ -132,7 +179,15 @@ export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
     ]
   }
 
-  const f = card ? FRAME_CARD : small ? FRAME_AVATAR : FRAME_STILL
+  const f = card
+    ? FRAME_CARD
+    : raised
+      ? FRAME_HOLD
+      : state
+        ? FRAME_STATE
+        : small
+          ? FRAME_AVATAR
+          : FRAME_STILL
   if (options.scrap) {
     // Its top runs past the frame, so a hat reaching the top stays on paper;
     // its other edges are cut by hand inside the frame.
@@ -153,9 +208,35 @@ export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
     width: Math.round((size * f.w) / f.h),
     height: size,
     scraps,
+    blank: options.blank ?? false,
+    ...(state ? { state } : {}),
     ...(card ? { card: { ...CARD } } : {}),
   }
 }
+
+// A crab's scraps as white paper: every coloured scrap turns to paper over a
+// scrap of line-strong a little larger, which keeps its outline readable on
+// any ground. Only its gaze and its mouth stay in ink, and it has no cheeks,
+// which are a colour.
+function inPaper(scraps: readonly Scrap[], small: boolean): Scrap[] {
+  const edge = small ? 2.4 : 1.4
+  return scraps
+    .filter((s) => s.token !== 'red-soft')
+    .flatMap((s): Scrap[] => {
+      if (s.part === 'pupil' || s.part === 'mouth') return [{ ...s, token: 'ink' }]
+      const paper: Scrap = { ...s, token: 'paper-raised' }
+      // The light in an eye is too small for an outline.
+      const xs = s.points.map(([x]) => x)
+      if (Math.max(...xs) - Math.min(...xs) < 5) return [paper]
+      return [{ ...paper, token: 'line-strong', points: grow(s.points, edge) }, paper]
+    })
+}
+
+// The class of a scrap with a part name, for the page's animations.
+export const partClass = (part: string) => `wica-crab-${part}`
+
+// The classes of a drawing, for the page's styles.
+export const crabClass = (d: CrabDrawing) => (d.blank ? 'wica-crab wica-crab-blank' : 'wica-crab')
 
 export function pointsAttr(points: readonly Point[]): string {
   return points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
@@ -174,10 +255,14 @@ export function crab(
     ? ` role="img" aria-label="${escapeAttr(options.label)}"`
     : ` aria-hidden="true"`
   const data = d.card ? ` data-card="${d.card.x} ${d.card.y} ${d.card.w} ${d.card.h}"` : ''
+  const state = d.state ? ` data-state="${d.state}"` : ''
   const body = d.scraps
-    .map((s) => `<polygon fill="${resolve(s.token)}" points="${pointsAttr(s.points)}"/>`)
+    .map(
+      (s) =>
+        `<polygon${s.part ? ` class="${partClass(s.part)}"` : ''} fill="${resolve(s.token)}" points="${pointsAttr(s.points)}"/>`,
+    )
     .join('')
-  return `<svg class="wica-crab" xmlns="http://www.w3.org/2000/svg" viewBox="${d.viewBox}" width="${d.width}" height="${d.height}"${access}${data}>${body}</svg>`
+  return `<svg class="${crabClass(d)}" xmlns="http://www.w3.org/2000/svg" viewBox="${d.viewBox}" width="${d.width}" height="${d.height}"${access}${data}${state}>${body}</svg>`
 }
 
 function escapeAttr(text: string): string {

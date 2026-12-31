@@ -1,25 +1,42 @@
-// How Wica looks on this screen (the wica-interface skill, "Theme"): it follows the system, unless
-// the person chooses light or dark here, the only place that sets it. This browser keeps the choice.
+// How Wica looks and speaks for the person (the wica-interface skill, "Theme"): light or dark and its
+// language, which follow the system unless they choose, and the size of the text. Wica keeps all
+// three for every device.
 
+import { useWords } from '../language/i18n.ts'
+import { SIZE, THEME, useDisplay } from '../shell/display.ts'
 import { Choice } from '../ui/kit.tsx'
-import { type ThemeChoice, useTheme } from '../shell/theme.ts'
 import { Description } from './frame.tsx'
-
-export const THEMES: readonly { readonly value: ThemeChoice; readonly label: string }[] = [
-  { value: 'system', label: 'As the system' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-]
+import { Language } from './Language.tsx'
 
 export function Appearance() {
-  const [theme, setTheme] = useTheme()
+  const t = useWords()
+  const [theme, setTheme] = useDisplay(THEME)
+  const [size, setSize] = useDisplay(SIZE)
   return (
     <>
-      <Description>
-        Wica is light or dark as your system is, unless you choose here. This browser keeps your
-        choice.
-      </Description>
-      <Choice label="Theme" options={THEMES} value={theme} onChange={setTheme} />
+      <Description>{t('settings:appearance')}</Description>
+      <Choice
+        label={t('settings:textSize')}
+        options={[
+          { value: 'usual', label: t('settings:usual') },
+          { value: 'large', label: t('settings:large') },
+          { value: 'larger', label: t('settings:larger') },
+          { value: 'largest', label: t('settings:largest') },
+        ]}
+        value={size}
+        onChange={setSize}
+      />
+      <Choice
+        label={t('settings:theme')}
+        options={[
+          { value: 'system', label: t('settings:asTheSystem') },
+          { value: 'light', label: t('settings:light') },
+          { value: 'dark', label: t('settings:dark') },
+        ]}
+        value={theme}
+        onChange={setTheme}
+      />
+      <Language />
     </>
   )
 }

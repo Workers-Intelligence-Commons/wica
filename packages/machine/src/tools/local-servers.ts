@@ -7,8 +7,9 @@
 
 import { Client, type Transport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
+import { runningAccount } from './processes.ts'
 import { checkLocalServer, commandLine } from '../policy/policy.ts'
-import type { LocalServerConfig } from '../protocol/frames.ts'
+import type { LocalServerConfig } from '@workers-intelligence-commons/wica-core/protocol'
 import { fail, ok, type Result } from '../result.ts'
 import { authorize, confirmed, describeFailure, type Guard, type ToolFailure } from './outcome.ts'
 
@@ -76,11 +77,11 @@ export class LocalServers {
    * Takes the configurations Wica holds. The policy decides which ones run, and which wait for
    * their person's answer; a server whose configuration changed or went away is stopped.
    */
-  async update(configs: readonly LocalServerConfig[]): Promise<LocalServersStatus> {
+  async update(configs: readonly LocalServerConfig[]): Promise<void> {
     const kept = new Map<string, LocalServerConfig>()
     const refused: { name: string; reason: string }[] = []
     for (const config of configs) {
-      const decision = checkLocalServer(this.#guard.policy, config)
+      const decision = checkLocalServer(this.#guard.policy, config, runningAccount())
       if (decision.kind !== 'deny') kept.set(config.name, config)
       else {
         refused.push({
@@ -102,13 +103,19 @@ export class LocalServers {
         this.#servers.set(name, { config, client: null, accepted: false, asking: null })
     }
     this.#refused = refused
-    return this.status()
   }
 
+  /** The servers Wica holds and the settings refuse, with why. */
+  get refused(): LocalServersStatus['refused'] {
+    return this.#refused
+  }
+
+  /** What each server may do now. */
   status(): LocalServersStatus {
     const entries = [...this.#servers]
     const decided = (e: Entry) =>
-      e.accepted || checkLocalServer(this.#guard.policy, e.config).kind === 'allow'
+      e.accepted ||
+      checkLocalServer(this.#guard.policy, e.config, runningAccount()).kind === 'allow'
     return {
       accepted: entries.filter(([, e]) => decided(e)).map(([name]) => name),
       undecided: entries.filter(([, e]) => !decided(e)).map(([name]) => name),
@@ -126,14 +133,15 @@ export class LocalServers {
     entry: Entry,
     use: { readonly kind: 'list' } | { readonly kind: 'call'; readonly tool: string },
   ): Promise<Result<void, ToolFailure>> {
-    const decision = checkLocalServer(this.#guard.policy, entry.config)
+    const { config } = entry
+    const decision = checkLocalServer(this.#guard.policy, config, runningAccount())
     if (decision.kind === 'deny') return fail(decision.refusal)
     if (decision.kind === 'allow' || entry.accepted)
-      return use.kind === 'call'
-        ? confirmed(this.#guard, 'local-server', `call ${use.tool}`)
-        : ok(undefined)
+      return use.kind === 'list'
+        ? ok(undefined)
+        : confirmed(this.#guard, 'local-server', `call ${use.tool}`)
     if (entry.asking === null) {
-      const summary = `start the Local server ${entry.config.name}: ${commandLine(entry.config)}`
+      const summary = `start the Local server ${config.name}: ${commandLine(config)}`
       const asking = (async () => {
         const answered = await authorize(this.#guard, decision, 'local-server', summary)
         if (answered.ok) entry.accepted = true

@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { checkPath } from '../policy/policy.ts'
-import { writtenPath } from '../config/settings.ts'
+import { homePath, writtenPath } from '../config/settings.ts'
 import { fail, ok, type Result } from '../result.ts'
 import { authorize, type Guard, type ToolFailure, type ToolOutcome } from './outcome.ts'
 
@@ -23,7 +23,8 @@ async function realExisting(path: string): Promise<string> {
 /**
  * The real path of `path`, once the policy, the person's answer or their confirmation lets
  * `access` happen there; `summary` says what the action does at that path, for the person. A
- * relative path is relative to the first exposed folder, which is the machine's working folder.
+ * relative path is relative to the first exposed folder, which is the machine's working folder; `~/` is the home
+ * folder of the person.
  */
 export async function allowedPath(
   guard: Guard,
@@ -33,12 +34,16 @@ export async function allowedPath(
   /** Whether an allowed access still asks the confirmation the settings require for it. */
   confirmAllowed = true,
 ): Promise<Result<string, ToolFailure>> {
+  const home = guard.home ?? homedir()
+  const named = homePath(path, home)
   const base = guard.policy.folders[0]?.path
-  if (!isAbsolute(path) && base === undefined) {
-    return fail({ _tag: 'OutsideFolders', path })
+  if (!isAbsolute(named) && base === undefined) {
+    return fail({ _tag: 'OutsideFolders', path, open: [] })
   }
-  const real = await realExisting(isAbsolute(path) ? resolve(path) : resolve(base as string, path))
-  const decision = checkPath(guard.policy, real, access, writtenPath(real, guard.home ?? homedir()))
+  const real = await realExisting(
+    isAbsolute(named) ? resolve(named) : resolve(base as string, named),
+  )
+  const decision = checkPath(guard.policy, real, access, writtenPath(real, home))
   if (decision.kind === 'allow' && !confirmAllowed) return ok(real)
   const authorized = await authorize(guard, decision, access, summary(real))
   return authorized.ok ? ok(real) : authorized

@@ -1,7 +1,7 @@
 import { access, constants } from 'node:fs/promises'
 import { arch, hostname, platform, release } from 'node:os'
 import { delimiter, join } from 'node:path'
-import type { MachineDescription } from '../protocol/frames.ts'
+import type { MachineDescription } from '@workers-intelligence-commons/wica-core/protocol'
 
 /** Programs an agent commonly reaches for, which the machine reports when it finds them. */
 export const KNOWN_PROGRAMS = [

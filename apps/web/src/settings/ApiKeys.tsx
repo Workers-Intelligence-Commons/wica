@@ -1,159 +1,118 @@
-// The person's API keys: a script or another application uses Wica as them with one. Wica shows a
-// key once, when it is created, and keeps only what checks it.
+// What a person does with an API key, on the page of the programs connected to Wica: a script or
+// another application uses Wica as them with one. Wica shows a key once, when it is created, and
+// keeps only what checks it.
 
 import { AGENTS_RIGHT, type ApiKeyView } from '@workers-intelligence-commons/wica-client'
-import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Dialog, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import {
-  Aside,
-  Choice,
-  Empty,
-  Failure,
-  Heading,
-  Ledger,
-  P,
-  Row,
-  RowItem,
-  Rows,
-  Spacer,
-  Stack,
-  submitOnEnter,
-} from '../ui/kit.tsx'
-import { space, text } from '../ui/theme.ts'
-import { WebText } from '../ui/web.ts'
-import { Confirm, Description, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
-import { dateText } from './tree.ts'
+import { say, useWords } from '../language/i18n.ts'
+import { Choice, Failure, Heading, Ledger, P, Row, submitOnEnter } from '../ui/kit.tsx'
+import { space } from '../ui/theme.ts'
+import { Panel, useChanges } from './frame.tsx'
+import { Unasked } from './Permissions.tsx'
 
 type Reach = 'all' | 'agents'
 const REACH: Record<Reach, string> = {
-  all: 'Everything you can do',
-  agents: 'Your Wicamarades only',
+  get all() {
+    return say('settings:reachAll')
+  },
+  get agents() {
+    return say('settings:reachMates')
+  },
 }
-const reachOf = (key: ApiKeyView): Reach =>
-  key.rights.length === 1 && key.rights[0] === AGENTS_RIGHT ? 'agents' : 'all'
+/** What the rights of a program or a key let it do, in words. */
+export const reachOf = (rights: readonly string[]) =>
+  REACH[rights.length === 1 && rights[0] === AGENTS_RIGHT ? 'agents' : 'all']
 
-export function ApiKeys() {
+/** The window that creates a key, then shows it, once. */
+export function NewKey(props: { readonly onCreated: () => Promise<void> }) {
+  const t = useWords()
   const client = useWicaClient()
-  const keys = useResource((c) => c.apiKeys())
-  const revoke = useConfirm((key: ApiKeyView) => client.revokeApiKey(key.id), keys.reload)
-  const changes = useChanges(keys.reload)
+  const changes = useChanges(props.onCreated)
   const [name, setName] = useState('')
   const [reach, setReach] = useState<Reach>('all')
+  const [unasked, setUnasked] = useState<'allow' | 'pending' | null>(null)
   const [created, setCreated] = useState<string | null>(null)
-  const [renaming, setRenaming] = useState<ApiKeyView | null>(null)
   const create = async () => {
-    if (changes.busy || !name.trim()) return
+    if (changes.busy || !name.trim() || unasked === null) return
     const done = await changes.run(() =>
       client.createApiKey({
         name: name.trim(),
+        unasked,
         ...(reach === 'agents' ? { rights: [AGENTS_RIGHT] } : {}),
       }),
     )
     if (done === null) return
     setName('')
+    setUnasked(null)
     setCreated(done.token)
   }
   return (
-    <Stack>
-      <Description>
-        A key lets a script or another application use Wica as you. Anyone with the key can, so keep
-        it secret.
-      </Description>
-      <Loaded resource={keys} label="Loading your API keys">
-        {({ keys: list }) =>
-          list.length === 0 ? (
-            <Empty>No key yet.</Empty>
-          ) : (
-            <Rows>
-              {list.map((key) => (
-                <RowItem key={key.id}>
-                  <View style={styles.key}>
-                    <WebText style={text.cue}>{key.name}</WebText>
-                    <Aside>{REACH[reachOf(key)]}</Aside>
-                    <Aside>Created on {dateText(key.createdAt)}</Aside>
-                  </View>
-                  <Spacer />
-                  <Row gap={space[1]}>
-                    <Button variant="quiet" onClick={() => setRenaming(key)} label="Rename" />
-                    <Button variant="quiet" onClick={() => revoke.ask(key)} label="Revoke" />
-                  </Row>
-                </RowItem>
-              ))}
-            </Rows>
-          )
-        }
-      </Loaded>
-      <Panel label="Create a key">
-        <Heading level={3}>Create a key</Heading>
+    <>
+      <Panel label={t('settings:createKey')}>
+        <Heading level={3}>{t('settings:createKey')}</Heading>
+        <P>{t('settings:createKeyWhy')}</P>
         <TextInput
-          label="Name"
-          hint="Tells this key apart, such as the script that uses it."
+          label={t('settings:name')}
+          hint={t('settings:keyNameHint')}
           value={name}
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
           {...submitOnEnter(() => void create())}
         />
         <Choice
-          label="What it can do"
+          label={t('settings:keyReach')}
           options={(['all', 'agents'] as const).map((value) => ({ value, label: REACH[value] }))}
           value={reach}
           onChange={setReach}
         />
+        <Unasked value={unasked} onChange={setUnasked} />
         <Failure>{changes.failure}</Failure>
         <Row>
           <Button
             variant="primary"
-            disabled={changes.busy || !name.trim()}
+            busy={changes.busy}
+            disabled={!name.trim() || unasked === null}
             onClick={() => void create()}
-            label="Create a key"
+            label={t('settings:createKey')}
           />
         </Row>
       </Panel>
-      <Confirm
-        {...revoke.props}
-        title="Revoke a key"
-        action="Revoke"
-        question={`Revoke “${revoke.asked?.name ?? ''}”? Scripts that use it stop working at once.`}
-      />
       <Dialog
         open={created !== null}
         onClose={() => setCreated(null)}
-        title="Your new key"
-        closeLabel="Close"
+        title={t('settings:newKey')}
+        closeLabel={t('common:close')}
       >
         <View style={styles.window}>
-          <P>Copy this key now. Wica will not show it again.</P>
+          <P>{t('settings:copyKeyNow')}</P>
           <Ledger style={styles.token}>{created}</Ledger>
           <Row gap={space[2]}>
             <Button
               onClick={() => void navigator.clipboard?.writeText(created ?? '')}
-              label="Copy"
+              label={t('settings:copy')}
             />
-            <Button variant="primary" onClick={() => setCreated(null)} label="I copied it" />
+            <Button
+              variant="primary"
+              onClick={() => setCreated(null)}
+              label={t('settings:copiedIt')}
+            />
           </Row>
         </View>
       </Dialog>
-      {renaming ? (
-        <Rename
-          apiKey={renaming}
-          onClose={() => setRenaming(null)}
-          onDone={async () => {
-            setRenaming(null)
-            await keys.reload()
-          }}
-        />
-      ) : null}
-    </Stack>
+    </>
   )
 }
 
-function Rename(props: {
+/** The window that renames a key. */
+export function RenameKey(props: {
   readonly apiKey: ApiKeyView
   readonly onClose: () => void
   readonly onDone: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const [name, setName] = useState(props.apiKey.name)
   const changes = useChanges()
@@ -166,12 +125,12 @@ function Rename(props: {
     <Dialog
       open
       onClose={props.onClose}
-      title={`Rename “${props.apiKey.name}”`}
-      closeLabel="Cancel"
+      title={t('settings:renameNamed', { name: props.apiKey.name })}
+      closeLabel={t('common:cancel')}
     >
       <View style={styles.window}>
         <TextInput
-          label="Name"
+          label={t('settings:name')}
           value={name}
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
@@ -181,9 +140,10 @@ function Rename(props: {
         <Row>
           <Button
             variant="primary"
-            disabled={changes.busy || !name.trim()}
+            busy={changes.busy}
+            disabled={!name.trim()}
             onClick={() => void save()}
-            label="Save"
+            label={t('settings:save')}
           />
         </Row>
       </View>
@@ -192,7 +152,6 @@ function Rename(props: {
 }
 
 const styles = StyleSheet.create({
-  key: { flexShrink: 1, gap: space[1] },
   window: { gap: space[4], minWidth: 280, maxWidth: 560 },
   token: { wordBreak: 'break-all' } as never,
 })

@@ -5,5 +5,11 @@
     "lib": ["ES2023"],
     "types": ["bun"]
   },
-  "include": ["src/node", "test/node"]
+  "include": [
+    "src/node",
+    "src/rescue",
+    "test/node",
+    "test/rescue",
+    "../../packages/core/src/scripts/adapters/process/node/wasm.d.ts"
+  ]
 }

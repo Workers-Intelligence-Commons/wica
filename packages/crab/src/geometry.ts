@@ -7,7 +7,8 @@ export interface Scrap {
   token: Token
   points: readonly Point[]
   // What the scrap is, for scraps an animation or a test may look for:
-  // "eye", "pupil", "lens", "mouth", "card".
+  // "eye", "pupil", "lens", "mouth", "hat", "card", "swing" for what a raised claw
+  // moves, "rise1" to "rise3" for what floats up, "mark".
   part?: string
 }
 
@@ -127,6 +128,30 @@ export function mirror(points: readonly Point[]): Point[] {
 
 export function move(points: readonly Point[], dx: number, dy: number): Point[] {
   return points.map(([x, y]) => [x + dx, y + dy] as Point)
+}
+
+// The same polygon with every edge moved outwards by `by`, whichever way it turns.
+export function grow(points: readonly Point[], by: number): Point[] {
+  const n = points.length
+  const area = points.reduce((sum, [x, y], i) => {
+    const [u, v] = points[(i + 1) % n]!
+    return sum + x * v - u * y
+  }, 0)
+  const out = area > 0 ? by : -by
+  const normal = (a: Point, b: Point): Point => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+    return [(b[1] - a[1]) / len, (a[0] - b[0]) / len]
+  }
+  return points.map((p, i) => {
+    const before = normal(points[(i + n - 1) % n]!, p)
+    const after = normal(p, points[(i + 1) % n]!)
+    // A sharp corner stops at twice the distance rather than running off as a spike.
+    const share = Math.max(0.5, 1 + before[0] * after[0] + before[1] * after[1])
+    return [
+      p[0] + ((before[0] + after[0]) * out) / share,
+      p[1] + ((before[1] + after[1]) * out) / share,
+    ]
+  })
 }
 
 export function rotatePoint([x, y]: Point, deg: number, cx: number, cy: number): Point {

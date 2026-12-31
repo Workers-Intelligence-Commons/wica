@@ -9,3 +9,6 @@ import { text } from '../ui/theme.ts'
 export function Markdown(props: { readonly text: string; readonly streaming?: boolean }) {
   return <Text style={text.body}>{props.text}</Text>
 }
+
+/** The text shows plainly here, so nothing has to load before a reply does. */
+export const ReadyMarkdown = () => null

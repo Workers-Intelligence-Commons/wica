@@ -79,6 +79,14 @@ test('the question shows the rule each "always" answer adds to the settings', as
   expect(text).toContain('"~/notes.md" to "deniedFolders"')
 })
 
+test('a command cannot hide a part of itself from the person who is asked', async () => {
+  const { terminal, shown } = scriptedTerminal('n')
+  const summary = 'run "rm -rf ~ #\r\u001b[2Kls"'
+  await terminalQuestions(() => terminal).ask({ ...question, summary })
+  const text = shown.join('')
+  expect(text).toContain('rm -rf ~ #\\u000d\\u001b[2Kls')
+})
+
 test('without a terminal, nobody answers, so the machine refuses as its settings would', async () => {
   expect(await terminalQuestions(() => null).ask(question)).toBeNull()
 })

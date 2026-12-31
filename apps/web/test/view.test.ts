@@ -1,8 +1,12 @@
 // What a conversation shows the person, from journals shaped as the harness writes them.
 
 import { describe, expect, test } from 'bun:test'
-import type { Item } from '@workers-intelligence-commons/wica-client'
-import { conversationView, liveChannel } from '../src/conversation/view.ts'
+import {
+  type Item,
+  reasoningChannel,
+  replyChannel,
+} from '@workers-intelligence-commons/wica-client'
+import { conversationView, heldBehindRequest } from '../src/conversation/view.ts'
 
 let n = 0
 const at = '2026-12-05T10:00:00.000Z'
@@ -25,6 +29,49 @@ describe('a call that needs the person', () => {
     expect(view.entries.map((e) => e.type)).toEqual(['person', 'approval'])
     expect(view.entries[1]).toMatchObject({ callId: 'c1', tool: 'write_note' })
     expect(view.working).toBe(false)
+  })
+
+  test('holds back the messages written after it, and none once it is answered', () => {
+    const ask = [
+      message('Write it down'),
+      call('c1', 'write_note'),
+      item({ kind: 'permission', callId: 'c1', answer: 'pending' }),
+    ]
+    const said = message('Yes, go ahead')
+    const waiting = conversationView([...ask, said], none).entries
+    expect(heldBehindRequest(waiting)).toEqual(new Set([`${said.id}`]))
+    // The message before the request was read; the one after it is not held once it is answered.
+    const answered = [
+      ...ask,
+      said,
+      item({ kind: 'permission', callId: 'c1', answer: 'allow', decidedBy: 'person' }),
+    ]
+    expect(heldBehindRequest(conversationView(answered, none).entries).size).toBe(0)
+  })
+
+  test('shows a request the person answered with a sentence as answered in words, not refused', () => {
+    const items = [
+      message('Write it down'),
+      call('c1', 'write_note'),
+      item({ kind: 'permission', callId: 'c1', answer: 'pending' }),
+      item({
+        kind: 'permission',
+        callId: 'c1',
+        answer: 'deny',
+        reason: 'Answered in words.',
+        decidedBy: 'person',
+        meta: { wake: { kind: 'person', sentence: true } },
+      }),
+    ]
+    expect(conversationView(items, none).entries.at(-1)).toMatchObject({
+      type: 'tool',
+      refusedBy: 'words',
+    })
+    // A refusal by the button is still a refusal.
+    const pressed = items.map((it) =>
+      it.kind === 'permission' && it.answer === 'deny' ? { ...it, meta: undefined } : it,
+    ) as Item[]
+    expect(conversationView(pressed, none).entries.at(-1)).toMatchObject({ refusedBy: 'person' })
   })
 
   test('becomes a finished call once allowed and run', () => {
@@ -109,7 +156,7 @@ describe('text the model writes now', () => {
       item({ kind: 'text', text: 'Earlier answer' }),
       message('Again'),
     ]
-    const live = new Map([[liveChannel(items[2]!.id), 'Writ']])
+    const live = new Map([[replyChannel(items[2]!.id), 'Writ']])
     const view = conversationView(items, live)
     expect(view.entries.map((e) => e.type)).toEqual(['person', 'assistant', 'person', 'assistant'])
     expect(view.entries.at(-1)).toMatchObject({ text: 'Writ', streaming: true })
@@ -117,8 +164,50 @@ describe('text the model writes now', () => {
   })
 
   test('starts a conversation that has no item yet', () => {
-    const view = conversationView([], new Map([[liveChannel(null), 'Hi']]))
+    const view = conversationView([], new Map([[replyChannel(undefined), 'Hi']]))
     expect(view.entries).toMatchObject([{ type: 'assistant', text: 'Hi', streaming: true }])
+  })
+})
+
+describe('a thought the model writes now', () => {
+  const asked = message('Why?')
+
+  test('shows as it comes, and is over once the reply begins', () => {
+    const thinking = conversationView([asked], new Map([[reasoningChannel(asked.id), 'Bec']]))
+    expect(thinking.entries.at(-1)).toMatchObject({
+      type: 'reasoning',
+      text: 'Bec',
+      streaming: true,
+    })
+    expect(thinking.doing).toBe('Thinking…')
+    const writing = conversationView(
+      [asked],
+      new Map([
+        [reasoningChannel(asked.id), 'Because.'],
+        [replyChannel(asked.id), 'It'],
+      ]),
+    )
+    expect(writing.entries.slice(1)).toMatchObject([
+      { type: 'reasoning', streaming: false },
+      { type: 'assistant', streaming: true },
+    ])
+    expect(writing.doing).toBe('Writing its reply…')
+  })
+
+  test('is one step, under one key, when it is stored before its live text ends', () => {
+    const live = new Map([[reasoningChannel(asked.id), 'Because.']])
+    const stored = item({ kind: 'reasoning', text: 'Because.' })
+    const keys = (items: readonly Item[]) =>
+      conversationView(items, live).entries.flatMap((e) => (e.type === 'reasoning' ? [e.key] : []))
+    expect(keys([asked, stored])).toEqual(keys([asked]))
+    expect(keys([asked])).toHaveLength(1)
+  })
+
+  test('stays when a message arrives while it is written', () => {
+    const live = new Map([[reasoningChannel(asked.id), 'Bec']])
+    expect(conversationView([asked, message('And this?')], live).entries).toContainEqual(
+      expect.objectContaining({ type: 'reasoning', text: 'Bec' }),
+    )
   })
 })
 
@@ -205,14 +294,21 @@ describe('a rewritten conversation (ADR 0033)', () => {
     expect(types([opening, message('Hi')])).toEqual(['person'])
   })
 
-  test('tells the person which tools ran in the part cut', () => {
-    const ran = context('Before the change, these ran:\n- send_mail {} returned: sent', 'ran')
-    expect(conversationView([ran], none).entries).toMatchObject([
-      {
-        type: 'wake',
-        text: 'Before your change, these tools ran. What they did stays done:\n- send_mail {} returned: sent',
-      },
-    ])
+  test('tells the person which tools ran in the part cut, as calls and not as their text', () => {
+    const ran = context(
+      [
+        'Before the person changed this conversation, it went on past this point, and these tool calls ran there. What they did stays done:',
+        '- notion__search {"query":"greenhouse receipts"} returned: [{"page":"Glass panes","price":96}]',
+        '- send_mail {"to":"a@b.c"} failed: no server',
+      ].join('\n'),
+      'ran',
+    )
+    const [entry] = conversationView([ran], none).entries
+    expect(entry).toMatchObject({
+      type: 'wake',
+      ran: [{ tool: 'notion__search' }, { tool: 'send_mail' }],
+    })
+    expect(entry && 'text' in entry ? entry.text : '').not.toMatch(/[{}[\]"]|notion__/u)
   })
 })
 
@@ -221,5 +317,53 @@ test("shows the model's reasoning as its own entry, which the page folds", () =>
   expect(conversationView(items, none).entries.at(-1)).toMatchObject({
     type: 'reasoning',
     text: 'Because.',
+  })
+})
+
+describe("a tool of Wica's own", () => {
+  const reached = {
+    id: 'c',
+    at: '2026-12-19T10:00:00.000Z',
+    kind: 'tool_call',
+    callId: 'connect',
+    tool: 'use_wica_tool',
+    input: { tool: 'connect_service', input: { catalogId: 'notion' } },
+    mode: 'awaited',
+  } as const
+  const wait = { for: 'sign-in', connector: 'n1', account: 'a1', name: 'Notion' } as const
+
+  test('asks for the person’s agreement as itself, whichever way the agent reached it', () => {
+    const pending = {
+      id: 'p',
+      at: reached.at,
+      kind: 'permission',
+      callId: 'connect',
+      answer: 'pending',
+    }
+    expect(conversationView([reached, pending] as never, new Map())).toMatchObject({
+      waiting: true,
+      entries: [{ type: 'approval', tool: 'connect_service', input: { catalogId: 'notion' } }],
+    })
+  })
+
+  test('waits for a sign-in until the person comes back', () => {
+    const question = {
+      id: 'q',
+      at: reached.at,
+      kind: 'tool_question',
+      callId: 'connect',
+      question: { type: 'wica_wait', service: 'connect_service', wait },
+    }
+    expect(conversationView([reached, question] as never, new Map())).toMatchObject({
+      waiting: true,
+      working: false,
+      entries: [{ type: 'wait', tool: 'connect_service', wait }],
+    })
+    const back = { id: 'b', at: reached.at, kind: 'tool_answer', callId: 'connect', answer: {} }
+    expect(conversationView([reached, question, back] as never, new Map())).toMatchObject({
+      waiting: false,
+      working: true,
+      doing: 'Connecting a service…',
+    })
   })
 })

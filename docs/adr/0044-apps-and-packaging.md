@@ -1,6 +1,6 @@
 # 0044. apps/ keeps only the applications, and packaging/ holds everything that describes a deployment
 
-Status: enforced, 2026-12-10, by a test that refuses any folder under `apps/` that is not an application, and any file that describes a deployment outside `packaging/`. What the Fly configuration holds stays unexercised until the server deploys, which [ADR 0042](0042-official-instance-site-interface-and-server.md) prepares.
+Status: enforced, 2026-12-10, by a test that refuses any folder under `apps/` that is not an application, and any file that describes a deployment outside `packaging/`. What the Fly configuration holds stays unexercised until the server deploys, which [ADR 0042](0042-official-instance-site-interface-and-server.md) prepares. [ADR 0079](0079-five-packages-and-five-applications.md) replaces the list of the applications.
 
 ## Context
 

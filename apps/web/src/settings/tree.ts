@@ -2,30 +2,71 @@
 // organization, filtered by their role in it, then this Wica for its administrators.
 
 import type { AccountView, RoleName } from '@workers-intelligence-commons/wica-client'
+import { say } from '../language/i18n.ts'
+import { dates, wholeDay } from '../language/format.ts'
 import type { OrganizationSection, SettingsPlace, WicaSection, YourSection } from '../navigation.ts'
 
 export const YOUR_TITLES: Record<YourSection, string> = {
-  profile: 'Profile',
-  appearance: 'Appearance',
-  'sign-in': 'Sign-in',
-  models: 'Models',
-  connectors: 'Connectors',
-  skills: 'Skills',
-  machines: 'Machines',
-  notifications: 'Notifications',
-  'tool-approvals': 'Tool approvals',
-  'api-keys': 'API keys',
-  data: 'Your data',
-  commons: 'Give to the commons',
+  get profile() {
+    return say('settings:profileTitle')
+  },
+  get appearance() {
+    return say('settings:appearanceTitle')
+  },
+  get 'sign-in'() {
+    return say('settings:signInTitle')
+  },
+  get wicamarades() {
+    return say('settings:wicamaradesTitle')
+  },
+  get models() {
+    return say('settings:modelsTitle')
+  },
+  get connectors() {
+    return say('settings:connectorsTitle')
+  },
+  get skills() {
+    return say('settings:skillsTitle')
+  },
+  get machines() {
+    return say('settings:machinesTitle')
+  },
+  get notifications() {
+    return say('settings:notificationsTitle')
+  },
+  get permissions() {
+    return say('settings:permissionsTitle')
+  },
+  get programs() {
+    return say('settings:programsTitle')
+  },
+  get known() {
+    return say('settings:knownTitle')
+  },
+  get data() {
+    return say('settings:dataTitle')
+  },
 }
 
 export const ORGANIZATION_TITLES: Record<OrganizationSection, string> = {
-  members: 'Members',
-  connectors: 'Connectors',
-  skills: 'Skills',
-  models: 'Models',
-  'usage-limits': 'Usage limits',
-  'tool-approvals': 'Tool approvals',
+  get members() {
+    return say('settings:membersTitle')
+  },
+  get connectors() {
+    return say('settings:connectorsTitle')
+  },
+  get skills() {
+    return say('settings:skillsTitle')
+  },
+  get models() {
+    return say('settings:modelsTitle')
+  },
+  get 'usage-limits'() {
+    return say('settings:usageLimitsTitle')
+  },
+  get permissions() {
+    return say('settings:permissionsTitle')
+  },
 }
 
 /**
@@ -33,28 +74,86 @@ export const ORGANIZATION_TITLES: Record<OrganizationSection, string> = {
  * whose they are, so that the column never shows the same title twice under "You" and here.
  */
 export const WICA_TITLES: Record<WicaSection, string> = {
-  accounts: 'Accounts',
-  organizations: 'Organizations',
-  models: 'Everyone’s models',
-  connectors: 'Everyone’s Connectors',
-  skills: 'Everyone’s skills',
-  'usage-limits': 'Usage limits',
-  'tool-approvals': 'Everyone’s tool approvals',
+  get accounts() {
+    return say('settings:accountsTitle')
+  },
+  get 'sign-in'() {
+    return say('settings:howPeopleSignIn')
+  },
+  get organizations() {
+    return say('settings:organizationsTitle')
+  },
+  get models() {
+    return say('settings:everyonesModels')
+  },
+  get connectors() {
+    return say('settings:everyonesConnectors')
+  },
+  get skills() {
+    return say('settings:everyonesSkills')
+  },
+  get 'usage-limits'() {
+    return say('settings:usageLimitsTitle')
+  },
+  get permissions() {
+    return say('settings:everyonesPermissions')
+  },
+  get email() {
+    return say('settings:emailTitle')
+  },
+  get search() {
+    return say('settings:searchTitle')
+  },
+  get files() {
+    return say('settings:filesTitle')
+  },
 }
 
+/**
+ * The sections of a Wica of one person (ADR 0080): what only makes sense for several is not there,
+ * and what it shares with their own sections says how it differs.
+ */
+const ALONE_TITLES: Partial<Record<WicaSection, string>> = {
+  get models() {
+    return say('settings:subscriptionsTitle')
+  },
+  get connectors() {
+    return say('settings:registeredServices')
+  },
+  get email() {
+    return say('settings:emailTitle')
+  },
+  get search() {
+    return say('settings:searchTitle')
+  },
+  get 'usage-limits'() {
+    return say('settings:limitsTitle')
+  },
+}
+
+const wicaTitles = (context: SettingsContext) => (context.several ? WICA_TITLES : ALONE_TITLES)
+
 export const ROLE_TITLES: Record<RoleName, string> = {
-  owner: 'Owner',
-  admin: 'Admin',
-  member: 'Member',
-  viewer: 'Viewer',
+  get owner() {
+    return say('settings:roleOwner')
+  },
+  get admin() {
+    return say('settings:roleAdmin')
+  },
+  get member() {
+    return say('settings:roleMember')
+  },
+  get viewer() {
+    return say('settings:roleViewer')
+  },
 }
 
 /** The sections of an organization each role sees. */
 const ROLE_SECTIONS: Record<RoleName, readonly OrganizationSection[]> = {
   viewer: ['members'],
   member: ['members', 'connectors', 'skills'],
-  admin: ['members', 'connectors', 'skills', 'models', 'usage-limits', 'tool-approvals'],
-  owner: ['members', 'connectors', 'skills', 'models', 'usage-limits', 'tool-approvals'],
+  admin: ['members', 'connectors', 'skills', 'models', 'usage-limits', 'permissions'],
+  owner: ['members', 'connectors', 'skills', 'models', 'usage-limits', 'permissions'],
 }
 
 /** Whether a role manages the organization: changes its members, Connectors, skills and limits. */
@@ -71,13 +170,18 @@ export type SettingsGroup = {
   readonly sections: readonly { readonly place: SettingsPlace; readonly title: string }[]
 }
 
+/** The sections that need no account: what a guest has is Wicamarades, and this browser. */
+const GUEST_SECTIONS: ReadonlySet<YourSection> = new Set(['appearance', 'wicamarades'])
+
 /** What decides the tree besides the account. */
 export type SettingsContext = {
   readonly account: AccountView
   /** Wica runs for one person without sign-in (ADR 0003). */
   readonly singlePerson: boolean
-  /** This is the official Wica, where people give to the commons (ADR 0015). */
-  readonly official: boolean
+  /** Someone a bank pays for, who has no account yet (ADR 0089). */
+  readonly guest?: boolean
+  /** Several people share this Wica, as its settings say to its administrators (ADR 0080). */
+  readonly several: boolean
   /**
    * An organization an administrator of this Wica opened without belonging to it, which they
    * manage as its owner would.
@@ -100,7 +204,7 @@ export function settingsTree(context: SettingsContext): SettingsGroup[] {
   const yours = (Object.keys(YOUR_TITLES) as YourSection[]).filter(
     (section) =>
       (section !== 'sign-in' || !context.singlePerson) &&
-      (section !== 'commons' || context.official),
+      (context.guest !== true || GUEST_SECTIONS.has(section)),
   )
   const organizations = [
     ...account.organizations.map((o) => ({ ...o, label: ROLE_TITLES[o.role] as string | null })),
@@ -112,7 +216,7 @@ export function settingsTree(context: SettingsContext): SettingsGroup[] {
   ]
   const groups: SettingsGroup[] = [
     {
-      heading: organizations.length === 0 && !account.administrator ? null : 'You',
+      heading: organizations.length === 0 && !account.administrator ? null : say('settings:you'),
       role: null,
       sections: yours.map((section) => ({
         place: { group: 'you', section },
@@ -132,11 +236,11 @@ export function settingsTree(context: SettingsContext): SettingsGroup[] {
   ]
   if (account.administrator)
     groups.push({
-      heading: 'For everyone',
+      heading: say('settings:thisInstance'),
       role: null,
-      sections: (Object.keys(WICA_TITLES) as WicaSection[]).map((section) => ({
-        place: { group: 'wica', section },
-        title: WICA_TITLES[section],
+      sections: Object.entries(wicaTitles(context)).map(([section, title]) => ({
+        place: { group: 'wica', section: section as WicaSection },
+        title,
       })),
     })
   return groups
@@ -150,17 +254,27 @@ export function sees(context: SettingsContext, place: SettingsPlace): boolean {
 }
 
 /** The title of a section, as its heading and the column show it. */
-export function titleOf(place: SettingsPlace): string {
+export function titleOf(context: SettingsContext, place: SettingsPlace): string {
   switch (place.group) {
     case 'you':
       return YOUR_TITLES[place.section]
     case 'organization':
       return ORGANIZATION_TITLES[place.section]
     case 'wica':
-      return WICA_TITLES[place.section]
+      return wicaTitles(context)[place.section] ?? WICA_TITLES[place.section]
   }
 }
 
+const wholeMoment = dates({
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
+/** The moment something ends by itself, such as "3 December 2026, 18:30", in the person's time. */
+export const momentText = (iso: string) => wholeMoment(new Date(iso))
+
 /** A date as the settings show it, such as "3 December 2026". */
-export const dateText = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+export const dateText = (iso: string) => wholeDay(new Date(iso))

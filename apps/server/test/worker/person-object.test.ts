@@ -6,7 +6,7 @@ import { expect, mock, test } from 'bun:test'
 mock.module('drizzle-orm/durable-sqlite/migrator', () => ({ migrate: async () => undefined }))
 mock.module('drizzle-orm/durable-sqlite', () => ({ drizzle: () => ({}) }))
 
-const { PersonObject } = await import('../../src/worker/worker.ts')
+const { default: worker, PersonObject } = await import('../../src/worker/worker.ts')
 
 const later = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 5))
 
@@ -38,8 +38,9 @@ function fakeState() {
 const env = {
   DB: {},
   PEOPLE: {},
-  WICA_MODEL_URL: 'https://serving.example.org/v1',
-  WICA_MODEL: 'm',
+  FILES: {},
+  WICA_URL: 'https://wica.example.org',
+  WICA_MASTER_KEY: btoa('k'.repeat(32)),
 }
 
 test('builds the agents of the person once for requests that arrive together', async () => {
@@ -48,4 +49,30 @@ test('builds the agents of the person once for requests that arrive together', a
   // The health answers without storage, so only the build reads the object's storage.
   await Promise.all([object.fetch(request()), object.fetch(request())])
   expect(state.reads).toEqual(['person'])
+})
+
+test('answers nothing without the bucket of the files, and names what is missing', async () => {
+  const { FILES: _, ...without } = env
+  const object = new PersonObject(fakeState() as never, without as never)
+  await expect(object.fetch(request())).rejects.toThrow('bind it as FILES in r2_buckets')
+  const context = { waitUntil: () => undefined }
+  await expect(
+    (async () =>
+      worker.fetch(
+        new Request('https://wica.example.org/health'),
+        without as never,
+        context as never,
+      ))(),
+  ).rejects.toThrow('bind it as FILES in r2_buckets')
+})
+
+test('tells every wrong variable at once, with the missing bucket', async () => {
+  const wrong = { DB: {}, PEOPLE: {}, WICA_URL: 'wica.example.org', WICA_SIGN_IN: 'sso' }
+  const object = new PersonObject(fakeState() as never, wrong as never)
+  const told = await object.fetch(request()).then(
+    () => '',
+    (cause: unknown) => String(cause),
+  )
+  for (const name of ['WICA_URL', 'WICA_MASTER_KEY', 'WICA_SSO_URL', 'FILES'])
+    expect(told).toContain(name)
 })

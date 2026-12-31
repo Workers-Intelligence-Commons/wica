@@ -28,6 +28,8 @@ const model = (id: string, levels: ModelView['reasoningLevels'] = []): ModelView
 
 const models: ModelsView = {
   default: 'test/replies',
+  defaultReasoning: null,
+  defaultLevel: 'test',
   models: [model('test/replies', ['off', 'low', 'high']), model('anthropic/claude')],
 }
 
@@ -74,6 +76,8 @@ const named = (id: string, name: string): ModelView => ({
 })
 const offered: ModelsView = {
   default: 'test/replies',
+  defaultReasoning: null,
+  defaultLevel: 'test',
   models: [
     named('test/replies', 'Replies'),
     named('test/plain', 'Plain'),
@@ -169,7 +173,7 @@ describe('the line under a reply', () => {
       meta: { [MODEL_CALL_META]: { model: null, durationMs: 0 } },
     })
     expect(callDetails(replyCalls([text]).get(text.id)!, models)).toEqual([
-      { label: 'Model', value: 'Name of test/replies' },
+      { label: 'Model', value: 'The default model of that time' },
       { label: 'Whole reply in', value: '0 ms' },
     ])
     const nothing = item({
@@ -180,15 +184,6 @@ describe('the line under a reply', () => {
     })
     expect(callDetails(replyCalls([nothing]).get(nothing.id)!, models).map((d) => d.label)).toEqual(
       ['Model', 'Whole reply in'],
-    )
-  })
-})
-
-describe("the composer's model icon", () => {
-  test('opens its tooltip from the icon into the composer, never past the column on its left', async () => {
-    const css = await Bun.file(new URL('../src/shell.css', import.meta.url)).text()
-    expect(css).toMatch(
-      /#root \.wic-composer-box \.wic-tip-up > \.wic-tip \{\s*left: 0;\s*transform: none;/u,
     )
   })
 })

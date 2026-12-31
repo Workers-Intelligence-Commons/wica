@@ -45,6 +45,9 @@ test('every page reads back from its address', () => {
     { page: 'sign-in', error: null },
     { page: 'conversation', conversationId: null, ownerId: OWNER },
     { page: 'trash' },
+    { page: 'spending', of: null, bank: null },
+    { page: 'spending', of: 'wica', bank: null },
+    { page: 'new-wicamarade', conversationId: null },
     ...YOUR_SECTIONS.map((section) => ({
       page: 'settings' as const,
       place: { group: 'you' as const, section },
@@ -56,15 +59,24 @@ test('every page reads back from its address', () => {
   ]
   for (const id of identifiers())
     routes.push(
+      { page: 'new-wicamarade', conversationId: id },
       { page: 'agent', agentId: id, ownerId: OWNER },
       { page: 'conversation', conversationId: id, ownerId: OWNER },
       { page: 'pair', code: id },
+      { page: 'spending', of: null, bank: id },
+      { page: 'settings', place: { group: 'you', section: 'wicamarades' }, agentId: id },
+      {
+        page: 'settings',
+        place: { group: 'you', section: 'wicamarades' },
+        agentId: id,
+        skillId: id,
+      },
       { page: 'consent', requestId: id },
       { page: 'sign-in-code', code: id, error: null },
       { page: 'sign-in-code', code: null, error: id },
       { page: 'model-sign-in', state: id },
       { page: 'sign-in', error: id },
-      { page: 'reset-password', token: id },
+      { page: 'enter' },
     )
   // An organization's id has no slash, which Expo Router reads as a new segment of Settings.
   for (const id of [...identifiers()].filter((one) => !one.includes('/')))
@@ -176,13 +188,9 @@ test('the pages Wica names are the ones it sends a browser to', () => {
   }
   expect(read(`${pages.notifications}?confirmed=email`)).toEqual(notifications)
   expect(read(`${pages.notifications}?error=UnknownConfirmation`)).toEqual(notifications)
-  // Better Auth's links: the reset of a password, or the sign-in page when a link no longer works.
-  expect(read('/reset-password?token=t1')).toEqual({ page: 'reset-password', token: 't1' })
-  expect(read('/reset-password?error=INVALID_TOKEN')).toEqual({
-    page: 'sign-in',
-    error: 'INVALID_TOKEN',
-  })
-  expect(read('/sign-in?error=EXPIRED_TOKEN')).toEqual({ page: 'sign-in', error: 'EXPIRED_TOKEN' })
+  // The links of an email, whose token stays after `#`, and what an SSO that failed leads to.
+  expect(read(`${pages.enter}`)).toEqual({ page: 'enter' })
+  expect(read('/sign-in?error=SsoFailed')).toEqual({ page: 'sign-in', error: 'SsoFailed' })
 })
 
 test('under a base path, every address holds it, and reads back without it', () => {

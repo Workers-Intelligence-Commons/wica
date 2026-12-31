@@ -4,20 +4,26 @@
 
 import { type KeyRef, type MachineState, writeState } from '../config/state.ts'
 import type { KeyStore } from '../keys/port.ts'
-import { randomBytes, toBase64Url } from '../protocol/bytes.ts'
-import { connectTranscript, rotationMessage, sealedChannel } from '../protocol/channel.ts'
-import { type ForwardHandler, ForwardResponder } from '../protocol/forwarding.ts'
 import {
+  randomBytes,
+  toBase64Url,
+  connectTranscript,
+  rotationMessage,
+  sealedChannel,
+  type ForwardHandler,
+  ForwardResponder,
   type Frame,
   type MachineDescription,
   PROTOCOL_VERSIONS,
   REFUSAL_CODE,
   type RefusalReason,
   subprotocol,
-} from '../protocol/frames.ts'
-import { PROTOCOL_ERROR, Wire, WireTransport } from '../protocol/wire.ts'
+  PROTOCOL_ERROR,
+  Wire,
+  WireTransport,
+} from '@workers-intelligence-commons/wica-core/protocol'
 import { fail, ok, type Result } from '../result.ts'
-import type { Suite } from '../suites/port.ts'
+import type { Suite } from '@workers-intelligence-commons/wica-core/protocol/suites'
 import type { LocalServersStatus } from '../tools/local-servers.ts'
 import { machineServer, type MachineServices } from '../tools/server.ts'
 import { connectUrl, type OpenSocket, openWebSocket } from './socket.ts'
@@ -227,18 +233,19 @@ class Connection implements MachineConnection {
 
   async #welcome(wire: Wire, transport: WireTransport, welcome: Extract<Frame, { t: 'welcome' }>) {
     const { services } = this.#options
-    const localServers = await services.localServers.update(welcome.localServers)
+    await services.localServers.update(welcome.localServers)
     wire.startHeartbeat(welcome.heartbeatMs)
     const server = machineServer(services)
     // Wica calls the machine once MCP's own handshake is done, so the machine is connected then.
-    server.oninitialized = () => void this.#initialized(wire, localServers, welcome.suite)
+    server.oninitialized = () => void this.#initialized(wire, welcome.suite)
     await server.connect(transport)
   }
 
-  async #initialized(wire: Wire, localServers: LocalServersStatus, suite: string) {
+  async #initialized(wire: Wire, suite: string) {
     if (wire.isClosed) return
     this.#failures = 0
     this.#ready = true
+    const localServers = this.#options.services.localServers.status()
     this.#emit({ type: 'connected', localServers })
     if (suite !== this.#state.key.suite) {
       const rotated = await this.rotate(suite)

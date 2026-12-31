@@ -52,13 +52,15 @@ const common = (props: Common) => ({
   tip: props.tip ?? 'up',
   count: props.count,
   word: props.word,
-  className: props.look,
+  className: `wic-busy${props.look === undefined || props.look === '' ? '' : ` ${props.look}`}`,
 })
 
 export function IconButton<const L extends string>(
   props: Common<L> & {
     readonly onPress: () => void
     readonly disabled?: boolean
+    /** What it was pressed for is under way: it keeps the focus and takes no other press. */
+    readonly busy?: boolean
     /** For a button that opens or folds something. */
     readonly expanded?: boolean
     /** For a tab of a tab list. */
@@ -91,9 +93,10 @@ export function IconButton<const L extends string>(
       aria-selected={props.selected}
       aria-controls={props.controls}
       aria-pressed={props.pressed}
-      disabled={props.disabled === true}
+      disabled={props.disabled === true && props.busy !== true}
+      aria-busy={props.busy === true ? true : undefined}
       on={props.selected === true || props.expanded === true || props.pressed === true}
-      onClick={props.onPress}
+      onClick={props.busy === true ? undefined : props.onPress}
     />
   )
 }

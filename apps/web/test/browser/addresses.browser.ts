@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Browser, chromium, type Page } from 'playwright-core'
+import { out } from '../../scripts/out.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 
@@ -27,7 +28,7 @@ const web = fileURLToPath(new URL('../..', import.meta.url))
 const OWNER = 'local'
 
 const shapes = [
-  { name: 'at the root', base: '', folder: join(web, 'dist') },
+  { name: 'at the root', base: '', folder: out() },
   { name: 'under /space', base: '/space', folder: join(web, 'dist-space') },
 ] as const
 
@@ -35,7 +36,7 @@ let browser: Browser
 let home = ''
 
 beforeAll(async () => {
-  if (!existsSync(join(web, 'dist/index.html')))
+  if (!existsSync(out('index.html')))
     throw new Error('No web build: run `bun run build` in apps/web first.')
   const built = Bun.spawnSync(['bun', 'scripts/build.ts'], {
     cwd: web,
@@ -151,11 +152,11 @@ for (const shape of shapes)
       }
     })
 
-    test('the rules of each level and what a Wicamarade may use show under the base path (ADR 0040)', async () => {
-      // The one person of a local Wica administers it, so they set the rules of this Wica too.
+    test('the permissions of each level and what a Wicamarade may use show under the base path', async () => {
+      // The one person of a local Wica administers it, so they set its permissions too.
       for (const [path, says] of [
-        ['/settings/tool-approvals', 'A rule answers in your place.'],
-        ['/settings/wica/tool-approvals', 'Rules for every tool call on this Wica.'],
+        ['/settings/permissions', 'Choose what your Wicamarades do without you.'],
+        ['/settings/wica/permissions', 'Choose what every Wicamarade on this Wica does'],
       ] as const) {
         await page.goto(at(path))
         await page.getByText(says).waitFor()
@@ -164,11 +165,11 @@ for (const shape of shapes)
       await page.goto(at(`/${OWNER}/${ids.Papers}`))
       const name = (await api(page, 'GET', `/api/agents/${ids.Papers}`)).body.name as string
       await page.getByRole('button', { name: `Actions for ${name}` }).click()
-      await page.getByRole('button', { name: `Give ${name} a tool` }).click()
+      await page.getByRole('button', { name: 'Its settings' }).click()
+      // Its settings open on it, with nothing more to press.
       await page.getByRole('region', { name: 'What it may use' }).waitFor()
-      await page.getByRole('button', { name: `Rules of ${name}` }).click()
-      await page.getByText(`Rules for this Wicamarade alone.`).waitFor()
-      expect(new URL(page.url()).pathname).toBe(`${shape.base}/${OWNER}/${ids.Papers}`)
+      await page.getByText(`Choose what ${name} does without you.`).waitFor()
+      expect(new URL(page.url()).pathname).toBe(`${shape.base}/settings/wicamarades`)
     })
 
     test('the tab follows a rename, and counts what waits', async () => {

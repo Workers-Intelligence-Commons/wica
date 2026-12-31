@@ -9,15 +9,23 @@ import type {
   ClientResult,
   NewAgentBody,
 } from '@workers-intelligence-commons/wica-client'
-import { useWicaClient } from '@workers-intelligence-commons/wica-react'
-import { Button, Dialog, Skeleton, TextInput } from '@workers-intelligence-commons/components'
+import { useAccount, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import {
+  Button,
+  Dialog,
+  Skeleton,
+  TextArea,
+  TextInput,
+} from '@workers-intelligence-commons/components'
 
 import { useState } from 'react'
 import { describe } from '../failures.ts'
+import { useWords } from '../language/i18n.ts'
 import { ConnectorBoxes, useConnectorList } from './AgentConnectors.tsx'
 import { usable } from '../rooms/gift.ts'
 import { useFocusWhenOpen } from '../ui/focus.ts'
-import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
+import { Failure, P, Row, Stack, submitOnEnter, Unread } from '../ui/kit.tsx'
+import { startsWorkFor } from '../settings/tree.ts'
 import { WorksFor } from './WorksFor.tsx'
 import { text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
@@ -32,10 +40,20 @@ export function NewAgent(props: {
   /** Who it works for at first: the organization the person is in, `null` for the person. */
   readonly organizationId?: string | null
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const [name, setName] = useState(props.defaultName ?? '')
+  /** What it is for and should know, which it reads once as it is born; empty, nothing. */
+  const [context, setContext] = useState('')
   const field = useFocusWhenOpen(props.open)
-  const [organizationId, setOrganizationId] = useState<string | null>(props.organizationId ?? null)
+  const account = useAccount()
+  const [chosenPlace, setOrganizationId] = useState<string | null>(props.organizationId ?? null)
+  // One the person may no longer make a Wicamarade for is not a choice: it works for them.
+  const organizationId =
+    account.state === 'ready' &&
+    !account.value.organizations.some((o) => o.id === chosenPlace && startsWorkFor(o.role))
+      ? null
+      : chosenPlace
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const list = useConnectorList()
@@ -51,6 +69,9 @@ export function NewAgent(props: {
       name: name.trim(),
       connectors: [...chosen],
       ...(organizationId === null ? {} : { organizationId }),
+      ...(props.fromConversation === undefined && context.trim() !== ''
+        ? { context: context.trim() }
+        : {}),
     }
     const made: ClientResult<AgentView> =
       props.fromConversation === undefined
@@ -60,30 +81,26 @@ export function NewAgent(props: {
     setFailure(null)
     const result = await made
     setBusy(false)
-    if (!result.ok) return setFailure(describe(result.failure))
+    if (!result.ok) {
+      if (result.failure._tag === 'NotAMember') void account.reload()
+      return setFailure(describe(result.failure))
+    }
     setName('')
+    setContext('')
     props.onCreated(result.value.id)
   }
 
   return (
     <Dialog
-      title={
-        props.fromConversation === undefined
-          ? 'New Wicamarade'
-          : 'Give this conversation a Wicamarade'
-      }
+      title={props.fromConversation === undefined ? t('setup:newWicamarade') : t('setup:giveOne')}
       open={props.open}
       onClose={props.onClose}
     >
       <Stack>
-        {props.fromConversation === undefined ? null : (
-          <P>
-            The Wicamarade starts with what was said here, and this conversation stays as it is.
-          </P>
-        )}
+        {props.fromConversation === undefined ? null : <P>{t('setup:giveWhy')}</P>}
         <TextInput
-          label="Name"
-          hint="Who it is for you, such as Paperwork or Garden. You shape it by talking to it."
+          label={t('common:name')}
+          hint={t('setup:nameHint')}
           value={name}
           ref={field}
           onChange={(e) => setName(e.target.value)}
@@ -91,19 +108,30 @@ export function NewAgent(props: {
           required
           {...submitOnEnter(() => void create())}
         />
+        {/* A Wicamarade given a conversation already knows what was said there. */}
+        {props.fromConversation === undefined ? (
+          <TextArea
+            label={t('setup:context')}
+            hint={t('setup:contextHint')}
+            value={context}
+            onChange={(e) => setContext(e.target.value)}
+            maxLength={20_000}
+            rows={4}
+          />
+        ) : null}
         <WorksFor
           value={organizationId}
           onChange={setOrganizationId}
-          hint="A Wicamarade that works for an organization uses its models and counts against its limits."
+          hint={t('setup:worksForHint')}
         />
         {/* Without a tool to give, the choice is not shown: a name is all it needs. */}
         {list.state === 'ready' && all.length === 0 ? null : (
           <Stack gap={0}>
-            <WebText style={text.cue}>Tools it uses</WebText>
+            <WebText style={text.cue}>{t('setup:tools')}</WebText>
             {list.state === 'loading' ? (
-              <Skeleton lines={2} label="Loading your tools" />
+              <Skeleton lines={2} label={t('setup:loadingTools')} />
             ) : list.state === 'failed' ? (
-              <Failure>{describe(list.failure)}</Failure>
+              <Unread onRetry={list.reload}>{describe(list.failure)}</Unread>
             ) : (
               <ConnectorBoxes
                 connectors={all}
@@ -119,11 +147,10 @@ export function NewAgent(props: {
         <Row>
           <Button
             variant="primary"
-            disabled={busy || !name.trim() || list.state === 'loading'}
+            busy={busy}
+            disabled={!name.trim() || list.state === 'loading'}
             onClick={() => void create()}
-            label={
-              props.fromConversation === undefined ? 'Make the Wicamarade' : 'Give it a Wicamarade'
-            }
+            label={props.fromConversation === undefined ? t('setup:make') : t('setup:give')}
           />
         </Row>
       </Stack>

@@ -1,5 +1,5 @@
-import { bar, random, square, type Point } from './geometry.ts'
-import type { Ink } from './tokens.ts'
+import { bar, cut, random, square, type Point, type Scrap } from './geometry.ts'
+import type { Ink, Token } from './tokens.ts'
 
 // ---- palettes ----------------------------------------------------------------
 
@@ -184,6 +184,59 @@ export const HATS: Record<HatName, readonly HatScrap[]> = {
 
 export const HAT_TILTS = [-6, -3, 0, 3, 6] as const
 
+// ---- bandana -------------------------------------------------------------------
+
+// The bandana of an agent that goes ahead without asking: a band low over the
+// eyes, its knot and its two ends in the air on the right. It never takes the
+// ink of the hat that sits on it.
+export function drawBandana(hatInk: Ink, small: boolean): readonly Scrap[] {
+  const token: Token = hatInk === 'red' ? 'ink' : 'red'
+  const mark: Token = token === 'red' ? 'on-red' : 'paper'
+  const low = small ? 38.5 : 37
+  const scrap = (points: readonly Point[], id: string): Scrap => ({
+    token,
+    points: cut(points, id, small ? 0 : 0.5),
+    part: 'bandana',
+  })
+  return [
+    scrap(
+      [
+        [93, 32],
+        [108, 25],
+        [113, 32],
+        [95, 37],
+      ],
+      'end0',
+    ),
+    scrap(
+      [
+        [93, 34],
+        [110, 40],
+        [106, 48],
+        [92, 38],
+      ],
+      'end1',
+    ),
+    scrap(
+      [
+        [33, 30],
+        [64, 27.5],
+        [95, 30],
+        [95.5, low],
+        [64, low - 1.5],
+        [32.5, low],
+      ],
+      'band',
+    ),
+    scrap(square(94.5, 34, small ? 9 : 7.5, 0.3), 'knot'),
+    ...[40, 52, 64, 76, 87].map((x, i): Scrap => ({
+      token: mark,
+      points: square(x, i % 2 ? 34.6 : 33, small ? 3.2 : 2.4, 0.78),
+      part: 'bandana',
+    })),
+  ]
+}
+
 // ---- decorations ---------------------------------------------------------------
 
 export const DECORATIONS = [
@@ -203,7 +256,7 @@ export interface Anchors {
   hat: { x: number; y: number; w: number }
   neck: { x: number; y: number }
   band: { x: number; y: number; w: number; h: number }
-  hand: { x: number; y: number }
+  hand: { x: number; y: number; part?: string }
   air: { x: number; y: number }
 }
 
@@ -363,6 +416,42 @@ export function partsFor(seed: string): Parts {
     hatTilt: pick(r, HAT_TILTS),
     decoration: pick(r, DECORATIONS),
     gaze: pick(r, [-1, 0, 1] as const),
+  }
+}
+
+// ---- what someone chose -----------------------------------------------------------
+
+// The palettes by name, in the order of the list above: the shell, then the claws.
+export const PALETTE_NAMES = [
+  'red_and_ink',
+  'ochre_and_red',
+  'red_and_ochre',
+  'ochre_and_ink',
+] as const
+export type PaletteName = (typeof PALETTE_NAMES)[number]
+
+// What someone chose for one crab. What is left out stays as the id draws it.
+export interface Wears {
+  colours?: PaletteName
+  hat?: AgentHat
+  hatInk?: Ink
+  decoration?: Decoration
+}
+
+// The parts of an agent's crab once dressed. Its gaze and the tilt of its hat
+// always come from its id. A hat never takes the ink of the shell, on which it
+// would vanish: it takes the first of the two others instead.
+export function partsWorn(seed: string, wears: Wears = {}): Parts {
+  const drawn = partsFor(seed)
+  const palette = wears.colours ? PALETTE_NAMES.indexOf(wears.colours) : drawn.palette
+  const { shell } = PALETTES[palette]!
+  const hatInk = wears.hatInk ?? drawn.hatInk
+  return {
+    ...drawn,
+    palette,
+    hat: wears.hat ?? drawn.hat,
+    hatInk: hatInk !== shell ? hatInk : 'ink',
+    decoration: wears.decoration ?? drawn.decoration,
   }
 }
 

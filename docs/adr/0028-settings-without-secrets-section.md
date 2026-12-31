@@ -1,6 +1,6 @@
 # 0028. Settings hold secrets inside Models and Connectors, and count usage limits in US dollars
 
-Status: accepted, 2026-12-08
+Status: accepted, 2026-12-08. [ADR 0080](0080-the-screen-sets-wica-and-its-variables-only-start-it.md) replaces the section "The administrators' group is named This Wica". [ADR 0088](0088-each-spending-is-a-row-and-a-limit-holds-for-one-key.md) replaces what the Context says a call costs: a subscription and an unknown price are no amount.
 
 ## Context
 

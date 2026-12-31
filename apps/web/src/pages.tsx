@@ -4,14 +4,22 @@
 // does not name one of its own, such as an owner that is a fixed page of Wica.
 
 import { createContext, useContext } from 'react'
+import { useWords } from './language/i18n.ts'
 import { LinkButton } from './Link.tsx'
 import { useRoute } from './navigation.ts'
 import { Consent, Pair, SignInCode } from './screens/Approvals.tsx'
 import { SignInBack } from './screens/SignInBack.tsx'
 import { ConversationScreen, NewConversation } from './screens/ConversationScreen.tsx'
 import { Settings } from './screens/Settings.tsx'
-import { ResetPassword } from './screens/SignIn.tsx'
+import { Enter } from './screens/Enter.tsx'
 import { Trash } from './screens/Trash.tsx'
+import { HouseAgain } from './setup/Setup.tsx'
+import { NewWicamarade } from './newcomer/NewWicamarade.tsx'
+import { ContactsScreen } from './people/ContactsScreen.tsx'
+import { CopyScreen } from './people/CopyScreen.tsx'
+import { LinkScreen } from './people/LinkScreen.tsx'
+import { PersonScreen } from './people/PersonScreen.tsx'
+import { SpendingScreen } from './spending/SpendingScreen.tsx'
 import { Hall } from './rooms/Hall.tsx'
 import { Blocking } from './rooms/HouseCrab.tsx'
 import { Page, PageBody } from './ui/kit.tsx'
@@ -23,6 +31,8 @@ export type Frame = {
   readonly onSignOut: (() => void) | null
   readonly organizationId: string | null
   readonly organizationName: string
+  /** Whether the person may start something for this organization: a viewer only reads. */
+  readonly mayStart: boolean
 }
 
 export const FrameContext = createContext<Frame>({
@@ -30,6 +40,7 @@ export const FrameContext = createContext<Frame>({
   onSignOut: null,
   organizationId: null,
   organizationName: '',
+  mayStart: true,
 })
 
 /** The hall, which `/` shows, and `/sign-in` once the person signed in. */
@@ -42,11 +53,12 @@ export function HallPage() {
       route={route}
       organizationId={frame.organizationId}
       organizationName={frame.organizationName}
+      mayStart={frame.mayStart}
     />
   )
 }
 
-/** The room of a Wicamarade or a Wichild. */
+/** The room of a Wicamarade. */
 export function AgentPage() {
   const route = useRoute()
   if (route.page !== 'agent') return <NotFoundPage />
@@ -59,17 +71,42 @@ export function ConversationPage() {
   const frame = useContext(FrameContext)
   if (route.page !== 'conversation') return <NotFoundPage />
   return route.conversationId === null ? (
-    <NewConversation key="new" organizationId={frame.organizationId} />
+    <NewConversation
+      key={`new:${frame.mayStart}`}
+      organizationId={frame.mayStart ? frame.organizationId : null}
+    />
   ) : (
     <ConversationScreen key={route.conversationId} conversationId={route.conversationId} />
+  )
+}
+
+/** The making of a new Wicamarade. */
+export function NewWicamaradePage() {
+  const route = useRoute()
+  const frame = useContext(FrameContext)
+  if (route.page !== 'new-wicamarade') return <NotFoundPage />
+  return (
+    <NewWicamarade
+      conversationId={route.conversationId}
+      organizationId={frame.mayStart ? frame.organizationId : null}
+    />
   )
 }
 
 export function SettingsPage() {
   const route = useRoute()
   const frame = useContext(FrameContext)
+  if (route.page === 'house') return <HouseAgain />
   if (route.page !== 'settings') return <NotFoundPage />
-  return <Settings place={route.place} menu={route.menu === true} onSignOut={frame.onSignOut} />
+  return (
+    <Settings
+      place={route.place}
+      agentId={route.agentId ?? null}
+      skillId={route.skillId ?? null}
+      menu={route.menu === true}
+      onSignOut={frame.onSignOut}
+    />
+  )
 }
 
 export function TrashPage() {
@@ -86,10 +123,46 @@ export function ConsentPage() {
   return route.page === 'consent' ? <Consent requestId={route.requestId} /> : <NotFoundPage />
 }
 
-/** The page of a reset link, the same whether a session is open or not, without the frame. */
-export function ResetPasswordPage() {
+/** The page of a link that lets someone in, the same whether a session is open or not. */
+export function EnterPage() {
   const route = useRoute()
-  return route.page === 'reset-password' ? <ResetPassword token={route.token} /> : <HallPage />
+  return route.page === 'enter' ? <Enter /> : <NotFoundPage />
+}
+
+/** The page a room's link opens, the same whether a session is open or not. */
+export function LinkPage() {
+  const route = useRoute()
+  return route.page === 'link' ? <LinkScreen /> : <NotFoundPage />
+}
+
+/** The page the link of a copy opens, the same whether a session is open or not. */
+export function CopyPage() {
+  const route = useRoute()
+  return route.page === 'copy' ? <CopyScreen /> : <NotFoundPage />
+}
+
+/** Someone's page. */
+export function PersonPage() {
+  const route = useRoute()
+  return route.page === 'person' ? (
+    <PersonScreen key={route.username} username={route.username} />
+  ) : (
+    <NotFoundPage />
+  )
+}
+
+export function ContactsPage() {
+  return <ContactsScreen />
+}
+
+/** What was spent, and the banks. */
+export function SpendingPage() {
+  const route = useRoute()
+  return route.page === 'spending' ? (
+    <SpendingScreen of={route.of} bank={route.bank} />
+  ) : (
+    <NotFoundPage />
+  )
 }
 
 /** The code to paste, which shows whether a session is open or not: it is the application's. */
@@ -108,14 +181,15 @@ export function ModelSignInPage() {
 }
 
 export function NotFoundPage() {
+  const t = useWords()
   return (
     <Page>
       <PageBody>
         <Blocking
-          title="No such page"
-          action={<LinkButton look="primary" to={{ page: 'home' }} label="Back to Home" />}
+          title={t('common:noPage')}
+          action={<LinkButton look="primary" to={{ page: 'home' }} label={t('common:backHome')} />}
         >
-          This address leads to no page of Wica. It may have changed, or been mistyped.
+          {t('common:noPageWhy')}
         </Blocking>
       </PageBody>
     </Page>

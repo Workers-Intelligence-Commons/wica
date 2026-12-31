@@ -1,10 +1,12 @@
 // The interface's addresses (ADR 0041). The files of `src/app` are its pages, which Expo Router
 // matches against the address; `routeOf` reads the page they matched as a `Route`, and `pathOf`
 // writes a `Route` back as its address. A room's address starts with the id of its owner, the
-// person or the organization: `/<owner>/<agent>` for a Wicamarade or a Wichild, and
-// `/<owner>/c/<conversation>` for a quick question. Wica serves its own routes under the first
+// person or the organization: `/<owner>/<agent>` for a Wicamarade, and
+// `/<owner>/c/<conversation>` for a quick question. A person's page is `/@<username>`. Wica serves its own routes under the first
 // segments `fixedFirstSegments` names, and sends the interface the pages it names: `/`,
-// `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent` and `/reset-password`.
+// `/new-wicamarade`,
+// `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent`, `/open`, `/copy`, `/contacts`,
+// `/spending` and `/enter`.
 
 import { fixedFirstSegments } from '@workers-intelligence-commons/wica-client/api'
 import { createContext, useContext } from 'react'
@@ -24,15 +26,16 @@ export const YOUR_SECTIONS = [
   'profile',
   'appearance',
   'sign-in',
+  'wicamarades',
   'models',
   'connectors',
   'skills',
   'machines',
   'notifications',
-  'tool-approvals',
-  'api-keys',
+  'permissions',
+  'programs',
+  'known',
   'data',
-  'commons',
 ] as const
 /** The sections of an organization's settings, which the person's role in it filters. */
 export const ORGANIZATION_SECTIONS = [
@@ -41,17 +44,21 @@ export const ORGANIZATION_SECTIONS = [
   'skills',
   'models',
   'usage-limits',
-  'tool-approvals',
+  'permissions',
 ] as const
 /** The sections of this Wica's settings, for its administrators. */
 export const WICA_SECTIONS = [
   'accounts',
+  'sign-in',
   'organizations',
   'models',
   'connectors',
   'skills',
   'usage-limits',
-  'tool-approvals',
+  'permissions',
+  'email',
+  'search',
+  'files',
 ] as const
 
 export type YourSection = (typeof YOUR_SECTIONS)[number]
@@ -85,7 +92,8 @@ function placeOf(parts: readonly string[]): SettingsPlace | null {
     return section === null ? null : { group: 'wica', section }
   }
   if (second !== undefined) return null
-  const section = among(YOUR_SECTIONS, first)
+  // The keys had a page of their own, whose earlier address leads where they are now.
+  const section = among(YOUR_SECTIONS, first === 'api-keys' ? 'programs' : first)
   return section === null ? null : { group: 'you', section }
 }
 
@@ -101,13 +109,29 @@ export function settingsPath(place: SettingsPlace): string {
   }
 }
 
+/** What the address of the reopened conversation with the house crab has after `/settings`. */
+const HOUSE_CRAB_PLACE = 'house-crab'
+
 export type Route =
   | { readonly page: 'home' }
   | { readonly page: 'sign-in'; readonly error: string | null }
-  /** The choice of a new password, with the token of the link Wica emailed. */
-  | { readonly page: 'reset-password'; readonly token: string }
+  /** What a link Wica gave opens; what proves it follows the `#`, which no server receives. */
+  | { readonly page: 'enter' }
+  /** What the link of a room opens, for anyone (ADR 0087); its secret follows the `#` too. */
+  | { readonly page: 'link' }
+  /** What the link that gives a copy of a Wicamarade opens, for anyone (ADR 0109). */
+  | { readonly page: 'copy' }
+  /** Someone, by their username: what is shared both ways and the channels in common (ADR 0085). */
+  | { readonly page: 'person'; readonly username: string }
+  /** The person's contacts, and who asks to be one. */
+  | { readonly page: 'contacts' }
   /**
-   * The room of a Wicamarade or a Wichild. `ownerId`: the owner its address named, absent when the
+   * What was spent: on the person's own keys, or with `of` on those of an organization or of this
+   * Wica (`wica`); with `bank`, one bank of theirs.
+   */
+  | { readonly page: 'spending'; readonly of: string | null; readonly bank: string | null }
+  /**
+   * The room of a Wicamarade. `ownerId`: the owner its address named, absent when the
    * address named none, as the earlier `/a/<agent>` did.
    */
   | { readonly page: 'agent'; readonly agentId: string; readonly ownerId?: string }
@@ -121,10 +145,28 @@ export type Route =
       readonly ownerId?: string
     }
   /**
+   * The conversation in which the person makes a new Wicamarade (ADR 0074): the one named, or the
+   * one they left unfinished.
+   */
+  | { readonly page: 'new-wicamarade'; readonly conversationId: string | null }
+  /**
    * `menu`: the address named no section, so a narrow screen shows the list of sections, and a
    * wide one shows `place` beside it.
    */
-  | { readonly page: 'settings'; readonly place: SettingsPlace; readonly menu?: true }
+  | {
+      readonly page: 'settings'
+      readonly place: SettingsPlace
+      readonly menu?: true
+      /** The Wicamarade the section opens on, in the section of the person's Wicamarades. */
+      readonly agentId?: string
+      /** The skill whose waiting text shows there, with `agentId` (ADR 0082). */
+      readonly skillId?: string
+    }
+  /**
+   * The conversation with the house crab, reopened from the settings once setup ended, full screen
+   * as setup is.
+   */
+  | { readonly page: 'house' }
   /** What the person deleted, for 30 days (ADR 0027). */
   | { readonly page: 'trash' }
   /** The approval of a machine's pairing, with the code the machine shows. */
@@ -142,6 +184,10 @@ export type Route =
    */
   | { readonly page: 'model-sign-in'; readonly state: string }
   | { readonly page: 'not-found' }
+
+/** Whether the page is a conversation in a room: it takes the whole screen of a phone. */
+export const isTalk = (route: Route) =>
+  route.page === 'agent' || route.page === 'conversation' || route.page === 'new-wicamarade'
 
 /** Whether `id` can be the owner an address starts with, rather than a fixed page of Wica. */
 export const isOwnerId = (id: string) => !(fixedFirstSegments as readonly string[]).includes(id)
@@ -169,13 +215,20 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
       return { page: 'sign-in-code', code: one('code'), error: one('error') }
     case 'sign-in/model':
       return { page: 'model-sign-in', state: one('state') ?? '' }
-    case 'reset-password': {
-      // A link that no longer works comes back with an error instead of a token.
-      const token = one('token')
-      return token === null
-        ? { page: 'sign-in', error: one('error') }
-        : { page: 'reset-password', token }
-    }
+    case 'enter':
+      return { page: 'enter' }
+    case 'open':
+      return { page: 'link' }
+    case 'copy':
+      return { page: 'copy' }
+    case 'contacts':
+      return { page: 'contacts' }
+    case 'spending':
+      return { page: 'spending', of: one('of') || null, bank: one('bank') || null }
+    case '[owner]':
+      return owner !== null && /^@./u.test(owner)
+        ? { page: 'person', username: owner.slice(1).toLowerCase() }
+        : { page: 'not-found' }
     case '[owner]/[agent]': {
       const agentId = one('agent')
       // `c` starts the address of a quick question, and is no agent's id.
@@ -207,12 +260,19 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
     }
     case 'new':
       return { page: 'conversation', conversationId: null }
+    case 'new-wicamarade':
+      return { page: 'new-wicamarade', conversationId: one('of') }
     case 'settings':
       return { page: 'settings', place: { group: 'you', section: 'profile' }, menu: true }
     case 'settings/[...place]': {
       const parts = params['place']
+      if ([parts].flat().join('/') === HOUSE_CRAB_PLACE) return { page: 'house' }
       const place = placeOf(typeof parts === 'string' ? [parts] : (parts ?? []))
-      return place === null ? { page: 'not-found' } : { page: 'settings', place }
+      if (place === null) return { page: 'not-found' }
+      const agentId = one('of')
+      const skillId = one('skill')
+      if (!agentId) return { page: 'settings', place }
+      return { page: 'settings', place, agentId, ...(skillId ? { skillId } : {}) }
     }
     case 'trash':
       return { page: 'trash' }
@@ -276,8 +336,22 @@ function pathAtRoot(route: Route): string {
       return '/'
     case 'sign-in':
       return route.error === null ? '/sign-in' : `/sign-in?error=${segment(route.error)}`
-    case 'reset-password':
-      return `/reset-password?token=${segment(route.token)}`
+    case 'enter':
+      return '/enter'
+    case 'link':
+      return '/open'
+    case 'copy':
+      return '/copy'
+    case 'contacts':
+      return '/contacts'
+    case 'spending':
+      return route.bank !== null
+        ? `/spending?bank=${segment(route.bank)}`
+        : route.of !== null
+          ? `/spending?of=${segment(route.of)}`
+          : '/spending'
+    case 'person':
+      return `/@${segment(route.username)}`
     case 'agent': {
       const owner = ownerFor(route.agentId, route.ownerId)
       return owner === null
@@ -291,8 +365,15 @@ function pathAtRoot(route: Route): string {
         ? `/c/${segment(route.conversationId)}`
         : `/${segment(owner)}/c/${segment(route.conversationId)}`
     }
+    case 'new-wicamarade':
+      return route.conversationId === null
+        ? '/new-wicamarade'
+        : `/new-wicamarade?of=${segment(route.conversationId)}`
     case 'settings':
-      return route.menu ? '/settings' : settingsPath(route.place)
+      if (route.menu) return '/settings'
+      return `${settingsPath(route.place)}${route.agentId ? `?of=${segment(route.agentId)}${route.skillId ? `&skill=${segment(route.skillId)}` : ''}` : ''}`
+    case 'house':
+      return `/settings/${HOUSE_CRAB_PLACE}`
     case 'trash':
       return '/trash'
     case 'pair':
@@ -337,6 +418,12 @@ export function navigate(route: Route, options: { readonly replace?: boolean } =
 
 /** The page shown, as the root layout read it from Expo Router. */
 export const RouteContext = createContext<Route>({ page: 'home' })
+
+/**
+ * The path of the page shown, without the base path. The browser's own address follows it a moment
+ * later, so `location` still names the page before while a page is first drawn.
+ */
+export const PathContext = createContext('/')
 
 /** The page the browser shows now, kept current as the person moves through the history. */
 export const useRoute = (): Route => useContext(RouteContext)

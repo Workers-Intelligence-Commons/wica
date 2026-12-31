@@ -6,7 +6,7 @@
 /* ---------- The frame: rail, sidebar, place. One layout per width, vertical scrolling only. */
 #root .wica-app {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
+  grid-template-columns: calc(40px + 32px * var(--text-size, 1)) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   width: 100%;
   height: 100dvh;
@@ -14,7 +14,9 @@
   background: var(--paper);
 }
 #root .wica-app-side {
-  grid-template-columns: 72px 264px minmax(0, 1fr);
+  grid-template-columns: calc(40px + 32px * var(--text-size, 1)) calc(
+      200px + 64px * var(--text-size, 1)
+    ) minmax(0, 1fr);
 }
 #root .wica-app-norail {
   grid-template-columns: minmax(0, 1fr);
@@ -54,46 +56,80 @@
   border-bottom: 1px solid var(--line);
 }
 
+/* Wica is out of reach: one standing line over the page, which pushes it down and covers nothing. */
+#root .wica-reach {
+  flex: none;
+}
+#root .wica-reach-line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-4);
+  background: var(--paper-raised);
+  border-bottom: 3px solid var(--ink);
+  color: var(--ink);
+}
+#root .wica-reach-line > svg,
+#root .wica-reach-line > .wic-btn {
+  flex: none;
+}
+#root .wica-reach-words {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--ink);
+}
+
+/* A standing line with a button of its own: on a narrow page, the button goes under the words. */
+#root .wica-moved-line {
+  flex-wrap: wrap;
+}
+#root .wica-moved-line .wica-reach-words {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+
+/* The name of a page that stands alone, such as one that asks to approve a machine. */
+#root .wica-page-name {
+  width: 100%;
+  container-type: inline-size;
+}
+#root .wica-page-name-text {
+  display: block;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: min(56px, calc(100cqi / var(--wic-word, 0.5)));
+  line-height: 0.95;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
 /* ---------- Icon buttons and tooltips: the design system's IconButton and Tip, placed for Wica. */
 #root .wica-ib-failed {
   color: var(--red-ink);
 }
-/* The composer's icon sits at the column's left edge, which clips what sticks out of it: its
-   tooltip starts at the icon and runs into the composer. */
-#root .wic-composer-box .wic-tip-up > .wic-tip {
-  left: 0;
-  transform: none;
-}
-/* The rail clips what sticks out of it, so its tooltips are placed on the screen (shell/Rail.tsx). */
-#root .wica-rail .wic-tip-right > .wic-tip {
+/* Every tooltip is drawn over the whole page, where nothing cuts it, at the place ui/tips.ts gives
+   it. The browser's own look for what it draws there gives way to the design system's. */
+#root .wic-tip[popover] {
   position: fixed;
-  left: var(--tip-x, 80px);
-  top: var(--tip-y, 0);
-  z-index: 60;
-}
-/* On a phone's top bar a tooltip stays on the screen: it starts or ends at its button's edge. */
-#root .wica-rail .wic-tip-down > .wic-tip {
-  /* Never wider than the room left between its button and the screen's edge (shell/Rail.tsx). */
-  max-width: min(280px, var(--tip-room, 280px));
-  position: fixed;
-  top: var(--tip-y, 0);
-  left: var(--tip-left, auto);
-  right: var(--tip-right, auto);
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  border: 0;
+  overflow: visible;
   transform: none;
-  z-index: 60;
+  max-width: min(280px, calc(100vw - 8px));
 }
-/* A lifted button would hold its fixed tooltip, so the rail's buttons do not lift. */
-#root .wica-rail .wic-ib:hover {
-  transform: none;
+/* An open menu is what the person reads: the buttons around it show no tooltip. */
+#root:has(.wic-pop) .wic-tipped:not(.wic-pop *) > .wic-tip {
+  display: none;
 }
 
 /* ---------- Popovers: a small sheet from its button. */
-/* React Native for Web makes every view a stacking context of its own, so an open sheet would
-   lie under whatever comes after its button, such as the hall's doors after the tray of tools:
-   every box around an open sheet steps forward while it is open. */
-#root :has(.wic-pop) {
-  z-index: 50;
-}
 /* A row of a menu that React Native draws, such as a rename that becomes a field, keeps the design
    system's row: React Native for Web lays a view out in a column, centred, unless told otherwise. */
 #root .wic-menu-item {
@@ -103,12 +139,50 @@
   gap: var(--space-2);
   text-align: left;
 }
+/* The caret of a row that opens others stands at the end of the row. */
+#root .wic-menu-item > svg:last-child:not(:first-child) {
+  margin-left: auto;
+}
 #root .wica-menu-head {
   font-family: var(--font-gothic);
   font-weight: 800;
   font-size: 17px;
   line-height: 22px;
   color: var(--ink);
+}
+/* The composer's model button: the logo of the provider whose credit the call uses, the model's
+   short name and the thinking level, in sight without hovering. Its words wrap rather than being
+   cut, so that on a phone the button keeps them all and takes the row under the message field. */
+#root .wica-model-button {
+  flex-direction: row;
+  height: auto;
+  min-height: 44px;
+  min-width: 0;
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+  text-align: left;
+}
+/* The model that answers, where the person does not choose it: the button's words, not pressable. */
+#root .wica-model-said {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-1) 0;
+}
+#root .wica-model-button-words {
+  min-width: 0;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#root .wic-composer-actions > .wic-pop-anchor:first-child {
+  min-width: 0;
+  max-width: 100%;
 }
 /* The model menu is wider than a menu of words, since the providers stand beside their models. */
 #root .wic-pop:has(.wica-model-choice) {
@@ -190,6 +264,7 @@
 #root .wica-model-tab-on,
 #root .wica-model-tab-on:hover {
   background: var(--ochre);
+  color: var(--on-ochre);
 }
 #root .wica-model-tab-name {
   flex: 1;
@@ -315,8 +390,32 @@
      lie over the sidebar beside it. */
   z-index: 30;
 }
+#root .wica-rail > * {
+  flex-shrink: 0;
+}
 #root .wica-rail-home {
   position: relative;
+}
+/* The organizations scroll in a box of their own, so that what the rail ends with, the search, the
+   costs, Settings and the person, stays in sight however many there are. */
+#root .wica-rail > .wica-rail-orgs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+  min-height: 104px;
+  align-self: stretch;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+}
+#root .wica-rail-orgs > * {
+  flex-shrink: 0;
+}
+#root .wica-rail-orgs .wica-org:focus-visible {
+  outline-offset: -3px;
 }
 #root .wica-rail .wic-ib {
   width: 48px;
@@ -410,6 +509,20 @@
   height: 44px;
 }
 
+/* The narrowest phones keep every button of the bar whole: the bar gives up its gaps and its line. */
+@media (max-width: 389px) {
+  #root .wica-app-phone .wica-rail {
+    gap: 0;
+    padding-inline: var(--space-1);
+  }
+  #root .wica-app-phone .wica-rail-sep {
+    display: none;
+  }
+  #root .wica-app-phone .wica-cost-rail {
+    padding: 0 2px;
+  }
+}
+
 /* ---------- The cost meter, small on the rail and in the hall. */
 #root .wica-cost {
   position: relative;
@@ -417,6 +530,14 @@
   cursor: pointer;
   color: var(--ink);
   background: transparent;
+  text-decoration: none;
+}
+/* The page of what was spent is open: the meter is marked as the other places of the rail are. */
+#root .wica-cost-rail.wica-cost-current {
+  background: var(--ochre);
+}
+#root .wica-cost-current :is(.wica-cost-short, .wic-icon) {
+  color: var(--on-ochre);
 }
 #root .wica-cost-rail {
   flex-direction: column;
@@ -437,6 +558,7 @@
   font-weight: 700;
   font-size: 12px;
   line-height: 14px;
+  text-align: center;
   color: var(--ink);
 }
 #root .wica-meter {
@@ -483,11 +605,6 @@
   background: var(--paper-raised);
   transform: rotate(var(--tilt-2));
 }
-#root .wica-cost-details {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
 #root .wica-cost-month {
   font-family: var(--font-serif);
   font-size: 15px;
@@ -500,20 +617,6 @@
   font-size: 22px;
   line-height: 28px;
   color: var(--ink);
-}
-#root .wica-cost-of {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 400;
-  font-size: 15px;
-  color: var(--ink-muted);
-}
-#root .wica-cost-note {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-size: 15px;
-  line-height: 22px;
-  color: var(--ink-muted);
 }
 
 /* ---------- The sidebar: the rooms of the organization. */
@@ -528,22 +631,36 @@
   display: flex;
   align-items: center;
   min-height: 64px;
-  padding: 0 var(--space-4);
+  min-width: 0;
+  box-sizing: border-box;
+  /* A name on three lines keeps clear of the top of the column and of the first room. */
+  padding: var(--space-3) var(--space-4);
+  overflow-wrap: anywhere;
   font-family: var(--font-gothic);
   font-weight: 800;
   font-size: 18px;
   line-height: 24px;
   color: var(--ink);
 }
-/* A list taller than the panel says so: a scrollbar stays visible, and the last row is never
+/* A list taller than its box says so: a scrollbar stays visible, and the last row is never
    simply cut at the edge of the screen. */
-#root .wica-side-lists::-webkit-scrollbar {
+#root :is(.wica-side-lists, .wica-nav-beside, .wic-pop)::-webkit-scrollbar {
   width: 10px;
 }
-#root .wica-side-lists::-webkit-scrollbar-track {
+#root .wica-rail-orgs::-webkit-scrollbar {
+  width: 6px;
+}
+#root :is(.wica-side-lists, .wica-nav-beside, .wic-pop, .wica-rail-orgs)::-webkit-scrollbar-track {
   background: transparent;
 }
-#root .wica-side-lists::-webkit-scrollbar-thumb {
+#root .wica-rail-orgs::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+}
+#root .wic-pop::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border: 3px solid var(--paper-raised);
+}
+#root :is(.wica-side-lists, .wica-nav-beside)::-webkit-scrollbar-thumb {
   background: var(--line-strong);
   border: 3px solid var(--paper);
 }
@@ -566,8 +683,26 @@
   line-height: 22px;
   color: var(--ink-muted);
 }
+/* What adds a room stays in sight under the list, however long the list is. */
+#root .wica-side-folder {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+#root .wica-side-folder .wica-side-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#root .wica-held {
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-4) 0;
+}
 #root .wica-side-end {
-  margin-top: var(--space-4);
+  flex-shrink: 0;
+  padding: var(--space-2);
+  border-top: 1px solid var(--line);
 }
 #root .wica-row-wrap {
   position: relative;
@@ -616,10 +751,18 @@
   background: var(--ochre);
   clip-path: polygon(0 10%, 100% 0, 98% 100%, 1% 90%);
 }
+/* Two lines in a row keep the air one line has. */
+#root .wica-row:has(.wica-row-line) {
+  min-height: 64px;
+  padding-block: var(--space-2);
+}
+#root .wica-row:has(.wica-row-line) .wica-row-text {
+  gap: 2px;
+}
 #root .wica-row-sub {
   padding-left: var(--space-8);
 }
-#root .wica-row-quiet {
+#root .wica-row-quiet:not(.wica-row-current) {
   color: var(--ink-muted);
 }
 #root .wica-row-text {
@@ -709,33 +852,332 @@
   }
 }
 
-/* ---------- The house crab, holding its text up on its card in an empty room. */
-#root .wica-house {
-  display: flex;
+/* ---------- What a crab does moves gently, and only the piece that does it: the claw that
+   hammers or waves, the thoughts and the sleep that rise, the eyes that follow the lines. */
+#root .wica-crab-swing {
+  transform-origin: 92px 74px;
+}
+#root [data-state='working'] .wica-crab-swing {
+  animation: wica-hammer 0.9s ease-in-out infinite alternate;
+}
+#root [data-state='waiting'] .wica-crab-swing {
+  animation: wica-wave 0.8s ease-in-out infinite alternate;
+}
+#root :is([data-state='thinking'], [data-state='asleep']) [class^='wica-crab-rise'] {
+  animation: wica-rise 2.4s ease-in-out infinite;
+}
+#root .wica-crab .wica-crab-rise2 {
+  animation-delay: 0.3s;
+}
+#root .wica-crab .wica-crab-rise3 {
+  animation-delay: 0.6s;
+}
+#root [data-state='reading'] .wica-crab-pupil {
+  animation: wica-read 2.2s ease-in-out infinite alternate;
+}
+@keyframes wica-hammer {
+  from {
+    transform: rotate(-5deg);
+  }
+  to {
+    transform: rotate(7deg);
+  }
+}
+@keyframes wica-wave {
+  from {
+    transform: rotate(-4deg);
+  }
+  to {
+    transform: rotate(6deg);
+  }
+}
+@keyframes wica-rise {
+  0%,
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 0.55;
+    transform: translateY(-2px);
+  }
+}
+@keyframes wica-read {
+  from {
+    transform: translateX(-2px);
+  }
+  to {
+    transform: translateX(2px);
+  }
+}
+
+/* A crab on a break does one silly thing (ADR 0057): the gum bubble swells, the yo-yo goes down
+   and up, the balls hop, the paper plane glides. */
+#root [data-state='gum'] .wica-crab-bubble {
+  transform-origin: 64px 80px;
+  animation: wica-swell 2.6s ease-in-out infinite;
+}
+#root [data-state='yoyo'] .wica-crab-toy {
+  animation: wica-yoyo 1.4s ease-in-out infinite alternate;
+}
+#root [data-state='juggle'] .wica-crab-ball {
+  animation: wica-hop 0.7s ease-in-out infinite alternate;
+}
+#root [data-state='juggle'] .wica-crab-ball:nth-of-type(2n) {
+  animation-delay: 0.35s;
+}
+#root [data-state='plane'] .wica-crab-plane {
+  animation: wica-glide 2.2s ease-in-out infinite alternate;
+}
+@keyframes wica-swell {
+  0%,
+  100% {
+    transform: scale(0.7);
+  }
+  60% {
+    transform: scale(1.05);
+  }
+}
+@keyframes wica-yoyo {
+  from {
+    transform: translateY(-34px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes wica-hop {
+  from {
+    transform: translateY(4px);
+  }
+  to {
+    transform: translateY(-6px);
+  }
+}
+@keyframes wica-glide {
+  from {
+    transform: translate(-3px, 2px);
+  }
+  to {
+    transform: translate(4px, -3px);
+  }
+}
+
+/* ---------- A Wicamarade asleep or on a break stands at the shore (ADR 0057), between the
+   conversation and the field: a sky of the page's paper, a low sun, the sea, then the sand where
+   it stands and where its words are, and a thought in a bubble above them. */
+#root .wica-shore {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: minmax(104px, auto) auto;
+  column-gap: var(--space-4);
+  margin: var(--space-3) var(--space-4) var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  background: var(--paper-raised);
+  clip-path: polygon(0 1%, 100% 0, 99.6% 99%, 0.4% 100%);
+}
+#root .wica-shore-scene {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto 0;
+  width: 100%;
+  height: 124px;
+}
+#root .wica-shore-crab {
+  grid-row: 1 / 3;
+  align-self: end;
+}
+#root .wica-shore-crab > svg {
+  display: block;
+  width: 128px;
+  height: auto;
+}
+#root .wica-shore-thought {
+  grid-column: 2;
+  grid-row: 1;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding-top: var(--space-1);
+}
+#root .wica-shore-dot {
+  width: 14px;
+  height: 14px;
+  margin-top: 18px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper-raised);
+}
+#root .wica-shore-dot-small {
+  width: 9px;
+  height: 9px;
+  margin-top: 34px;
+}
+#root .wica-shore-bubble {
+  max-width: 330px;
+  padding: 6px 14px 7px;
+  border: 2px solid var(--ink);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 17px;
+  line-height: 24px;
+  transform: rotate(-1deg);
+}
+#root .wica-shore-words {
+  grid-column: 2;
+  grid-row: 2;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+}
+#root .wica-shore-title {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 24px;
+  color: var(--ink);
+}
+#root .wica-shore-text {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 26px;
+  color: var(--ink);
+}
+#root .wica-shore-action {
+  flex-direction: row;
+  margin-top: var(--space-1);
+}
+@media (max-width: 767px) {
+  #root .wica-shore {
+    column-gap: var(--space-2);
+    margin-inline: var(--space-2);
+    padding-inline: var(--space-2);
+  }
+  #root .wica-shore-crab > svg {
+    width: 84px;
+  }
+  #root .wica-shore-bubble {
+    font-size: 15px;
+    line-height: 22px;
+  }
+}
+
+/* ---------- The thread of a place (ADR 0057): a large red line, cut by hand, gives the date and
+   time each conversation after the first began. */
+#root .wica-thread-day {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-6) 0 var(--space-5);
+}
+#root .wica-thread-day::before,
+#root .wica-thread-day::after {
+  content: '';
+  flex: 1;
+  height: 5px;
+  background: var(--red);
+  clip-path: polygon(0 30%, 100% 0, 100% 80%, 0 100%);
+}
+#root .wica-thread-day-words {
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 22px;
+  line-height: 28px;
+  color: var(--ink);
+  text-align: center;
+}
+#root .wica-thread-more {
   flex-direction: row;
   justify-content: center;
+  margin-bottom: var(--space-4);
+}
+
+/* ---------- The versions of a message (ADR 0061): under the message, shown when the person points
+   at it or reaches it; a touch screen, which has no pointing, keeps them in sight. */
+#root .wica-versions {
+  flex-direction: row;
+  align-items: center;
+  align-self: flex-end;
+  gap: var(--space-1);
+}
+#root .wica-versions-count {
+  min-width: 3.5ch;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+  text-align: center;
+}
+#root .wica-versions-before svg {
+  transform: scaleX(-1);
+}
+@media (hover: hover) {
+  #root [data-entry]:not(:hover):not(:focus-within) > .wica-versions {
+    opacity: 0;
+  }
+  #root .wica-versions {
+    transition: opacity var(--motion-paste) var(--ease-lift);
+  }
+}
+
+/* ---------- The house crab, holding its text up on its card in an empty room. */
+#root .wica-house {
+  --crab: 190px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   padding: var(--space-6) 0;
 }
-#root .wica-house-drawing {
-  position: relative;
-  flex: none;
+#root .wica-house-drawing > svg {
+  display: block;
+  width: auto;
+  height: var(--crab);
+  /* The claws reach over the card's bottom edge, which its padding keeps free of words. */
+  margin-top: calc(var(--crab) * -0.08);
 }
+/* The card is as tall as its text, so the claws under it never hide a word. Its paper is drawn
+   behind it, off the page by a misprint in ochre. */
 #root .wica-house-card {
-  position: absolute;
+  position: relative;
+  isolation: isolate;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: var(--space-2);
+  width: 300px;
+  max-width: 100%;
+  min-height: 96px;
+  padding: var(--space-4) var(--space-4) calc(var(--space-3) + var(--crab) * 0.08);
   box-sizing: border-box;
 }
-/* The card is the focal point of the screen it is on: its text grows with the card. */
+#root .wica-house-card::before,
+#root .wica-house-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--paper-raised);
+  clip-path: polygon(0 1.5%, 99.6% 0, 100% 99%, 0.6% 100%);
+}
+#root .wica-house-card::before {
+  z-index: -2;
+  background: var(--ochre);
+  transform: translate(5px, 5px);
+}
+/* The card is the focal point of the screen it is on. */
 #root .wica-house-text {
   font-family: var(--font-gothic);
   font-weight: 700;
-  font-size: clamp(15px, 9.5cqw, 22px);
-  line-height: 1.25;
+  font-size: 20px;
+  line-height: 1.3;
   text-align: center;
   color: var(--ink);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- Toasts: in the slot of the wall, one at a time, never over anything. */
@@ -905,17 +1347,18 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* A sentence that explains is set in the reading face at the ink of the page, not in italic. */
 #root .wica-wall-about {
-  display: block;
   margin-top: var(--space-1);
   font-family: var(--font-serif);
-  font-style: italic;
   font-size: 16px;
   line-height: 22px;
-  color: var(--ink-muted);
+  color: var(--ink);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 #root .wica-wall-about a,
 #root .wica-wall-about [role='link'] {
@@ -933,10 +1376,29 @@
   /* The actions it holds are placed against the wall, not against it. */
   position: static;
 }
+/* Over the top line of the wall, where rooms/wall-slot.tsx measured that nothing is pressed: a
+   toast that comes and goes moves nothing. It ends where the name begins. */
 #root .wica-wall-slot {
-  min-height: 40px;
+  position: absolute;
+  top: 0;
+  min-height: 48px;
+  left: var(--slot-left, 0);
+  width: var(--slot-width, 50%);
+  z-index: 2;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+}
+#root .wica-wall-slot:not(:has(.wica-toast)) {
+  display: none;
+}
+#root .wica-wall-slot .wica-toast {
+  max-width: var(--toast-width, min(calc(420px * var(--text-size, 1)), 100%));
+  padding-block: 0;
+}
+#root .wica-wall-slot .wica-toast-text {
+  font-size: calc(14px * var(--toast-text, var(--text-size, 1)));
+  line-height: 1.14;
 }
 #root .wica-wall-actions {
   position: absolute;
@@ -964,7 +1426,45 @@
 /* A conversation scrolled to its end keeps its first visible line clear of the wall's cut bar,
    which would otherwise look like it cut the words. */
 #root .wica-room-body .wic-messages {
-  padding-top: var(--space-2);
+  --messages-top: var(--space-2);
+}
+/* The conversation keeps one column in the middle of the room, however wide the screen: the
+   person's messages, the replies and the composer share its two edges. */
+#root .wica-room-body {
+  --talk-edge: max(var(--space-4), calc((100% - 860px) / 2));
+}
+#root .wica-room-body .wic-messages,
+#root .wica-room-body > * > .wic-composer,
+#root .wica-room-body .wica-explain-zone > .wica-attached,
+#root .wica-room-body .wica-explain-zone > .wic-composer {
+  padding-inline: var(--talk-edge);
+}
+#root .wica-room-body .wica-edit .wic-composer {
+  padding-inline: 0;
+}
+#root .wica-room-body :is(.wica-works-for, .wica-led-note) {
+  padding-inline: var(--talk-edge);
+}
+/* On a phone the choice of who it works for takes room: the crab shrinks, and its card stays whole. */
+@media (max-width: 767px) {
+  #root .wica-room-body :has(> .wica-works-for) .wic-messages {
+    --messages-top: var(--space-3);
+    padding-bottom: 0;
+  }
+  #root .wica-room-body :has(> .wica-works-for) .wica-house {
+    --crab: 64px;
+  }
+}
+/* What opens under the wall gives way before the composer does: it scrolls in the room left. */
+#root .wica-room-main > .wica-tray {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+#root .wica-room-body {
+  flex: 1 0 auto;
+  height: 0;
+  min-height: min(280px, 50dvh);
 }
 @container room (max-width: 720px) {
   #root .wica-wall {
@@ -979,7 +1479,8 @@
   #root .wica-wall-crab {
     margin-bottom: 12px;
   }
-  #root .wica-wall-crab > svg {
+  #root .wica-wall-crab > svg,
+  #root .wica-wall-crab .wica-born svg {
     width: auto;
     height: 48px;
   }
@@ -999,23 +1500,43 @@
     gap: 0;
   }
   #root .wica-wall-slot {
+    position: static;
+    min-height: 0;
     order: 5;
     flex-basis: 100%;
-    min-height: 0;
+    width: auto;
     justify-content: stretch;
-  }
-  #root .wica-wall-slot:has(.wica-toast) {
     margin-bottom: var(--space-3);
   }
   #root .wica-wall-slot .wica-toast {
     max-width: none;
     width: 100%;
+    padding-block: var(--space-2);
+  }
+  #root .wica-wall-slot .wica-toast-text {
+    line-height: 1.3;
   }
   #root .wica-find {
     padding-bottom: var(--space-3);
   }
   #root .wica-room-main > .wica-tray {
     padding: var(--space-3);
+  }
+}
+/* A narrow screen: every title in cut lettering, a room's name or a page's, keeps to one line, down
+   to 36px (design system README). A room without a crab drops its icon there, so that its name
+   has the whole width: a title that still does not fit at 36px takes two lines. */
+@media (max-width: 560px) {
+  #root .wica-wall-name,
+  #root .wica-page-name-text {
+    font-size: min(
+      56px,
+      max(36px, calc(100cqi / var(--wic-line, 0.5))),
+      calc(100cqi / var(--wic-word, 0.5))
+    );
+  }
+  #root .wica-wall-icon {
+    display: none;
   }
 }
 
@@ -1032,12 +1553,27 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-1);
-  width: 56px;
+  width: calc(76px * var(--text-size, 1));
   padding: var(--space-2) 0;
 }
 #root .wica-dock-tabs .wic-ib {
-  width: 48px;
-  height: 48px;
+  flex-direction: column;
+  gap: 2px;
+  width: calc(72px * var(--text-size, 1));
+  height: 56px;
+  padding: 0;
+}
+#root .wica-dock-tabs .wic-ib-word {
+  font-size: 13px;
+  line-height: 16px;
+}
+/* How many things are on the shelf, beside its icon, so that the tab keeps its place. */
+#root .wica-dock-tabs .wic-ib .wic-ib-count {
+  position: absolute;
+  top: 8px;
+  left: calc(50% + 14px);
+  font-size: 13px;
+  line-height: 16px;
 }
 #root .wica-dock-view {
   display: flex;
@@ -1075,7 +1611,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  right: 57px;
+  right: 77px;
   z-index: 20;
   border-left: 2px solid var(--ink);
   animation: wica-slide var(--motion-sheet) var(--ease-slide) both;
@@ -1100,6 +1636,11 @@
   justify-content: center;
   border-bottom: 1px solid var(--line);
 }
+#root .wica-room-phone .wica-dock-open .wica-dock-tabs .wic-ib {
+  flex: 1 1 0;
+  width: auto;
+  max-width: 84px;
+}
 #root .wica-room-phone .wica-dock-open .wica-dock-view {
   width: auto;
   flex: 1;
@@ -1112,14 +1653,15 @@
   }
 }
 
+#root .wica-dock-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
 #root .wica-steps {
   display: flex;
   flex-direction: column;
-}
-#root .wica-step {
-  display: flex;
-  flex-direction: column;
-  border-bottom: 1px solid var(--line);
 }
 #root .wica-step-line {
   display: flex;
@@ -1130,9 +1672,6 @@
   padding: var(--space-2) 0;
   color: var(--ink);
   cursor: default;
-}
-#root .wica-step-line[role='button'] {
-  cursor: pointer;
 }
 #root .wica-step-text {
   flex: 1;
@@ -1152,13 +1691,6 @@
   line-height: 22px;
   color: var(--ink-muted);
 }
-#root .wica-step-call {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: 0 0 var(--space-3) var(--space-8);
-}
-#root .wica-step-call [role='code'],
 #root .wica-pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1187,6 +1719,15 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+/* What the whole conversation used, which the person reads before the text. */
+#root .wica-md-used {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
 #root .wica-md-actions {
   display: flex;
   flex-direction: row;
@@ -1198,25 +1739,809 @@
   line-height: 20px;
 }
 
-/* ---------- Inside the conversation: the newest leads, the past steps back, the live line. */
+/* ---------- The shelf: objects cut in paper, and one of them open beside the conversation. */
+#root .wica-shelf {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  color: var(--ink);
+}
+#root .wica-shelf-tools {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* A field whose label the reader of the screen says and its place shows. */
+#root .wica-bare-field {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 0;
+}
+#root .wica-bare-field > .wic-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#root .wica-things {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: var(--space-3) var(--space-2);
+  align-items: start;
+}
+#root .wica-thing-object {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-1);
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+#root .wica-thing-paper {
+  display: block;
+  width: 84px;
+  height: 94px;
+  transition: transform var(--motion-quick) var(--ease-slide);
+}
+/* No two lie the same way: the paper leans, never its name. */
+#root .wica-thing-place:nth-child(3n + 1) .wica-thing-paper {
+  rotate: -1.5deg;
+}
+#root .wica-thing-place:nth-child(3n) .wica-thing-paper {
+  rotate: 1.2deg;
+}
+#root .wica-thing-object:hover .wica-thing-paper,
+#root .wica-thing-object:focus-visible .wica-thing-paper {
+  transform: translateY(-4px);
+}
+#root .wica-thing-over {
+  outline: 3px solid var(--ink);
+}
+/* It follows the pointer, which finds the folder under it. */
+#root .wica-thing-dragged {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+#root .wica-thing-picked {
+  outline: 3px solid var(--ink);
+  background: var(--paper);
+}
+#root .wica-thing-name {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 18px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+#root .wica-folder-open {
+  grid-column: 1 / -1;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  background: var(--paper);
+  border-top: 6px solid var(--ochre);
+  clip-path: polygon(0 0, 100% 3px, 99.4% 100%, 0.5% calc(100% - 3px));
+}
+#root .wica-folder-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+}
+#root .wica-folder-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 16px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+/* It stays at the bottom of the shelf that scrolls, over the whole width of its view. */
+#root .wica-picking {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
+  border-top: 2px solid var(--ink);
+  background: var(--paper-raised);
+}
+/* A thing reached with the keyboard stops above it. */
+#root .wica-shelf-picking .wica-thing-object {
+  scroll-margin-bottom: 260px;
+}
+#root .wica-picking-words {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+}
+#root .wica-picking-where {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+#root .wica-taken {
+  border-top: 1px solid var(--line);
+}
+#root .wica-taken-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  color: var(--ink);
+  cursor: pointer;
+}
+#root .wica-taken-words {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+}
+#root .wica-taken-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+  min-height: 44px;
+}
+#root .wica-taken-name {
+  flex: 1 1 120px;
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+#root .wica-taken-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+/* A thing open takes the place of the shelf: its own head is the only one shown. On a wide screen
+   it stands beside the conversation; on a narrower one it lies over the top of the room, so that
+   the end of the conversation and its composer stay in reach under it. */
+#root .wica-dock-view:has(.wica-open-thing) {
+  width: clamp(420px, 34vw, 720px);
+}
+#root .wica-dock-view:has(.wica-open-thing) > .wica-dock-head {
+  display: none;
+}
+#root .wica-dock-body:has(.wica-open-thing) {
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+  padding: 0;
+}
+#root .wica-room-tablet .wica-dock:has(.wica-open-thing) {
+  position: static;
+}
+#root .wica-room-tablet .wica-dock-view:has(.wica-open-thing) {
+  left: 0;
+  bottom: auto;
+  width: auto;
+  height: 62%;
+  border-left: 0;
+  border-bottom: 2px solid var(--ink);
+}
+#root .wica-room-phone .wica-dock-open:has(.wica-open-thing) {
+  bottom: auto;
+  height: 58dvh;
+  border-bottom: 2px solid var(--ink);
+}
+#root .wica-room-phone .wica-dock-open:has(.wica-open-thing) .wica-dock-tabs {
+  display: none;
+}
+/* While the person writes in it on a phone, whose keyboard takes half of the screen, it takes all
+   that is left. */
+#root .wica-room-phone .wica-dock-open:has(.wica-writing-field) {
+  height: 100dvh;
+}
+#root .wica-open-thing {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--ink);
+}
+#root .wica-open-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 56px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+#root .wica-open-head .wica-bare-field {
+  flex: 1;
+}
+#root .wica-open-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 17px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+#root .wica-open-body {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+#root .wica-text {
+  display: flex;
+  flex-direction: column;
+}
+#root .wica-text-sheet {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3) 0;
+  background: var(--paper);
+  clip-path: polygon(0 3px, 100% 0, 99.6% 100%, 0.4% calc(100% - 3px));
+}
+#root .wica-piece,
+#root .wica-writing {
+  padding: 7px var(--space-4);
+  border-left: 4px solid transparent;
+}
+/* The button that comments on a paragraph has its own place beside it, whether it shows or not. */
+#root .wica-piece-row {
+  position: relative;
+}
+#root .wica-piece-row > .wica-piece-open,
+#root .wica-writing {
+  padding-right: 48px;
+}
+#root .wica-writing {
+  position: relative;
+}
+#root .wica-piece-comment {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 2px;
+  pointer-events: none;
+}
+/* Its tooltip stands over the paragraph, and under the first one, whose top is the sheet's edge:
+   it covers none of the words that the comment is about. */
+#root .wica-piece-comment .wic-ib {
+  position: static;
+  pointer-events: auto;
+}
+#root .wica-piece-comment .wic-tip {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+#root .wica-piece-row:first-child > .wica-piece-comment .wic-tip {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+@media (hover: hover) {
+  #root .wica-piece-row > .wica-piece-comment {
+    opacity: 0;
+  }
+  #root .wica-piece-row:hover > .wica-piece-comment,
+  #root .wica-piece-row:focus-within > .wica-piece-comment {
+    opacity: 1;
+  }
+}
+::highlight(wica-passage) {
+  background-color: var(--ochre);
+  color: var(--on-ochre);
+}
+#root .wica-piece-open {
+  min-height: 44px;
+  cursor: text;
+}
+@media (hover: hover) {
+  #root .wica-piece-open:hover {
+    background: var(--paper-raised);
+  }
+}
+#root .wica-piece-changed {
+  border-left-color: var(--ochre);
+}
+#root .wica-writing {
+  border-left-color: var(--ink);
+}
+#root .wica-writing.wica-piece-changed {
+  border-left-color: var(--ochre);
+}
+#root .wica-writing-field > textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  overflow: hidden;
+  resize: none;
+  margin: -7px 0;
+  padding: 7px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 30px;
+  overflow-wrap: anywhere;
+}
+#root .wica-writing-tools {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+#root .wica-writing-tool,
+#root .wica-text-more {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: 0;
+  justify-content: center;
+  background: none;
+  cursor: pointer;
+}
+#root .wica-writing-word {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+#root :is(.wica-writing-tool, .wica-text-more):hover .wica-writing-word {
+  color: var(--ink);
+}
+#root .wica-text-more {
+  padding: 0 var(--space-4) 0 calc(var(--space-4) + 4px);
+  text-align: left;
+}
+/* The box of a thing to do, in a target the finger finds, beside words that keep their own edge. */
+#root .wica-tick {
+  position: absolute;
+  left: -13px;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+#root .wica-tick::before {
+  content: '';
+  position: absolute;
+  inset: 13px;
+  border: 2px solid var(--ink);
+}
+#root .wica-tick[aria-checked='true']::before {
+  background: var(--ink);
+}
+#root .wica-tick[aria-checked='true']::after {
+  content: '';
+  position: absolute;
+  left: 19px;
+  top: 15px;
+  width: 6px;
+  height: 11px;
+  border: solid var(--paper);
+  border-width: 0 2px 2px 0;
+  rotate: 42deg;
+}
+#root .wica-text-sheet .wica-markdown ul:has(> li > .wica-tick) {
+  padding-left: 0;
+  list-style: none;
+}
+#root .wica-text-sheet .wica-markdown li:has(> .wica-tick) {
+  position: relative;
+  min-height: 44px;
+  padding: 7px 0 7px 32px;
+}
+#root .wica-text-sheet .wica-markdown li:has(> .wica-tick) + li {
+  margin-top: 0;
+}
+#root .wica-text-others,
+#root .wica-text-refused {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-left: 4px solid var(--ochre);
+  background: var(--paper);
+}
+#root .wica-text-refused {
+  border-left-color: var(--red);
+}
+#root .wica-text-others-words {
+  flex: 1 1 100%;
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+}
+#root .wica-text-state {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--ink-muted);
+}
+#root .wica-changes {
+  display: block;
+  padding: var(--space-3) var(--space-4);
+  background: var(--paper);
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 28px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#root .wica-changes ins {
+  background: var(--ochre);
+  color: var(--on-ochre);
+  text-decoration: none;
+}
+#root .wica-changes del {
+  color: var(--red-ink);
+  text-decoration: line-through;
+}
+#root .wica-text-version {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+#root .wica-text-version-who {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+}
+#root .wica-text-version-when {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  color: var(--ink-muted);
+}
+#root .wica-text-version-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+#root .wica-text-version-text .wica-changes {
+  width: 100%;
+  box-sizing: border-box;
+}
+#root .wica-kept-line {
+  margin: var(--space-3) 0 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+}
+
+/* What a turn put on the shelf, under its work. */
+#root .wica-kept {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+#root .wica-kept-thing {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 56px;
+  padding: 0 var(--space-3) 0 var(--space-1);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+#root .wica-kept-thing:hover {
+  background: var(--paper-raised);
+}
+#root .wica-kept-paper {
+  flex: none;
+  width: 40px;
+  height: 45px;
+}
+#root .wica-kept-name {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .wica-thing-paper {
+    transition: none;
+  }
+}
+
+/* React Native draws its texts in black, which only one of the two themes can read. */
+#root .wica-kept-name,
+#root .wica-thing-name,
+#root .wica-folder-name,
+#root .wica-picking-words,
+#root .wica-taken-words,
+#root .wica-taken-name,
+#root .wica-text-others-words,
+#root .wica-text-version-who,
+#root .wica-changes > span:not([role]),
+#root .wica-open-name,
+#root .wica-kept-line {
+  color: var(--ink);
+}
+/* The words scroll, and what is said of them stands under them. */
+#root .wica-open-body:has(> .wica-text, > .wica-text-scroll) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+#root .wica-text {
+  flex: 1;
+  min-height: 0;
+}
+#root .wica-text-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+#root .wica-text-scroll > * {
+  flex-shrink: 0;
+}
+#root .wica-text-foot {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-4) var(--space-2);
+}
+/* A button waits for its place before it shows, and its place is kept for it. */
+#root .wica-page-moving .wica-page-edge button,
+#root .wica-page-moving .wica-page-still button,
+#root .wica-keep-page-waits,
+#root .wica-kept-waits {
+  visibility: hidden;
+}
+/* It stands beside the button that closes the page. */
+#root .wica-keep-page {
+  margin-left: auto;
+}
+#root .wica-text-top,
+#root .wica-shelf-start {
+  align-items: flex-start;
+}
+
+/* ---------- Inside the conversation: the newest leads, the past steps back. */
 #root .wica-past .wic-message-body,
 #root .wica-past .wic-message-body * {
   color: var(--ink-muted);
+}
+/* What was sent or received, and what foots an open step. */
+#root .wica-exchanged {
+  display: block;
+  font: inherit;
+  color: inherit;
+  white-space: inherit;
+  overflow-wrap: inherit;
+}
+/* A request out of sight: a line under the conversation says so and leads to it. */
+#root .wica-pointer {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-4);
+  background: var(--paper-raised);
+  border-top: 2px solid var(--line-strong);
+}
+#root .wica-pointer-words {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 22px;
+}
+/* What a call sent or received, a thing a line, and the exact text one step deeper. */
+#root .wica-said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+  white-space: normal;
+}
+#root .wica-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+#root .wica-line-text {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#root .wica-line-name {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 14px;
+}
+#root .wica-level-1 {
+  padding-left: var(--space-4);
+}
+#root .wica-level-2 {
+  padding-left: var(--space-6);
+}
+#root .wica-level-3 {
+  padding-left: var(--space-8);
+}
+#root .wica-level-4 {
+  padding-left: calc(var(--space-8) + var(--space-2));
+}
+#root .wica-said-note {
+  font-family: var(--font-gothic);
+  font-size: 14px;
+  line-height: 20px;
+}
+#root .wica-said-more {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+#root .wica-step-foot {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+#root .wica-answered {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+#root .wica-answered-by {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+}
+/* The scroll area starts right under the wall's bar, at every width: a crab that rose above its
+   turn would be cut there and look like a second crab on the wall, so it stands level with the turn. */
+#root .wic-turn-figure {
+  margin-top: 0;
+}
+/* On a phone the line of a running or opened work stays over its steps (the design system). A step
+   that rises under it is drawn only from the line down, and its first words dissolve instead of
+   being cut by the line's edge, so no word shows half and nothing blank is left under the line.
+   `--wica-cut` is the part of the step above the line, as the browser ties the step to its
+   scrolling, and `--wica-soft` grows from none to the width of the dissolve as the step goes up. The
+   line is 44 pixels high and hangs by the list's top space; where the browser cannot tie a step
+   to its scrolling, the step is cut by the line as before. */
+@property --wica-cut {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+@property --wica-soft {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+@keyframes wica-step-leaves {
+  to {
+    --wica-cut: 100%;
+    --wica-soft: 1;
+  }
+}
+@media (max-width: 767px) {
+  #root .wic-work-steps > li {
+    view-timeline: --wica-step block;
+    view-timeline-inset: 44px 0;
+    animation: wica-step-leaves linear both;
+    animation-timeline: --wica-step;
+    animation-range: exit 0% exit 100%;
+    mask-image: linear-gradient(
+      to bottom,
+      transparent var(--wica-cut),
+      black calc(var(--wica-cut) + 24px * var(--wica-soft))
+    );
+  }
 }
 /* A message of the person keeps its paper; its edit icon sits in the paper's corner, the icon's
    own 44-pixel target lined up with the text rather than a row of its own. */
 #root .wic-message-user .wic-message-actions {
   margin: 0 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3));
 }
+/* The cut paper of the person's message is drawn behind its words rather than cut out of the
+   message itself, which would cut the edit icon that stands beside the paper. */
+#root .wic-message-user {
+  isolation: isolate;
+  background: none;
+  clip-path: none;
+}
+#root .wic-message-user::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--paper-raised);
+  clip-path: polygon(0 3%, 100% 0, 99% 100%, 1% 97%);
+}
+/* On a touch screen the paper takes the width of the conversation at most, picture included. */
+@media not (hover: hover) {
+  #root .wic-message-user {
+    box-sizing: border-box;
+    max-width: min(72ch, 100%);
+  }
+}
 /* With a mouse, the edit icon shows when the person points at their message or reaches it; a
    touch screen, which has no pointing, keeps it in sight. */
 @media (hover: hover) {
-  /* It waits beside the paper, on its left, and keeps no room under the words. */
+  /* It waits beside the paper, on its left, with no gap the pointer would leave the message by,
+     and keeps no room under the words. The paper leaves it and the two buttons beside it their
+     whole width inside the conversation, even on a narrow screen. */
+  #root .wic-message-user {
+    max-width: min(72ch, calc(100% - 184px));
+  }
   #root .wic-message-user .wic-message-actions {
     position: absolute;
     right: 100%;
     bottom: 0;
-    margin: 0 var(--space-1) 0 0;
+    flex-wrap: nowrap;
+    gap: 0;
+    margin: 0;
     opacity: 0;
     transition: opacity var(--motion-paste) var(--ease-lift);
   }
@@ -1225,16 +2550,32 @@
     opacity: 1;
   }
 }
-/* A reply cut into parts by the tools it called reads as one reply: signed once, the parts close
-   together, and the actions of a part shown when the person points at it or reaches it. */
-#root .wica-continued .wic-message-label {
-  display: none;
+/* A message Wica took that the Wicamarade has not read yet says so under its paper. */
+#root .wica-not-read {
+  align-self: flex-end;
+  margin-top: var(--space-1);
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--ink);
 }
-#root .wic-messages > .wica-continued {
-  margin-top: calc(-1 * var(--space-6));
+#root .wica-unsent-actions {
+  align-self: flex-end;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
-/* A part's actions keep no room until the person points at the part or reaches it, so the parts
-   of one reply leave no blank band between them. */
+#root .wica-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+#root .wica-edit .wic-composer {
+  padding-inline: 0;
+}
+/* The actions of what it said on the way keep no room among the steps until the person points at
+   the words or reaches them. */
 #root .wica-midway .wic-message-actions {
   max-height: 0;
   margin-top: 0;
@@ -1249,36 +2590,31 @@
   overflow: visible;
   opacity: 1;
 }
-#root .wica-live-wrap {
+/* Whom the Wicamarade waits for, at the end of its turn. */
+#root .wica-awaiting {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   max-width: 72ch;
+  padding: 0 0 var(--space-1) var(--space-3);
+  border-left: 3px solid var(--line-strong);
 }
-#root .wica-live {
+#root .wica-awaiting-head {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: var(--space-3);
-  max-width: 72ch;
   min-height: 48px;
-  padding: 0 0 0 var(--space-3);
-  border-left: 3px solid var(--ochre);
-  background: var(--paper-raised);
 }
-#root .wica-live-crab {
+#root .wica-awaiting-row {
   display: flex;
-  animation: wica-work 0.5s ease-in-out infinite alternate;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 var(--space-2);
 }
-#root .wica-working {
-  animation: wica-work 1.2s ease-in-out infinite alternate;
+#root .wica-row-line.wica-row-asks {
+  font-weight: 700;
+  color: var(--red-ink);
 }
-@keyframes wica-work {
-  to {
-    transform: translateY(-3px) rotate(1.5deg);
-  }
-}
-#root .wica-live-text {
+#root .wica-awaiting-words {
   flex: 1;
   min-width: 0;
   font-family: var(--font-serif);
@@ -1299,24 +2635,6 @@
   align-items: center;
   gap: 0;
   margin-left: calc(-1 * var(--space-2));
-}
-#root .wica-footer-sep {
-  width: 1px;
-  height: 20px;
-  margin: 0 var(--space-2);
-  background: var(--line-strong);
-}
-#root .wica-reasoning {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-left: var(--space-3);
-  border-left: 2px solid var(--line-strong);
-}
-/* Each part of the reasoning is a thought of its own: a rule sets it apart from the one before. */
-#root .wica-reasoning > * + * {
-  padding-top: var(--space-3);
-  border-top: 1px dashed var(--line);
 }
 /* The details of a reply: a short label and its value on each line, never cut mid-phrase. */
 #root .wica-facts {
@@ -1350,17 +2668,17 @@
   color: var(--ink-muted);
   overflow-wrap: anywhere;
 }
-/* A bar above the composer for what holds the room back, such as a failure to resume: it lines up
+/* A bar above the composer for what holds the room back, such as having been stopped: it lines up
    with the composer and stays the focal point while it shows. */
 #root .wica-room-bar {
-  margin: 0 var(--space-4) var(--space-3);
+  margin: 0 var(--talk-edge, var(--space-4)) var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-left: 3px solid var(--red);
   background: var(--paper-raised);
 }
 #root .wica-room-bar > * {
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
 }
 /* While something waits for the person in the room, it is the focal point: Send turns ink. */
 #root .wica-composer-quiet .wic-composer .wic-btn-primary:not(:disabled) {
@@ -1370,7 +2688,122 @@
   background: var(--ink);
 }
 
-/* ---------- The hall. */
+/* ---------- The passages a message comments on (ADR 0073): small pieces of paper with the name of
+   the text and its first words, over the field and in the messages. */
+#root .wica-passage-place {
+  max-width: 100%;
+  min-width: 0;
+}
+#root .wica-passage {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+  background: var(--ochre);
+  color: var(--on-ochre);
+  clip-path: polygon(0 2px, 100% 0, 99.2% 100%, 0.8% calc(100% - 2px));
+}
+#root .wica-passage .wic-ib {
+  color: inherit;
+}
+#root .wica-passage-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-1) var(--space-3);
+  color: inherit;
+  cursor: pointer;
+}
+#root .wica-passage-name {
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 18px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+#root .wica-passage-words {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 20px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+#root .wica-passage-gone {
+  padding: var(--space-2) 0;
+}
+#root .wica-passage-note,
+#root .wica-passage-whole {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink);
+}
+#root .wica-passage-whole {
+  display: block;
+  flex: 1 1 100%;
+  max-height: 168px;
+  overflow-y: auto;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--line-strong);
+  overflow-wrap: anywhere;
+}
+#root .wica-said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+#root .wica-said-about {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* They stand in the box of the field, whose own top edge goes. */
+#root .wica-passages-written {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) var(--space-4) 0;
+  padding: var(--space-2) var(--space-3) 0;
+  background: var(--paper-raised);
+  border: 1px solid var(--line-strong);
+  border-bottom: 0;
+}
+/* However many there are, the one the field is about stays in sight. */
+#root .wica-passages-before {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 20dvh;
+  overflow-y: auto;
+}
+#root .wica-commenting .wic-composer {
+  padding-top: 0;
+}
+#root .wica-commenting .wic-composer-box {
+  border-top: 0;
+}
+#root .wica-passage-field > textarea {
+  width: 100%;
+  min-height: 44px;
+  field-sizing: content;
+  resize: none;
+}
+
+/* ---------- The hall. Its head stays in place, as a room's wall does, so that a toast is seen
+   wherever the hall is scrolled. */
+#root .wica-hall-frame {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  container: wica-hall / inline-size;
+}
 #root .wica-hall {
   display: flex;
   flex-direction: column;
@@ -1378,8 +2811,7 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: var(--space-8) var(--space-8) var(--space-12);
-  container: wica-hall / inline-size;
+  padding: var(--space-2) var(--space-8) var(--space-12);
 }
 /* The hall keeps one column, and that column holds the middle of the room it has: on a wide
    screen the space goes either side of what the person reads, not all of it to the right. */
@@ -1394,14 +2826,17 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-4);
-  margin-bottom: var(--space-6);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  /* The same column as what scrolls under it. */
+  padding: var(--space-6) max(var(--space-8), calc((100% - 1100px) / 2)) var(--space-2);
 }
 #root .wica-hall-title {
   display: block;
   flex: 1;
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: 104px;
+  font-size: 72px;
   line-height: 0.95;
   color: var(--ink);
 }
@@ -1422,7 +2857,11 @@
   font-weight: 700;
   font-size: 15px;
   line-height: 22px;
-  clip-path: polygon(0 0, 100% 10%, 97% 100%, 0 90%);
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  /* Cut in pixels, so that a long name on three lines loses none of its letters. */
+  clip-path: polygon(0 0, 100% 2px, calc(100% - 8px) 100%, 0 calc(100% - 2px));
 }
 /* The door and its request share a top edge, so that a request growing as it opens moves only
    what is under it, never the door beside it. */
@@ -1445,6 +2884,15 @@
 }
 /* A calm hall says so quietly: nothing there asks for the eye. */
 #root .wica-hall-calm {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 26px;
+  color: var(--ink);
+}
+/* What a room says in the composer's place when the person may only read it. */
+#root .wica-reads {
+  flex-shrink: 0;
+  padding: var(--space-4);
   font-family: var(--font-serif);
   font-size: 17px;
   line-height: 26px;
@@ -1479,6 +2927,19 @@
   align-items: center;
   gap: var(--space-3) var(--space-6);
 }
+/* What a viewer reads where the others start something. */
+#root .wica-hall-reads {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  max-width: 60ch;
+  margin: var(--space-4) 0;
+}
+#root .wica-hall-phone > .wica-hall-reads {
+  margin: 0;
+  padding: var(--space-4) var(--space-3);
+}
 /* The quick question of a calm hall keeps its own height: the doors follow right under it. */
 #root .wica-hall-ask {
   flex: none;
@@ -1490,8 +2951,24 @@
 #root .wica-hall-others {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-6);
+  gap: 0 var(--space-6);
+  margin-top: var(--space-4);
+}
+/* A hall with room for it lists what else waits in two columns, so the doors stay in sight. */
+@container wica-hall (width >= 720px) {
+  #root .wica-hall-others {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  #root .wica-hall-others > .wica-side-label,
+  #root .wica-hall-others > .wica-hall-more {
+    grid-column: 1 / -1;
+  }
+}
+#root .wica-hall-more {
+  display: flex;
+  flex-direction: row;
 }
 #root .wica-other {
   display: flex;
@@ -1520,10 +2997,17 @@
   padding: 0 var(--space-2);
   color: var(--ink);
   text-decoration: none;
+  /* Long words wrap, so that the button after them stays in sight. */
+  flex-shrink: 1;
+  min-width: 0;
 }
 #root .wica-other-link > * {
   font: inherit;
   color: inherit;
+}
+#root .wica-other-link > :last-child {
+  flex-shrink: 1;
+  min-width: 0;
 }
 #root .wica-other-link:hover {
   text-decoration: underline;
@@ -1545,8 +3029,9 @@
   justify-content: flex-end;
   align-items: center;
   gap: var(--space-1);
-  width: 150px;
-  height: 200px;
+  /* Wide and high enough for its words at every size of the text. */
+  width: calc(150px * var(--text-size, 1));
+  height: calc(150px + 50px * var(--text-size, 1));
   padding: 0 var(--space-3) var(--space-3);
   box-sizing: border-box;
   background: var(--paper-raised);
@@ -1583,26 +3068,32 @@
   color: var(--ink-muted);
 }
 #root .wica-door-big {
-  width: 210px;
-  height: 290px;
+  width: calc(150px + 60px * var(--text-size, 1));
+  height: calc(230px + 60px * var(--text-size, 1));
   flex-shrink: 0;
 }
 #root .wica-door-plate {
   position: absolute;
   top: 22px;
   left: 50%;
-  max-width: 120px;
+  max-width: calc(130px * var(--text-size, 1));
   transform: translateX(-50%) rotate(var(--tilt-1));
   padding: 1px var(--space-2);
   background: var(--paper);
   font-family: var(--font-gothic);
   font-weight: 800;
-  font-size: 15px;
+  /* As large as its longest word lets it, down to 11px: a word is not broken in its middle. */
+  font-size: calc(var(--text-size, 1) * clamp(11px, 114px / (var(--letters, 1) * 0.66), 15px));
   line-height: 20px;
   color: var(--ink);
-  white-space: nowrap;
+  /* A long name takes a second line before it is cut. */
+  width: max-content;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 #root .wica-door-crab {
   display: flex;
@@ -1700,6 +3191,7 @@
     max-width: none;
     background: transparent;
     padding: 0;
+    font-size: 15px;
     order: 2;
   }
   #root .wica-door-crab {
@@ -1752,6 +3244,359 @@
   }
 }
 
+/* A photo or a file added to a message: over the field while it is written, then in the message. */
+#root .wica-attach {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+#root .wica-attach-photo {
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+#root .wica-attach-word,
+#root .wica-attached-name {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+}
+#root .wica-attached {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  /* Many files leave the field and the conversation in sight. */
+  max-height: 30vh;
+  overflow-y: auto;
+  padding: var(--space-2) 0;
+}
+#root .wica-attached-list {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+#root .wica-attached-one {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding-left: var(--space-2);
+  background: var(--paper-raised);
+}
+#root .wica-attached-paper,
+#root .wica-attached-picture {
+  flex: none;
+  width: 40px;
+  height: 48px;
+  object-fit: contain;
+}
+#root .wica-attached-words {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+#root .wica-attached-name {
+  overflow-wrap: anywhere;
+}
+#root .wica-attached-size {
+  margin-left: var(--space-2);
+  font-family: var(--font-gothic);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-muted);
+}
+#root .wica-attached-words > .wica-attached-size {
+  margin-left: 0;
+}
+/* The name of a file that was sent opens it: it is as high as a finger, and clear of the size. */
+#root .wica-sent-file-line > .wica-attached-words {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+#root .wica-sent-file-line > .wica-attached-words > a {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+}
+#root .wica-dropping .wic-composer-box {
+  outline: 3px dashed var(--ochre);
+  outline-offset: 2px;
+}
+#root .wica-sent-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 100%;
+}
+#root .wica-sent-file {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  max-width: 100%;
+}
+#root .wica-sent-file-line {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+/* Dictating and talking out loud, in the row of the field, and listening, under an answer. */
+#root .wica-dictate {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+#root .wica-dictate-time {
+  min-width: 44px;
+  padding: 0 var(--space-1);
+  font-family: var(--font-typewriter);
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink);
+}
+/* The field of a room on a phone while nobody is at it (composer/fold.ts): one row, with the
+   microphone at its end. The buttons that come while it records grow toward the field, so that the
+   one that was pressed stays under the finger. */
+#root .wica-folded .wic-composer {
+  padding: var(--space-1) var(--space-4) var(--space-2);
+}
+#root .wica-folded .wic-composer-box {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  padding-block: var(--space-1);
+}
+#root .wica-folded .wic-composer-field {
+  min-height: 44px;
+  padding-block: var(--space-2);
+}
+@supports not (field-sizing: content) {
+  #root .wica-folded .wic-composer-field {
+    height: 44px;
+  }
+}
+#root .wica-folded .wic-composer-actions > :not(.wica-dictate) {
+  display: none;
+}
+#root .wica-folded .wica-dictate {
+  flex-direction: row-reverse;
+}
+#root .wica-folded:has(.wica-dictate-time) .wic-composer-field::placeholder {
+  white-space: nowrap;
+}
+#root .wica-talk {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+}
+#root .wica-talk-does {
+  padding: 0 var(--space-1);
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+}
+#root .wica-listen {
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  cursor: pointer;
+}
+#root .wica-listen-word {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+}
+#root .wica-listen:hover .wica-listen-word {
+  text-decoration: underline;
+}
+
+/* The person's own buttons: a row at the bottom of the message field, and one in the hall. */
+#root .wica-owns {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* Under the model and Send, over the whole width of the field. */
+#root .wica-owns-room {
+  order: 2;
+  flex: 1 1 100%;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+#root .wica-owns-hall {
+  max-width: 720px;
+  margin-top: var(--space-4);
+}
+@media (max-width: 767px) {
+  #root .wica-owns-hall {
+    padding: 0 var(--space-4);
+  }
+}
+#root .wica-owns-list {
+  display: contents;
+}
+#root .wica-own-place {
+  max-width: 100%;
+}
+#root .wica-own {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background-color: var(--paper-raised);
+  color: var(--ink);
+  cursor: pointer;
+}
+#root .wica-own:hover {
+  border-color: var(--ink);
+}
+#root .wica-own-words {
+  display: grid;
+  min-width: 0;
+}
+#root .wica-own-name,
+#root .wica-own-now {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: inherit;
+}
+#root .wica-own-now {
+  min-width: 5ch;
+}
+#root .wica-own-undo .wica-own-name,
+#root .wica-own-sent .wica-own-name {
+  visibility: hidden;
+}
+/* Taken back until the ink that leaves has gone. */
+#root .wica-own-undo {
+  background-image: linear-gradient(var(--ochre), var(--ochre));
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: 100% 4px;
+  animation: wica-own-leaves 6s linear forwards;
+}
+@keyframes wica-own-leaves {
+  to {
+    background-size: 0 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .wica-own-undo {
+    animation: none;
+  }
+}
+#root .wica-owns-change,
+#root .wica-owns-one {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+#root .wica-owns-one + .wica-owns-one {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+#root .wica-owns-acts {
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-3);
+}
+#root .wica-owns-failed {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--red-ink);
+}
+/* A message the search found: when it was written, and what it says around the words. */
+#root .wica-found-when {
+  font-family: var(--font-gothic);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-muted);
+}
+#root .wica-found-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 23px;
+  color: var(--ink);
+}
+#root .wica-found-word {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  text-decoration: underline;
+}
+#root .wica-row:has(.wica-found-text) {
+  align-items: flex-start;
+  padding-block: var(--space-2);
+}
+/* The way past the lists, shown when the keyboard reaches it. */
+#root .wica-skip {
+  position: fixed;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 70;
+  min-height: 44px;
+  justify-content: center;
+  padding: 0 var(--space-4);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 24px;
+}
+#root .wica-skip > * {
+  font: inherit;
+  color: inherit;
+}
+#root .wica-skip:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
 #root .wica-search {
   display: flex;
   flex-direction: column;
@@ -1762,8 +3607,7 @@
   #root .wica-opening,
   #root .wica-wall-crab,
   #root .wica-dot-working,
-  #root .wica-live-crab,
-  #root .wica-working,
+  #root .wica-crab[data-state] *,
   #root .wica-toast,
   #root .wica-room-tablet .wica-dock-view {
     animation: none;
@@ -1771,12 +3615,6 @@
   #root .wica-door {
     transition: none;
   }
-}
-
-/* Under a reply, a tooltip starts at its icon, so the first icons' never leave the column. */
-#root .wica-footer .wic-tip-up > .wic-tip {
-  left: 0;
-  transform: none;
 }
 
 /* ---------- A live region waiting for its words, such as a form's failure or its "Saved.", stays
@@ -1804,6 +3642,55 @@
 }
 
 /* ---------- The room's search, on its wall: a row under the name, the whole width of the wall. */
+/* A short window, such as a laptop's at 200 % zoom: the wall and the composer give back room, so that
+   the conversation keeps enough to read. */
+@media (max-height: 520px) {
+  #root .wica-wall {
+    min-height: 0;
+    padding-top: 44px;
+    gap: var(--space-3);
+  }
+  #root .wica-wall::after {
+    height: 6px;
+  }
+  #root .wica-wall-crab {
+    margin-bottom: 6px;
+  }
+  #root .wica-wall-crab svg {
+    width: 44px;
+    height: auto;
+  }
+  #root .wica-wall-text {
+    padding-bottom: var(--space-2);
+  }
+  #root .wica-wall-name {
+    font-size: min(30px, calc(100cqi / var(--wic-word, 0.5)));
+  }
+  /* Who else is in the room stands beside its name rather than under it. */
+  #root .wica-wall-text {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--space-4);
+  }
+  #root .wica-wall-about {
+    display: none;
+  }
+  #root .wica-wall-right {
+    padding-bottom: var(--space-2);
+  }
+  #root .wic-composer {
+    padding: var(--space-1) var(--space-3) var(--space-2);
+  }
+  #root .wic-composer-box {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+  #root .wic-composer-field {
+    min-height: 44px;
+  }
+}
 #root .wica-wall-finding {
   flex-wrap: wrap;
 }
@@ -1848,11 +3735,43 @@
   text-align: center;
   white-space: nowrap;
 }
+/* With nothing to count yet, the field takes the room of the count. */
+#root .wica-find-count:empty {
+  display: none;
+}
 /* wic-icons has a caret down only: the previous match's caret is the same, turned. */
 #root .wica-find-up > svg {
   transform: rotate(180deg);
 }
 ::highlight(wica-find) {
+  background-color: var(--ochre);
+  color: var(--on-ochre);
+}
+/* The message a person came for: a strip of ochre beside it, and its words marked. */
+#root [data-came] {
+  scroll-margin: var(--space-8);
+  outline: none;
+  box-shadow:
+    calc(-1 * var(--space-2)) 0 0 var(--paper),
+    calc(-1 * var(--space-2) - 6px) 0 0 var(--ochre);
+}
+/* Beside the paper of the person's own message, which stands on the right. */
+#root [data-came]:has(> .wic-message-user) {
+  box-shadow:
+    var(--space-2) 0 0 var(--paper),
+    calc(var(--space-2) + 6px) 0 0 var(--ochre);
+}
+/* Between a step of the work and the line of the work, which are close to each other. */
+#root .wica-midway[data-came] {
+  box-shadow: inset 4px 0 0 var(--ochre);
+  margin-left: calc(-1 * var(--space-2));
+  padding-left: var(--space-2);
+}
+#root .wica-past [data-came] .wic-message-body,
+#root .wica-past [data-came] .wic-message-body * {
+  color: var(--ink);
+}
+::highlight(wica-came) {
   background-color: var(--ochre);
   color: var(--on-ochre);
 }
@@ -2015,16 +3934,22 @@
 }
 /* On a phone, the hall is the list of rooms, as wide as the screen. */
 #root .wica-hall-phone {
-  padding: 0 0 var(--space-8);
+  padding: 0;
 }
 #root .wica-hall-phone > * {
   max-width: none;
 }
-#root .wica-hall-phone > .wica-hall-slot {
+/* What the keyboard reaches is brought into view above the bar at the bottom of the screen. */
+#root .wica-hall-phone {
+  scroll-padding-bottom: 140px;
+}
+#root .wica-hall-frame > .wica-hall-slot {
+  flex-shrink: 0;
+  box-sizing: border-box;
   min-height: 0;
   padding: 0 var(--space-3);
 }
-#root .wica-hall-phone > .wica-hall-slot:has(.wica-toast) {
+#root .wica-hall-frame > .wica-hall-slot:has(.wica-toast) {
   padding: var(--space-2) var(--space-3);
 }
 #root .wica-hall-phone > .wica-focal-door,
@@ -2032,6 +3957,7 @@
   padding: var(--space-3) var(--space-3) 0;
 }
 #root .wica-side-hall {
+  flex: none;
   border-right: 0;
 }
 #root .wica-side-hall .wica-side-head {
@@ -2049,6 +3975,28 @@
   overflow: visible;
   gap: var(--space-2);
   padding: 0 var(--space-3);
+}
+/* On a phone too: the two ways to begin something stay at the bottom of the screen. */
+#root .wica-hall-phone > .wica-side-end {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin-top: var(--space-4);
+  padding: var(--space-1) var(--space-2);
+  background: var(--paper);
+}
+#root .wica-hall-phone > .wica-side-end > * {
+  flex: 1 1 auto;
+  min-height: 52px;
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+}
+#root .wica-hall-phone > .wica-side-end .wica-row-title {
+  font-size: 15px;
+  line-height: 22px;
 }
 #root .wica-side-hall .wica-side-lists > [role='list'] {
   display: flex;
@@ -2178,6 +4126,9 @@
 /* One value among a few, in a form: chips that turn ink once chosen, with the ■ of the chosen. */
 #root .wica-chip {
   min-height: 44px;
+  max-width: 100%;
+  box-sizing: border-box;
+  transition: transform var(--motion-quick) var(--ease-paste);
   justify-content: center;
   padding: var(--space-2) var(--space-4);
   border: 2px solid var(--ink);
@@ -2198,21 +4149,17 @@
 #root .wica-chip-on .wica-chip-text * {
   color: var(--paper);
 }
-#root .wica-answered-question {
-  display: block;
-  margin-bottom: var(--space-1);
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-size: 15px;
-  line-height: 21px;
-  color: var(--ink-muted);
-}
 
-/* The typing caret ends the last line of a reply that is being written, not a line of its own:
-   the design system sets the reply's last block inline, and a reply in Markdown wraps its blocks
-   once more, so its last paragraph is set inline too. */
-#root .wic-message-body > :has(+ .wic-message-cursor) > :last-child,
-#root .wic-message-body > :has(+ .wic-message-cursor) > :last-child > p:last-child {
+/* The typing caret ends the last line of what is being written, not a line of its own: a text in
+   Markdown keeps its blocks, and only a paragraph that ends it is set inline. Code, a table or
+   mathematics there stays a block, which wraps, with the caret under it. */
+#root .wic-message-body > .wica-markdown:has(+ .wic-message-cursor) {
+  display: contents;
+}
+#root
+  .wic-message-body
+  > .wica-markdown:has(+ .wic-message-cursor)
+  > p:last-child:not(:has(.katex)) {
   display: inline;
 }
 /* The composer under focus: its own border turns ink, one line, rather than a second frame. */
@@ -2220,6 +4167,119 @@
   outline: none;
   border-color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+/* ---------- The sections of the settings: rows of words, the one shown on its ochre. */
+#root .wica-nav-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-gothic);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+/* An organization's sections fold under its name once the person has several. */
+#root .wica-nav-fold {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: var(--space-2);
+  color: var(--ink);
+  cursor: pointer;
+}
+#root .wica-nav-fold > svg {
+  flex-shrink: 0;
+}
+#root .wica-nav-fold > :last-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#root .wica-nav-fold:hover > :last-child {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+#root .wica-nav-fold:active {
+  transform: translateY(1px);
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+/* A row of a list, and pieces side by side: none is wider than the row, so that a long name or a
+   long sentence wraps inside it rather than running past the screen. */
+#root .wica-item > *,
+#root .wica-pieces > * {
+  min-width: 0;
+  max-width: 100%;
+}
+#root .wica-item,
+#root .wica-pieces {
+  overflow-wrap: anywhere;
+}
+/* A link that stands on its own line, rather than in a sentence: the reading face, and the height
+   of every click target. */
+#root .wica-link-alone {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 44px;
+  max-width: 100%;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--ink);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+#root .wica-link-alone:hover {
+  text-decoration-thickness: 2px;
+}
+/* What acts on the chosen rows of a long list stays at the top of it while the list scrolls. */
+#root .wica-list-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
+  background: var(--paper);
+  border-bottom: 2px solid var(--line-strong);
+}
+#root .wica-list-bar .wic-field {
+  margin: 0;
+}
+#root .wica-list-bar-words {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--ink);
+}
+#root .wica-nav-current {
+  background: var(--ochre);
+  color: var(--on-ochre);
+  font-weight: 700;
+}
+/* Beside its section the list stays in sight and scrolls by itself; its focus ring keeps inside. */
+#root .wica-nav-beside {
+  position: sticky;
+  top: var(--space-6);
+  align-self: flex-start;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+#root .wica-nav-beside .wica-nav-link:focus-visible {
+  outline-offset: -3px;
 }
 
 /* ---------- A fold of the settings: what only some people need, under its title. */
@@ -2234,12 +4294,82 @@
   color: var(--ink);
   cursor: pointer;
 }
+#root .wica-fold,
 #root .wica-fold-title {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#root .wica-fold > svg {
+  flex-shrink: 0;
+}
+#root .wica-fold-title {
+  min-width: 0;
   font-family: var(--font-gothic);
   font-weight: 700;
   font-size: 17px;
   line-height: 22px;
   color: var(--ink);
+}
+
+/* ---------- Pointed at, then pressed (design system README, "Focus and states"): a row of words is
+   underlined, a sheet lifts, and either goes down under the finger on a darker ground. */
+#root .wica-nav-link:not(.wica-nav-current):hover,
+#root .wica-fold:hover .wica-fold-title {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+#root .wica-chip:not([aria-disabled='true']):hover {
+  transform: translateY(-2px);
+  filter: var(--shadow-misprint-filter);
+}
+#root .wica-chip[aria-disabled='true'] {
+  border-color: var(--line-strong);
+  cursor: not-allowed;
+}
+#root :is(.wica-row, .wica-nav-link, .wica-fold, .wica-other-link, .wica-cost):active {
+  transform: translateY(1px);
+}
+#root
+  :is(
+    .wica-row:not(.wica-row-current),
+    .wica-nav-link:not(.wica-nav-current),
+    .wica-fold,
+    .wica-other-link,
+    .wica-cost
+  ):active {
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+#root :is(.wica-chip, .wica-option):not([aria-disabled='true']):active {
+  transform: translateY(1px);
+  filter: none;
+  transition-duration: 40ms;
+}
+#root :is(.wica-chip:not(.wica-chip-on), .wica-option):not([aria-disabled='true']):active {
+  background: color-mix(in srgb, var(--ink) 14%, var(--paper));
+}
+#root .wica-door:active {
+  transform: translateY(1px);
+  background: color-mix(in srgb, var(--ink) 14%, var(--paper-raised));
+}
+#root :is(.wica-org, .wica-me):active {
+  transform: translateY(1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  #root
+    :is(
+      .wica-row,
+      .wica-nav-link,
+      .wica-fold,
+      .wica-other-link,
+      .wica-cost,
+      .wica-chip,
+      .wica-option,
+      .wica-door,
+      .wica-org,
+      .wica-me
+    ):is(:hover, :active) {
+    transform: none;
+  }
 }
 
 /* The services to add: one row each, its mark, its name and what it does, and Connect. */
@@ -2264,4 +4394,517 @@
 /* The open tab's words are the heading of its view, right beside it: its tooltip would cover it. */
 #root .wica-dock-open .wica-dock-tabs .wic-ib-on .wic-tip {
   display: none;
+}
+
+/* ---------- A tablet: the rooms fold into a narrow column, each its crab over its name, so that
+   the conversation keeps the width it is read at. One click still leads into each room; what a room
+   says besides is in the hall and in the room. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  #root .wica-app-side:not(.wica-app-norail) {
+    grid-template-columns: calc(40px + 32px * var(--text-size, 1)) calc(
+        92px * var(--text-size, 1)
+      ) minmax(0, 1fr);
+  }
+  #root .wica-app:not(.wica-app-norail) .wica-side-top {
+    padding-inline: 0;
+  }
+  #root .wica-app:not(.wica-app-norail) .wica-side-head {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    min-height: 0;
+    padding: var(--space-3) var(--space-1);
+    font-size: 13px;
+    line-height: 17px;
+    text-align: center;
+  }
+  #root .wica-app:not(.wica-app-norail) .wica-side-lists {
+    padding: 0 0 var(--space-2);
+  }
+  /* The hall lists the quick questions, and the search finds them all. */
+  #root .wica-app:not(.wica-app-norail) .wica-side-lists > .wica-side-label,
+  #root .wica-app:not(.wica-app-norail) .wica-side-lists > .wica-side-label + [role='list'],
+  #root .wica-app:not(.wica-app-norail) .wica-side .wica-row-line {
+    display: none;
+  }
+  #root .wica-app:not(.wica-app-norail) .wica-side .wica-row-wrap {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #root .wica-app:not(.wica-app-norail) .wica-side .wica-row,
+  #root .wica-app:not(.wica-app-norail) .wica-side .wica-row-wrap > .wica-row {
+    flex: none;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 64px;
+    padding: var(--space-2) var(--space-1);
+  }
+  #root .wica-app:not(.wica-app-norail) .wica-side .wica-row-text {
+    flex: none;
+    width: 100%;
+  }
+  #root .wica-app:not(.wica-app-norail) .wica-side .wica-row-title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    line-height: 16px;
+    text-align: center;
+  }
+  #root .wica-app:not(.wica-app-norail) .wica-side .wica-unread {
+    position: absolute;
+    top: 4px;
+    right: 8px;
+  }
+  #root .wica-app:not(.wica-app-norail) .wica-side .wica-row-fold {
+    position: static;
+    align-self: center;
+  }
+  #root .wica-app:not(.wica-app-norail) .wica-side-end {
+    padding: var(--space-1) 0;
+  }
+}
+
+/* ---------- The pile of stories, closed, and the crabs around it. The floor of the hall takes all
+   the room there is, and the crabs are placed on it by the play (rooms/crowd/play.ts). */
+#root .wica-hall-piled {
+  padding: 0;
+}
+#root .wica-hall-piled > .wica-gathering {
+  --crab: 112px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 auto;
+  box-sizing: border-box;
+  max-width: none;
+  padding: 96px var(--space-4);
+  overflow: hidden;
+}
+/* Over every crab, so that none ever covers its buttons or takes their click. */
+#root .wica-pile {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  width: min(400px, calc(100% - 100px));
+}
+#root .wica-pile-top {
+  flex: none;
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+  min-height: 260px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border-top: 6px solid var(--ink);
+  background: var(--paper-raised);
+  clip-path: polygon(0 1.5%, 100% 0, 99% 98.5%, 0.8% 100%);
+  text-align: center;
+}
+/* The two sheets under it lean, and the top one stays level. They end where it does, over "Later". */
+#root .wica-pile::before,
+#root .wica-pile::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 calc(44px + var(--space-6));
+  z-index: -1;
+  clip-path: polygon(0 1.5%, 100% 0, 99% 98.5%, 0.8% 100%);
+}
+#root .wica-pile::before {
+  background: var(--red-soft);
+  transform: rotate(-4deg);
+}
+#root .wica-pile::after {
+  background: var(--ochre);
+  transform: rotate(4deg);
+}
+#root .wica-pile-title {
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 38px;
+  color: var(--ink);
+  text-align: center;
+}
+#root .wica-pile-top > .wica-hall-calm {
+  text-align: center;
+}
+#root .wica-pointing {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--crab);
+  height: var(--crab);
+  will-change: transform;
+  cursor: grab;
+  /* A finger that begins on a crab catches it; the page scrolls from the floor and from the pile. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#root .wica-pointing:is(:hover, :focus-visible),
+#root .wica-pointing[data-mood='flying'] {
+  z-index: 1;
+}
+#root .wica-pointing[data-mood='carried'] {
+  z-index: 2;
+  cursor: grabbing;
+}
+#root .wica-pointing-crab {
+  position: relative;
+  width: 100%;
+}
+#root .wica-pointing-crab > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* The whole crab moves: its claw stays still, so that thirty of them are drawn once each. */
+#root .wica-pointing .wica-crab * {
+  animation: none;
+}
+#root .wica-pointing-name {
+  position: absolute;
+  bottom: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0 var(--space-1);
+  background: var(--paper);
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#root .wica-pointing:not(:hover, :focus-visible) > .wica-pointing-name {
+  visibility: hidden;
+}
+/* A dizzy crab: two scraps of paper turn over its head. */
+#root .wica-pointing-dizzy {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: -4%;
+  width: 0;
+  height: 0;
+}
+#root .wica-pointing[data-mood='dizzy'] .wica-pointing-dizzy {
+  display: flex;
+}
+#root .wica-pointing-dizzy::before,
+#root .wica-pointing-dizzy::after {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  background: var(--ochre);
+  clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+  animation: wica-dizzy 0.9s linear infinite;
+}
+#root .wica-pointing-dizzy::after {
+  background: var(--red);
+  animation-delay: -0.45s;
+}
+@keyframes wica-dizzy {
+  0%,
+  100% {
+    transform: translate(-26px, 0);
+  }
+  25% {
+    transform: translate(0, 7px) scale(1.2);
+  }
+  50% {
+    transform: translate(26px, 0);
+  }
+  75% {
+    transform: translate(0, -7px) scale(0.8);
+  }
+}
+@container wica-hall (width < 720px) {
+  #root .wica-hall-piled > .wica-gathering {
+    padding-block: 72px;
+  }
+  #root .wica-pile {
+    width: min(400px, calc(100% - 130px));
+  }
+}
+
+/* ---------- The stories, over the whole screen: who it is from, what it says, and the field that
+   answers it, which stays in place while a long story scrolls. */
+/* The design system's dialog, as tall and as wide as the screen. */
+#root .wic-dialog:has(> * > * > .wica-stories) {
+  width: 100%;
+  height: 100dvh;
+  margin: 0;
+  transform: none;
+}
+#root .wic-dialog-sheet:has(> * > .wica-stories) {
+  height: 100%;
+  max-height: none;
+  background: var(--paper);
+  clip-path: none;
+}
+#root .wic-dialog-body:has(> .wica-stories) {
+  display: flex;
+  overflow: hidden;
+  padding: 0 var(--space-6) var(--space-4);
+}
+#root .wica-stories {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--space-3);
+}
+#root .wica-stories > * {
+  flex-shrink: 0;
+}
+#root .wica-stories-marks {
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-1);
+}
+#root .wica-stories-mark {
+  flex: 1;
+  height: 7px;
+  background: var(--line);
+}
+#root .wica-stories-mark-on {
+  background: var(--ink);
+}
+#root .wica-stories-slot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+}
+#root .wica-stories > .wica-story {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 620px);
+  /* A sheet taller than the window keeps its whole height, and scrolls from its first line. */
+  grid-auto-rows: max-content;
+  gap: var(--space-8);
+  align-content: safe center;
+  align-items: center;
+  justify-content: center;
+}
+#root .wica-story-who {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  container-type: inline-size;
+}
+#root .wica-story-crab > svg {
+  max-width: 100%;
+}
+#root .wica-story-name {
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  /* As large as its longest word lets it: a word is not broken in its middle. */
+  font-size: clamp(
+    18px,
+    calc((100cqi - var(--beside, 0px)) / (var(--letters, 1) * 0.66)),
+    calc(32px * var(--text-size, 1))
+  );
+  line-height: 1.2;
+  max-width: 100%;
+  color: var(--ink);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+#root .wica-story-name:focus {
+  outline: none;
+}
+#root .wica-story-sheet {
+  max-width: none;
+  min-width: 0;
+}
+/* A story the person went on from, which keeps what they began in it. */
+#root .wica-stories .wica-away {
+  display: none;
+}
+#root .wica-stories-foot {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--space-4);
+}
+#root .wica-story-reply {
+  flex: 1;
+  min-width: 0;
+  max-width: 720px;
+}
+#root .wica-story-reply .wic-composer {
+  padding: 0;
+}
+@media (max-width: 767px) {
+  #root .wic-dialog-body:has(> .wica-stories) {
+    padding: 0 var(--space-3) var(--space-2);
+  }
+  #root .wica-stories > .wica-story {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: var(--space-3);
+  }
+  #root .wica-story-who {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  #root .wica-story-crab {
+    width: 72px;
+  }
+  #root .wica-story-crab > svg {
+    width: 100%;
+    height: auto;
+  }
+  #root .wica-story-name {
+    flex: 1 1 auto;
+    max-width: calc(100% - 84px);
+    --beside: 84px;
+    font-size: clamp(
+      18px,
+      calc((100cqi - var(--beside)) / (var(--letters, 1) * 0.66)),
+      calc(24px * var(--text-size, 1))
+    );
+    text-align: left;
+  }
+  #root .wica-stories-foot {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  #root .wica-stories-foot > :last-child {
+    margin-left: auto;
+  }
+  #root .wica-stories-foot > .wica-story-reply {
+    order: -1;
+    flex: 1 0 100%;
+  }
+  #root .wica-stories-foot > .wica-story-folded {
+    order: 0;
+    flex: none;
+  }
+  /* The answers stay in sight whatever the length of what they answer. */
+  #root .wica-story-sheet .wic-question-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding-block: var(--space-2);
+    background: var(--paper-raised);
+  }
+}
+
+/* A short phone gives the head's room to the story, so that a question in large text is read whole
+   over its answers. */
+@media (max-width: 767px) and (max-height: 700px) {
+  #root .wic-dialog-sheet:has(> * > .wica-stories) > .wic-dialog-head {
+    padding-block: var(--space-1) 0;
+  }
+  #root .wica-stories-slot:not(:has(.wica-toast)) {
+    display: none;
+  }
+}
+
+/* What has just come takes no press for a moment (ui/replaced.ts), and shows it. */
+[data-fresh]
+  :is(button, a[href], [role='button'], [role='link'], [type='checkbox']):not(.wica-pointing) {
+  opacity: 0.45;
+}
+[data-fresh] :is(button, a[href], [role='button'], [role='link'], [type='checkbox']) {
+  cursor: progress;
+}
+/* A window too low to hold a story and its field at once scrolls them together, under a small head,
+   so that the question is read whole. */
+@media (max-height: 600px) {
+  #root .wic-dialog-sheet:has(> * > .wica-stories) > .wic-dialog-head {
+    padding-block: var(--space-1) 0;
+  }
+  #root .wica-stories {
+    overflow-x: hidden;
+    overflow-y: auto;
+    gap: var(--space-2);
+  }
+  #root .wica-stories > .wica-story {
+    flex: none;
+    overflow: visible;
+    align-content: start;
+  }
+  #root .wica-story-crab {
+    width: 72px;
+  }
+  #root .wica-story-crab > svg {
+    width: 100%;
+    height: auto;
+  }
+}
+/* On a phone, a request takes the width of the crab too, so that its answers stand two by two and
+   stay in sight above the message field. */
+@media (max-width: 767px) {
+  #root .wic-turn-figured .wic-question:has(> .wic-question-actions > :nth-child(4)) {
+    margin-left: calc(-1 * (var(--turn-figure) + var(--space-2)));
+    padding: var(--space-3) var(--space-4) var(--space-2);
+  }
+  #root
+    .wic-turn-figured
+    .wic-question:has(> .wic-question-actions > :nth-child(4))
+    .wic-question-label {
+    margin-bottom: var(--space-1);
+    margin-left: calc(-1 * var(--space-4));
+  }
+  #root
+    .wic-turn-figured
+    .wic-question:has(> .wic-question-actions > :nth-child(4))
+    .wic-question-text {
+    margin-bottom: var(--space-2);
+    font-size: 19px;
+    line-height: 28px;
+  }
+  #root .wic-question-actions:has(> :nth-child(4)) {
+    display: grid;
+    gap: var(--space-2);
+    grid-template-columns: 1fr 1fr;
+  }
+  #root .wic-question-actions:has(> :nth-child(4)) > .wic-btn {
+    padding-left: var(--space-1);
+    padding-right: var(--space-1);
+    font-size: 15px;
+  }
+  #root .wic-question-actions:has(> :nth-child(4)) > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  #root
+    .wic-turn-figured
+    .wic-question:has(> .wic-question-actions > :nth-child(4))
+    p:not(.wic-question-text) {
+    font-size: 17px;
+    line-height: 25px;
+  }
 }

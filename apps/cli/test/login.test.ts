@@ -1,123 +1,133 @@
-// `wica login` against a real server's OAuth server: the person approves in a scripted browser that
-// is signed in to Wica, and the command line then reaches Wica with the tokens it received,
-// refreshing them when Wica no longer takes the access token.
+// `wica login` as the person runs it against a real server on the loopback, for a browser on
+// this computer or on another.
 
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
 import {
-  saveTokens,
-  signIn,
+  login,
+  noBrowserHere,
   tokensFor,
-  withTokens,
-} from '@workers-intelligence-commons/wica-oauth-client'
-import { CLIENT_NAME } from '../src/config.ts'
-import { startLocalServer, type TestWica } from './fixtures.ts'
+} from '@workers-intelligence-commons/wica-machine/programs'
+import { withTokens } from '../../../packages/machine/src/programs/oauth-client/index.ts'
+import { startLocalServer } from '../../desktop/test/fixtures.ts'
+import { cleanAll, cleanup, never, screen } from './fixtures.ts'
 
-const cleanups: (() => Promise<unknown>)[] = []
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
-})
+afterEach(cleanAll)
 
-/** The person's browser, signed in to Wica: it follows Wica to its consent and decides. */
-const browser = (wica: TestWica, approve: boolean) => async (url: string) => {
-  const consent = (await fetch(url, { redirect: 'manual' })).headers.get('location')
-  const request = new URL(consent ?? '', wica.url).searchParams.get('request')
-  const decided = await fetch(`${wica.url}/oauth/requests/${request}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', cookie: wica.cookie },
-    body: JSON.stringify({ approve }),
-  })
-  const { redirect } = (await decided.json()) as { redirect: string }
-  await fetch(redirect)
-  return true
-}
-
-async function startWica() {
+async function wica() {
   const started = await startLocalServer()
-  cleanups.push(started.stop)
+  cleanup(started.stop)
   return started
 }
 
-describe('wica login', () => {
-  test('receives tokens through the browser, with which the client acts as the person', async () => {
-    const h = await startWica()
-    const shown: string[] = []
-    const signedIn = await signIn({
+describe('wica login without a browser', () => {
+  test("comes back to Wica's page that shows the code, which the person pastes", async () => {
+    const h = await wica()
+    const shown = screen()
+    const pasted = Promise.withResolvers<string>()
+    const signingIn = login({
+      credentials: h.paths.credentials,
       wica: h.url,
-      clientName: CLIENT_NAME,
-      show: (url) => shown.push(url),
-      answer: { kind: 'browser', openBrowser: browser(h, true) },
+      browser: false,
+      env: {},
+      log: shown.log,
+      stopped: never,
+      read: () => pasted.promise,
     })
-    if (!signedIn.ok) throw new Error(`the sign-in failed: ${signedIn.failure._tag}`)
-    expect(shown).toHaveLength(1)
+    // The person opens the address in a browser signed in to Wica, on any computer, and allows.
+    const [, address] = await shown.waitFor(/^ {2}(http\S+)$/m)
+    const consent = (await fetch(address!, { redirect: 'manual' })).headers.get('location')
+    const request = new URL(consent ?? '', h.url).searchParams.get('request')
+    const decided = await fetch(`${h.url}/oauth/requests/${request}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: h.cookie },
+      body: JSON.stringify({ approve: true }),
+    })
+    const page = new URL(((await decided.json()) as { redirect: string }).redirect)
+    // The browser lands on the interface's page on Wica itself, never on this computer's loopback.
+    expect(`${page.origin}${page.pathname}`).toBe(`${h.url}/sign-in/code`)
+    pasted.resolve(page.searchParams.get('code') ?? '')
 
+    expect(await signingIn).toBe(0)
+    expect(shown.lines.at(-1)).toBe(
+      `The command line is signed in to ${h.url}. Editors reach it with: wica acp --server ${h.url}`,
+    )
+    const tokens = await tokensFor(h.paths.credentials, h.url)
+    if (tokens === null) throw new Error('no tokens were saved')
     const client = createWicaClient({
       url: h.url,
-      ...withTokens(h.paths.credentials, h.url, signedIn.value),
+      ...withTokens(h.paths.credentials, h.url, tokens),
     })
-    expect(await client.session()).toMatchObject({
-      ok: true,
-      value: { kind: 'person', personId: 'local' },
-    })
+    expect(await client.session()).toMatchObject({ ok: true, value: { kind: 'person' } })
   })
 
-  test('fails when the person refuses', async () => {
-    const h = await startWica()
-    const signedIn = await signIn({
+  test('over SSH, pastes a code without being asked to', async () => {
+    const h = await wica()
+    const shown = screen()
+    const signingIn = login({
+      credentials: h.paths.credentials,
       wica: h.url,
-      clientName: CLIENT_NAME,
-      show: () => {},
-      answer: { kind: 'browser', openBrowser: browser(h, false) },
+      browser: true,
+      env: { SSH_CONNECTION: '10.0.0.2 50000 10.0.0.1 22', DISPLAY: ':0' },
+      log: shown.log,
+      stopped: never,
+      read: async () => '',
+      openBrowser: async () => {
+        throw new Error('no browser opens over SSH')
+      },
     })
-    expect(signedIn).toEqual({
-      ok: false,
-      failure: { _tag: 'AccessDenied', error: 'access_denied' },
-    })
+    expect(await signingIn).toBe(1)
+    expect(shown.lines[0]).toBe(
+      'No browser opens here (this is an SSH session): you will paste a code instead.',
+    )
+    expect(shown.lines.at(-1)).toBe(
+      `No code was pasted, so the command line is not signed in to ${h.url}.`,
+    )
   })
 
-  test('refreshes and saves the tokens when the access token no longer works', async () => {
-    const h = await startWica()
-    const signedIn = await signIn({
-      wica: h.url,
-      clientName: CLIENT_NAME,
-      show: () => {},
-      answer: { kind: 'browser', openBrowser: browser(h, true) },
-    })
-    if (!signedIn.ok) throw new Error('the sign-in failed')
-    const stale = { ...signedIn.value, accessToken: 'wica_at_no-longer-valid' }
-    await saveTokens(h.paths.credentials, h.url, stale)
-
-    const client = createWicaClient({
-      url: h.url,
-      ...withTokens(h.paths.credentials, h.url, stale),
-    })
-    expect((await client.session()).ok).toBe(true)
-    const saved = await tokensFor(h.paths.credentials, h.url)
-    expect(saved?.accessToken).not.toBe(stale.accessToken)
-    // Wica rotates the refresh token: the one used is spent.
-    expect(saved?.refreshToken).not.toBe(stale.refreshToken)
+  test('pastes a code on Linux without a display, and opens a browser with one', () => {
+    expect(noBrowserHere({}, 'linux')).toBe('this computer has no display')
+    expect(noBrowserHere({ DISPLAY: ':0' }, 'linux')).toBeNull()
+    expect(noBrowserHere({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux')).toBeNull()
+    expect(noBrowserHere({}, 'darwin')).toBeNull()
   })
 
-  test('two processes that share the credentials do not sign each other out', async () => {
-    const h = await startWica()
-    const signedIn = await signIn({
+  test('waits 10 minutes for the answer unless told otherwise', async () => {
+    const h = await wica()
+    const shown = screen()
+    const stop = Promise.withResolvers<void>()
+    const signingIn = login({
+      credentials: h.paths.credentials,
       wica: h.url,
-      clientName: CLIENT_NAME,
-      show: () => {},
-      answer: { kind: 'browser', openBrowser: browser(h, true) },
+      browser: true,
+      env: { DISPLAY: ':0' },
+      log: shown.log,
+      stopped: stop.promise,
+      openBrowser: async () => true,
     })
-    if (!signedIn.ok) throw new Error('the sign-in failed')
-    const stale = { ...signedIn.value, accessToken: 'wica_at_no-longer-valid' }
-    await saveTokens(h.paths.credentials, h.url, stale)
-    // Each process read the same tokens when it started.
-    const first = createWicaClient({ url: h.url, ...withTokens(h.paths.credentials, h.url, stale) })
-    const second = createWicaClient({
-      url: h.url,
-      ...withTokens(h.paths.credentials, h.url, stale),
-    })
+    await shown.waitFor(/^Waiting up to 10 minutes\. /m)
+    stop.resolve()
+    expect(await signingIn).toBe(1)
+  })
 
-    expect((await first.session()).ok).toBe(true)
-    expect((await second.session()).ok).toBe(true)
-    expect((await first.session()).ok).toBe(true)
+  test('stops with a clear message when no answer comes in time', async () => {
+    const h = await wica()
+    const shown = screen()
+    const code = await login({
+      credentials: h.paths.credentials,
+      wica: h.url,
+      browser: true,
+      env: { DISPLAY: ':0' },
+      log: shown.log,
+      stopped: never,
+      timeoutMs: 300,
+      // A browser opens, and nobody ever allows the command line.
+      openBrowser: async () => true,
+    })
+    expect(code).toBe(1)
+    expect(shown.lines.at(-1)).toBe(
+      `No answer came from the browser within 0 seconds, so the sign-in stopped. Run wica login ${h.url} again, or wica login ${h.url} --no-browser to allow it from a browser on another computer.`,
+    )
+    expect(await tokensFor(h.paths.credentials, h.url)).toBeNull()
   })
 })

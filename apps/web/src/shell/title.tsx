@@ -2,11 +2,12 @@
 // the page, then Wica, with the count of what waits for the person in front when something does,
 // such as "(2) Hall · Wica". It changes as soon as a room is renamed or something new waits.
 
-import { useAgents, useConversations } from '@workers-intelligence-commons/wica-react'
+import { useConversations } from '@workers-intelligence-commons/wica-react'
 import { useEffect } from 'react'
-import { useIsGuest } from '../guest.ts'
+import { say, useWords } from '../language/i18n.ts'
 import type { Route } from '../navigation.ts'
-import { useRoomStates, waitingCount } from '../rooms/watch.tsx'
+import { useRooms } from '../people/people.ts'
+import { useWaitingCount } from '../rooms/watch.tsx'
 
 /** The names of the rooms, by id, as the lists show them; `undefined` for a room not listed yet. */
 export type RoomNames = (id: string) => string | undefined
@@ -15,30 +16,43 @@ export type RoomNames = (id: string) => string | undefined
 export function pageName(route: Route, names: RoomNames = () => undefined): string | null {
   switch (route.page) {
     case 'home':
-      return 'Hall'
+      return say('shell:tabHall')
     case 'agent':
       return names(route.agentId) ?? null
     case 'conversation':
       return route.conversationId === null
-        ? 'New quick question'
-        : (names(route.conversationId) ?? 'Quick question')
+        ? say('shell:tabNewQuestion')
+        : (names(route.conversationId) ?? say('shell:quickQuestion'))
+    case 'new-wicamarade':
+      return say('shell:newWicamarade')
     case 'settings':
-      return 'Settings'
+      return say('common:settings')
+    case 'house':
+      return say('common:houseCrab')
     case 'trash':
-      return 'Trash'
+      return say('common:trash')
     case 'sign-in':
     case 'sign-in-code':
-      return 'Sign in'
+      return say('shell:tabSignIn')
     case 'model-sign-in':
-      return 'Model sign-in'
-    case 'reset-password':
-      return 'New password'
+      return say('shell:tabModelSignIn')
+    case 'enter':
+    case 'link':
+      return say('shell:tabComeIn')
+    case 'copy':
+      return say('shell:tabCopy')
+    case 'person':
+      return `@${route.username}`
+    case 'contacts':
+      return say('common:contacts')
+    case 'spending':
+      return route.bank === null ? say('shell:tabSpending') : say('shell:tabBank')
     case 'pair':
-      return 'Pair a machine'
+      return say('shell:tabPair')
     case 'consent':
-      return 'Allow an application'
+      return say('shell:tabConsent')
     case 'not-found':
-      return 'No such page'
+      return say('common:noPage')
   }
 }
 
@@ -57,6 +71,7 @@ const useTabTitle = (title: string) =>
  * Names a page that shows no room in the tab: the one `route` names, else `page`, else Wica alone.
  */
 export function PageTitle(props: { readonly route: Route | null; readonly page?: string }) {
+  useWords()
   useTabTitle(tabTitle(props.route === null ? (props.page ?? null) : pageName(props.route)))
   return null
 }
@@ -66,18 +81,14 @@ export function PageTitle(props: { readonly route: Route | null; readonly page?:
  * and the rooms' watchers keep them current.
  */
 export function RoomTitle(props: { readonly route: Route }) {
-  const { agents, children } = useAgents()
+  useWords()
+  const { agents, channels } = useRooms()
   const { conversations } = useConversations()
-  const waiting = waitingCount(useRoomStates())
-  // A guest's conversations are not called quick questions.
-  const guest = useIsGuest()
+  const waiting = useWaitingCount()
   const names: RoomNames = (id) =>
-    [...agents, ...[...children.values()].flat()].find((a) => a.id === id)?.name ??
+    agents.find((a) => a.id === id)?.name ??
+    channels.find((c) => c.id === id)?.title ??
     (conversations.find((c) => c.id === id)?.title || undefined)
-  const page =
-    guest && props.route.page === 'conversation' && props.route.conversationId === null
-      ? 'New conversation'
-      : pageName(props.route, names)
-  useTabTitle(tabTitle(page, waiting))
+  useTabTitle(tabTitle(pageName(props.route, names), waiting))
   return null
 }

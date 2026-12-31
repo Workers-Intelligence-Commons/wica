@@ -11,11 +11,13 @@ import {
   Badge,
   Button,
   Dialog,
+  Switch,
   TextArea,
   TextInput,
 } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useWords } from '../language/i18n.ts'
 import {
   Aside,
   Choice,
@@ -31,17 +33,25 @@ import {
   Stack,
   submitOnEnter,
 } from '../ui/kit.tsx'
+import { application } from '../application.ts'
+import { Words } from '../language/Words.tsx'
 import { serverAddress } from '../server.ts'
 import { space, text } from '../ui/theme.ts'
+import { OutLink } from '../Link.tsx'
+import { Menu } from '../ui/Menu.tsx'
 import { WebText, WebView } from '../ui/web.ts'
+import { shareWithCircle } from './circle.ts'
 import { Confirm, Description, Fold, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
 import { dateText } from './tree.ts'
 
 export function Machines(props: { readonly account: AccountView }) {
+  const t = useWords()
   return (
     <Stack>
+      <InTheApplication />
+      <ThisComputer />
       <Paired account={props.account} />
-      <Fold title="Advanced">
+      <Fold title={t('settings:advanced')}>
         <AtAnAddress />
         <Programs />
       </Fold>
@@ -49,7 +59,132 @@ export function Machines(props: { readonly account: AccountView }) {
   )
 }
 
+/** The way to what only the application changes: what this computer opens, and how it starts. */
+function InTheApplication() {
+  const t = useWords()
+  const shown = application()
+  if (shown === null) return null
+  return (
+    <>
+      <Description>{t('machines:inApplication')}</Description>
+      <Row>
+        <Button onClick={() => shown.showSettings()} label={t('machines:computerSettings')} />
+      </Row>
+    </>
+  )
+}
+
+/** The computer a local Wica runs on: the folders and the terminal its person opens (ADR 0071). */
+function ThisComputer() {
+  const t = useWords()
+  const client = useWicaClient()
+  const machines = useResource((c) => c.machines())
+  const changes = useChanges(machines.reload)
+  const terminal = useConfirm((opened: true) => client.setTerminal(opened), machines.reload)
+  const [path, setPath] = useState('')
+  const [write, setWrite] = useState(false)
+  const offer = machines.state === 'ready' ? machines.value.thisComputer : undefined
+  if (!offer) return null
+  const open = async () => {
+    if (changes.busy) return
+    if (!path.trim()) return changes.setFailure(t('machines:pathMissing'))
+    const done = await changes.run(() => client.openFolder(path.trim(), write))
+    if (done === null) return
+    setPath('')
+    setWrite(false)
+  }
+  return (
+    <>
+      <Heading level={3}>{t('machines:thisComputer')}</Heading>
+      <P>{offer.shell ? t('machines:terminalOpen') : t('machines:foldersOnly')}</P>
+      {offer.folders.length === 0 ? (
+        <Empty>{t('machines:noFolder')}</Empty>
+      ) : (
+        <Rows>
+          {offer.folders.map((folder) => (
+            <RowItem key={folder.path}>
+              <Ledger>{folder.path}</Ledger>
+              <Aside>{folder.write ? t('machines:readChange') : t('machines:readOnly')}</Aside>
+              <Spacer />
+              <Button
+                variant="quiet"
+                disabled={changes.busy}
+                onClick={() => void changes.run(() => client.closeFolder(folder.path))}
+                label={t('common:close')}
+                aria-label={t('machines:closeNamed', { path: folder.path })}
+              />
+            </RowItem>
+          ))}
+        </Rows>
+      )}
+      <TextInput
+        label={t('machines:folder')}
+        hint={t('machines:folderHint')}
+        value={path}
+        onChange={(e) => setPath(e.target.value)}
+        {...submitOnEnter(() => void open())}
+      />
+      <Switch
+        label={t('machines:canChange')}
+        checked={write}
+        onChange={(e) => setWrite(e.target.checked)}
+      />
+      <Row>
+        <Button busy={changes.busy} onClick={() => void open()} label={t('machines:openFolder')} />
+      </Row>
+      <Switch
+        label={t('machines:terminal')}
+        hint={
+          offer.account === null
+            ? t('machines:terminalNoAccount')
+            : t('machines:terminalAs', { account: offer.account })
+        }
+        checked={offer.shell}
+        disabled={changes.busy || (offer.account === null && !offer.shell)}
+        onChange={(e) =>
+          e.target.checked ? terminal.ask(true) : void changes.run(() => client.setTerminal(false))
+        }
+      />
+      <Failure>{changes.failure}</Failure>
+      <Confirm
+        {...terminal.props}
+        title={t('machines:openTerminal')}
+        action={t('machines:openIt')}
+        question={t('machines:openTerminalAsk', { account: offer.account ?? '' })}
+      />
+      <Heading level={3}>{t('machines:allComputers')}</Heading>
+    </>
+  )
+}
+
+/** Where the program of Wica is, and how to install it. */
+const INSTALL = 'https://github.com/Workers-Intelligence-Commons/wica#readme'
+
+/** A line to run elsewhere, with the button that copies it. */
+function CopyLine(props: { readonly text: string }) {
+  const t = useWords()
+  const [copied, setCopied] = useState<boolean | null>(null)
+  return (
+    <Row>
+      <Ledger>{props.text}</Ledger>
+      <Button
+        variant="ink"
+        onClick={() =>
+          void Promise.resolve(navigator.clipboard?.writeText(props.text))
+            .then(() => setCopied(navigator.clipboard !== undefined))
+            .catch(() => setCopied(false))
+        }
+        label={copied === true ? t('settings:copied') : t('machines:copyCommand')}
+      />
+      <WebView role="status">
+        {copied === false ? <Aside>{t('machines:copyYourself')}</Aside> : null}
+      </WebView>
+    </Row>
+  )
+}
+
 function Paired(props: { readonly account: AccountView }) {
+  const t = useWords()
   const client = useWicaClient()
   const machines = useResource((c) => c.machines())
   const remove = useConfirm(
@@ -61,42 +196,75 @@ function Paired(props: { readonly account: AccountView }) {
   const [approved, setApproved] = useState<string | null>(null)
   const changes = useChanges(machines.reload)
   const approve = async () => {
-    if (changes.busy || !code.trim()) return
+    if (changes.busy) return
+    if (!code.trim()) return changes.setFailure(t('machines:codeMissing'))
     setApproved(null)
     const done = await changes.run(
       () => client.approvePairing(code.trim()),
       (failure) =>
         failure._tag === 'UnknownPairing'
-          ? 'No computer waits with this code. Check it and try again.'
+          ? t('machines:codeUnknown')
           : failure._tag === 'PairingClosed'
-            ? 'This pairing closed. Run the command on the computer again.'
+            ? t('machines:pairingClosed')
             : null,
     )
     if (done === null) return
     setCode('')
-    setApproved(`${done.machine.name} is paired.`)
+    setApproved(t('machines:paired', { name: done.machine.name }))
   }
   // An empty section opens its one action: nothing is left to hunt for behind a fold.
   const none = machines.state === 'ready' && machines.value.machines.length === 0
   return (
     <>
-      <Description>
-        Your computers can work for your Wicamarades: open files, run a terminal, start programs.
-      </Description>
-      <Loaded resource={machines} label="Loading your machines">
+      <Description>{t('machines:explained')}</Description>
+      {/* Before the list, so that the one action never hides under many computers. */}
+      <Fold key={none ? 'none' : 'some'} title={t('machines:pair')} open={none}>
+        <P>
+          <Words
+            of="machines:stepProgram"
+            parts={{ c: <Ledger />, a: <OutLink href={INSTALL} newTab /> }}
+          />
+        </P>
+        <P>{t('machines:stepCommand')}</P>
+        {/* no translation: this is a command. */}
+        <CopyLine text={`wica pair ${serverAddress()}`} />
+        <P>{t('machines:stepCode')}</P>
+        <TextInput
+          label={t('machines:code')}
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          {...submitOnEnter(() => void approve())}
+        />
+        <Failure>{changes.failure}</Failure>
+        <Row>
+          <Button
+            variant="primary"
+            busy={changes.busy}
+            onClick={() => void approve()}
+            label={t('machines:approve')}
+          />
+        </Row>
+      </Fold>
+      <WebView role="status">{approved ? <Aside>{approved}</Aside> : null}</WebView>
+      <Loaded resource={machines} label={t('machines:loading')}>
         {({ machines: list }) =>
-          list.length === 0 ? (
-            <Empty>No computer yet. Pair one below, with the code it shows.</Empty>
-          ) : (
+          list.length === 0 ? null : (
             <Rows>
               {list.map((machine) => (
                 <RowItem key={machine.id}>
                   <WebText style={text.cue}>{machine.name}</WebText>
+                  {machine.owner.id === props.account.id ? null : (
+                    <Aside>
+                      {machine.owner.name === null
+                        ? t('machines:fromSomeone')
+                        : t('machines:from', { name: machine.owner.name })}
+                    </Aside>
+                  )}
                   <Badge status={machine.online ? 'admitted' : 'neutral'}>
-                    {machine.online ? 'Online' : 'Offline'}
+                    {machine.online ? t('machines:online') : t('machines:offline')}
                   </Badge>
                   {!machine.online && machine.lastSeenAt ? (
-                    <Aside>Last seen {dateText(machine.lastSeenAt)}</Aside>
+                    <Aside>{t('machines:lastSeen', { date: dateText(machine.lastSeenAt) })}</Aside>
                   ) : null}
                   {machine.description ? (
                     <Aside>
@@ -104,46 +272,33 @@ function Paired(props: { readonly account: AccountView }) {
                     </Aside>
                   ) : null}
                   <Spacer />
-                  <Row gap={space[1]}>
-                    <Button
-                      variant="quiet"
-                      onClick={() => setSharing(machine)}
-                      label="Who can use it"
+                  <Button
+                    variant="quiet"
+                    onClick={() => setSharing(machine)}
+                    label={t('settings:whoCanUse')}
+                  />
+                  {machine.erase ? (
+                    <Menu
+                      label={t('machines:more', { name: machine.name })}
+                      items={[
+                        {
+                          label: t('machines:removeIt'),
+                          danger: true,
+                          onPress: () => remove.ask(machine),
+                        },
+                      ]}
                     />
-                    <Button variant="quiet" onClick={() => remove.ask(machine)} label="Remove" />
-                  </Row>
+                  ) : null}
                 </RowItem>
               ))}
             </Rows>
           )
         }
       </Loaded>
-      <Fold key={none ? 'none' : 'some'} title="Pair a computer" open={none}>
-        <P>
-          On the computer, run <Ledger>wica pair {serverAddress()}</Ledger>, then type here the code
-          it shows.
-        </P>
-        <TextInput
-          label="Code shown by the computer"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          {...submitOnEnter(() => void approve())}
-        />
-        <Failure>{changes.failure}</Failure>
-        <WebView role="status">{approved ? <Aside>{approved}</Aside> : null}</WebView>
-        <Row>
-          <Button
-            variant="primary"
-            disabled={changes.busy}
-            onClick={() => void approve()}
-            label="Approve"
-          />
-        </Row>
-      </Fold>
       <Confirm
         {...remove.props}
-        title="Remove a computer"
-        question={`Remove ${remove.asked?.name ?? ''}? It disconnects now and needs to be paired again to come back.`}
+        title={t('machines:removeComputer')}
+        question={t('machines:removeComputerAsk', { name: remove.asked?.name ?? '' })}
       />
       {sharing ? (
         <Sharing
@@ -172,29 +327,46 @@ function Sharing(props: {
   readonly onClose: () => void
   readonly onDone: () => Promise<void>
 }) {
+  const t = useWords()
   const client = useWicaClient()
-  const [chosen, setChosen] = useState(visibilityKey(props.machine.visibility))
+  const { machine } = props
+  const [chosen, setChosen] = useState(visibilityKey(machine.visibility))
   const changes = useChanges()
   const options = [
-    { value: 'private', label: 'Only your Wicamarades' },
+    {
+      value: 'private',
+      label:
+        machine.owner.id === props.account.id
+          ? t('machines:onlyYours')
+          : machine.owner.name === null
+            ? t('machines:onlyOwner')
+            : t('machines:onlyOf', { name: machine.owner.name }),
+    },
     ...props.account.organizations.map((o) => ({
       value: `organization:${o.id}`,
-      label: `Agents of the members of ${o.name}`,
+      label: t('machines:ofMembers', { name: o.name }),
     })),
-    { value: 'instance', label: 'Every Wicamarade on this Wica' },
+    { value: 'instance', label: t('machines:everyMate') },
   ]
   const save = async () => {
     const visibility: VisibilityView = chosen.startsWith('organization:')
       ? { level: 'organization', organizationId: chosen.slice('organization:'.length) }
       : { level: chosen === 'instance' ? 'instance' : 'private' }
-    const done = await changes.run(() => client.setMachineVisibility(props.machine.id, visibility))
+    const done = await changes.run(() =>
+      shareWithCircle(client, 'machine', props.machine.id, visibility),
+    )
     if (done !== null) await props.onDone()
   }
   return (
-    <Dialog open onClose={props.onClose} title="Who can use it" closeLabel="Cancel">
+    <Dialog
+      open
+      onClose={props.onClose}
+      title={t('settings:whoCanUse')}
+      closeLabel={t('common:cancel')}
+    >
       <View style={styles.window}>
         <Choice
-          label="Who can use it"
+          label={t('settings:whoCanUse')}
           labelHidden
           options={options}
           value={chosen}
@@ -204,9 +376,9 @@ function Sharing(props: {
         <Row>
           <Button
             variant="primary"
-            disabled={changes.busy}
+            busy={changes.busy}
             onClick={() => void save()}
-            label="Save"
+            label={t('settings:save')}
           />
         </Row>
       </View>
@@ -215,6 +387,7 @@ function Sharing(props: {
 }
 
 function AtAnAddress() {
+  const t = useWords()
   const client = useWicaClient()
   const endpoints = useResource((c) => c.machineEndpoints())
   const remove = useConfirm(
@@ -226,16 +399,15 @@ function AtAnAddress() {
   const [url, setUrl] = useState('')
   const add = async () => {
     if (changes.busy) return
-    if (name.trim() === '') return changes.setFailure('Give the machine a short name.')
-    if (!/^https?:\/\/./u.test(url.trim()))
-      return changes.setFailure('Use an address that starts with http:// or https://.')
+    if (name.trim() === '') return changes.setFailure(t('machines:nameMissing'))
+    if (!/^https?:\/\/./u.test(url.trim())) return changes.setFailure(t('machines:addressWrong'))
     const done = await changes.run(
       () => client.addMachineEndpoint({ name: name.trim(), url: url.trim() }),
       (failure) =>
         failure._tag === 'InvalidRequest'
-          ? 'Wica cannot reach that address.'
+          ? t('machines:addressUnreached')
           : failure._tag === 'NotOffered'
-            ? 'This Wica does not reach machines at an address.'
+            ? t('machines:addressNotOffered')
             : null,
     )
     if (done === null) return
@@ -244,12 +416,12 @@ function AtAnAddress() {
   }
   return (
     <>
-      <Heading level={3}>Machines at an address</Heading>
-      <P>A machine that Wica reaches at its address, such as one that runs in the cloud.</P>
-      <Loaded resource={endpoints} label="Loading your machines at an address">
+      <Heading level={3}>{t('machines:atAddress')}</Heading>
+      <P>{t('machines:atAddressWhat')}</P>
+      <Loaded resource={endpoints} label={t('machines:atAddressLoading')}>
         {({ endpoints: list }) =>
           list.length === 0 ? (
-            <Empty>No machine at an address.</Empty>
+            <Empty>{t('machines:noneAtAddress')}</Empty>
           ) : (
             <Rows>
               {list.map((endpoint) => (
@@ -257,41 +429,50 @@ function AtAnAddress() {
                   <WebText style={text.cue}>{endpoint.name}</WebText>
                   <Ledger>{endpoint.url}</Ledger>
                   <Badge status={endpoint.online ? 'admitted' : 'neutral'}>
-                    {endpoint.online ? 'Online' : 'Offline'}
+                    {endpoint.online ? t('machines:online') : t('machines:offline')}
                   </Badge>
                   <Spacer />
-                  <Button variant="quiet" onClick={() => remove.ask(endpoint)} label="Remove" />
+                  <Button
+                    variant="quiet"
+                    onClick={() => remove.ask(endpoint)}
+                    label={t('settings:remove')}
+                  />
                 </RowItem>
               ))}
             </Rows>
           )
         }
       </Loaded>
-      <Panel label="Add a machine at an address">
-        <TextInput label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+      <Panel label={t('machines:addAtAddress')}>
         <TextInput
-          label="Address"
+          label={t('settings:name')}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <TextInput
+          label={t('machines:address')}
           type="url"
-          hint="Starting with http:// or https://."
+          hint={t('machines:addressHint')}
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           {...submitOnEnter(() => void add())}
         />
         <Failure>{changes.failure}</Failure>
         <Row>
-          <Button disabled={changes.busy} onClick={() => void add()} label="Add" />
+          <Button busy={changes.busy} onClick={() => void add()} label={t('settings:add')} />
         </Row>
       </Panel>
       <Confirm
         {...remove.props}
-        title="Remove a machine"
-        question={`Remove ${remove.asked?.name ?? ''}? Your Wicamarades can no longer use it.`}
+        title={t('machines:removeMachine')}
+        question={t('machines:removeMachineAsk', { name: remove.asked?.name ?? '' })}
       />
     </>
   )
 }
 
 function Programs() {
+  const t = useWords()
   const client = useWicaClient()
   const programs = useResource((c) => c.localServers())
   const remove = useConfirm((name: string) => client.removeLocalServer(name), programs.reload)
@@ -318,15 +499,12 @@ function Programs() {
   }
   return (
     <>
-      <Heading level={3}>Programs your machines start</Heading>
-      <P>
-        Programs your computers start to give your Wicamarades more tools, such as a local server
-        for a database.
-      </P>
-      <Loaded resource={programs} label="Loading your programs">
+      <Heading level={3}>{t('machines:programs')}</Heading>
+      <P>{t('machines:programsWhat')}</P>
+      <Loaded resource={programs} label={t('machines:programsLoading')}>
         {({ localServers }) =>
           localServers.length === 0 ? (
-            <Empty>No program yet.</Empty>
+            <Empty>{t('machines:noProgram')}</Empty>
           ) : (
             <Rows>
               {localServers.map((server) => (
@@ -334,24 +512,32 @@ function Programs() {
                   <WebText style={text.cue}>{server.name}</WebText>
                   <Ledger>{[server.command, ...server.args].join(' ')}</Ledger>
                   <Spacer />
-                  <Button variant="quiet" onClick={() => remove.ask(server.name)} label="Remove" />
+                  <Button
+                    variant="quiet"
+                    onClick={() => remove.ask(server.name)}
+                    label={t('settings:remove')}
+                  />
                 </RowItem>
               ))}
             </Rows>
           )
         }
       </Loaded>
-      <Panel label="Add a program">
-        <TextInput label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+      <Panel label={t('machines:addProgram')}>
         <TextInput
-          label="Command"
-          hint="The program to run, such as npx."
+          label={t('settings:name')}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <TextInput
+          label={t('machines:command')}
+          hint={t('machines:commandHint')}
           value={command}
           onChange={(e) => setCommand(e.target.value)}
         />
         <TextArea
-          label="Arguments"
-          hint="One per line."
+          label={t('machines:arguments')}
+          hint={t('machines:argumentsHint')}
           rows={3}
           value={args}
           onChange={(e) => setArgs(e.target.value)}
@@ -359,16 +545,17 @@ function Programs() {
         <Failure>{changes.failure}</Failure>
         <Row>
           <Button
-            disabled={changes.busy || !name.trim() || !command.trim()}
+            busy={changes.busy}
+            disabled={!name.trim() || !command.trim()}
             onClick={() => void add()}
-            label="Add"
+            label={t('settings:add')}
           />
         </Row>
       </Panel>
       <Confirm
         {...remove.props}
-        title="Remove a program"
-        question={`Remove ${remove.asked ?? ''}? Your machines stop starting it.`}
+        title={t('machines:removeProgram')}
+        question={t('machines:removeProgramAsk', { name: remove.asked ?? '' })}
       />
     </>
   )

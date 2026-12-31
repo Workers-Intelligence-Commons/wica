@@ -6,20 +6,26 @@ import { createContext, type ReactNode, useContext, useMemo, useState } from 're
 
 const KEY = 'wica:organization'
 
-const kept = (): string | null =>
+/** The organization this browser kept, which setup reads before the frame shows. */
+export const keptOrganization = (): string | null =>
   typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY) || null
+
+/** Keeps the organization the person goes on in, such as the one setup worked for. */
+export function keepOrganization(id: string | null) {
+  if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, id ?? '')
+}
 
 type Place = { readonly current: string | null; readonly set: (id: string | null) => void }
 
 const OrganizationContext = createContext<Place>({ current: null, set: () => {} })
 
 export function OrganizationProvider(props: { readonly children: ReactNode }) {
-  const [current, setCurrent] = useState(kept)
+  const [current, setCurrent] = useState(keptOrganization)
   const value = useMemo<Place>(
     () => ({
       current,
       set: (id) => {
-        if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, id ?? '')
+        keepOrganization(id)
         setCurrent(id)
       },
     }),

@@ -1,0 +1,45 @@
+{
+  "name": "@workers-intelligence-commons/wica-core",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./platform/*": "./src/platform/*.ts",
+    "./texts": "./src/texts/port.ts",
+    "./protocol": "./src/protocol/index.ts",
+    "./protocol/suites": "./src/protocol/suites/index.ts",
+    "./protocol/suites/node": "./src/protocol/suites/node.ts",
+    "./scripts/process": "./src/scripts/adapters/process/node/start.ts",
+    "./scripts/process/turns": "./src/scripts/adapters/process/node/turns.ts",
+    "./scripts/process/child": "./src/scripts/adapters/process/node/child.ts",
+    "./migrations/*": "./migrations/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "db:generate": "drizzle-kit generate --config drizzle.postgres.config.ts && drizzle-kit generate --config drizzle.sqlite.config.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@simplewebauthn/server": "14.2.1",
+    "@workers-intelligence-commons/harness": "workspace:*",
+    "@workers-intelligence-commons/multi-provider": "workspace:*",
+    "@workers-intelligence-commons/question-tools": "workspace:*",
+    "@workers-intelligence-commons/wica-client": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "effect": "4.2.0",
+    "emailjs": "6.0.0",
+    "hono": "4.13.23",
+    "i18next": "27.2.17",
+    "jose": "6.3.0",
+    "quickjs-wasi": "3.11.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@workers-intelligence-commons/testing": "workspace:*",
+    "drizzle-kit": "0.31.11",
+    "miniflare": "5.20261201.0-beta"
+  }
+}

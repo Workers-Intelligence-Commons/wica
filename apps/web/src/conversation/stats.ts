@@ -10,15 +10,18 @@ import {
   type ReasoningLevel,
 } from '@workers-intelligence-commons/wica-client'
 import { modelName } from '../composer/choice.ts'
+import { count, numbers } from '../language/format.ts'
+import { say } from '../language/i18n.ts'
 
 /** The tokens of one model response, as the provider counts them. */
 type Usage = NonNullable<Extract<Item, { kind: 'text' }>['usage']>
 
-const count = new Intl.NumberFormat('en')
+const tenths = numbers({ minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const wholes = numbers({ maximumFractionDigits: 0 })
 
 /** Under a second in milliseconds, so that a fast first text does not read as zero. */
 const seconds = (ms: number) =>
-  ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`
+  ms < 1000 ? `${ms} ms` : `${(ms < 10_000 ? tenths : wholes)(ms / 1000)} s`
 
 /** What one model call wrote, measured and reported. */
 export type Call = {
@@ -47,14 +50,21 @@ export type Detail = { readonly label: string; readonly value: string }
  */
 export function callDetails(call: Call, models: ModelsView | null): Detail[] {
   const { meta, usage } = call
-  const parts: Detail[] = [{ label: 'Model', value: modelName(models, meta.model) }]
-  if (call.reasoning !== undefined) parts.push({ label: 'Reasoning', value: call.reasoning })
+  // The default model may have changed since, so a reply that did not note its model names none.
+  const model =
+    meta.model === null ? say('conversation:defaultModelThen') : modelName(models, meta.model)
+  const parts: Detail[] = [{ label: say('conversation:model'), value: model }]
+  if (call.reasoning !== undefined)
+    parts.push({ label: say('conversation:reasoning'), value: call.reasoning })
   if (meta.firstTextMs !== undefined)
-    parts.push({ label: 'First words after', value: seconds(meta.firstTextMs) })
-  parts.push({ label: 'Whole reply in', value: seconds(meta.durationMs) })
+    parts.push({ label: say('conversation:firstWordsAfter'), value: seconds(meta.firstTextMs) })
+  parts.push({ label: say('conversation:wholeReplyIn'), value: seconds(meta.durationMs) })
   const speed = tokensPerSecond(call)
   if (speed !== null)
-    parts.push({ label: 'Speed', value: `${count.format(Math.round(speed))} units a second` })
+    parts.push({
+      label: say('conversation:speed'),
+      value: say('conversation:unitsASecond', { units: count(Math.round(speed)) }),
+    })
   // A provider that counted nothing, as the Test provider, gives no amounts to show.
   const counted =
     usage !== undefined && usage.input + usage.cacheRead + usage.cacheWrite + usage.output > 0
@@ -62,13 +72,19 @@ export function callDetails(call: Call, models: ModelsView | null): Detail[] {
     const input = usage.input + usage.cacheRead + usage.cacheWrite
     parts.push(
       {
-        label: 'Read',
+        label: say('conversation:read'),
         value:
           usage.cacheRead > 0
-            ? `${count.format(input)} units, ${count.format(usage.cacheRead)} reused`
-            : `${count.format(input)} units`,
+            ? say('conversation:unitsReused', {
+                units: count(input),
+                reused: count(usage.cacheRead),
+              })
+            : say('conversation:units', { units: count(input) }),
       },
-      { label: 'Wrote', value: `${count.format(usage.output)} units` },
+      {
+        label: say('conversation:wrote'),
+        value: say('conversation:units', { units: count(usage.output) }),
+      },
     )
   }
   return parts
@@ -91,6 +107,9 @@ export function replyCalls(items: readonly Item[]): ReadonlyMap<string, Call> {
   let lastText: string | undefined
   for (const item of items) {
     if (item.kind === 'message') reasoning = item.reasoning
+    // A program's message keeps the level it asked for beside who sent it.
+    if (item.kind === 'agent_message')
+      reasoning = (item.meta?.['wake'] as { reasoning?: ReasoningLevel } | undefined)?.reasoning
     if (!RESPONSE.has(item.kind)) {
       lastText = undefined
       continue

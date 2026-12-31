@@ -5,16 +5,16 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "build": "bun build src/node/main.ts --target=node --splitting --outdir=dist",
+    "build": "bun build src/node/main.ts src/node/script-process.ts --target=node --splitting --outdir=dist",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.worker-test.json"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
-    "@workers-intelligence-commons/wica": "workspace:*",
-    "@workers-intelligence-commons/wica-machine": "workspace:*",
+    "@workers-intelligence-commons/wica-core": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",
     "postgres": "4.2.0",
+    "quickjs-wasi": "3.11.0",
     "ws": "8.23.1"
   },
   "devDependencies": {

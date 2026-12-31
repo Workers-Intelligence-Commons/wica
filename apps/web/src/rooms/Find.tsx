@@ -8,17 +8,15 @@
 
 import { TextInput } from '@workers-intelligence-commons/components'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { countWords, findAll, findKey, startMatch, stepMatch } from './find.ts'
+import { countWords, findKey, startMatch, stepMatch } from './find.ts'
+import { rangesOf } from './ranges.ts'
 
 /** The names of the browser's highlights: every match, and the current one. */
 const ALL = 'wica-find'
 const NOW = 'wica-find-now'
-
-/** What the search reads in the conversation: its text, outside buttons, tooltips and fields. */
-const SKIP =
-  '[aria-hidden="true"], .wic-tip, [role="button"], button, textarea, input, .wica-composer, script, style'
 
 /** Whether the browser draws highlights over text (the CSS Custom Highlight API). */
 const highlights = (): {
@@ -32,67 +30,6 @@ const highlights = (): {
 
 const highlight = (ranges: readonly Range[]) =>
   new (globalThis as unknown as { Highlight: new (...r: Range[]) => unknown }).Highlight(...ranges)
-
-/** The element that lays out `node` as a block, so that two blocks' texts never run into one. */
-function blockOf(node: Node, cache: Map<Element, Element>): Element | null {
-  let element = node.parentElement
-  const seen: Element[] = []
-  while (element) {
-    const known = cache.get(element)
-    if (known) {
-      for (const e of seen) cache.set(e, known)
-      return known
-    }
-    seen.push(element)
-    if (!getComputedStyle(element).display.startsWith('inline')) {
-      for (const e of seen) cache.set(e, element)
-      return element
-    }
-    element = element.parentElement
-  }
-  return null
-}
-
-/** Every match of `query` in the text `scope` shows, as ranges of the page, in reading order. */
-export function rangesOf(scope: HTMLElement, query: string): Range[] {
-  const nodes: { node: Text; at: number }[] = []
-  let text = ''
-  let block: Element | null = null
-  const blocks = new Map<Element, Element>()
-  const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => {
-      const parent = node.parentElement
-      if (!parent || parent.closest(SKIP) || parent.getClientRects().length === 0)
-        return NodeFilter.FILTER_REJECT
-      return NodeFilter.FILTER_ACCEPT
-    },
-  })
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const here = blockOf(node, blocks)
-    // A line between two blocks, which no query holds, so that no match runs from one to the next.
-    if (text !== '' && here !== block) text += '\n'
-    block = here
-    nodes.push({ node: node as Text, at: text.length })
-    text += node.nodeValue ?? ''
-  }
-  const place = (offset: number, end: boolean) => {
-    // The last node starting at or before the offset; at a node's end, the match ends in it.
-    let found = nodes[0]!
-    for (const n of nodes) {
-      if (end ? n.at < offset : n.at <= offset) found = n
-      else break
-    }
-    return { node: found.node, offset: offset - found.at }
-  }
-  return findAll(text, query).map((match) => {
-    const range = document.createRange()
-    const start = place(match.start, false)
-    const end = place(match.end, true)
-    range.setStart(start.node, start.offset)
-    range.setEnd(end.node, end.offset)
-    return range
-  })
-}
 
 /** The closest box around `element` that scrolls up and down. */
 function scrollerOf(element: Element | null): HTMLElement | null {
@@ -130,8 +67,11 @@ function show(range: Range) {
  */
 export function FindBar(props: {
   readonly scope: () => HTMLElement | null
+  /** Tells the words looked for, so that the conversation opens what hides them. */
+  readonly onSeek: (query: string) => void
   readonly onClose: () => void
 }) {
+  const t = useWords()
   const id = useId()
   const [query, setQuery] = useState('')
   const [ranges, setRanges] = useState<readonly Range[]>([])
@@ -206,18 +146,21 @@ export function FindBar(props: {
   }
   const words = countWords(current, ranges.length, query)
   return (
-    <WebView role="search" aria-label="Find in this conversation" style={classes('wica-find')}>
+    <WebView role="search" aria-label={t('rooms:find')} style={classes('wica-find')}>
       <TextInput
         id={id}
-        label="Find in this conversation"
+        label={t('rooms:find')}
         className="wica-find-field"
         value={query}
-        placeholder="Find in this conversation"
+        placeholder={t('rooms:wordsToFind')}
         autoFocus
         autoComplete="off"
         spellCheck={false}
         enterKeyHint="search"
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => {
+          setQuery(event.target.value)
+          props.onSeek(event.target.value)
+        }}
         onKeyDown={(event) => {
           const key = findKey(event, true)
           // Ctrl+F in the field gives way to the browser's own search.
@@ -234,18 +177,18 @@ export function FindBar(props: {
         icon="caret-down"
         look="wica-find-up"
         tip="down"
-        label="Previous match (Shift+Enter)"
+        label={t('rooms:previousMatch')}
         disabled={ranges.length === 0}
         onPress={() => step(true)}
       />
       <IconButton
         icon="caret-down"
         tip="down"
-        label="Next match (Enter)"
+        label={t('rooms:nextMatch')}
         disabled={ranges.length === 0}
         onPress={() => step(false)}
       />
-      <IconButton icon="x" tip="down" label="Close the search (Escape)" onPress={onClose} />
+      <IconButton icon="x" tip="down" label={t('rooms:closeFind')} onPress={onClose} />
     </WebView>
   )
 }

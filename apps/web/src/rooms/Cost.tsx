@@ -1,41 +1,66 @@
-// The month's cost, small, on the rail of every screen and in the hall, with its details one click
-// away (the wica-interface skill, "Costs"). Wica gives no cost per day yet, nor the part of it
-// that a subscription covers: the details hold what Wica gives, the month's total and its limit.
+// The money really spent this month, small, on the rail of every screen and in the hall (the
+// wica-interface skill, "Costs"). One press on either opens the page of what was spent.
 
-import type { OwnSpendingView } from '@workers-intelligence-commons/wica-client'
+import type { OwnSpendingView } from '@workers-intelligence-commons/wica-client/api'
 import { useResource } from '@workers-intelligence-commons/wica-react'
 import { Icon } from '@workers-intelligence-commons/icons'
+import { useEffect, useState } from 'react'
+import { useWords } from '../language/i18n.ts'
 import { useLayout } from '../ui/useLayout.ts'
-import { Pressable } from 'react-native'
-import { Popover, type PopoverSide } from '@workers-intelligence-commons/components'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { amount, costNote, costSentence, type MonthCost, monthOf, share } from './cost.ts'
+import { pathOf, navigate } from '../navigation.ts'
 import { explains } from '../explain/explanations.ts'
+import {
+  limitWords,
+  type Meter,
+  meterOf,
+  meterWords,
+  tightest,
+  zoneHere,
+} from '../spending/words.ts'
+
+/** How often the meter reads what was spent while the page is in sight. */
+const EVERY_MS = 30_000
+
+export type MonthCost = { readonly of: string | null; readonly view: OwnSpendingView }
 
 /**
- * What the person spent this month, for their own work or for the organization they are in;
- * `null` while it loads, or where Wica does not tell it.
+ * What the keys of the person spent this month, or those of the organization they are in; `null`
+ * while it loads, or where Wica does not tell it.
  */
 export function useMonthCost(organizationId: string | null): MonthCost | null {
-  const spending = useResource<OwnSpendingView>(
-    (c) => c.ownSpending(organizationId),
+  const [zone] = useState(zoneHere)
+  const read = useResource<OwnSpendingView>(
+    (c) =>
+      c.spending({ ...(organizationId === null ? {} : { organization: organizationId }), zone }),
     organizationId ?? '',
+    'month-cost',
   )
-  return spending.state === 'ready' ? spending.value : null
+  const { reload } = read
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === 'visible') void reload()
+    }
+    const timer = setInterval(again, EVERY_MS)
+    document.addEventListener('visibilitychange', again)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', again)
+    }
+  }, [reload])
+  return read.state === 'ready' ? { of: organizationId, view: read.value } : null
 }
 
-/** A bar of how full the month is against its limit; nothing without a limit, which it lacks. */
-function Bar(props: { readonly cost: MonthCost; readonly vertical?: boolean }) {
-  const full = share(props.cost)
-  if (full === null) return null
-  const length = `${Math.round((full ?? 0) * 100)}%`
+/** How full what the meter measures is; nothing without a limit. */
+function Bar(props: { readonly bar: Meter['bar']; readonly vertical?: boolean }) {
+  if (props.bar === null) return null
+  const { full, high } = props.bar
+  const length = `${Math.round(full * 100)}%` as const
   return (
     <WebView style={classes(props.vertical ? 'wica-meter wica-meter-v' : 'wica-meter')} aria-hidden>
       <WebView
         style={[
-          classes(
-            full !== null && full >= 0.9 ? 'wica-meter-fill wica-meter-high' : 'wica-meter-fill',
-          ),
+          classes(high ? 'wica-meter-fill wica-meter-high' : 'wica-meter-fill'),
           props.vertical ? { height: length } : { width: length },
         ]}
       />
@@ -43,77 +68,59 @@ function Bar(props: { readonly cost: MonthCost; readonly vertical?: boolean }) {
   )
 }
 
-/** What the month cost, as the details of a meter show it. */
-function Details(props: { readonly cost: MonthCost }) {
-  const { cost } = props
-  return (
-    <WebView style={classes('wica-cost-details')}>
-      <WebText style={classes('wica-cost-month')}>{monthOf(cost.since)}</WebText>
-      <WebText style={classes('wica-cost-amount')}>
-        {amount(cost.spent)}
-        {cost.limit === null ? null : (
-          <WebText style={classes('wica-cost-of')}> of {amount(cost.limit)}</WebText>
-        )}
-      </WebText>
-      <Bar cost={cost} />
-      <WebText style={classes('wica-cost-note')}>{costNote(cost)}</WebText>
-    </WebView>
-  )
-}
-
-/** A meter that opens its details on a click. `look`: the rail's small one, or the hall's. */
+/** The meter, which leads to the page. `look`: the rail's small one, or the hall's. */
 export function CostMeter(props: {
   readonly cost: MonthCost
   readonly look: 'rail' | 'hall'
-  readonly side?: PopoverSide
+  readonly current?: boolean
 }) {
-  const { cost } = props
-  // On a phone the rail is the top bar, and a tooltip beside its button runs off the screen: it
-  // opens under the button there, as the person's own menu does.
+  const t = useWords()
+  const { view, of } = props.cost
+  const meter = meterOf(view)
+  // On a phone the rail is the top bar, and a tooltip beside it would run off the screen.
   const phone = useLayout() === 'phone'
   const tip = props.look === 'rail' && !phone ? 'right' : 'down'
-  const sentence = costSentence(cost)
+  const limit = tightest(view.limits)
+  const sentence = [meterWords(view), limit === null ? null : limitWords(limit)]
+    .filter(Boolean)
+    .join('. ')
+  const to = { page: 'spending', of, bank: null } as const
   return (
-    <Popover
-      label={`Cost of ${monthOf(cost.since)}`}
-      side={props.side ?? 'right'}
-      trigger={(open, toggle) => (
-        <Pressable
-          role="button"
-          aria-label={`${sentence}. Show the details.`}
-          aria-expanded={open}
-          {...explains('cost')}
-          onPress={toggle}
-          style={classes(`wica-cost wica-cost-${props.look} wic-focus wic-tipped wic-tip-${tip}`)}
-        >
-          {props.look === 'rail' ? (
-            <>
-              {share(cost) === null ? (
-                <Icon name="coins" size={20} />
-              ) : (
-                <Bar cost={cost} vertical />
-              )}
-              <WebText style={classes('wica-cost-short')}>{amount(Math.round(cost.spent))}</WebText>
-            </>
-          ) : (
-            <>
-              <WebText style={classes('wica-cost-month')}>{monthOf(cost.since)}</WebText>
-              <WebText style={classes('wica-cost-amount')}>
-                {amount(cost.spent)}
-                {cost.limit === null ? null : (
-                  <WebText style={classes('wica-cost-of')}> of {amount(cost.limit)}</WebText>
-                )}
-              </WebText>
-              <Bar cost={cost} />
-            </>
-          )}
-          <WebText style={classes('wic-tip')} aria-hidden>
-            {sentence}
-          </WebText>
-        </Pressable>
+    <WebText
+      role="link"
+      href={pathOf(to)}
+      aria-label={t('hall:seeSpent', { spent: sentence.replace(/\.$/u, '') })}
+      {...(props.current === true ? { 'aria-current': 'page' as const } : {})}
+      {...explains('cost')}
+      onPress={(event) => {
+        const click = event as unknown as {
+          metaKey?: boolean
+          ctrlKey?: boolean
+          preventDefault(): void
+        }
+        if (click.metaKey || click.ctrlKey) return
+        click.preventDefault()
+        navigate(to)
+      }}
+      style={classes(
+        `wica-cost wica-cost-${props.look}${props.current === true ? ' wica-cost-current' : ''} wic-focus wic-tipped wic-tip-${tip}`,
       )}
     >
-      {() => <Details cost={cost} />}
-    </Popover>
+      {props.look === 'rail' ? (
+        <>
+          {meter.bar === null ? <Icon name="coins" size={20} /> : <Bar bar={meter.bar} vertical />}
+          <WebText style={classes('wica-cost-short')}>{meter.short}</WebText>
+        </>
+      ) : (
+        <>
+          <WebText style={classes('wica-cost-month')}>{meter.title}</WebText>
+          <WebText style={classes('wica-cost-amount')}>{meter.amount}</WebText>
+          <Bar bar={meter.bar} />
+        </>
+      )}
+      <WebText style={classes('wic-tip')} aria-hidden>
+        {sentence}
+      </WebText>
+    </WebText>
   )
 }

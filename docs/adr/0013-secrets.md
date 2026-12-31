@@ -1,6 +1,6 @@
 # 0013. Wica uses secrets without showing them
 
-Status: accepted, 2026-12-05. Its sentence that Wica never sends a secret to a machine is replaced by [ADR 0051](0051-a-secret-goes-through-a-machine-only-for-someone-who-may-use-it.md).
+Status: accepted, 2026-12-05. Its sentence that Wica never sends a secret to a machine is replaced by [ADR 0051](0051-a-secret-goes-through-a-machine-only-for-someone-who-may-use-it.md). Its rule that no browser receives the value of a secret is replaced, for a secret that Wica makes, by [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md). [ADR 0060](0060-a-conversation-shows-what-happened-in-the-order-it-happened.md) adds the values that a tool call shows, which Wica's server hides from browsers, except in a request for permission when the person asks to see them.
 
 ## Context
 

@@ -1,0 +1,441 @@
+/* What a room holds along its wall (Decor.tsx), its painted wall, and the window where the person
+   chooses them (Dressing.tsx), all of ADR 0108. */
+
+/* ---------- The wall in one of the three inks. Its name takes the colour made to be read on that
+   ink; everything else read or pressed there keeps a paper of its own under it. */
+#root .wica-painted {
+  --wall-on: var(--on-ochre);
+  background: var(--ochre);
+}
+#root .wica-painted-red {
+  --wall-on: var(--on-red);
+  background: var(--red);
+}
+#root .wica-painted-ink {
+  --wall-on: var(--paper);
+  background: var(--ink);
+}
+#root .wica-painted .wica-wall-name {
+  color: var(--wall-on);
+}
+/* The cut bar at the foot of the wall is in the ink of the crab, which must not be the wall's. */
+#root .wica-painted-ochre.wica-wall-ochre,
+#root .wica-painted-red.wica-wall-red {
+  --wall-ink: var(--ink);
+}
+#root .wica-painted :is(.wica-back, .wica-wall-actions, .wica-in, .wica-find) {
+  background: var(--paper-raised);
+}
+#root .wica-painted :is(.wica-in, .wica-find) {
+  padding: var(--space-1) var(--space-3);
+}
+#root .wica-painted .wica-in {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: var(--space-1);
+}
+#root .wica-painted .wica-find {
+  margin-bottom: var(--space-4);
+}
+/* The mark of the focus stays on the paper of what has it; on the bare wall it takes the colour
+   made to be seen there. */
+#root .wica-painted :is(.wica-back, .wica-wall-actions, .wica-in, .wica-find) :focus-visible {
+  outline-offset: -3px;
+}
+#root .wica-painted > .wic-focus:focus-visible,
+#root .wica-painted .wica-stage-place:focus-visible {
+  outline-color: var(--wall-on);
+}
+
+/* ---------- What stands along the wall. */
+#root .wica-decor {
+  --decor: 76px;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  /* What finds no room on the first line goes under it, where nothing shows. */
+  height: var(--decor);
+  overflow: hidden;
+  flex: 1 1 0;
+  min-width: 0;
+  /* With no room at all it takes none from the name, not even the gap before it. */
+  margin-left: calc(-1 * var(--space-4));
+  margin-bottom: 7px;
+  pointer-events: none;
+}
+#root .wica-decor-start {
+  width: 0;
+  height: var(--decor);
+}
+#root .wica-decor-place {
+  flex: none;
+  height: var(--decor);
+  aspect-ratio: 102 / 111;
+  margin-left: var(--space-4);
+}
+/* An empty place keeps its width only from what is left once every object stands. */
+#root .wica-decor-empty {
+  flex: 1 1 0;
+  max-width: calc(var(--decor) * 0.92 + var(--space-4));
+  margin-left: 0;
+  aspect-ratio: auto;
+}
+#root .wica-decor-place > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#root .wica-hung {
+  flex: none;
+  height: calc(var(--decor, 76px) - 14px);
+  /* The paper around the frame shows whole. */
+  margin: 2px 2px 12px var(--space-4);
+  padding: 3px;
+  background: var(--paper-raised);
+  border: 3px solid var(--ink);
+  outline: 2px solid var(--paper);
+  outline-offset: 0;
+  box-sizing: border-box;
+}
+#root .wica-hung-unread {
+  display: none;
+}
+#root .wica-hung > canvas {
+  display: block;
+  width: auto;
+  height: 100%;
+  min-width: 24px;
+  max-width: 132px;
+  object-fit: cover;
+}
+/* The name has all the room it needs, and what stands beside it has the rest. */
+#root .wica-wall:has(> .wica-decor) > .wica-wall-text {
+  flex: 1000 1 0;
+  min-width: min(25%, 120px);
+  max-width: calc(var(--wic-line, 0.5) * 64px + 8px);
+}
+#root .wica-wall:has(> .wica-decor) > .wica-wall-text:has(.wica-in) {
+  max-width: max(calc(var(--wic-line, 0.5) * 64px + 8px), 340px);
+}
+#root .wica-wall:has(> .wica-decor) > .wica-wall-right {
+  margin-left: auto;
+}
+/* Beside a calendar, the right of the wall is kept clear so that the calendar never comes under the
+   actions. What stands along the wall, lower than the actions, has it. */
+#root .wica-wall:has(> .wica-planned):has(> .wica-decor) > .wica-wall-right {
+  min-width: 0;
+}
+#root .wica-wall:has(> .wica-planned) > .wica-decor {
+  min-width: 108px;
+}
+#root .wica-wall:has(> .wica-planned):has(.wica-share-it) > .wica-decor {
+  min-width: 188px;
+}
+/* The search takes the wall for itself while it is open. */
+#root .wica-wall-finding > .wica-decor {
+  display: none;
+}
+#root .wica-wall-finding:has(> .wica-decor) > .wica-wall-text {
+  max-width: none;
+}
+@container room (max-width: 720px) {
+  #root .wica-wall > .wica-decor.wica-decor,
+  #root .wica-wall:has(> .wica-planned) > .wica-decor.wica-decor {
+    min-width: 0;
+  }
+  #root .wica-decor {
+    --decor: 48px;
+    margin-left: calc(-1 * var(--space-2));
+    margin-bottom: 9px;
+  }
+  #root .wica-decor-place {
+    margin-left: var(--space-2);
+  }
+  #root .wica-decor-empty {
+    margin-left: 0;
+    max-width: calc(var(--decor) * 0.92);
+  }
+  #root .wica-wall:has(> .wica-decor) > .wica-wall-text {
+    min-width: 0;
+    max-width: calc(var(--wic-line, 0.5) * 56px + 8px);
+  }
+  #root .wica-decor > .wica-hung {
+    height: calc(var(--decor) - 6px);
+    margin: 2px 2px 4px var(--space-2);
+    padding: 1px;
+    border-width: 2px;
+  }
+  #root .wica-decor > .wica-hung > canvas {
+    max-width: 72px;
+  }
+}
+@media (max-height: 520px) {
+  #root .wica-decor {
+    --decor: 40px;
+    margin-bottom: 4px;
+  }
+}
+
+/* ---------- The window. */
+#root .wica-dressing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+#root .wica-dressing > .wica-stories-slot:empty {
+  display: none;
+}
+#root .wica-stage {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) 9px;
+}
+#root .wica-stage:not(.wica-painted) {
+  background: var(--paper);
+}
+#root .wica-stage::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  background: var(--wall-ink, var(--ink));
+  clip-path: polygon(0 30%, 40% 0, 100% 40%, 100% 100%, 0 100%);
+}
+#root .wica-stage-crab {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+}
+#root .wica-stage-places {
+  flex: 1 1 250px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(44px, 1fr));
+  gap: var(--space-1);
+}
+#root .wica-stage-place {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+  height: 108px;
+  padding: 2px;
+  border: 2px dashed transparent;
+  cursor: pointer;
+}
+#root .wica-stage-place > svg {
+  width: 100%;
+  max-width: 76px;
+  min-height: 0;
+  flex: 0 1 auto;
+  order: 2;
+}
+#root .wica-stage-place-on {
+  border: 3px solid var(--wall-on, var(--ink));
+  padding: 1px;
+}
+#root .wica-stage-number {
+  order: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 22px;
+  margin-bottom: auto;
+  background: var(--paper-raised);
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 22px;
+  text-align: center;
+  color: var(--ink);
+}
+#root .wica-stage-place-on .wica-stage-number {
+  background: var(--ink);
+  color: var(--paper);
+  outline: 1px solid var(--paper);
+}
+/* On a phone the crab, its room and the way back stay in sight over the choices, as small as a finger
+   allows. */
+#root .wica-dressing-top {
+  position: sticky;
+  top: calc(-1 * var(--space-2));
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-6)) 0;
+  padding-bottom: var(--space-2);
+  background: var(--paper-raised);
+}
+#root .wica-dressing-top > .wic-btn {
+  align-self: flex-start;
+  margin-inline: var(--space-6);
+}
+#root .wica-dressing-top > .wica-stage {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) 9px;
+}
+#root .wica-dressing-top .wica-stage-crab {
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 52px;
+}
+#root .wica-dressing-top .wica-stage-crab > svg {
+  width: 48px;
+  height: auto;
+}
+#root .wica-dressing-top .wica-hung {
+  order: -1;
+  height: 26px;
+  margin: 0 0 2px;
+  padding: 1px;
+  border-width: 2px;
+}
+#root .wica-dressing-top .wica-hung > canvas {
+  min-width: 0;
+  max-width: 44px;
+}
+#root .wica-dressing-top .wica-stage-places {
+  flex: 1 1 0;
+}
+#root .wica-dressing-top .wica-stage-place {
+  height: 72px;
+}
+@media (max-height: 520px) {
+  #root .wica-dressing-top {
+    position: static;
+  }
+}
+#root .wica-dressing-back {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+#root .wica-dressing-said,
+#root .wica-dressing-help {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 25px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#root .wica-dressing-acts {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+#root .wica-dressing-title {
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 2px solid var(--line);
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 21px;
+  line-height: 28px;
+  color: var(--ink);
+}
+#root .wica-tiles-of {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+#root .wica-tiles-label {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--ink);
+}
+#root .wica-tiles-note {
+  /* One line, and three once the largest text needs them. */
+  min-height: calc(25px * var(--text-size, 1) + 75px * (var(--text-size, 1) - 1));
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 25px;
+  color: var(--ink);
+}
+#root .wica-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: var(--space-2);
+}
+#root .wica-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-height: 44px;
+  padding: 6px 0 0;
+  background: var(--paper);
+  border: 2px solid var(--line-strong);
+  cursor: pointer;
+}
+#root .wica-tile:hover {
+  border-color: var(--ink);
+}
+#root .wica-tile-on {
+  border-color: var(--ink);
+}
+#root .wica-tile-name {
+  align-self: stretch;
+  padding: 3px var(--space-1);
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+/* The one chosen has its name on ink, so it is told by more than the line around it. */
+#root .wica-tile-on .wica-tile-name {
+  background: var(--ink);
+  color: var(--paper);
+}
+#root .wica-tile-object {
+  height: 56px;
+  width: auto;
+}
+#root .wica-tile-ink {
+  align-self: stretch;
+  height: 32px;
+  margin: 0 6px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line-strong);
+}
+#root .wica-tile-ink-ochre {
+  background: var(--ochre);
+}
+#root .wica-tile-ink-red {
+  background: var(--red);
+}
+#root .wica-tile-ink-ink {
+  background: var(--ink);
+}
+#root .wica-dressing-words {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+#root .wica-dressing-words > .wic-field {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+}

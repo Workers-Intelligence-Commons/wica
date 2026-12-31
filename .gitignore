@@ -3,9 +3,10 @@ node_modules
 .dev
 # The design system's fonts, which the development server serves.
 apps/web/public/fonts
+# The worker of the notifications, which the development server serves.
+apps/web/public/notifications.js
 dist
-dist-space
-dist-elsewhere
+dist-*
 packaging/binaries
 packaging/cloudflare/pages
 .astro

@@ -11,8 +11,8 @@
 // are React Native components, as everywhere in the interface. `Markdown.native.tsx` shows the
 // text plainly on iOS and Android.
 
-import { type ComponentProps, type JSX, useEffect, useId } from 'react'
-import { StyleSheet, type TextStyle } from 'react-native'
+import { type ComponentProps, createContext, type JSX, useContext, useEffect, useId } from 'react'
+import { StyleSheet, type TextStyle, View } from 'react-native'
 import {
   type Components,
   defaultRehypePlugins,
@@ -22,16 +22,46 @@ import {
   Streamdown,
   type StreamdownProps,
 } from 'streamdown'
+import { useWords } from '../language/i18n.ts'
+import { Caught } from '../ui/Caught.tsx'
+import { letters } from '../ui/letters.ts'
 import { color, text } from '../ui/theme.ts'
-import { WebText } from '../ui/web.ts'
+import { classes, WebPressable, WebText } from '../ui/web.ts'
 import { codeInInks } from './highlight.ts'
 import { safeHref } from './links.ts'
 import { keepFormulasFitting, mathInReply, mathWhileStreaming } from './math.ts'
 import { rehypeTableColumns } from './tables.ts'
 
-/** A reply in Markdown; `streaming` while its text still grows. */
-export function Markdown(props: { readonly text: string; readonly streaming?: boolean }) {
+type Reply = { readonly text: string; readonly streaming?: boolean }
+
+/**
+ * A reply in Markdown; `streaming` while its text still grows. Streamdown loads the piece that
+ * draws a code block the first time a reply has one, so when that piece cannot load, as while Wica
+ * is out of reach, the reply shows as it was written.
+ */
+export function Markdown(props: Reply) {
+  return (
+    <Caught instead={<WebText style={styles.plain}>{props.text}</WebText>}>
+      <Drawn {...props} />
+    </Caught>
+  )
+}
+
+/**
+ * Draws a code block nobody sees, so that the piece that draws one loads with the page, and a room
+ * opened later with Wica out of reach still shows its code.
+ */
+export function ReadyMarkdown() {
+  return (
+    <View aria-hidden style={styles.unseen}>
+      <Markdown text={'```text\n \n```'} />
+    </View>
+  )
+}
+
+function Drawn(props: Reply) {
   const streaming = props.streaming === true
+  const ticks = useContext(TickContext) !== null
   // Streamdown takes no ref, so its element is found by a name of its own.
   const id = useId()
   useEffect(() => {
@@ -46,7 +76,7 @@ export function Markdown(props: { readonly text: string; readonly streaming?: bo
       // A finished reply is read as written; only a reply still arriving is completed.
       parseIncompleteMarkdown={streaming}
       isAnimating={streaming}
-      components={components}
+      components={ticks ? tickable : components}
       plugins={streaming ? pluginsWhileStreaming : plugins}
       remarkPlugins={remarkPlugins}
       rehypePlugins={rehypePlugins}
@@ -105,6 +135,7 @@ function Link({ href, id, children }: Props<'a'>) {
   return (
     <WebText
       href={safe}
+      // no translation: what the browser reads.
       hrefAttrs={{ target: '_blank', rel: 'noreferrer noopener' }}
       style={styles.link}
     >
@@ -115,7 +146,8 @@ function Link({ href, id, children }: Props<'a'>) {
 
 /** An image of a reply shows as a link to it: loading it would tell its server who reads. */
 function Image({ src, alt }: Props<'img'>) {
-  const label = `Image: ${alt || 'no description'}`
+  const t = useWords()
+  const label = t('common:image', { what: alt || t('common:noDescription') })
   return typeof src === 'string' ? <Link href={src}>{label}</Link> : <>{label}</>
 }
 
@@ -147,6 +179,38 @@ function InlineCode({ children }: Props<'code'>) {
   )
 }
 
+/**
+ * What a press on the box of a thing to do does, in a text the person may change: it gets the box,
+ * whose place among those of its text says which one it is. `null` where nobody ticks anything.
+ */
+export const TickContext = createContext<((box: HTMLElement) => void) | null>(null)
+
+/** The box of a thing to do. */
+function Box({ checked }: Props<'input'>) {
+  const t = useWords()
+  const tick = useContext(TickContext)
+  // A press by the keyboard is told by the page, so the box is found from what was pressed.
+  const press = (target: unknown) => {
+    const box = (target as HTMLElement).closest<HTMLElement>('.wica-tick')
+    if (box !== null) tick?.(box)
+  }
+  return (
+    <WebPressable
+      role="checkbox"
+      aria-checked={checked === true}
+      aria-label={checked === true ? t('common:ticked') : t('common:toDo')}
+      style={classes('wica-tick wic-focus')}
+      onPress={(event) => press(event.target)}
+      onKeyDown={(pressed) => {
+        const event = pressed as unknown as KeyboardEvent
+        if (event.key !== ' ') return
+        event.preventDefault()
+        press(event.target)
+      }}
+    />
+  )
+}
+
 const components: Components = {
   a: Link,
   img: Image,
@@ -159,14 +223,19 @@ const components: Components = {
   inlineCode: InlineCode,
 }
 
+/** In a text the person may change, whose boxes they tick. */
+const tickable: Components = { ...components, input: Box }
+
 const plugins: PluginConfig = { code: codeInInks, math: mathInReply }
 const pluginsWhileStreaming: PluginConfig = { code: codeInInks, math: mathWhileStreaming }
 
 const styles = StyleSheet.create({
+  plain: { ...text.body, ...wraps, whiteSpace: 'pre-wrap' } as TextStyle,
+  unseen: { display: 'none' },
   link: { ...text.link, ...wraps },
   inlineCode: {
     fontFamily: text.ledger.fontFamily,
-    fontSize: 16,
+    ...letters(16),
     color: color.ink,
     backgroundColor: color.paperRaised,
     paddingHorizontal: 3,

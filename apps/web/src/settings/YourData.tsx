@@ -1,5 +1,5 @@
-// What the person's account holds: they download it, see what they gave to the commons and the
-// texts they accepted, and delete the account (ADR 0027), which erases what they own.
+// What the person's account holds: they download it, see the texts they accepted,
+// and delete the account (ADR 0027), which erases what they own.
 
 import {
   useAgents,
@@ -9,77 +9,68 @@ import {
 } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { numbers } from '../language/format.ts'
+import { useWords } from '../language/i18n.ts'
 import { OutButton } from '../Link.tsx'
-import { Aside, Empty, Heading, Ledger, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
+import { Aside, Heading, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { Confirm, DangerButton, Fold, Loaded, useChanges } from './frame.tsx'
 import { dateText } from './tree.ts'
+import { leave } from '../forget.ts'
 import { basePath } from '../navigation.ts'
 
 export function YourData(props: {
-  readonly official: boolean
   readonly singlePerson: boolean
   /** When the person signed in to this session, from their account. */
   readonly signedInAt: string | null
 }) {
+  const t = useWords()
   const client = useWicaClient()
   // Each part stands apart from the next, so that a button never touches the next heading.
   return (
     <Stack gap={space[8]}>
       <Stack>
-        <Heading level={3}>Download</Heading>
-        <P>Everything in your account, in one file. No key or password is in it.</P>
-        <Fold more title="What is in it">
-          <P>
-            Your account, your conversations with their messages, your skills, Connectors, rules and
-            settings.
-          </P>
+        <Heading level={3}>{t('settings:download')}</Heading>
+        <P>{t('settings:downloadWhat')}</P>
+        <Fold more title={t('settings:whatIsIn')}>
+          <P>{t('settings:whatIsInIt')}</P>
         </Fold>
         <Row>
-          <OutButton href={client.exportAddress()} look="ink" label="Download my data" />
+          <OutButton href={client.exportAddress()} look="ink" label={t('settings:downloadMine')} />
         </Row>
       </Stack>
-      {props.official ? (
-        <>
-          <Given />
-          <Accepted />
-        </>
-      ) : null}
+      <FileSpace />
+      <Accepted />
       <DeleteAccount singlePerson={props.singlePerson} signedInAt={props.signedInAt} />
     </Stack>
   )
 }
 
-/** The conversations the person gave to the commons, by their title. */
-function Given() {
-  const contributions = useResource((c) => c.contributions())
-  const { agents, children } = useAgents()
-  const { conversations } = useConversations()
-  const titles = new Map<string, string>([
-    ...agents.map((a) => [a.id, a.name] as const),
-    ...[...children.values()].flat().map((a) => [a.id, a.name] as const),
-    ...conversations.map((c) => [c.id, c.title] as const),
-  ])
+const megabytes = numbers({ maximumFractionDigits: 1 })
+
+/** What the person's files take, where this Wica limits it (ADR 0110); nothing where it does not. */
+function FileSpace() {
+  const t = useWords()
+  const found = useResource((c) => c.fileSpace())
+  // On most Wicas there is no limit, and a title would come and go.
+  if (found.state === 'loading') return null
+  if (found.state === 'ready' && found.value.space === null) return null
   return (
     <Stack>
-      <Heading level={3}>Given to the commons</Heading>
-      <Loaded resource={contributions} label="Loading what you gave to the commons">
-        {({ contributions: list }) =>
-          list.length === 0 ? (
-            <Empty>No conversation of yours is in the commons.</Empty>
-          ) : (
-            <Rows>
-              {list.map((given) => (
-                <RowItem key={given.conversationId}>
-                  <WebText style={text.cue}>
-                    {titles.get(given.conversationId) || 'Untitled'}
-                  </WebText>
-                  <Spacer />
-                  <Aside>Given on {dateText(given.contributedAt)}</Aside>
-                </RowItem>
-              ))}
-            </Rows>
+      <Heading level={3}>{t('settings:yourFiles')}</Heading>
+      <Loaded resource={found} label={t('settings:yourFilesLoading')}>
+        {({ space: taken }) =>
+          taken === null ? null : (
+            <>
+              <P>
+                {t('settings:filesTake', {
+                  used: megabytes(taken.used / 1_000_000),
+                  most: megabytes(taken.most / 1_000_000),
+                })}
+              </P>
+              <P>{t('settings:filesRoom')}</P>
+            </>
           )
         }
       </Loaded>
@@ -87,36 +78,29 @@ function Given() {
   )
 }
 
-/** The texts of the association the person accepted, at their version. */
+/** The texts of the association the person accepted, at their version; nothing when there are none. */
 function Accepted() {
+  const t = useWords()
   const answers = useResource((c) => c.consentAnswers())
-  const contributor = useResource((c) => c.contributor())
-  const titleOf = (consentId: string) =>
-    contributor.state === 'ready' &&
-    contributor.value.shown &&
-    contributor.value.text.id === consentId
-      ? contributor.value.text.title
-      : consentId
+  // Nothing shows while it loads: on most Wicas there is no text, and a title would come and go.
+  if (answers.state === 'loading') return null
+  if (answers.state === 'ready' && answers.value.answers.length === 0) return null
   return (
     <Stack>
-      <Heading level={3}>Texts you accepted</Heading>
-      <Loaded resource={answers} label="Loading the texts you accepted">
-        {({ answers: list }) =>
-          list.length === 0 ? (
-            <Empty>No text yet.</Empty>
-          ) : (
-            <Rows>
-              {list.map((answer) => (
-                <RowItem key={`${answer.consentId}/${answer.version}`}>
-                  <WebText style={text.cue}>{titleOf(answer.consentId)}</WebText>
-                  <Aside>Version {answer.version}</Aside>
-                  <Spacer />
-                  <Aside>Accepted on {dateText(answer.acceptedAt)}</Aside>
-                </RowItem>
-              ))}
-            </Rows>
-          )
-        }
+      <Heading level={3}>{t('settings:accepted')}</Heading>
+      <Loaded resource={answers} label={t('settings:acceptedLoading')}>
+        {({ answers: list }) => (
+          <Rows>
+            {list.map((answer) => (
+              <RowItem key={`${answer.consentId}/${answer.version}`}>
+                <WebText style={text.cue}>{answer.consentId}</WebText>
+                <Aside>{t('settings:textVersion', { version: answer.version })}</Aside>
+                <Spacer />
+                <Aside>{t('settings:acceptedOn', { date: dateText(answer.acceptedAt) })}</Aside>
+              </RowItem>
+            ))}
+          </Rows>
+        )}
       </Loaded>
     </Stack>
   )
@@ -129,12 +113,13 @@ function DeleteAccount(props: {
   readonly singlePerson: boolean
   readonly signedInAt: string | null
 }) {
+  const t = useWords()
   const client = useWicaClient()
   const { signedInAt } = props
   const fresh = () => signedInAt !== null && Date.now() - Date.parse(signedInAt) < FRESH_SIGN_IN_MS
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
   const { conversations } = useConversations()
-  const count = agents.length + [...children.values()].flat().length + conversations.length
+  const count = agents.length + conversations.length
   const [asking, setAsking] = useState(false)
   // A sign-in older than 5 minutes asks for a new one before the deletion is offered.
   const [signInFirst, setSignInFirst] = useState(() => !fresh())
@@ -149,12 +134,11 @@ function DeleteAccount(props: {
           setSignInFirst(true)
           return ''
         }
-        return failure._tag === 'LastOwner'
-          ? null
-          : 'Your account was not deleted, and nothing was erased. Try again.'
+        return failure._tag === 'LastOwner' ? null : t('settings:notDeleted')
       },
     )
-    if (done !== null) location.assign(`${basePath()}/sign-in`)
+    if (done === null) return
+    await leave(client)
   }
   const signInAgain = () =>
     void client
@@ -163,29 +147,23 @@ function DeleteAccount(props: {
       .then(() => location.assign(`${basePath()}/settings/data`))
   return (
     <Stack>
-      <Heading level={3}>Delete your account</Heading>
-      <P>This erases everything in your account, and cannot be undone.</P>
-      <Fold more title="What is erased">
-        <P>
-          Your conversations, Wicamarades, skills, Connectors and keys. Conversations you gave to
-          the commons stay in the commons.
-        </P>
+      <Heading level={3}>{t('settings:deleteAccount')}</Heading>
+      <P>{t('settings:deleteWhat')}</P>
+      <Fold more title={t('settings:whatIsErased')}>
+        <P>{t('settings:whatIsErasedIt')}</P>
       </Fold>
       {signInFirst && props.singlePerson ? (
         <>
-          <P>First open Wica again the way you started it, then come back here within 5 minutes.</P>
-          <Fold more title="Why, and how">
-            <P>
-              It keeps anyone else at this computer from deleting your account. On the computer that
-              runs Wica, the command <Ledger>wica start</Ledger> opens it again.
-            </P>
+          <P>{t('settings:openAgain')}</P>
+          <Fold more title={t('settings:whyAndHow')}>
+            <P>{t('settings:whyOpenAgain')}</P>
           </Fold>
         </>
       ) : signInFirst ? (
         <>
-          <P>Sign in again first, then delete your account within 5 minutes.</P>
+          <P>{t('settings:signInFirst')}</P>
           <Row>
-            <Button onClick={signInAgain} label="Sign in again" />
+            <Button onClick={signInAgain} label={t('settings:signInAgain')} />
           </Row>
         </>
       ) : null}
@@ -193,15 +171,15 @@ function DeleteAccount(props: {
         <Row>
           <DangerButton
             onClick={() => (fresh() ? setAsking(true) : setSignInFirst(true))}
-            label="Delete my account"
+            label={t('settings:deleteMine')}
           />
         </Row>
       )}
       <Confirm
         open={asking}
-        title="Delete your account"
-        action="Delete my account"
-        question={`Delete your account and erase ${count} conversations? This cannot be undone.`}
+        title={t('settings:deleteAccount')}
+        action={t('settings:deleteMine')}
+        question={t('settings:deleteAsk', { count })}
         busy={changes.busy}
         failure={changes.failure}
         onConfirm={() => void run()}

@@ -5,10 +5,10 @@
 // This is the one place that runs a command, so it is the one place that checks it against the
 // machine's settings, whoever asks (ADR 0052).
 
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { checkCommand } from '../policy/policy.ts'
 import { fail, ok, type Result } from '../result.ts'
-import type { ProcessTask, TaskStatus } from '../protocol/tools.ts'
+import type { ProcessTask, TaskStatus } from '@workers-intelligence-commons/wica-core/protocol'
 import { allowedPath } from './files.ts'
 import { authorize, type Guard, type ToolFailure } from './outcome.ts'
 
@@ -24,27 +24,39 @@ export type ProcessOutput = {
   readonly exitCode: number | null
 }
 
-const shell = (command: string, cwd: string): ChildProcess =>
+/** A command as it starts: its shell line and its working folder. */
+type Started = { readonly command: string; readonly cwd: string }
+
+/** The variables of this process but Wica's own, some of which hold its passwords. */
+const withoutWica = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('WICA_')))
+
+const start = ({ command, cwd }: Started): ChildProcess =>
   // Its own process group, so that stopping it stops what the shell started too.
-  spawn('/bin/sh', ['-c', command], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  spawn('/bin/sh', ['-c', command], {
+    cwd,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: withoutWica(),
+  })
+
+function signalGroup({ pid }: ChildProcess, name: NodeJS.Signals): void {
+  try {
+    if (pid !== undefined) process.kill(-pid, name)
+  } catch {
+    // The group already ended.
+  }
+}
 
 function stopGroup(child: ChildProcess, graceMs: number): void {
-  const signal = (name: NodeJS.Signals) => {
-    try {
-      if (child.pid !== undefined) process.kill(-child.pid, name)
-    } catch {
-      // The group already ended.
-    }
-  }
-  signal('SIGTERM')
-  const timer = setTimeout(() => signal('SIGKILL'), graceMs)
+  signalGroup(child, 'SIGTERM')
+  const timer = setTimeout(() => signalGroup(child, 'SIGKILL'), graceMs)
   child.once('close', () => clearTimeout(timer))
 }
 
 /** Runs a command through the shell and returns its output and exit code once it ends. */
 function runCommand(
-  command: string,
-  cwd: string,
+  started: Started,
   options: {
     readonly timeoutMs: number
     readonly maxOutput: number
@@ -52,7 +64,7 @@ function runCommand(
   },
 ): Promise<Result<string, ToolFailure>> {
   return new Promise((resolve) => {
-    const child = shell(command, cwd)
+    const child = start(started)
     let out = ''
     let dropped = 0
     const append = (chunk: Buffer) => {
@@ -97,9 +109,29 @@ type Running = {
   waiters: Set<() => void>
 }
 
+let known: string | null = null
+
 /**
- * The commands of the machine: each one runs once the settings, the person's answer or their
- * confirmation let it run in its working folder, and a long one stays a task whose output is read
+ * The name of the account this machine runs under, such as `ada`, or `computer\ada` on Windows, as
+ * the system itself gives it: Bun's `userInfo()` reads it from the environment, which a process
+ * started under another account can inherit. `null` when the system does not name it.
+ */
+export function runningAccount(): string | null {
+  if (known !== null) return known
+  const [program, args] = process.platform === 'win32' ? ['whoami', []] : ['id', ['-un']]
+  const asked = spawnSync(program as string, args as string[], {
+    encoding: 'utf8',
+    timeout: 5000,
+    windowsHide: true,
+  })
+  const name = asked.status === 0 ? asked.stdout.trim() : ''
+  if (name !== '') known = name
+  return known
+}
+
+/**
+ * The commands of the machine: each one runs once the settings open the shell and the person
+ * confirmed it when they ask to, and a long one stays a task whose output is read
  * from a position.
  */
 export class Processes {
@@ -114,16 +146,15 @@ export class Processes {
   }
 
   /**
-   * The real working folder of `command`, once the settings let it run there: a command they deny
-   * is refused, one they do not decide is asked about, and an allowed one is confirmed when they
-   * say so. `cwd` is relative to the machine's working folder; absent, it is that folder.
+   * How `command` starts, in its real working folder, once the settings open the shell to the
+   * account this machine runs under, and confirmed when they say so. `cwd` is relative to the machine's working folder; absent, it is that folder.
    */
   async #allowed(
     command: string,
     cwd: string | undefined,
     action: 'command' | 'process',
-  ): Promise<Result<string, ToolFailure>> {
-    const decision = checkCommand(this.#guard.policy, command)
+  ): Promise<Result<Started, ToolFailure>> {
+    const decision = checkCommand(this.#guard.policy, command, runningAccount())
     if (decision.kind === 'deny') return fail(decision.refusal)
     const verb = action === 'command' ? 'run' : 'start'
     // The command's own question or confirmation covers its working folder.
@@ -141,7 +172,7 @@ export class Processes {
       action,
       `${verb} "${command}" in ${folder.value}`,
     )
-    return asked.ok ? folder : asked
+    return asked.ok ? ok({ command, cwd: folder.value }) : asked
   }
 
   /** Runs `command` in `cwd` and returns its output and exit code once it ends. */
@@ -154,21 +185,22 @@ export class Processes {
       readonly signal?: AbortSignal | undefined
     },
   ): Promise<Result<string, ToolFailure>> {
-    const folder = await this.#allowed(command, cwd, 'command')
-    if (!folder.ok) return folder
-    return runCommand(command, folder.value, options)
+    const allowed = await this.#allowed(command, cwd, 'command')
+    if (!allowed.ok) return allowed
+    return runCommand(allowed.value, options)
   }
 
   /** Starts `command` in `cwd` as a task. */
   async start(command: string, cwd: string | undefined): Promise<Result<ProcessTask, ToolFailure>> {
-    const folder = await this.#allowed(command, cwd, 'process')
-    if (!folder.ok) return folder
-    return ok(this.#spawn(command, folder.value))
+    const allowed = await this.#allowed(command, cwd, 'process')
+    if (!allowed.ok) return allowed
+    return ok(this.#spawn(allowed.value))
   }
 
-  #spawn(command: string, cwd: string): ProcessTask {
+  #spawn(started: Started): ProcessTask {
     const taskId = crypto.randomUUID()
-    const child = shell(command, cwd)
+    const { command, cwd } = started
+    const child = start(started)
     const running: Running = {
       task: { taskId, command, cwd, status: 'working', exitCode: null },
       child,

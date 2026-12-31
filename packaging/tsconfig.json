@@ -6,5 +6,5 @@
     "lib": ["ES2023"],
     "types": ["bun"]
   },
-  "include": ["docker", "cloudflare"]
+  "include": ["docker", "cloudflare", "desktop"]
 }

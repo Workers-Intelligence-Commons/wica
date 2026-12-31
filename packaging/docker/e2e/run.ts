@@ -4,7 +4,8 @@
 // person signs up, signs the command line in and approves it on the interface's page as the
 // browser would, signs in a headless server of theirs by pasting a code, pairs the computer's machine and connects it, then an agent driven by the Test provider
 // lists a folder of that computer. Then Wica restarts and the machine stops, a pairing stopped
-// with Ctrl-C can no longer be approved, and with Wica down behind Caddy every command says so.
+// with Ctrl-C can no longer be approved, calls made at the same instant never spend more than a bank
+// holds on this Postgres, and with Wica down behind Caddy every command says so.
 // The project, its containers, network and volumes are removed at the end, even after a failure.
 
 import { randomBytes } from 'node:crypto'
@@ -18,6 +19,7 @@ const WICA = 'https://wica.internal'
 const HOME = '/home/bun'
 const MACHINE = 'e2e-machine'
 const BROWSER = '/app/packaging/docker/e2e/browser.ts'
+const AT_ONCE = '/app/packages/core/test/spending/at-once.ts'
 
 const token = (bytes: number) => randomBytes(bytes).toString('hex')
 const project = `wica-e2e-${token(4)}`
@@ -27,8 +29,8 @@ const env = {
   // The images take it as their tag and their label, as `bun run compose` sets it.
   WICA_VERSION: VERSION,
   POSTGRES_PASSWORD: token(16),
-  WICA_DOMAIN: 'wica.internal',
-  WICA_ACCOUNTS_SECRET: token(32),
+  WICA_URL: WICA,
+  WICA_MASTER_KEY: randomBytes(32).toString('base64'),
 }
 
 // Running commands
@@ -236,7 +238,7 @@ async function agentCalls(
     await browser('POST', `/api/conversations/${agent.id}/messages`, {
       parts: [{ type: 'text', text: JSON.stringify({ tool, input }) }],
     }),
-    204,
+    200,
     'sending the message',
   )
   const allowed = new Set<string>()
@@ -342,25 +344,15 @@ async function suite() {
 
   const password = token(12)
   await scenario('2. A person signs up, and `wica login` signs the command line in', async () => {
-    const signedUp = await browser('POST', '/auth/methods/accounts/sign-up/email', {
+    const address = { email: 'ada@wica.internal', password }
+    const signedUp = await browser('POST', '/auth/wica/password/create', {
+      ...address,
       name: 'Ada',
-      email: 'ada@wica.internal',
-      password,
     })
-    expectStatus(signedUp, 200, 'the sign-up')
-    let session = await browser('GET', '/auth/session')
-    if (session.status !== 200) {
-      expectStatus(
-        await browser('POST', '/auth/methods/accounts/sign-in/email', {
-          email: 'ada@wica.internal',
-          password,
-        }),
-        200,
-        'the sign-in',
-      )
-      session = await browser('GET', '/auth/session')
-    }
-    expectStatus(session, 200, 'the session')
+    expectStatus(signedUp, 204, 'the sign-up')
+    expectStatus(await browser('DELETE', '/auth/session'), 204, 'the sign-out')
+    expectStatus(await browser('POST', '/auth/wica/password/enter', address), 204, 'the sign-in')
+    const session = expectStatus(await browser('GET', '/auth/session'), 200, 'the session')
     const personId = String(session.body.principal?.personId)
     detail(`the person Ada exists and has a browser session (${personId})`)
 
@@ -371,7 +363,7 @@ async function suite() {
       throw new Failure('the first person administers this Wica before giving the setup token')
     const setupToken = await eventually('the setup token in the log of Wica', async () => {
       const out = await run(compose('logs', '--no-color', 'wica'))
-      const tokens = [...out.stdout.matchAll(/give this setup token to become one: (\S+)/g)]
+      const tokens = [...out.stdout.matchAll(/give this code when Wica asks for it: (\S+)/g)]
       return tokens.at(-1)?.[1] ?? null
     })
     detail('the log of Wica holds a setup token')
@@ -400,6 +392,22 @@ async function suite() {
     if (!granted.includes('now administers this Wica'))
       throw new Failure(`the recovery command answered: ${granted}`)
     detail(`the recovery command on the server answers: ${granted.trim()}`)
+
+    // Whoever runs the server lets anyone in, without any email (ADR 0081).
+    const given = await must(
+      compose('exec', '-T', 'wica', 'node', 'main.js', 'sign-in', 'link', address.email),
+    )
+    const link = /\/enter#(\S+)/.exec(given)?.[1]
+    if (link === undefined) throw new Failure(`the command of a link answered: ${given}`)
+    expectStatus(await browser('DELETE', '/auth/session'), 204, 'the sign-out')
+    const enter = () =>
+      browser('POST', '/auth/wica/link/enter', { token: decodeURIComponent(link) })
+    expectStatus(await enter(), 204, 'the link given on the server')
+    expectStatus(await enter(), 404, 'the same link a second time')
+    const letIn = expectStatus(await browser('GET', '/auth/session'), 200, 'the session')
+    if (letIn.body.principal?.personId !== personId)
+      throw new Failure('the link given on the server let in someone else')
+    detail('a link given on the server let Ada in, once')
 
     // A display, so that the command line takes the browser of this computer.
     const login = started(['env', 'DISPLAY=:0', 'wica', 'login', WICA])
@@ -646,7 +654,12 @@ async function suite() {
     detail(`approving ${code} afterwards: ${late.status} ${JSON.stringify(late.body)}`)
   })
 
-  await scenario('7. With Wica down behind Caddy, each command says so in a sentence', async () => {
+  await scenario('7. Calls of the same instant never spend more than a bank holds', async () => {
+    const address = `postgresql://wica:${env.POSTGRES_PASSWORD}@db:5432/wica?sslmode=disable`
+    detail((await must(inCli('bun', AT_ONCE, address))).trim())
+  })
+
+  await scenario('8. With Wica down behind Caddy, each command says so in a sentence', async () => {
     await must(compose('stop', 'wica'))
     const down = expectStatus(await browser('GET', '/health'), 502, 'Caddy without Wica')
     detail(`Caddy answers ${down.status} while Wica is stopped`)
@@ -657,15 +670,12 @@ async function suite() {
         throw new Failure(`${argv.join(' ')} printed a stack:\n${out.stderr}`)
       return out.stderr.trim().split('\n').at(-1) ?? ''
     }
-    const notWica = (what: string) =>
-      `${WICA} answered ${what} with status 502, which is not an answer of Wica: the server may be down, a proxy in front of it may not reach it, or the address may be wrong.`
+    const notWica = `${WICA} answers, but not as Wica: Wica may be down, a proxy in front of it may not reach it, or the address may be wrong.`
     const loggedIn = await said(['wica', 'login', WICA, '--no-browser'])
-    if (loggedIn !== notWica('the registration of the command line'))
-      throw new Failure(`wica login said: ${loggedIn}`)
+    if (loggedIn !== notWica) throw new Failure(`wica login said: ${loggedIn}`)
     detail(`wica login: ${loggedIn}`)
     const paired = await said(['wica', 'pair', WICA, '--no-browser'])
-    if (paired !== notWica('the pairing request to /machines/suites'))
-      throw new Failure(`wica pair said: ${paired}`)
+    if (paired !== notWica) throw new Failure(`wica pair said: ${paired}`)
     detail(`wica pair: ${paired}`)
   })
 }

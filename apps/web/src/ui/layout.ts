@@ -4,6 +4,8 @@
 
 /** From this width, the rail and the sidebar stand beside the room. */
 export const TABLET = 768
+/** From this width, the list of rooms has its names beside its crabs. */
+export const UNFOLDED = 1024
 /** From this width, the dock's views stand beside the room instead of over it. */
 export const DESKTOP = 1280
 

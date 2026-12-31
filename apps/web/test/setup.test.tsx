@@ -1,8 +1,8 @@
 // Setup and the house crab's places (the wica-interface skill, "The house crab"): when setup shows,
-// what its stage holds, the empty rooms, the errors that block, and "what is this?". React Native
-// for Web stands in for React Native, as Expo's web export does.
+// which providers it offers and in what order, its stage, the empty rooms, the errors that block,
+// and "what is this?". React Native for Web stands in for React Native, as Expo's web export does.
 
-import { afterEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import type {
   AccountView,
   ModelView,
@@ -17,10 +17,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import './web-build.ts'
 
 const setup = await import('../src/setup/setup.ts')
-const { Setup, CARDS, bornCard, shownProviders, providerLine, subscriptionOf, soonText } =
-  await import('../src/setup/Setup.tsx')
+const { Setup, ownOnly } = await import('../src/setup/Setup.tsx')
 const { Blocking, HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
-const { EMPTY_HALL } = await import('../src/rooms/Hall.tsx')
+const { emptyHall } = await import('../src/rooms/Hall.tsx')
 const { emptyCard } = await import('../src/conversation/Conversation.tsx')
 const { placeBeside } = await import('../src/explain/Explain.tsx')
 const { EXPLANATIONS, EXPLANATION_MAX, explanationOf } =
@@ -28,8 +27,8 @@ const { EXPLANATIONS, EXPLANATION_MAX, explanationOf } =
 
 const html = renderToStaticMarkup
 
-const model = (access: ModelView['access']): ModelView => ({
-  id: 'p/m',
+const model = (access: ModelView['access'], id = 'p/m'): ModelView => ({
+  id,
   name: 'M',
   provider: { id: 'p', name: 'P', logo: null },
   reasoningLevels: [],
@@ -38,155 +37,43 @@ const model = (access: ModelView['access']): ModelView => ({
 })
 const models = (...access: ModelView['access'][]): ModelsView => ({
   default: 'test/echo',
-  models: access.map(model),
+  defaultReasoning: null,
+  defaultLevel: 'test',
+  models: access.map((a) => model(a)),
 })
 
 describe('when setup shows', () => {
-  const fresh = { setupEndedAt: null, kept: null, wicamarades: 0, models: models(null) }
+  const fresh = { setupEndedAt: null, started: false, wicamarades: 0, models: models(null) }
 
   test('to a person with no model of their own and no Wicamarade', () => {
     expect(setup.setupDue(fresh)).toBe(true)
   })
 
   test('never once it ended, finished or skipped', () => {
-    expect(setup.setupDue({ ...fresh, setupEndedAt: '2026-12-09T10:00:00.000Z' })).toBe(false)
-    expect(
-      setup.setupDue({
-        ...fresh,
-        setupEndedAt: '2026-12-09T10:00:00.000Z',
-        kept: { step: 'tools', born: null },
-      }),
-    ).toBe(false)
+    const ended = { ...fresh, setupEndedAt: '2026-12-09T10:00:00.000Z' }
+    expect(setup.setupDue(ended)).toBe(false)
+    expect(setup.setupDue({ ...ended, started: true })).toBe(false)
   })
 
-  test('not to a person who reaches a model, or who has a Wicamarade', () => {
-    for (const access of ['person', 'organization', 'instance'] as const)
-      expect(setup.setupDue({ ...fresh, models: models(null, access) })).toBe(false)
+  test('not to a person with a model of their own, or with a Wicamarade', () => {
+    expect(setup.setupDue({ ...fresh, models: models(null, 'person') })).toBe(false)
     expect(setup.setupDue({ ...fresh, wicamarades: 1 })).toBe(false)
   })
 
-  test('again where it was, once started, even after a model was connected', () => {
+  test('not to a person a bank pays for', () => {
+    const bank = { id: 'b', name: 'Shared credit', left: 1 }
+    expect(setup.setupDue({ ...fresh, models: { ...models(), bank } })).toBe(false)
+  })
+
+  test("still to a person reached only by an organization's or this Wica's models, which setup does not use", () => {
+    for (const access of ['organization', 'instance'] as const)
+      expect(setup.setupDue({ ...fresh, models: models(null, access) })).toBe(true)
+  })
+
+  test('again where it was once the conversation with the house crab began, even with a model and a Wicamarade', () => {
     expect(
-      setup.setupDue({
-        ...fresh,
-        kept: { step: 'tools', born: null },
-        models: models('person'),
-        wicamarades: 1,
-      }),
+      setup.setupDue({ ...fresh, started: true, models: models('person'), wicamarades: 1 }),
     ).toBe(true)
-  })
-
-  test('goes through its four steps in order', () => {
-    expect(setup.stepAfter('welcome')).toBe('model')
-    expect(setup.stepAfter('model')).toBe('tools')
-    expect(setup.stepAfter('tools')).toBe('wicamarade')
-    expect(setup.stepAfter('wicamarade')).toBeNull()
-  })
-})
-
-describe('the place kept in this browser', () => {
-  const store = new Map<string, string>()
-  const original = globalThis.localStorage
-  afterEach(() => {
-    store.clear()
-    globalThis.localStorage = original
-  })
-  const useStore = () => {
-    globalThis.localStorage = {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => void store.set(key, value),
-      removeItem: (key: string) => void store.delete(key),
-    } as Storage
-  }
-
-  test('is kept for each person, and forgotten when setup ends', () => {
-    useStore()
-    expect(setup.keptPlace('ada')).toBeNull()
-    setup.keepPlace('ada', { step: 'wicamarade', born: 'agt_1' })
-    expect(setup.keptPlace('ada')).toEqual({ step: 'wicamarade', born: 'agt_1' })
-    expect(setup.keptPlace('bob')).toBeNull()
-    setup.forgetPlace('ada')
-    expect(setup.keptPlace('ada')).toBeNull()
-  })
-
-  test('is ignored when it is not a step', () => {
-    useStore()
-    store.set('wica:setup:ada', '{"step":"elsewhere"}')
-    expect(setup.keptPlace('ada')).toBeNull()
-    store.set('wica:setup:ada', 'not json')
-    expect(setup.keptPlace('ada')).toBeNull()
-  })
-})
-
-const account: AccountView = {
-  id: 'ada',
-  name: 'Ada',
-  administrator: false,
-  signedInAt: null,
-  setupEndedAt: null,
-  organizations: [],
-}
-/** A client whose requests never answer: the stage draws while its choices load. */
-const waiting = createWicaClient({ url: 'http://wica.test', fetch: () => new Promise(() => {}) })
-const stage = (place: Parameters<typeof Setup>[0]['place']) =>
-  html(
-    <WicaProvider client={waiting}>
-      <Setup personId="ada" account={account} place={place} onEnd={() => {}} />
-    </WicaProvider>,
-  )
-
-describe('the stage of setup', () => {
-  test('is full screen: no rail, no sidebar, no toast slot', () => {
-    const out = stage({ step: 'model', born: null })
-    expect(out).toContain('wica-setup')
-    expect(out).not.toContain('wica-rail')
-    expect(out).not.toContain('wica-side')
-    expect(out).not.toContain('wica-toast')
-  })
-
-  test("holds the step's text on the house crab's card, with the step's tape", () => {
-    const out = stage({ step: 'tools', born: null })
-    expect(out).toContain('class="wica-crab"')
-    expect(out).toMatch(/wica-house-card[^>]*>[\s\S]*Step 3 of 4[\s\S]*Your tools/u)
-    expect(out).toContain(CARDS.tools.text)
-    expect(out.match(/wica-tape/gu)).toHaveLength(1)
-  })
-
-  test('has "Next" as its only red button, beside Back and Skip', () => {
-    const out = stage({ step: 'model', born: null })
-    expect(out.match(/wic-btn-primary/gu)).toHaveLength(1)
-    expect(out).toMatch(/wic-btn-primary[^>]*>Next</u)
-    expect(out).toMatch(/wic-btn-quiet[^>]*>Back</u)
-    expect(out).toMatch(/wic-btn-quiet[^>]*>Skip</u)
-  })
-
-  test('shows the progress as four stones, the current one marked', () => {
-    const out = stage({ step: 'tools', born: null })
-    expect(out.match(/class="[^"]*wica-stone-item/gu)).toHaveLength(4)
-    expect(out.match(/wica-stone-done/gu)).toHaveLength(2)
-    expect(out).toContain('aria-label="Model, done"')
-    expect(out.match(/<[^>]*aria-current="step"[^>]*>/u)?.[0]).toContain('Tools, now')
-  })
-
-  test('once the first Wicamarade is born, shows its crab and leads into its room', () => {
-    const out = stage({ step: 'wicamarade', born: 'agt_born' })
-    expect(out).toContain('aria-label="The crab of Your Wicamarade"')
-    expect(out).toMatch(/wic-btn-primary[^>]*>Go in</u)
-    expect(out).not.toContain('>Skip<')
-  })
-
-  test('gives the house crab no bubble and no quoted sentence', () => {
-    // The name's field draws with the design system's React, which this test cannot render.
-    for (const place of [
-      { step: 'model', born: null },
-      { step: 'tools', born: null },
-      { step: 'wicamarade', born: 'agt_born' },
-    ] as const)
-      expect(stage(place)).not.toMatch(/bubble|[“”"]\w[^"”]*[.?!][”"]/u)
-    for (const step of setup.STEPS) {
-      expect(`${CARDS[step].title} ${CARDS[step].text}`).not.toMatch(/[“”"«»]|\bI\b/u)
-    }
-    expect(JSON.stringify(bornCard('Rex'))).not.toMatch(/[“”«»]|\bI\b/u)
   })
 })
 
@@ -197,88 +84,127 @@ const provider = (
   id,
   name: id,
   logo: null,
-  apiKey: null,
+  apiKey: { name: 'KEY', settings: [] },
   signIn: null,
   connection: null,
   ...given,
 })
 
-describe('the choices of setup', () => {
-  test('lay out the connected providers, then the others in the order Wica gives, and Test last', () => {
-    const shown = shownProviders([
-      provider('test', { connection: { kind: 'always' } }),
-      provider('key', { apiKey: { name: 'KEY', settings: [] } }),
-      provider('sub', { signIn: { name: 'Sub (Pro)', subscription: true } }),
-      provider('done', {
-        apiKey: { name: 'KEY', settings: [] },
-        connection: { kind: 'key', since: '2026-12-01' },
-      }),
-      provider('k2', { apiKey: { name: 'KEY', settings: [] } }),
-      provider('k3', { apiKey: { name: 'KEY', settings: [] } }),
-    ])
-    // After those connected, the order Wica gives, which is the order people prefer (ADR 0050).
-    expect(shown.map((p) => p.id)).toEqual(['done', 'key', 'sub', 'k2', 'test'])
+const ids = (list: readonly ProviderAccessView[]) => list.map((p) => p.id)
+
+describe('the providers setup offers', () => {
+  // In the order Wica lists them (ADR 0050), as a Wica that offers every sign-in gives them.
+  const every = [
+    provider('openai', { signIn: { name: 'ChatGPT', subscription: true } }),
+    provider('anthropic', {
+      signIn: { name: 'Link your Claude organization', subscription: false },
+    }),
+    provider('google', {}),
+    provider('xai', {}),
+    provider('mistral', {}),
+    provider('opencode-go', {}),
+    provider('openrouter', { signIn: { name: 'OpenRouter', subscription: false } }),
+    provider('test', { apiKey: null, connection: { kind: 'always' } }),
+    provider('wica', { apiKey: null, connection: { kind: 'always' } }),
+  ]
+
+  test('are ChatGPT, OpenRouter and Anthropic first, then those with a key, and OpenCode Go apart', () => {
+    const { first, keys, apart } = setup.setupProviders(every)
+    expect(ids(first)).toEqual(['openai', 'openrouter', 'anthropic'])
+    expect(ids(keys)).toEqual(['google', 'xai', 'mistral'])
+    expect(ids(apart)).toEqual(['opencode-go'])
+    expect(setup.setupName(first[0]!)).toBe('ChatGPT')
   })
 
-  test('goes back a step, and stops before the first one', () => {
-    expect(setup.stepBefore('welcome')).toBeNull()
-    expect(setup.stepBefore('model')).toBe('welcome')
-    expect(setup.stepBefore('tools')).toBe('model')
-    expect(setup.stepBefore('wicamarade')).toBe('tools')
+  test('put a provider whose sign-in this Wica does not offer among those with a key', () => {
+    const plain = every.map((p) =>
+      p.id === 'openai' || p.id === 'anthropic' ? { ...p, signIn: null } : p,
+    )
+    const { first, keys } = setup.setupProviders(plain)
+    expect(ids(first)).toEqual(['openrouter'])
+    expect(ids(keys)).toEqual(['openai', 'anthropic', 'google', 'xai', 'mistral'])
+    expect(setup.setupName(keys[0]!)).toBe('openai')
   })
 
-  test('say what each provider connects with, in daily words', () => {
-    expect(subscriptionOf('Anthropic (Claude Pro/Max)')).toBe('Claude Pro/Max')
-    expect(subscriptionOf('Meta (Muse subscription)')).toBe('Muse')
-    expect(subscriptionOf('Kimi Code (subscription)')).toBeNull()
-    expect(subscriptionOf('GitHub Copilot')).toBe('GitHub Copilot')
-    expect(
-      providerLine(
-        provider('a', {
-          signIn: { name: 'Anthropic (Claude Pro/Max)', subscription: true },
-          apiKey: { name: 'KEY', settings: [] },
-        }),
-      ),
-    ).toBe('Your Claude Pro/Max subscription, or an API key.')
-    expect(
-      providerLine(
-        provider('k', { signIn: { name: 'Kimi Code (subscription)', subscription: true } }),
-      ),
-    ).toBe('Your subscription.')
-    expect(providerLine(provider('test', { connection: { kind: 'always' } }))).toContain('for free')
-    // A model this Wica gives everyone is no Test model, and says so.
-    expect(providerLine(provider('wica', { connection: { kind: 'always' } }))).toBe(
-      'Ready on this Wica: nothing to connect.',
-    )
-    expect(providerLine(provider('o', { apiKey: { name: 'KEY', settings: [] } }))).toBe(
-      'An API key.',
-    )
+  test("never offer Test or this Wica's own models, which do not set things up", () => {
+    const { first, keys, apart } = setup.setupProviders(every)
+    expect([...first, ...keys, ...apart].some((p) => p.connection?.kind === 'always')).toBe(false)
   })
 
-  test('put every service that waits for the administrator on one paper', () => {
-    expect(soonText([{ name: 'Gmail' }])).toBe(
-      'Gmail, once the administrator of this Wica sets it up.',
-    )
-    expect(
-      soonText([{ name: 'Google Drive' }, { name: 'Gmail' }, { name: 'Google Calendar' }]),
-    ).toBe(
-      'Google Drive, Gmail and Google Calendar, once the administrator of this Wica sets them up.',
-    )
-    // The administrator is told where to set them up, not to wait for someone else.
-    expect(soonText([{ name: 'Gmail' }, { name: 'Google Calendar' }], true)).toBe(
-      'Gmail and Google Calendar: you can set them up for everyone later, in Settings.',
-    )
+  test('say what each one is in daily words', () => {
+    for (const p of every) expect(setup.providerWords(p)).toMatch(/^[A-Z].*\.$/u)
+    expect(setup.providerWords(every[0]!)).toContain('ChatGPT subscription')
+  })
+})
+
+describe("the models of the person's setup", () => {
+  test('are only their own, the first one chosen when the default is not theirs', () => {
+    const given = {
+      state: 'ready' as const,
+      reload: async () => {},
+      value: {
+        ...models(),
+        default: 'wica/lent',
+        models: [
+          model('instance', 'wica/lent'),
+          model('person', 'own/a'),
+          model('person', 'own/b'),
+        ],
+      },
+    }
+    const own = ownOnly(given)
+    expect(own.state === 'ready' && own.value.models.map((m) => m.id)).toEqual(['own/a', 'own/b'])
+    expect(own.state === 'ready' && own.value.default).toBe('own/a')
+  })
+})
+
+const account: AccountView = {
+  id: 'ada',
+  name: 'Ada',
+  username: 'ada',
+  administrator: false,
+  awaitsAdministrator: false,
+  move: null,
+  turnedAwaySince: null,
+  email: null,
+  signedInAt: null,
+  setupEndedAt: null,
+  theme: null,
+  language: 'system',
+  systemLanguage: null,
+  textSize: null,
+  organizations: [],
+}
+/** A client whose requests never answer: the stage draws while its conversation opens. */
+const waiting = createWicaClient({ url: 'http://wica.test', fetch: () => new Promise(() => {}) })
+
+describe('the stage of setup', () => {
+  const out = html(
+    <WicaProvider client={waiting}>
+      <Setup account={account} onEnd={() => {}} />
+    </WicaProvider>,
+  )
+
+  test('is full screen: no rail, no sidebar, no toast slot', () => {
+    expect(out).toContain('wica-setup')
+    expect(out).not.toContain('wica-rail')
+    expect(out).not.toContain('wica-side')
+    expect(out).not.toContain('wica-toast')
+  })
+
+  test('can be skipped at once, quietly, with no red button of its own', () => {
+    expect(out).toMatch(/wic-btn-quiet[^>]*>Skip setup</u)
+    expect(out).not.toContain('wic-btn-primary')
   })
 })
 
 describe("the house crab's other places", () => {
   test('an empty hall and an empty conversation give it a card, never a bubble', () => {
-    expect(EMPTY_HALL).toBe('No Wicamarade here yet.')
+    expect(emptyHall()).toBe('No Wicamarade here yet.')
     expect(emptyCard('Rex')).toBe('Say hello below, and ask Rex what it can do.')
     expect(emptyCard(null)).toBe('Nothing yet. Write the first message below.')
-    const out = html(<HouseCrab size={220}>{EMPTY_HALL}</HouseCrab>)
+    const out = html(<HouseCrab>{emptyHall()}</HouseCrab>)
     expect(out).toMatch(/wica-house-card[^>]*>[\s\S]*No Wicamarade here yet\./u)
-    expect(out).toContain('height="220"')
   })
 
   test('an error that blocks holds what broke on its card, then the way on', () => {
@@ -323,14 +249,28 @@ describe('what is this?', () => {
     expect(place.top + size.height).toBeLessThanOrEqual(view.height - 12)
   })
 
-  test('on a phone, stands at the bottom, or at the top for a part low on the screen', () => {
+  test('on a phone, stands right under the part, or right over a part low on the screen', () => {
     const phone = { width: 390, height: 844 }
-    const small = { width: 171, height: 336 }
-    expect(placeBeside({ left: 300, top: 4, width: 44, height: 44 }, small, phone)).toEqual({
-      left: 109.5,
-      top: 496,
-    })
-    expect(placeBeside({ left: 10, top: 700, width: 44, height: 44 }, small, phone).top).toBe(12)
+    const small = { width: 264, height: 240 }
+    const high = { left: 200, top: 4, width: 44, height: 44 }
+    expect(placeBeside(high, small, phone).top).toBe(60)
+    const low = { left: 200, top: 700, width: 44, height: 44 }
+    expect(placeBeside(low, small, phone).top + small.height).toBe(688)
+  })
+
+  test('stands at the bottom of a part that leaves no room around it, such as a whole page', () => {
+    const phone = { width: 390, height: 844 }
+    const page = { left: 0, top: 60, width: 390, height: 784 }
+    expect(placeBeside(page, { width: 264, height: 240 }, phone).top).toBe(592)
+  })
+
+  test('leaves a part in sight that has too little room over and under it', () => {
+    const phone = { width: 390, height: 640 }
+    const low = { left: 0, top: 300, width: 390, height: 250 }
+    const card = { width: 264, height: 300 }
+    const { top } = placeBeside(low, card, phone)
+    const hidden = Math.max(0, Math.min(top + card.height, 550) - Math.max(top, 300))
+    expect(hidden).toBeLessThan(low.height / 2)
   })
 })
 
@@ -342,10 +282,5 @@ describe('setup under reduced motion', () => {
     expect(block).toContain('#root .wica-paper')
     expect(block).toContain('animation: none')
     expect(block).not.toMatch(/display:\s*none|visibility:\s*hidden|opacity:\s*0/u)
-  })
-
-  test('lets the stage grow with its papers, so the page scrolls instead of cutting them', async () => {
-    const css = await Bun.file(new URL('../src/house.css', import.meta.url)).text()
-    expect(css).toMatch(/#root \.wica-setup-floor \{[^}]*min-height: min-content/u)
   })
 })

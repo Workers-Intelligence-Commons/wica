@@ -22,6 +22,7 @@ const steps = [
   ['bun', 'scripts/headers.ts'],
   ['bun', 'scripts/copy-fonts.ts'],
   ['bun', 'scripts/copy-logos.ts'],
+  ['bun', 'scripts/worker.ts'],
 ]
 for (const step of steps) {
   const done = Bun.spawnSync(step, { cwd: web, stdout: 'inherit', stderr: 'inherit' })

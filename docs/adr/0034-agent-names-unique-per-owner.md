@@ -1,6 +1,6 @@
 # 0034. Two agents of the same owner never share a name
 
-Status: enforced, 2026-12-09, by tests that hold that a name another agent of the same person already has is refused, at creation and when a conversation is given an agent, that sub-agents are left out of that count, that the trash frees a name, and that the client hands the refusal back with the name it refused.
+Status: enforced, 2026-12-09, by tests that hold that a name another agent of the same person already has is refused, at creation and when a conversation is given an agent, that sub-agents are left out of that count, that the trash frees a name, and that the client hands the refusal back with the name it refused. Its exception for sub-agents is replaced by [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md).
 
 ## Context
 

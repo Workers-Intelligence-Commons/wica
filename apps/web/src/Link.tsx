@@ -49,13 +49,15 @@ export function OutLink(props: {
   readonly href: string
   readonly children?: ReactNode
   readonly newTab?: boolean
+  /** It stands on a line of its own rather than in a sentence: the size of a click target. */
+  readonly alone?: boolean
 }) {
   return (
     <WebText
       role="link"
       href={props.href}
       {...(props.newTab ? { hrefAttrs: { target: '_blank' as const, rel: 'noreferrer' } } : {})}
-      style={text.link}
+      style={props.alone ? classes('wica-link-alone wic-focus') : text.link}
     >
       {props.children}
     </WebText>

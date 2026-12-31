@@ -2,9 +2,10 @@
 // cancels. `save` answers the problem to show, or `null` once the name is saved.
 
 import { Button, TextInput } from '@workers-intelligence-commons/components'
-import { Icon } from '@workers-intelligence-commons/icons'
+import { Icon, type IconName } from '@workers-intelligence-commons/icons'
 import { useState } from 'react'
 import { Pressable } from 'react-native'
+import { useWords } from '../language/i18n.ts'
 import { IconButton } from './IconButton.tsx'
 import { Failure, Row } from './kit.tsx'
 import { classes, WebText } from './web.ts'
@@ -19,7 +20,10 @@ export function Rename(props: {
   readonly icon?: string
   /** Draws the button as a row of a menu, with these words, such as in a room's menu. */
   readonly row?: boolean
+  /** The icon of the menu row, when it is not a pencil: the row then names a new thing. */
+  readonly glyph?: IconName
 }) {
+  const t = useWords()
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(props.value)
   const [busy, setBusy] = useState(false)
@@ -33,8 +37,8 @@ export function Rename(props: {
   if (!editing && props.row === true)
     return (
       <Pressable role="button" onPress={start} style={classes('wic-menu-item wic-focus')}>
-        <Icon name="pencil-simple" size={16} />
-        <WebText>{props.icon ?? 'Rename'}</WebText>
+        <Icon name={props.glyph ?? 'pencil-simple'} size={16} />
+        <WebText>{props.icon ?? t('common:rename')}</WebText>
       </Pressable>
     )
   if (!editing && props.icon !== undefined)
@@ -48,7 +52,7 @@ export function Rename(props: {
           setFailure(null)
           setEditing(true)
         }}
-        label="Rename"
+        label={t('common:rename')}
       />
     )
 
@@ -80,11 +84,12 @@ export function Rename(props: {
       />
       <Button
         variant="ink"
-        disabled={busy || name.trim() === ''}
+        busy={busy}
+        disabled={name.trim() === ''}
         onClick={() => void submit()}
-        label="Save"
+        label={t('common:save')}
       />
-      <Button variant="quiet" onClick={() => setEditing(false)} label="Cancel" />
+      <Button variant="quiet" onClick={() => setEditing(false)} label={t('common:cancel')} />
       {failure ? <Failure>{failure}</Failure> : null}
     </Row>
   )

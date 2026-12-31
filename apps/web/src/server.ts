@@ -4,6 +4,8 @@
 // origin among those whose pages may act with the person's cookie. Without the tag, the origin that
 // served the page is the server, as on every other Wica.
 
+import { shownLanguage } from './language/i18n.ts'
+
 /**
  * The server's address, as the page names it; the origin that served the page when it names none.
  * Expo's development server writes no `<meta>` tag, so `bun run dev:web` gives the address through
@@ -24,5 +26,9 @@ export function serverAddress(): string {
  * The person's cookies travel to the server and come back from it, even when it lives at another
  * origin than the page: the server answers such a page with CORS and credentials.
  */
-export const withCookies = (request: Request): Promise<Response> =>
-  fetch(new Request(request, { credentials: 'include' }))
+export const withCookies = (request: Request): Promise<Response> => {
+  const sent = new Request(request, { credentials: 'include' })
+  // Why Wica refuses something, and the emails it sends for it, are in this language (ADR 0098).
+  sent.headers.set('accept-language', shownLanguage())
+  return fetch(sent)
+}

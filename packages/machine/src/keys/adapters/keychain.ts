@@ -3,7 +3,7 @@
 // arguments, which other users of the machine can see; it goes through standard input.
 
 import { spawn } from 'node:child_process'
-import { fromBase64Url, toBase64Url } from '../../protocol/bytes.ts'
+import { fromBase64Url, toBase64Url } from '@workers-intelligence-commons/wica-core/protocol'
 import { fail, ok } from '../../result.ts'
 import type { KeyStore } from '../port.ts'
 

@@ -1,0 +1,11 @@
+{
+  // Sources see only web-standard globals: Wica runs on Cloudflare Workers, Node and Bun. What
+  // needs Node or Bun is in a node.ts or a node folder, which tsconfig.test.json checks.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "WebWorker"],
+    "types": []
+  },
+  "include": ["src"],
+  "exclude": ["src/**/conformance.ts", "src/**/node.ts", "src/**/node"]
+}

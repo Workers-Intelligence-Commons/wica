@@ -6,14 +6,34 @@
   "main": "../../apps/server/src/worker/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  // When a setting of the instance keeps every administrator out of the screen, such as an email
+  // service that stopped, whoever deploys Wica removes it from the database (ADR 0080). Put the name
+  // of the setting in place of `email` twice, among model, providers, linkedBilling, clients, email,
+  // search and limits. Never remove `files`, without which Wica finds no file any more.
+  //
+  //   wrangler d1 execute wica --remote --command "DELETE FROM settings WHERE name = 'email'; DELETE FROM secrets WHERE owner_person_id IS NULL AND owner_organization_id IS NULL AND name LIKE 'setting:email:%'"
+  //
+  // When nobody can administer Wica or come in any more, whoever deploys it runs one of these from the
+  // repository, signed in to Wrangler. The first makes an account an administrator (ADR 0040), the
+  // second gives a link that lets that person in once, without any email (ADR 0081). `--local` acts on
+  // the database `wrangler dev` keeps on this computer instead.
+  //
+  //   bun apps/server/src/rescue/cloudflare.ts admin grant <email or account id>
+  //   bun apps/server/src/rescue/cloudflare.ts sign-in link <email or account id>
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "wica",
       "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "../../packages/wica/migrations/sqlite",
+      "migrations_dir": "../../packages/core/migrations/sqlite",
     },
   ],
+  // The files, such as the images that tools return (ADR 0072), without which Wica answers nothing.
+  // Make the bucket before the deploy with `wrangler r2 bucket create wica-files`, and leave it
+  // private. An administrator may choose another S3 service on the screen (ADR 0080). Cloudflare
+  // refuses a request larger than the account's plan allows, 100 MB on the smaller ones, whatever
+  // size an administrator allows.
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "wica-files" }],
   // Each machine's socket lives in its own Durable Object, which holds no storage of its own.
   "durable_objects": {
     "bindings": [
@@ -25,9 +45,12 @@
     { "tag": "v1", "new_sqlite_classes": ["PersonObject"] },
     { "tag": "v2", "new_sqlite_classes": ["MachineObject"] },
   ],
-  // Every hour, the Worker forgets the guests that sent no message for 30 days (ADR 0029). Each
-  // person's object empties its own trash from its alarm.
-  "triggers": { "crons": ["17 * * * *"] },
+  // Every hour, the Worker forgets the guests that sent no message for 30 days (ADR 0029) and removes
+  // the files that nothing holds (ADR 0072). Every five minutes, it asks the SSO, when people come in
+  // through one, about whoever it has not asked about for an hour (ADR 0081); with a directory or an
+  // SSO, that is how long someone who left keeps their access. Each person's object empties its own
+  // trash from its alarm.
+  "triggers": { "crons": ["17 * * * *", "*/5 * * * *"] },
   // The interface is served from the CDN; Wica's own paths go to the Worker first, except the
   // interface's page /oauth/consent.
   "assets": {
@@ -46,31 +69,24 @@
       "/scim/*",
     ],
   },
-  // Email (ADR 0021): with this binding and WICA_EMAIL_FROM, on a domain the account sends from,
-  // Cloudflare's email service sends the accounts' sign-in links, confirmations and password
-  // resets, and the email notifications. Without both, Wica sends no email.
+  // Email (ADR 0021): with this binding, an administrator gives on the screen the address Wica's
+  // emails come from, on a domain the account sends from. Without it, Wica sends no email.
   // "send_email": [{ "name": "EMAIL" }],
   // The Durable Objects migrate their own SQLite from these files.
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
-  // Set WICA_API_KEY, WICA_ACCOUNTS_SECRET, WICA_MASTER_KEY and the sign-in clients' secrets as
-  // secrets, never here. The other settings of packaging/docker/.env.example apply here too, except
-  // LDAP and SAML, Anthropic's linked billing, which the official instance offers from its own
-  // servers, and WICA_MACHINE_SUITE names only a suite of WebCrypto.
+  // WICA_MASTER_KEY, which Wica needs to start, is set as a secret (`wrangler secret put`), never
+  // here, and so is WICA_SSO_CLIENT_SECRET with an SSO. An administrator sets the rest on the screen
+  // (ADR 0080).
   "vars": {
-    // Wica's public address, from which the accounts' emails make their links.
+    // The address people open Wica at, such as https://wica.example.org.
     "WICA_URL": "",
     // The interface's address when it is not at the root of WICA_URL, such as
     // https://wica.app/space (ADR 0041); Wica sends browsers to its pages there.
     "WICA_INTERFACE_URL": "",
-    "WICA_MODEL_URL": "",
-    "WICA_MODEL": "",
-    "WICA_DAILY_WAKES": "100",
-    // Ways a provider opens only to a kind of application, off unless "true" (ADR 0050): a
-    // person's ChatGPT plan, for an open-source application running where its user is, and
-    // OpenCode Go, for coding agents.
-    "WICA_OFFER_CHATGPT_PLAN": "",
-    "WICA_OFFER_OPENCODE_GO": "",
-    // The address Wica's emails come from, such as "Wica <wica@example.org>".
-    "WICA_EMAIL_FROM": "",
+    // How people come in (ADR 0081): `wica`, where Wica lets them in itself with a passkey, a
+    // password or a link by email, or `sso`, through one OpenID Connect provider. With `sso`, add
+    // here WICA_SSO_URL, its address, and WICA_SSO_CLIENT_ID; packaging/docker/.env.example says
+    // what the provider needs to know of Wica.
+    "WICA_SIGN_IN": "wica",
   },
 }

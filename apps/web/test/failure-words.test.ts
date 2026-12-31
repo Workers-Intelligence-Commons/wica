@@ -2,6 +2,7 @@
 // kept for whoever asks for them.
 
 import { describe, expect, test } from 'bun:test'
+import { SPENDING_STOPS } from '@workers-intelligence-commons/wica-client/api'
 import { failureWords } from '../src/conversation/failure-words.ts'
 
 const said = (error: string) => failureWords(error).text
@@ -22,6 +23,12 @@ describe('a model failure in the conversation', () => {
     expect(words.fix).toBe('settings')
     expect(failureWords('529 Overloaded', 'Anthropic').fix).toBe('resume')
     expect(failureWords('400 context_length_exceeded').fix).toBe('none')
+  })
+
+  test('begins a sentence with a capital, and has none in the middle of one', () => {
+    const who = 'an admin of Acme'
+    expect(failureWords(SPENDING_STOPS.bankEmpty, undefined, who).todo).toStartWith('An admin of')
+    expect(failureWords(SPENDING_STOPS.bankClosed, undefined, who).todo).toContain(`ask ${who}.`)
   })
 
   test('tells a limit, a provider down and a lost connection apart', () => {
@@ -143,5 +150,30 @@ describe('the page a provider sends the browser back to', () => {
     const finishing = signInBackWords({ provider: openai, end: null })
     expect(finishing.title).toBe('Wica is still finishing')
     expect(finishing.next).toContain('Wica window')
+  })
+
+  test('says what stopped on a limit or a bank, and what makes it go on', () => {
+    const { quota, bankEmpty, bankLow, bankLimit, bankClosed, takenAway } = SPENDING_STOPS
+    expect(failureWords(quota)).toMatchObject({ fix: 'credit' })
+    expect(failureWords(quota).todo).toContain('starts again on')
+    // Resuming adds no credit, so it is not what fixes it, and who can add some is named.
+    for (const error of [bankEmpty, bankLow, bankLimit])
+      expect(failureWords(error, 'OpenAI', '@ada')).toEqual({
+        text: error,
+        todo: '@ada was asked for more, and this goes on by itself once they add some.',
+        fix: 'credit',
+        detail: null,
+      })
+    // Nobody can resume what a closed bank paid for: something else has to pay.
+    for (const error of [bankClosed, takenAway])
+      expect(failureWords(error)).toMatchObject({ text: error, fix: 'payer' })
+    // Money that others hold for a moment is no reason to ask for more.
+    for (const error of [SPENDING_STOPS.bankBusy, SPENDING_STOPS.quotaBusy])
+      expect(failureWords(error)).toMatchObject({ text: error, fix: 'resume', detail: null })
+    expect(
+      failureWords(
+        'Nobody told Wica what test/new costs, so it cannot be held to a limit. Whoever it belongs to can give its price on the page of spending.',
+      ),
+    ).toMatchObject({ fix: 'price' })
   })
 })

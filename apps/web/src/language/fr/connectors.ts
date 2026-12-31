@@ -1,0 +1,86 @@
+import type { connectors as english } from '../en/connectors.ts'
+import type { Translated } from '../texts.ts'
+
+export const connectors: Translated<typeof english> = {
+  taken: 'Tu utilises déjà « {{name}} ». Choisis un autre nom.',
+  signedIn: 'C’est connecté.',
+  signInExpired: 'Cette connexion a expiré ou a déjà servi. Reconnecte-toi.',
+  signInWithheld:
+    'La personne dont la machine sert à joindre ce service n’a pas le droit d’utiliser cette connexion. Choisis une autre machine, ou joins le service directement.',
+  machineUnreachable:
+    'La machine qui sert à joindre ce service n’y arrive pas. Vérifie qu’elle est en ligne, puis reconnecte-toi.',
+  signInRefused: 'Le service a refusé la connexion. Réessaie, ou vérifie le compte de son côté.',
+  fromWica: 'Donné par ce Wica',
+  fromNamed: 'Donné par {{name}}',
+  sharedWithAll: 'Partagé avec tout le monde sur ce Wica',
+  sharedWith: 'Partagé avec les membres de {{name}}',
+  direct: 'Joint directement.',
+  throughUnknown: 'Joint par une machine dont tu ne peux pas te servir.',
+  through: 'Joint par {{name}}.',
+  throughOffline: 'Joint par {{name}}, qui est hors ligne : ses outils attendent son retour.',
+  reaches: 'Wica le joint',
+  reachesHint: 'Par une machine si le serveur est sur un réseau qu’elle seule peut joindre.',
+  directly: 'Directement',
+  throughMachine: 'Par {{name}}',
+  addressRefusedThrough:
+    'Wica ne peut pas utiliser cette adresse. Elle doit commencer par http:// ou https://.',
+  addressRefused:
+    'Wica ne peut pas se connecter à cette adresse. Donne une adresse publique qui commence par https://.',
+  lastAccount: 'C’est le dernier compte de {{service}}. Retire plutôt {{service}} en entier.',
+  yours:
+    'Connecte les services où tes Wicamarades peuvent travailler, comme tes notes ou tes tâches.',
+  everyones: 'Les services où tous les Wicamarades de ce Wica peuvent travailler.',
+  managed:
+    'Les services où les Wicamarades des membres de {{name}} peuvent travailler. Les comptes que tu ajoutes ici sont à {{name}}, pas à toi.',
+  members:
+    'Les services que {{name}} a connectés pour les Wicamarades de ses membres. Demande à un admin d’en ajouter un.',
+  changePath: 'Changer comment Wica le joint',
+  removeNamed: 'Retirer {{name}}',
+  yourConnectors: 'Tes connecteurs',
+  none: 'Pas encore de connecteur. Choisis un service plus bas pour commencer.',
+  noneShared: '{{organization}} ne partage pas encore de connecteur.',
+  sharedWithYou: 'Partagés avec toi',
+  addService: 'Ajouter un service',
+  servicesLoading: 'Les services arrivent',
+  connectAll: 'Tout connecter',
+  connect: 'Connecter',
+  removeTitle: 'Retirer un connecteur',
+  removeAsk: 'Retirer {{name}} ? Tes Wicamarades perdent ses outils, pour tous ses comptes.',
+  removeAccountTitle: 'Retirer un compte',
+  removeAccountAsk: 'Retirer le compte « {{name}} » ? Tes Wicamarades perdent ses outils.',
+  refusedBy: '{{service}} a refusé la connexion. Réessaie, ou vérifie le compte chez {{service}}.',
+  loading: 'Tes connecteurs arrivent',
+  loadingOf: 'Les connecteurs de {{name}} arrivent',
+  loadingHere: 'Les connecteurs de ce Wica arrivent',
+  needsSignIn: 'À connecter',
+  isSignedIn: 'Connecté',
+  useKey: 'Utiliser une clé',
+  renameAccount: 'Renommer le compte',
+  removeThisAccount: 'Retirer ce compte',
+  addAnother: 'Ajouter un autre compte',
+  signIn: 'Me connecter',
+  more: 'Plus pour {{name}}',
+  pasteFirst: 'Colle une clé avant d’enregistrer.',
+  addAccountTo: 'Ajouter un compte pour {{service}}',
+  pasteKeyFor: 'Coller une clé pour {{service}}',
+  howReaches: 'Comment Wica joint {{service}}',
+  label: 'Nom du compte',
+  labelHint:
+    'Un nom court pour ce compte, par exemple travail ou perso. Des minuscules, des chiffres et des tirets, 32 au plus.',
+  key: 'Clé',
+  keyHint:
+    'Crée une clé chez {{service}}, puis colle-la ici. Wica ne l’envoie qu’à {{service}} et ne la montre plus jamais.',
+  howToKey: 'Comment créer une clé',
+  address: 'Adresse',
+  newAddressHint: 'L’adresse du serveur. En changer déconnecte tous les comptes.',
+  itsMachine: 'sa machine',
+  everyoneHere: 'Tout le monde sur ce Wica',
+  addAndSignIn: 'Ajouter et connecter',
+  addByAddress: 'Ajouter par adresse',
+  addServer: 'Ajouter un serveur par son adresse',
+  serverNameHint:
+    'Des minuscules, des chiffres et des tirets, par exemple notes. Tes Wicamarades voient ses outils sous ce nom.',
+  addressHint: 'L’adresse du serveur, qui commence par https://.',
+  addressHintThrough:
+    'L’adresse du serveur vue par la machine, par exemple http://127.0.0.1:8000/mcp.',
+}

@@ -1,6 +1,6 @@
 # 0033. Wica keeps what the model already received, unless the person rewrites the conversation
 
-Status: enforced, 2026-12-09, by tests that hold what a rewrite of the conversation keeps and what it drops: the note a rewrite leaves, the tools of the turns already run, the migrations that moved the stored units of a conversation, and the page drawn from a rewritten conversation; except the details of a reply behind a button, which the code follows and no check holds. It replaces the section "Editing or regenerating a message creates a branch" of [ADR 0023](0023-conversations-with-or-without-agent.md).
+Status: enforced, 2026-12-09, by tests that hold what a rewrite of the conversation keeps and what it drops: the note a rewrite leaves, the tools of the turns already run, the migrations that moved the stored units of a conversation, and the page drawn from a rewritten conversation; except the details of a reply behind a button, which the code follows and no check holds. It replaces the section "Editing or regenerating a message creates a branch" of [ADR 0023](0023-conversations-with-or-without-agent.md). Its section "A reply shows its reasoning folded and its details behind a button" is replaced by [ADR 0060](0060-a-conversation-shows-what-happened-in-the-order-it-happened.md). Its words that there are no branches and no versions, and the sentence that the interface shows only the new journal, are replaced by [ADR 0061](0061-a-rewrite-keeps-the-earlier-version-as-a-branch.md).
 
 ## Context
 
