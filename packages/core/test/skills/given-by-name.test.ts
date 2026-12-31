@@ -388,4 +388,21 @@ for (const [composition, compose] of Object.entries(everywhere))
         { name: 'letters' },
       ])
     })
+
+    test('has its new text accepted by the owner of the agent alone, not by its author', async () => {
+      await give()
+      await does('ada', 'PUT', `/access/agent/${t.agent}`, {
+        with: { kind: 'person', id: 'bob' },
+        level: 'manage',
+      })
+      await rewrite()
+      const version = await shown()
+      const path = `/agents/${t.agent}/grants/skill/${bobs}`
+      expect((await asks('bob', 'PUT', path, { version })).status).toBe(403)
+      expect((await view()).newSkillTexts).toEqual([bobs])
+      expect(await does('bob', 'GET', `/agents/${t.agent}`)).not.toHaveProperty('newSkillTexts')
+      expect(await uses(t.agent)).toEqual(GIVEN)
+      await does('ada', 'PUT', path, { version })
+      expect(await view()).not.toHaveProperty('newSkillTexts')
+    })
   })

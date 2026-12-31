@@ -197,6 +197,9 @@ const WRITTEN_BY_ANOTHER =
 /** Why a skill someone else wrote is not given: what is given is what was shown (ADR 0082). */
 const WHICH_TEXT =
   'Someone else wrote this skill, so say which text of it is given: read its version in list_what_to_give, then propose give_to_agent with it.'
+/** Why whoever manages an agent for its owner does not accept a text in their place. */
+const OWNER_ACCEPTS =
+  'Someone else wrote this skill: only the person whose agent it is accepts its text.'
 const OTHER_TEXT =
   'The text of this skill changed since that version. Read list_what_to_give again, then propose the version it shows.'
 /** Why a thing cannot be given to an agent. */
@@ -955,15 +958,18 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
 
   /**
    * What giving the thing accepts: the text of `version`, when someone else wrote it. It is refused
-   * once the author wrote another, since the person would accept what they were not shown.
+   * once the skill has another, since the person would accept what they were not shown, and to anyone
+   * but the agent's owner.
    */
   const accepting = (
-    { item, upToDate }: OneGrant,
+    { agent, item, upToDate }: OneGrant,
+    { person }: ServiceCall,
     { version }: Input,
   ): ReadonlyMap<string, SkillText> | Refusal | undefined => {
     if (item?.shared === undefined)
       return version === undefined ? undefined : invalid('This has no version.')
     if (version === undefined && upToDate) return undefined
+    if (person !== agent.owner) return new Refusal('Forbidden', OWNER_ACCEPTS)
     if (version === undefined) return invalid(WHICH_TEXT)
     const { id, name, shared } = item
     if (version !== shared.version) return new Refusal('Changed', OTHER_TEXT)
@@ -1024,7 +1030,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       right: onAgent('conversation.see'),
       description: 'Read one agent: its name, its model, what it uses and whether it is stopped.',
       input: object({ agent: AGENT }),
-      run: withAgent('conversation.see', async (agent) => {
+      run: withAgent('conversation.see', async (agent, { person }) => {
+        // Only its owner accepts a new text, so nobody else is told that one waits.
+        if (person !== agent.owner) return agentView(agent)
         const newer = await options.newTexts([agent.id])
         return newer.ok ? withNewTexts(agentView(agent), newer.value) : unavailable()
       }),
@@ -1242,7 +1250,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       async says(call, input) {
         const one = await oneGrant(call, input)
         if (one instanceof Refusal) return one
-        const accepts = accepting(one, input)
+        const accepts = accepting(one, call, input)
         if (accepts instanceof Refusal) return accepts
         const written = one.upToDate ? undefined : one.item
         return (say) =>
@@ -1251,7 +1259,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       async run(call, input) {
         const one = await oneGrant(call, input)
         if (one instanceof Refusal) return one
-        const accepts = accepting(one, input)
+        const accepts = accepting(one, call, input)
         if (accepts instanceof Refusal) return accepts
         return given(
           agents.setGrants(one.agent.owner, one.agent.id, regranted(one, true), accepts),
