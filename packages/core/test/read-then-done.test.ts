@@ -183,6 +183,18 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(await says(chain(await reads('Weeds.'), secret))).toContain(LIMITED + ' since')
     })
 
+    test('who one of her agents is shared with is refused with why', async () => {
+      const helper = await made('ada', 'Helper')
+      for (const id of [t.agent, helper]) {
+        const access = ['read_access', { thing: { kind: 'agent', id } }] as const
+        expect(await says(chain(await reads('Weeds.'), access))).toContain(LIMITED)
+        expect(await says(chain(access))).not.toContain('NotFound')
+      }
+      // What nobody has is unknown whoever wrote what it read.
+      const none = ['read_access', { thing: { kind: 'agent', id: 'nothing' } }] as const
+      expect(await says(chain(await reads('Weeds.'), none))).not.toContain(LIMITED)
+    })
+
     test('a server that starts again keeps whose words a page and a turn hold', async () => {
       if (t.restart === undefined) return
       await says(chain(await reads('Weeds.'), ['show_page', { html: '<p>Week</p>', text: 'Week' }]))

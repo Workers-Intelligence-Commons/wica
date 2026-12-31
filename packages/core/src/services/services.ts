@@ -141,7 +141,10 @@ const isBare = (it: Refusal | null) => it?.error === 'Forbidden' && it.reason ==
 
 /** The same, for what its caller may not even see, which looks unknown. */
 const isUnseen = (it: Refusal | null) =>
-  isBare(it) || (it !== null && it.error.startsWith('Unknown') && it.reason === undefined)
+  isBare(it) ||
+  (it !== null &&
+    (it.error.startsWith('Unknown') || it.error === 'NotFound') &&
+    it.reason === undefined)
 
 /** What an agent reads when someone who asked for its turn may not reach what it called for. */
 const NOT_THEIRS =
