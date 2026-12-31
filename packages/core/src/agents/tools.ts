@@ -43,7 +43,7 @@ import type { Notifier } from './notifier.ts'
 import { turnStart } from './silence.ts'
 import type { Shelf } from '../shelf/port.ts'
 import { writersIn } from './asked.ts'
-import { askerOfLater, keptSince, plan } from './timers.ts'
+import { askerOfLater, CANCEL_TIMER, cancelledIn, keptSince, plan } from './timers.ts'
 
 export const SEARCH_HISTORY = 'search_history'
 export const READ_HISTORY = 'read_history'
@@ -52,7 +52,6 @@ export const NOTIFY = 'notify'
 export const SET_TIMER = 'set_timer'
 export const LIST_TIMERS = 'list_timers'
 export const CURRENT_TIME = 'current_time'
-export const CANCEL_TIMER = 'cancel_timer'
 export const SET_CHECK = 'set_check'
 export const SEARCH_CONVERSATIONS = 'search_conversations'
 export const READ_CONVERSATION = 'read_conversation'
@@ -223,7 +222,7 @@ You get the result of the first run at once. If it fails, the check is not set: 
   ),
   [CANCEL_TIMER]: spec(
     CANCEL_TIMER,
-    'Cancel one of your timers or checks.',
+    'Cancel one of your timers or checks. To move a timer, set the new one first and cancel the old one once the new one is set, so that one is always there.',
     { id: { type: 'string', description: 'The timer or check, as list_timers gives it.' } },
     ['id'],
     false,
@@ -530,7 +529,12 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           new Date(request.at),
         )
         if ('error' in planned) return done(`The timer was not set: ${planned.error}.`, true)
-        const asker = askerOfLater(agent.askedBy, read, await who())
+        const asker = askerOfLater(
+          agent.askedBy,
+          read,
+          await who(),
+          cancelledIn(await deps.readJournal(agent.id)),
+        )
         if ('error' in asker) return done(`The timer was not set: ${asker.error}`, true)
         // The call identifier names the timer, so a call run twice sets one timer.
         const id = `timer-${request.callId}`
@@ -560,7 +564,8 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           everyMinutes: num(input, 'every_minutes') ?? Number.NaN,
           ...(replaces === undefined ? {} : { replaces }),
         })
-        return readFromAll(done(said, !isSet), readFrom)
+        const lost = isSet ? '' : cancelledIn(await deps.readJournal(agent.id))
+        return readFromAll(done(`${said}${lost}`, !isSet), readFrom)
       }
       case CURRENT_TIME: {
         // The day of the week goes with the date, since people name days by it.

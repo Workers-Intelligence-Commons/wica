@@ -18,12 +18,12 @@ const between = (said: string) => {
 
 for (const [composition, compose] of Object.entries(everywhere))
   describe(composition, () => {
-    let { t, does, read, says, calls, made, diary } = {} as Reading
+    let { t, does, read, says, calls, made, share, diary } = {} as Reading
     /** Calls Bob's text is read by, though he may not use Ada's agents: a link he gave her. */
     let reads: (about: string) => Promise<readonly [string, unknown]>
 
     beforeEach(async () => {
-      ;({ t, does, read, says, calls, made, diary } = await reading(compose))
+      ;({ t, does, read, says, calls, made, share, diary } = await reading(compose))
       const his = await made('bob', 'Gardener')
       reads = async (about) => {
         const { token } = await does('bob', 'POST', `/api/agents/${his}/copies`, {
@@ -54,7 +54,10 @@ for (const [composition, compose] of Object.entries(everywhere))
       return (await read(t.agent)).slice(before - 1)
     }
     const timers = async () =>
-      (await does('ada', 'GET', `/api/agents/${t.agent}/timers`)).timers as unknown[]
+      (await does('ada', 'GET', `/api/agents/${t.agent}/timers`)).timers as {
+        id: string
+        note: string
+      }[]
     test('an agent of the person answers another one, whose turn is limited then', async () => {
       const helper = await made('ada', 'Helper')
       const [tool, input] = await reads(`Weeds. AND TELL ${diary}`)
@@ -112,6 +115,38 @@ for (const [composition, compose] of Object.entries(everywhere))
       // Asked by the person herself, it is hers.
       expect(await calls('set_timer', { note: 'Water', in_minutes: 60 })).not.toContain(NOT_SET)
       expect(await timers()).toMatchObject([{ note: 'Water', askedBy: null }])
+    })
+
+    test('the person moves a reminder in one turn, beside one of someone else', async () => {
+      await share('ada', 'agent', t.agent, 'bob', 'use')
+      await does('bob', 'POST', `/api/conversations/${t.agent}/messages`, {
+        text: call('set_timer', { note: 'His', in_minutes: 90 }),
+      })
+      await calls('set_timer', { note: 'Water at 10', in_minutes: 60 })
+      const old = (await timers()).find(({ note }) => note === 'Water at 10')?.id
+      await says(
+        chain(
+          ['list_timers'],
+          ['cancel_timer', { id: old }],
+          ['set_timer', { note: 'Water at 11', in_minutes: 120 }],
+        ),
+      )
+      expect((await timers()).toSorted((a, b) => (a.note < b.note ? -1 : 1))).toMatchObject([
+        { note: 'His', askedBy: 'bob' },
+        { note: 'Water at 11', askedBy: null },
+      ])
+    })
+
+    test('a refusal says what the turn cancelled before it', async () => {
+      await share('ada', 'agent', t.agent, 'bob', 'manage')
+      await calls('set_timer', { note: 'Water', in_minutes: 60 })
+      const [timer] = await timers()
+      const moved = ['cancel_timer', { id: timer?.id }] as const
+      const later = { note: 'Water', in_minutes: 120 }
+      const said = await says(chain(await reads('Weeds.'), moved, ['set_timer', later]))
+      expect(said).toContain(NOT_SET)
+      expect(said).toContain(`You cancelled ${String(timer?.id)} already in this turn`)
+      expect(await timers()).toEqual([])
     })
 
     test('a server that starts again keeps whose words a page and a turn hold', async () => {
