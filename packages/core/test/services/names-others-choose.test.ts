@@ -43,14 +43,27 @@ const UNSAID: Readonly<Record<string, string>> = {
     'any member may have written what an organization has, and nothing keeps who did; the same for this Wica',
 }
 
+/** The lists, which give none of what he wrote until one entry is opened. */
+const LISTS = [
+  'find_conversations',
+  'gather_notes',
+  'list_agent_timers',
+  'list_agents',
+  'list_notes',
+  'list_requests',
+  'list_shelf',
+  'list_skills',
+  'list_trash',
+  'read_around',
+]
+
+/** What opens one entry of a list; a skill nobody gave the agent is not even listed. */
+const OPENS = ['timer']
+
 /** The services seen to say that Bob wrote what they give. */
 const SAID = [
   'list_agent_timers',
-  'list_agents',
-  'list_requests',
-  'list_shelf',
   'read_agent',
-  'read_around',
   'read_conversation_details',
   'read_copy_link',
   'read_from_shelf',
@@ -254,6 +267,7 @@ beforeAll(async () => {
     read_note: [{ path: 'own/general.md' }, { path: 'own/garden.md' }],
     search_notes: [{ pattern: '.', path: 'own/' }],
     list_notes: [{ folder: 'own/' }],
+    list_agent_timers: [{ agent: t.agent, timer: 'watch' }],
     search_messages: [{ query: 'pelargonium' }],
     read_waiting_request: callIds.map((callId) => ({ caller: `agent:${t.agent}`, callId })),
     read_waiting_call: callIds.map((callId) => ({ conversation: t.agent, callId })),
@@ -348,9 +362,17 @@ function unsaidIn(value: unknown, field = ''): readonly string[] {
   return Object.entries(value).flatMap(([key, held]) => unsaidIn(held, key))
 }
 
+/** Whether `value` holds what Bob wrote; nobody is known to have written what these two hold. */
+const hisIn = (value: unknown): boolean =>
+  JSON.stringify(value, (_key, held: { readonly id?: unknown } | null) =>
+    ['skill-acmes', 'skill-wicas'].includes(String(held?.id)) ? null : held,
+  ).includes(TULIPS)
+
 test('what an agent reads of the texts others wrote says who wrote them', async () => {
   const unsaid = new Set<string>()
   const said = new Set<string>()
+  /** The lists that give what he wrote, or limit the turn. */
+  const counted = new Set<string>()
   for (const service of t.wica.services.all.values()) {
     if (service.kind !== 'read') continue
     const seen = new Set(inputsOf(service).map((input) => JSON.stringify(input)))
@@ -367,12 +389,18 @@ test('what an agent reads of the texts others wrote says who wrote them', async 
       const caller = await t.caller(t.agent, `who-wrote-${service.name}-${input}`)
       const done = await t.wica.services.call(caller, service.name, JSON.parse(input))
       watched.run = run
-      if (done.type !== 'done' || !JSON.stringify(done.value).includes(TULIPS)) continue
+      if (done.type !== 'done') continue
       for (const field of unsaidIn(given)) unsaid.add(`${service.name}: ${field}`)
+      if (LISTS.includes(service.name) && !OPENS.some((field) => field in JSON.parse(input))) {
+        if (done.readFrom?.includes('bob') || hisIn(done.value)) counted.add(service.name)
+        continue
+      }
+      if (!JSON.stringify(done.value).includes(TULIPS)) continue
       if (done.readFrom?.includes('bob')) said.add(service.name)
     }
   }
   expect([...unsaid].toSorted()).toEqual(Object.keys(UNSAID).toSorted())
   // One that never gave any proves nothing: each of these is seen to say it.
   expect([...said].toSorted()).toEqual(SAID)
+  expect([...counted]).toEqual([])
 })

@@ -58,8 +58,9 @@ import { readableBy } from './reach.ts'
 import {
   asAsked,
   begunForCall,
-  askedForCalls,
   askedForPage,
+  allOf,
+  notedFor,
   NO_LONGER,
   waitingForOthers,
 } from './asked.ts'
@@ -372,7 +373,13 @@ function titleOf(parts: readonly Part[]): string {
 /** The author of a message in a channel, from how it is sent. */
 const authorOf = ({ from, actionId, askedBy, seen }: SendOptions = {}): ChannelAuthor =>
   from?.kind === 'agent'
-    ? { kind: 'agent', agentId: from.agentId, trust: from.trust, askedBy: from.askedBy ?? [] }
+    ? {
+        kind: 'agent',
+        agentId: from.agentId,
+        trust: from.trust,
+        askedBy: from.askedBy ?? [],
+        readFrom: from.readFrom ?? [],
+      }
     : {
         kind: 'person',
         actionId,
@@ -1196,10 +1203,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       kept,
     )
     if (!opened.ok) return opened
-    const note = ranNote(items.value.slice(cut), sightOver(known.value, items.value))
+    const after = items.value.slice(cut)
+    // It holds what these calls were given, so whoever asked for them asks for the turn that reads
+    // it. What others wrote and the agent only read left the conversation with the rewrite.
+    const { askedBy, without } = notedFor(items.value, agent.owner, callsIn(after))
+    const note = ranNote(after, sightOver(known.value, items.value), without)
     if (note !== null) {
-      // It holds what these calls were given, so whoever asked for them asks for the turn that reads it.
-      const askedBy = askedForCalls(items.value, agent.owner, callsIn(items.value.slice(cut)))
       await writeContext(agent, target, note, `rewrite:${rewrites}:ran`, 'ran', askedBy)
       const written = await readOf(deps.journal, target)
       if (!written.ok) return written
@@ -2390,7 +2399,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const channel = await liveChannel(personId, channelId)
       return channel.ok ? channels.goOn(channel.value) : channel
     },
-    async writeToAgent(personId, fromAgentId, toAgentId, parts, trust, askedBy = []) {
+    async writeToAgent(
+      personId,
+      fromAgentId,
+      toAgentId,
+      parts,
+      trust,
+      askedBy = [],
+      readFrom = [],
+    ) {
       if (fromAgentId === toAgentId) return fail({ _tag: 'NotAnAgent', conversationId: toAgentId })
       const to = await talkedTo(personId, askedBy, toAgentId)
       if (!to.ok) return to
@@ -2431,8 +2448,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const keeper = await channels.keeperOf(channel.id)
       if (!keeper.ok) return keeper
       if (keeper.value === null)
-        return channels.say(channel, parts, { kind: 'agent', agentId: fromAgentId, trust, askedBy })
-      const said = { id: deps.newId(), agentId: fromAgentId, parts, trust, askedBy }
+        return channels.say(channel, parts, {
+          kind: 'agent',
+          agentId: fromAgentId,
+          trust,
+          askedBy,
+          readFrom,
+        })
+      const said = { id: deps.newId(), agentId: fromAgentId, parts, trust, askedBy, readFrom }
       const written = await keeper.value.say(channel.id, said)
       return written.ok ? ok(channel) : written
     },
@@ -2773,11 +2796,19 @@ export function createAgents(deps: AgentsDeps): Agents & {
         return fail({ _tag: 'UnknownConversation', conversationId: agentId })
       const items = await journalOf(agentId)
       if (!items.ok) return items
-      // What the page says was written for whoever asked for the page, whoever acts in it.
-      const words = about?.from ??
-        askedForPage(items.value, agent.value.owner, callId) ?? [UNKNOWN_ASKER]
-      const by = union(about?.by ?? [], words)
-      return wakeAgent(agent.value, pageWake(callId, body, key, { ...about, by }))
+      // What the page says was written for whoever asked for the page, whoever acts in it. The words
+      // the agent had only read limit what comes of it, and never keep the person's own act out.
+      const shown = askedForPage(items.value, agent.value.owner, callId) ?? {
+        by: [],
+        left: [UNKNOWN_ASKER],
+      }
+      const words = about?.from ?? allOf(shown)
+      const by = union(
+        about?.by ?? [],
+        words.filter((id) => shown.by.includes(id)),
+      )
+      const from = words.filter((id) => !by.includes(id))
+      return wakeAgent(agent.value, pageWake(callId, body, key, { kept: about?.kept, by, from }))
     },
     async backgroundOutcome(agentId, callId, output, isError) {
       const agent = await store.conversation(agentId)

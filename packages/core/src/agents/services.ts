@@ -34,8 +34,8 @@ import {
   type Rights,
   rightsOf,
   askersFor,
+  begunIn,
   readIn,
-  askersIn,
   asPerson,
   union,
 } from '../authz/port.ts'
@@ -45,6 +45,7 @@ import { placeOf } from '../permissions/port.ts'
 import type { Result } from '../result.ts'
 import {
   chosenBy,
+  inList,
   type Agreement,
   type Answered,
   type CallOrigin,
@@ -97,6 +98,7 @@ import {
   type Maker,
   type AgentFailure,
   type Agents,
+  type Check,
   type Conversation,
   currentJournal,
   isNewcomer,
@@ -464,7 +466,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           kind: 'agent',
           agentId: principal.agentId,
           trust: (await trust?.()) === 'untrusted' ? 'untrusted' : 'known',
-          askedBy: askersFor(principal, conversation.owner),
+          askedBy: union(begunIn(principal), [principal.personId]).filter(
+            (id) => id !== conversation.owner,
+          ),
+          readFrom: readIn(principal).filter((id) => id !== conversation.owner),
         },
       }
     // What someone else says is never taken for the words of the conversation's owner.
@@ -1048,10 +1053,12 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         ])
         if (!yolo.ok || !newer.ok) return unavailable()
         return {
-          agents: found.value.map((agent): ListedAgentView => ({
-            ...withNewTexts(agentView(agent), newer.value),
-            yolo: yolo.value.has(agent.id),
-          })),
+          agents: found.value.map((agent): ListedAgentView =>
+            inList({
+              ...withNewTexts(agentView(agent), newer.value),
+              yolo: yolo.value.has(agent.id),
+            }),
+          ),
         }
       },
     },
@@ -1453,7 +1460,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             idOf(input.query),
             principal.kind === 'agent' ? principal.agentId : undefined,
           ),
-          (found) => ({ conversations: found.map(conversationView) }),
+          (found) => inList({ conversations: found.map(conversationView) }),
         ),
     },
     {
@@ -1730,7 +1737,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             agent.id,
             [{ type: 'text', text: input.text }],
             (await trust?.()) === 'untrusted' ? 'untrusted' : 'known',
-            askersIn(principal),
+            begunIn(principal),
+            readIn(principal),
           ),
           (channel) => ({ conversation: channel.id }),
         )
@@ -2168,9 +2176,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       description: 'List the agents and conversations in the trash of the person.',
       input: NOTHING,
       run: ({ person }) =>
-        given(agents.trashed(person), (found) => ({
-          conversations: found.map(conversationView),
-        })),
+        given(agents.trashed(person), (found) =>
+          inList({ conversations: found.map(conversationView) }),
+        ),
     },
     {
       name: 'restore_conversation',
@@ -2207,9 +2215,12 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'read',
       right: onAgent('conversation.see'),
       description:
-        'List the timers of an agent, and its checks: the scripts that wake it when they find something, with what each last answered.',
-      input: object({ agent: AGENT }),
-      run: withAgent('conversation.see', async (agent) => {
+        'List the timers of an agent, and its checks: the scripts that wake it when they find something, with what each last answered. The words of someone else are left out: give `timer` to read that one whole.',
+      input: object({
+        agent: AGENT,
+        timer: text('The id of one timer or check, to read it alone and whole.'),
+      }),
+      run: withAgent('conversation.see', async (agent, _call, input) => {
         const checks = await agents.checks(agent.owner, agent.id)
         if (!checks.ok) return given(Promise.resolve(checks))
         // A failure repeats what a call gave back, which may hold a secret Wica hides elsewhere.
@@ -2217,14 +2228,26 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (!sight.ok) return unavailable()
         const timers = await agents.timers(agent.owner, agent.id)
         if (!timers.ok) return agentRefusal(timers.failure)
-        return {
-          timers: await Promise.all(timers.value.map(timerSeen)),
-          checks: sight.value.known.value(
-            await Promise.all(
-              checks.value.map(async (check) => checkView(check, await askerOf(check))),
-            ),
+        const isNamed = ({ id }: { readonly id: string }) =>
+          input.timer === undefined || id === input.timer
+        // Hidden in the check itself: what the view says of whose words these are has to stay.
+        const { known } = sight.value
+        const hidden = (check: Check): Check => ({
+          ...check,
+          ...known.value({ note: check.note, script: check.script, last: check.last }),
+        })
+        const shown = {
+          timers: await Promise.all(timers.value.filter(isNamed).map(timerSeen)),
+          checks: await Promise.all(
+            checks.value
+              .filter(isNamed)
+              .map(async (check) => checkView(hidden(check), await askerOf(check))),
           ),
         }
+        if (input.timer === undefined) return inList(shown)
+        return shown.timers.length + shown.checks.length === 0
+          ? invalid('This agent has no timer or check with this identifier.')
+          : shown
       }),
     },
     {

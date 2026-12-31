@@ -18,5 +18,7 @@ export const sheetView = (sheet: Sheet | null): SheetView | null =>
 /** `sheet`, each step with the person who wrote it; one of a Wicamarade does not say who asked it. */
 export const sheetSeen = (sheet: SheetView): SheetView => ({
   ...sheet,
-  steps: sheet.steps.map((step) => writtenBy(step, step.by.kind === 'person' ? [step.by.id] : [])),
+  steps: sheet.steps.map((step) =>
+    writtenBy(step, step.by.kind === 'person' ? [step.by.id] : [], ['description']),
+  ),
 })

@@ -227,6 +227,8 @@ export type Conversation = {
    * got no answer is in `askedBy` alone. The turn is paid as they are (ADR 0089).
    */
   readonly begunBy?: readonly string[]
+  /** Whether a timer that repeats began it. */
+  readonly repeats?: boolean
   /** The organization the conversation spends for, when it does. */
   readonly organizationId: string | null
   /** The kind of agent whose conversation this is; `null` for a conversation without agent. */
@@ -415,6 +417,8 @@ export type CheckAnswer = {
   readonly answer: 'no' | 'yes' | 'failed'
   /** The prompt of a yes, or why it failed. */
   readonly text: string | null
+  /** The people other than the agent's owner who wrote what the run read, which `text` may hold. */
+  readonly readFrom?: readonly string[]
 }
 
 /** A run of a check under way, which goes on after a restart of Wica or once the person answered. */
@@ -490,7 +494,10 @@ export type Someone = { readonly personId: string; readonly name: string }
  */
 export type WakeSource = WakeOrigin & {
   readonly askedBy?: readonly string[]
-  /** Those who only wrote what the wake-up says, such as a text that the script of a check read. */
+  /**
+   * Those who only wrote what the wake-up says or was made from, such as a text that the script of a
+   * check read. They limit the turn, and it needs no access of theirs.
+   */
   readonly readFrom?: readonly string[]
 }
 
@@ -1240,6 +1247,8 @@ export type Sender =
       readonly trust: 'known' | 'untrusted'
       /** Who asked it to, when it was not the owner of the conversation (ADR 0082). */
       readonly askedBy?: readonly string[]
+      /** Who only wrote what it read before. */
+      readonly readFrom?: readonly string[]
     }
   | { readonly kind: 'program'; readonly name: string | null }
   | ({ readonly kind: 'someone' } & Someone)
@@ -1443,6 +1452,8 @@ export interface Agents {
     trust: 'known' | 'untrusted',
     /** The people other than the owner who had it write (ADR 0082). */
     askedBy?: readonly string[],
+    /** Those who only wrote what it read before. */
+    readFrom?: readonly string[],
   ): Promise<Result<Conversation, AgentFailure>>
   /**
    * Adds `marks` to what the person has seen of their conversations (ADR 0075). A mark of a

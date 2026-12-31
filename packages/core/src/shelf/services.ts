@@ -26,6 +26,8 @@ import {
   list,
   number,
   object,
+  inList,
+  nameOnly,
   Refusal,
   type Service,
   type ServiceCall,
@@ -63,6 +65,8 @@ export type ShelfServicesOptions = {
     folder: { readonly id: string; readonly room: string },
     action: Action,
   ) => Promise<Conversation | Refusal>
+  /** What a person is called; `null` when nothing says it. */
+  readonly nameOf: (personId: string) => Promise<string | null>
   /** The items of a journal; `null` when the storage did not answer. */
   readonly itemsOf: (journal: string) => Promise<readonly Item[] | null>
   /** Wakes the Wicamarade of a conversation with what a page says; `false` when it failed. */
@@ -82,6 +86,11 @@ export type ShelfServicesOptions = {
     owner: string,
     callId: string,
   ) => readonly string[] | null
+  /** Whose words each of the items of a journal holds, by its identifier. */
+  readonly writersIn: (
+    items: readonly Item[],
+    owner: string,
+  ) => ReadonlyMap<string, readonly string[]>
   /** Whether a Wicamarade may read what is said in the conversation. */
   readonly readableBy: (agentId: string, conversation: Conversation) => boolean
   /** The files that items of a journal name. */
@@ -216,7 +225,9 @@ const wordsIn = ({ principal }: ServiceCall) => union(askersIn(principal), [prin
 
 const saidBy = ({ principal }: ServiceCall, by: ThingView['by']) =>
   by.kind === 'person'
-    ? 'the person'
+    ? by.id === principal.personId
+      ? 'the person'
+      : 'someone else'
     : principal.kind === 'agent' && principal.agentId === by.id
       ? 'you'
       : `the Wicamarade ${by.id}`
@@ -386,15 +397,29 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
     const writers = await writersOf(thing)
     return writers instanceof Refusal ? writers : writtenBy(value, writers)
   }
-  /** The things as a list shows them: by their names, and texts with how they begin. */
+  /**
+   * The things as a list shows them: by their names, and texts with how they begin, which an agent
+   * reads only of those its person alone wrote (ADR 0082). `writtenBy` names the others.
+   */
   async function allListed(call: ServiceCall, room: Conversation, things: readonly Thing[]) {
-    const all = await Promise.all(
-      things.map(async (thing) => {
-        const shown = listed(call, room, thing)
-        return thing.excerpt === '' ? shown : told(call, thing, shown)
-      }),
-    )
-    return all.find((it) => it instanceof Refusal) ?? all
+    if (!isAgent(call)) return things.map((thing) => listed(call, room, thing))
+    const all = []
+    for (const thing of things) {
+      const writers = await writersOf(thing)
+      if (writers instanceof Refusal) return writers
+      const others = writers.filter((id) => id !== call.person)
+      const by = await Promise.all(
+        others.map(async (id) => (id === UNKNOWN_ASKER ? null : await options.nameOf(id))),
+      )
+      const shown = {
+        ...listed(call, room, thing),
+        ...(others.length === 0
+          ? {}
+          : { writtenBy: by.map((name) => nameOnly(name ?? '') || 'someone else') }),
+      }
+      all.push(inList(writtenBy(shown, writers, ['begins'])))
+    }
+    return all
   }
 
   const talk = 'conversation.talk'
@@ -407,7 +432,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
       kind: 'read',
       ...seeing(inRoom(see)),
       description:
-        'List what is on the shelf of this conversation: the texts, pages, files and folders kept beside it, which the person sees, opens and corrects themself. Call it when they speak of something kept here, and when they speak of a text without naming it, such as "shorten the second paragraph": the one marked open is the one they have in front of them. Your own notes are not here: list_notes gives them.',
+        'List what is on the shelf of this conversation: the texts, pages, files and folders kept beside it, which the person sees, opens and corrects themself. Call it when they speak of something kept here, and when they speak of a text without naming it, such as "shorten the second paragraph": the one marked open is the one they have in front of them. How a text begins is left out when `writtenBy` names someone else: read_from_shelf gives it. Your own notes are not here: list_notes gives them.',
       input: object({
         conversation: CONVERSATION,
         search: text('Give only the things whose name or text holds these words.'),
@@ -817,24 +842,27 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
         if (from instanceof Refusal) return from
         const room = await roomOf(call, from.id, talk)
         if (room instanceof Refusal) return room
-        let ids: string[]
-        if (typeof input.file === 'string') ids = [input.file]
-        else {
-          const callId = idOf(input.call)
-          const named = new Set<string>()
-          for (const journal of journalsOf(from)) {
-            const items = await options.itemsOf(journal)
-            if (items === null) return unavailable()
-            for (const id of options.filesIn(
-              items.filter((item) => 'callId' in item && item.callId === callId),
-            ))
-              named.add(id)
+        const callId = idOf(input.call)
+        const named = new Set<string>(typeof input.file === 'string' ? [input.file] : [])
+        /** Whose words what brought each file holds. */
+        const brought = new Map<string, readonly string[]>()
+        for (const journal of journalsOf(from)) {
+          const items = await options.itemsOf(journal)
+          if (items === null) return unavailable()
+          const wrote = options.writersIn(items, from.owner)
+          for (const item of items) {
+            const isOfCall =
+              typeof input.file !== 'string' && 'callId' in item && item.callId === callId
+            for (const id of options.filesIn([item])) {
+              if (isOfCall) named.add(id)
+              if (named.has(id))
+                brought.set(id, union(brought.get(id) ?? [], wrote.get(item.id) ?? []))
+            }
           }
-          ids = [...named]
         }
         const kept = []
         const own: StoredFile[] = []
-        for (const id of ids) {
+        for (const id of named) {
           const file = await files.find(id)
           if (!file.ok) return unavailable()
           // A file of another conversation is unknown here, whatever its id.
@@ -851,6 +879,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
             room.owner,
             own.length === 1 && typeof input.name === 'string' ? input.name : undefined,
             picturesOf(room.look).has(file.id),
+            union(brought.get(file.id) ?? [], wordsIn(call)),
           )
           if (!done.ok)
             return refusalOf(

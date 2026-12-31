@@ -20,10 +20,10 @@ import { type OrgStore, ownVisibility, type Placement } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 import {
   chosenBy,
+  inList,
   writtenBy,
   type Input,
   isRecord,
-  NOTHING,
   object,
   givesOthers,
   OWNER_INPUT,
@@ -110,7 +110,7 @@ export const skillView = (skill: Skill, manage: boolean): SkillView => {
   )
   // Nothing keeps who changed it since: it is the words of whoever has it, and of nobody known where
   // an organization or this Wica does.
-  return writtenBy(view, owner.kind === 'person' ? [owner.personId] : [])
+  return writtenBy(view, owner.kind === 'person' ? [owner.personId] : [], ['description', 'body'])
 }
 
 const storeRefusal = (failure: SkillStoreFailure): Refusal =>
@@ -174,9 +174,9 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
       kind: 'read',
       right: 'skill.use',
       description:
-        'List the skills the person may use, with the instructions of each and who may use it.',
-      input: NOTHING,
-      async run(call) {
+        'List the skills the person may use, with the instructions of each and who may use it. A skill someone else wrote is listed without its words: give `skill` to read that one whole.',
+      input: object({ skill: text('The id of one skill, to read it alone and whole.') }),
+      async run(call, input) {
         const { principal, person } = call
         const viewer = await orgs.viewer(person)
         if (!viewer.ok) return new Refusal('StorageUnavailable')
@@ -193,7 +193,9 @@ export function skillServices(options: SkillServicesOptions): readonly Service[]
           if (read instanceof Refusal) return read
           if (read !== null) skills.push({ ...read, erase })
         }
-        return { skills }
+        if (input.skill === undefined) return inList({ skills })
+        const one = skills.filter(({ id }) => id === input.skill)
+        return one.length === 0 ? new Refusal('UnknownSkill') : { skills: one }
       },
     },
     {

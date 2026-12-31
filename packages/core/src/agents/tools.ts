@@ -18,7 +18,7 @@ import {
   isCall,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
-import { asAgent, isLimitedByReading, readIn, union } from '../authz/port.ts'
+import { asAgent, isLimitedByReading, isRepeated, readIn, union } from '../authz/port.ts'
 import {
   AGENT_TOOL_META,
   type ManagersSettle,
@@ -43,7 +43,7 @@ import type { Notifier } from './notifier.ts'
 import { turnStart } from './silence.ts'
 import type { Shelf } from '../shelf/port.ts'
 import { writersIn } from './asked.ts'
-import { askerOfLater, keptSince, plan } from './timers.ts'
+import { askerOfLater, CANCEL_TIMER, cancelledIn, keptSince, plan } from './timers.ts'
 
 export const SEARCH_HISTORY = 'search_history'
 export const READ_HISTORY = 'read_history'
@@ -52,7 +52,6 @@ export const NOTIFY = 'notify'
 export const SET_TIMER = 'set_timer'
 export const LIST_TIMERS = 'list_timers'
 export const CURRENT_TIME = 'current_time'
-export const CANCEL_TIMER = 'cancel_timer'
 export const SET_CHECK = 'set_check'
 export const SEARCH_CONVERSATIONS = 'search_conversations'
 export const READ_CONVERSATION = 'read_conversation'
@@ -181,8 +180,13 @@ You get the result of the first run at once. If it fails, the check is not set: 
   ),
   [LIST_TIMERS]: spec(
     LIST_TIMERS,
-    'List your timers, and your checks with their scripts and last answers.',
-    {},
+    'List your timers, and your checks with their scripts and last answers. The words of someone else are left out: give the id of that timer or check to read it whole.',
+    {
+      id: {
+        type: 'string',
+        description: 'The id of one timer or check, to read it alone and whole.',
+      },
+    },
     [],
     true,
   ),
@@ -218,7 +222,7 @@ You get the result of the first run at once. If it fails, the check is not set: 
   ),
   [CANCEL_TIMER]: spec(
     CANCEL_TIMER,
-    'Cancel one of your timers or checks.',
+    'Cancel one of your timers or checks. To move a timer, set the new one first and cancel the old one once the new one is set, so that one is always there.',
     { id: { type: 'string', description: 'The timer or check, as list_timers gives it.' } },
     ['id'],
     false,
@@ -273,8 +277,15 @@ const done = (value: string, isError = false): ToolRun => ({
   ...(isError ? { isError: true } : {}),
 })
 
-/** A check as list_timers says it. */
-function checkSaid({ id, note, everyMs, nextAt, run, last, script }: Check): string {
+/** What list_timers says in place of what someone else wrote. */
+const leftOut = (what: string, id: string) =>
+  `(${what} someone else’s words: call list_timers with the id ${id} to read them)`
+
+/** A check as list_timers says it, without the words of others unless it is read `whole`. */
+function checkSaid(
+  { id, note, everyMs, nextAt, run, last, script, askedBy }: Check,
+  whole: boolean,
+): string {
   const when =
     run?.state === 'waiting'
       ? 'waits for the person'
@@ -286,7 +297,9 @@ function checkSaid({ id, note, everyMs, nextAt, run, last, script }: Check): str
   const answered =
     last === null
       ? 'no answer yet'
-      : `answered ${last.answer} at ${last.at.toISOString()}${last.text === null ? '' : ` (${last.text})`}`
+      : `answered ${last.answer} at ${last.at.toISOString()}${last.text === null ? '' : whole || !last.readFrom?.length ? ` (${last.text})` : ` ${leftOut('its answer holds', id)}`}`
+  if (!whole && askedBy !== null)
+    return `${id}: a check, every ${everyMs / 60_000} minutes, ${when} ${leftOut('it holds', id)}`
   return `${id}: a check, every ${everyMs / 60_000} minutes, ${when}, ${answered}: ${note}\nIts script:\n${script}`
 }
 
@@ -339,6 +352,9 @@ export type AgentToolsDeps = {
 /** The same, when nobody else asked for the turn and words the agent read limit it. */
 const readOthers = (who: string) =>
   `You read words of ${who} since your last answer, so in this turn you read none of the conversations your owner had outside you. Answer now: say so, and that it works once your owner alone asks you again in a new message. When they do, act on what you read already: reading those words again first would have it refused again.`
+/** The same in a turn a repeating timer began, whose next one goes the same way. */
+const readOthersAgain = (who: string) =>
+  `You read words of ${who} in this turn, so you read none of the conversations your owner had outside you, and it is refused each time this timer fires and you go in this order. At its next time, read these conversations before you read those words. Answer now: say so, and that you read them first from the next time on.`
 const NOT_OWNERS =
   'Someone other than your owner wrote to you in this turn, so you read none of the conversations your owner had outside you. Answer with what you were told and what you know.'
 
@@ -388,7 +404,12 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
   const read = readIn(asAgent(agent))
   const who = () => writersNamed(read, deps.personName)
   const notOwners = async () =>
-    done(isLimitedByReading(asAgent(agent)) ? readOthers(await who()) : NOT_OWNERS, true)
+    done(
+      isLimitedByReading(asAgent(agent))
+        ? (isRepeated(asAgent(agent)) ? readOthersAgain : readOthers)(await who())
+        : NOT_OWNERS,
+      true,
+    )
   const specs = names.flatMap((n) => (SPECS[n] ? [SPECS[n]] : []))
 
   /**
@@ -516,7 +537,12 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           new Date(request.at),
         )
         if ('error' in planned) return done(`The timer was not set: ${planned.error}.`, true)
-        const asker = askerOfLater(agent.askedBy, read, await who())
+        const asker = askerOfLater(
+          agent.askedBy,
+          read,
+          await who(),
+          cancelledIn(await deps.readJournal(agent.id)),
+        )
         if ('error' in asker) return done(`The timer was not set: ${asker.error}`, true)
         // The call identifier names the timer, so a call run twice sets one timer.
         const id = `timer-${request.callId}`
@@ -546,7 +572,8 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           everyMinutes: num(input, 'every_minutes') ?? Number.NaN,
           ...(replaces === undefined ? {} : { replaces }),
         })
-        return readFromAll(done(said, !isSet), readFrom)
+        const lost = isSet ? '' : cancelledIn(await deps.readJournal(agent.id))
+        return readFromAll(done(`${said}${lost}`, !isSet), readFrom)
       }
       case CURRENT_TIME: {
         // The day of the week goes with the date, since people name days by it.
@@ -560,20 +587,33 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
         const checks = await deps.store.checksOf(agent.id)
         if (!checks.ok) return failed('list the checks')
         if (timers.value.length + checks.value.length === 0) return done('You have no timer.')
+        const named = str(input, 'id')
+        const whole = named !== undefined
+        const isNamed = ({ id }: { readonly id: string }) => !whole || id === named
+        const listed = {
+          timers: timers.value.filter(isNamed),
+          checks: checks.value.filter(isNamed),
+        }
+        if (listed.timers.length + listed.checks.length === 0)
+          return done('You have no timer with this identifier.', true)
         const said = done(
           [
-            ...timers.value.map((t) => {
+            ...listed.timers.map((t) => {
               const every = t.everyMs === null ? '' : `, every ${t.everyMs / 60_000} minutes`
               const moved =
                 t.movedFrom === null
                   ? ''
                   : ` (this one time moved from ${t.movedFrom.toISOString()})`
-              return `${t.id}: next at ${t.nextAt.toISOString()}${moved}${every}, set by the ${t.setBy}: ${t.note}`
+              return `${t.id}: next at ${t.nextAt.toISOString()}${moved}${every}, set by the ${t.setBy}${whole || t.askedBy === null ? `: ${t.note}` : ` ${leftOut('its note is', t.id)}`}`
             }),
-            ...checks.value.map(checkSaid),
+            ...listed.checks.map((check) => checkSaid(check, whole)),
           ].join('\n'),
         )
-        const askers = [...timers.value, ...checks.value].flatMap(({ askedBy }) => askedBy ?? [])
+        if (!whole) return said
+        const askers = [...listed.timers, ...listed.checks].flatMap((it) => [
+          ...(it.askedBy === null ? [] : [it.askedBy]),
+          ...('last' in it ? (it.last?.readFrom ?? []) : []),
+        ])
         return readFromAll(
           said,
           union(askers).filter((id) => id !== agent.owner),

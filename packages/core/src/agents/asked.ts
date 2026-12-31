@@ -42,6 +42,8 @@ export type Asking = {
   readonly left: readonly string[]
   /** It writes the card of a Wiconseil, for which no tool is called (ADR 0107). */
   readonly card?: boolean
+  /** A timer that repeats began it, and nobody wrote since. */
+  readonly repeats?: boolean
 }
 
 const NO_ONE: Asking = { by: NOBODY, left: NOBODY }
@@ -50,16 +52,30 @@ const joined = (...all: readonly Asking[]): Asking => ({
   by: union(...all.map(({ by }) => by)),
   left: union(...all.map(({ left }) => left)),
   card: all.some(({ card }) => card === true),
+  repeats: all.some(({ repeats }) => repeats === true),
 })
 
 /** All of them, whom what is done has to be allowed to. */
 export const allOf = ({ by, left }: Asking): readonly string[] => union(by, left)
+
+/** The same as what leaves the turn carries it: who asked, and who only wrote what was read. */
+export const carried = ({ by, left }: Asking) => ({
+  askedBy: by,
+  readFrom: left.filter((id) => !by.includes(id)),
+})
 
 /** What begins with `source`, and who asks for it. */
 const asks = (source: WakeSource | undefined, owner: string): Asking => ({
   by: askersOf(source, owner),
   left: (source?.readFrom ?? NOBODY).filter((id) => id !== owner),
   card: source !== undefined && 'said' in source && source.said?.startsWith(CARD_ASKED) === true,
+  repeats: source?.kind === 'timer' && source.once === undefined,
+})
+
+/** What goes on or begins once `from` joins `before`: the last to come says whether it repeats. */
+const begins = (before: Asking, from: Asking): Asking => ({
+  ...joined(before, from),
+  repeats: from.repeats === true,
 })
 
 /** Set on the result of a call: the people other than the agent's owner who wrote what it gave. */
@@ -100,6 +116,8 @@ type Asked = {
   readonly left: Asking
   /** Who asked for the turn each call was made in. */
   readonly ofCalls: ReadonlyMap<string, Asking>
+  /** The same as it was when each call was made, before anything it gave. */
+  readonly madeFor: ReadonlyMap<string, Asking>
   /** The calls that have not ended. */
   readonly open: ReadonlySet<string>
   /** Whose words each item holds, besides those of the owner. */
@@ -127,6 +145,7 @@ function follow(items: readonly Item[], owner: string): Asked {
   /** Whose words count for every turn from then on: the answers a card is written from (ADR 0107). */
   let lasting = NOBODY
   const ofCalls = new Map<string, Asking>()
+  const madeFor = new Map<string, Asking>()
   const open = new Set<string>()
   const scripts = new Map<string, string>()
   const words = new Map<string, readonly string[]>()
@@ -156,7 +175,7 @@ function follow(items: readonly Item[], owner: string): Asked {
     followed(item)
     words.set(item.id, wordsOf(item))
   }
-  return { turn, goesOn, left, ofCalls, open, words }
+  return { turn, goesOn, left, ofCalls, madeFor, open, words }
 
   function followed(item: Item): void {
     if (cutsTurn(item)) {
@@ -171,13 +190,13 @@ function follow(items: readonly Item[], owner: string): Asked {
         if (item.kind === 'context' && item.defer) {
           // It starts nothing, and the agent reads it in the turn under way or in the next one.
           const source = wakeSourceOf(item)
-          const read = { by: NOBODY, left: askersOf(source, owner) }
+          const read = { by: NOBODY, left: allOf(asks(source, owner)) }
           if (source?.kind === 'wica' && source.lasting) lasting = union(lasting, read.left)
           left = joined(left, read)
           if (goesOn) turn = joined(turn, read)
           break
         }
-        turn = joined(before(), from(item))
+        turn = begins(before(), from(item))
         goesOn = true
         break
       }
@@ -187,12 +206,14 @@ function follow(items: readonly Item[], owner: string): Asked {
         break
       case 'tool_call':
         ofCalls.set(item.callId, turn)
+        madeFor.set(item.callId, turn)
         open.add(item.callId)
         goesOn = false
         break
       case 'function_call':
         // It is asked by whoever asked for its script, and the turn goes on with the script alone.
         ofCalls.set(item.callId, ofCalls.get(item.within) ?? turn)
+        madeFor.set(item.callId, ofCalls.get(item.within) ?? turn)
         open.add(item.callId)
         scripts.set(item.callId, item.within)
         break
@@ -233,8 +254,8 @@ function follow(items: readonly Item[], owner: string): Asked {
 }
 
 /** Who asked for the turn that ends the journal. */
-export const askedAtEnd = (items: readonly Item[], owner: string): readonly string[] =>
-  allOf(follow(items, owner).turn)
+export const askedAtEnd = (items: readonly Item[], owner: string): Asking =>
+  follow(items, owner).turn
 
 /** Who asked for the turn that made the call; `null` when the journal does not hold it. */
 export function askedForCall(
@@ -256,14 +277,41 @@ export const begunForCall = (
   callId: string,
 ): readonly string[] => follow(items, owner).ofCalls.get(callId)?.by ?? NOBODY
 
-/** Who asked for any of the turns that made these calls. */
-export function askedForCalls(
+/**
+ * Whose words a note of these calls holds once it goes without the texts of others that they gave
+ * (`results`), and without anything of the calls that failed after the agent read some (`calls`),
+ * which did nothing and may repeat them.
+ */
+export function notedFor(
   items: readonly Item[],
   owner: string,
   calls: readonly string[],
-): readonly string[] {
-  const { ofCalls } = follow(items, owner)
-  return union(...calls.map((id) => allOf(ofCalls.get(id) ?? NO_ONE)))
+): { readonly askedBy: readonly string[]; readonly without: Without } {
+  const { ofCalls, madeFor } = follow(items, owner)
+  const failed = new Set(
+    items.flatMap((item) =>
+      (item.kind === 'tool_result' || item.kind === 'tool_outcome') && item.isError === true
+        ? [item.callId]
+        : [],
+    ),
+  )
+  const without = { results: new Set<string>(), calls: new Set<string>() }
+  const askedBy = calls.flatMap((id) => {
+    const [made, ended] = [madeFor.get(id) ?? NO_ONE, ofCalls.get(id) ?? NO_ONE]
+    if (failed.has(id) && made.left.length > 0) {
+      without.calls.add(id)
+      return ended.by
+    }
+    if (ended.left.some((person) => !made.left.includes(person))) without.results.add(id)
+    return union(ended.by, made.left)
+  })
+  return { askedBy: union(askedBy), without }
+}
+
+/** The calls whose texts a note leaves out: what each gave, or all of it. */
+export type Without = {
+  readonly results: ReadonlySet<string>
+  readonly calls: ReadonlySet<string>
 }
 
 /**
@@ -300,7 +348,13 @@ export function isForCard(items: readonly Item[], owner: string, callId: string)
  */
 export function asAsked(agent: Conversation, items: readonly Item[], callId: string): Conversation {
   const asking = follow(items, agent.owner).ofCalls.get(callId)
-  if (asking !== undefined) return { ...agent, askedBy: allOf(asking), begunBy: asking.by }
+  if (asking !== undefined)
+    return {
+      ...agent,
+      askedBy: allOf(asking),
+      begunBy: asking.by,
+      repeats: asking.repeats === true,
+    }
   const { askedBy = [UNKNOWN_ASKER], begunBy = askedBy } = agent
   return { ...agent, askedBy, begunBy }
 }
@@ -309,11 +363,7 @@ export function asAsked(agent: Conversation, items: readonly Item[], callId: str
  * Whose words the page the call showed holds: those of whoever had it shown, or gave it other data
  * since; `null` when the journal does not hold the call.
  */
-export function askedForPage(
-  items: readonly Item[],
-  owner: string,
-  callId: string,
-): readonly string[] | null {
+export function askedForPage(items: readonly Item[], owner: string, callId: string): Asking | null {
   const { ofCalls } = follow(items, owner)
   const shown = ofCalls.get(callId)
   if (shown === undefined) return null
@@ -324,7 +374,7 @@ export function askedForPage(
       ? [ofCalls.get(item.callId) ?? { by: [UNKNOWN_ASKER], left: NOBODY }]
       : []
   })
-  return allOf(joined(shown, ...updates))
+  return joined(shown, ...updates)
 }
 
 /** Whether a turn is under way at the end of the journal. */
@@ -360,9 +410,9 @@ export function askedNext(
   switch (input.type) {
     case 'message':
     case 'agent_message':
-      return joined(now, from)
+      return begins(now, from)
     case 'context':
-      return input.defer ? turn : joined(now, from)
+      return input.defer ? turn : begins(now, from)
     case 'permission':
       return joined(now, ofCall(input.callId), input.decision.answer === 'deny' ? from : NO_ONE)
     case 'tool_answer':

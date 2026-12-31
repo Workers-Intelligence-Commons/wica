@@ -40,12 +40,75 @@ const isPlain = (value: unknown): value is Record<string, unknown> => {
 
 const WRITERS = Symbol('who wrote the texts')
 
+type Written = {
+  readonly writers: readonly string[]
+  /** The fields a list leaves out of what someone else wrote; without them, a list gives it whole. */
+  readonly texts?: readonly string[] | undefined
+}
+
 /**
  * `value`, which shows a text, with everyone who wrote in it. Where nothing says who did, it is left
- * as it is, and limits nothing.
+ * as it is, and limits nothing. `texts` names the fields that hold what they wrote, wherever they are
+ * in it.
  */
-export const writtenBy = <T extends object>(value: T, writers: readonly string[]): T =>
-  writers.length === 0 ? value : { ...value, [WRITERS]: writers }
+export const writtenBy = <T extends object>(
+  value: T,
+  writers: readonly string[],
+  texts?: readonly string[],
+): T => (writers.length === 0 ? value : { ...value, [WRITERS]: { writers, texts } })
+
+const writtenIn = (value: object) => (value as { readonly [WRITERS]?: Written })[WRITERS]
+
+const LISTED = Symbol('only listed')
+
+/** `value` as a list gives it: an agent opens an entry to read what someone else wrote in it. */
+export const inList = <T>(value: T): T =>
+  Array.isArray(value)
+    ? (value.map((one: unknown) => inList(one)) as T)
+    : isPlain(value)
+      ? { ...value, [LISTED]: true }
+      : value
+
+const isEmpty = (value: unknown) =>
+  value === null || value === '' || (Array.isArray(value) && value.length === 0)
+
+/**
+ * What an agent of `person` reads of the lists in `value` (ADR 0082): each entry someone else wrote
+ * keeps its identifier, its short name, who and when, and says in `leftOut` which texts it is without.
+ * These people wrote nothing of what is left.
+ */
+export function listedFor(value: unknown, person: string): unknown {
+  const read = (it: unknown, listed: boolean): unknown => {
+    if (Array.isArray(it)) return it.map((one) => read(one, listed))
+    if (!isPlain(it)) return it
+    const within = listed || LISTED in it
+    const { writers = [], texts } = writtenIn(it) ?? {}
+    if (!within || texts === undefined || writers.every((id) => id === person))
+      return Object.assign(
+        { ...it },
+        Object.fromEntries(Object.entries(it).map(([key, held]) => [key, read(held, within)])),
+      )
+    const leftOut = new Set<string>()
+    const short = (held: unknown): unknown => {
+      if (Array.isArray(held)) return held.map(short)
+      if (!isPlain(held)) return held
+      const kept = Object.entries(held).filter(([key, text]) => {
+        if (texts.includes(key) && !isEmpty(text)) leftOut.add(key)
+        return !texts.includes(key)
+      })
+      const whose = whoseOf(held)
+      return {
+        ...Object.fromEntries(kept.map(([key, one]) => [key, short(one)])),
+        ...(whose === undefined ? {} : { [WHOSE]: whose }),
+      }
+    }
+    const entry = short(it) as Record<string, unknown>
+    for (const key of ['name', 'title'])
+      if (typeof entry[key] === 'string') entry[key] = nameOnly(entry[key])
+    return leftOut.size === 0 ? entry : { ...entry, leftOut: [...leftOut] }
+  }
+  return read(value, false)
+}
 
 /** The people other than `person` who wrote in what a service gives. */
 export function writersIn(value: unknown, person: string): readonly string[] {
@@ -53,8 +116,7 @@ export function writersIn(value: unknown, person: string): readonly string[] {
   const look = (it: unknown): void => {
     if (Array.isArray(it)) for (const one of it) look(one)
     if (!isPlain(it)) return
-    for (const id of (it as { readonly [WRITERS]?: readonly string[] })[WRITERS] ?? [])
-      if (id !== person) found.add(id)
+    for (const id of writtenIn(it)?.writers ?? []) if (id !== person) found.add(id)
     for (const held of Object.values(it)) look(held)
   }
   look(value)

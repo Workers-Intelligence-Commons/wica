@@ -19,6 +19,7 @@ import {
   type Timer,
   wiconseilOf,
 } from '../agents/port.ts'
+import { union } from '../authz/port.ts'
 import { chosenBy, writtenBy } from '../services/port.ts'
 
 /**
@@ -31,6 +32,7 @@ export const agentView = (agent: Conversation): AgentView =>
       ...writtenBy(
         { instructions: agent.instructions },
         agent.instructions === '' ? [] : [agent.owner],
+        ['instructions'],
       ),
       id: agent.id,
       kind: 'agent',
@@ -118,7 +120,7 @@ const ASKER = { owner: null, fields: ['askedBy'] }
 export const timerView = (timer: Timer, askedBy: string | null): TimerView =>
   chosenBy<TimerView>(
     {
-      ...writtenBy({}, timer.askedBy === null ? [] : [timer.askedBy]),
+      ...writtenBy({}, timer.askedBy === null ? [] : [timer.askedBy], ['note']),
       id: timer.id,
       setBy: timer.setBy,
       note: timer.note,
@@ -140,12 +142,13 @@ export const checkView = (
   { id, note, script, everyMs, nextAt, run, last, askedBy: asker }: Check,
   askedBy: string | null,
 ): CheckView => {
+  const asked = asker === null ? [] : [asker]
   // A run that is held goes on at the next time, as a new one would begin.
   const state =
     run !== null && run.state !== 'held' ? run.state : nextAt === null ? 'stopped' : 'scheduled'
   return chosenBy<CheckView>(
     {
-      ...writtenBy({}, asker === null ? [] : [asker]),
+      ...writtenBy({}, asked, ['note', 'script', 'text']),
       id,
       note,
       askedBy,
@@ -153,7 +156,13 @@ export const checkView = (
       everyMs,
       state,
       nextAt: state === 'scheduled' ? (nextAt?.toISOString() ?? null) : null,
-      last: last && { ...last, at: last.at.toISOString() },
+      last:
+        last &&
+        writtenBy(
+          { at: last.at.toISOString(), answer: last.answer, text: last.text },
+          union(asked, last.readFrom ?? []),
+          ['text'],
+        ),
     },
     ASKER,
   )

@@ -112,6 +112,7 @@ export type AgentConversation = {
   readonly grants: Grants
   readonly askedBy?: readonly string[]
   readonly begunBy?: readonly string[]
+  readonly repeats?: boolean
   /** For the seat of an agent in a channel, that agent, whose identity it acts under (ADR 0057). */
   readonly place:
     | { readonly kind: 'seat'; readonly agent: string }
@@ -137,6 +138,7 @@ export function asAgent(agent: AgentConversation): Principal & { readonly kind: 
     ...(seat === null ? {} : { conversationId: agent.id }),
     ...(askedBy.length === 0 ? {} : { askedBy }),
     ...(read.length === 0 ? {} : { read }),
+    ...(read.length > 0 && agent.repeats === true ? { repeats: true } : {}),
     rights: AGENT_ACTIONS,
     grants: agent.grants,
   }

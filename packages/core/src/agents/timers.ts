@@ -1,8 +1,14 @@
 // When timers fire. Pure: the time comes in with each call.
 
 import { type PostponeTimerBody, regularAfter } from '@workers-intelligence-commons/wica-client/api'
+import { calledTool, isCall } from '@workers-intelligence-commons/wica-client/api'
+import type { Item } from '@workers-intelligence-commons/harness'
 import { UNKNOWN_ASKER } from '../authz/port.ts'
+import { turnStart } from './silence.ts'
 import type { AgentFailure, Timer } from './port.ts'
+
+/** The tool by which an agent ends one of its timers or checks. */
+export const CANCEL_TIMER = 'cancel_timer'
 
 /** The shortest period of a repeating timer, so an agent cannot wake itself in a tight loop. */
 export const MIN_PERIOD_MS = 60_000
@@ -48,23 +54,46 @@ export function askerOfLater(
   read: readonly string[] = [],
   /** How the refusal names those of `read`. */
   who = 'someone else',
+  /** What the turn cancelled already, as `cancelledIn` says it. */
+  cancelled = '',
 ): { readonly askedBy: string | null } | { readonly error: string } {
   if (askers.some((id) => read.includes(id)))
     return {
-      error: `words of ${who}, which you read since your last answer, count for this turn, and what goes on later is asked by one person alone. Answer now: say that nothing was set and why, and that it works once whoever wants it asks you again in a new message. When they do, act on what you read already: reading those words again first would have it refused again.`,
+      error: `words of ${who}, which you read since your last answer, count for this turn, and what goes on later is asked by one person alone. Answer now: say that nothing was set and why, and that it works once whoever wants it asks you again in a new message. When they do, act on what you read already: reading those words again first would have it refused again.${cancelled}`,
     }
   const [askedBy = null, another] = askers
   if (another !== undefined)
     return {
-      error:
-        'several people asked for this turn, and what goes on later is asked by one of them. Whoever wants it asks you for it in a message of their own.',
+      error: `several people asked for this turn, and what goes on later is asked by one of them. Whoever wants it asks you for it in a message of their own.${cancelled}`,
     }
   if (askedBy === UNKNOWN_ASKER)
     return {
-      error:
-        'nothing says who asked for it. Whoever wants it asks you for it in a message of their own.',
+      error: `nothing says who asked for it. Whoever wants it asks you for it in a message of their own.${cancelled}`,
     }
   return { askedBy }
+}
+
+/**
+ * What the turn that ends `items` cancelled of the agent's timers and checks, for the refusal of the
+ * one that was to take their place: the person would otherwise take the old one to be there still.
+ */
+export function cancelledIn(items: readonly Item[]): string {
+  const turn = items.slice(turnStart(items) + 1)
+  const ended = new Set(
+    turn.flatMap((item) =>
+      item.kind === 'tool_result' && item.isError !== true ? [item.callId] : [],
+    ),
+  )
+  const ids = turn.flatMap((item) => {
+    if (!isCall(item) || !ended.has(item.callId)) return []
+    const { tool, input } = calledTool(item.tool, item.input)
+    const { id, timer } = (input ?? {}) as { readonly id?: unknown; readonly timer?: unknown }
+    const named = tool === CANCEL_TIMER ? id : tool === 'cancel_agent_timer' ? timer : undefined
+    return typeof named === 'string' ? [named] : []
+  })
+  return ids.length === 0
+    ? ''
+    : ` You cancelled ${ids.join(', ')} already in this turn, and nothing takes its place: say so too, with what it was for and when it was due.`
 }
 
 export type TimerRequest = {
