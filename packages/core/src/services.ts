@@ -30,7 +30,7 @@ import { bankPlacement } from './banks/port.ts'
 import { bankServices } from './banks/services.ts'
 import { spendingServices } from './spending/services.ts'
 import { createQuotas } from './quotas/quotas.ts'
-import { asAsked, askedForPage, writersIn } from './agents/asked.ts'
+import { allOf, asAsked, askedForPage, writersIn } from './agents/asked.ts'
 import {
   type Agents,
   type Check,
@@ -1076,7 +1076,10 @@ export function wicaServices(options: WicaOptions): Services {
           const sent = await agents.agents.pageMessage(conversationId, callId, text, key, about)
           return sent.ok
         },
-        askedForPage,
+        askedForPage(items, owner, callId) {
+          const shown = askedForPage(items, owner, callId)
+          return shown && allOf(shown)
+        },
         readableBy,
         filesIn,
         pageMax: PAGE_MAX,

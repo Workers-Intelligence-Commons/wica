@@ -55,6 +55,12 @@ const joined = (...all: readonly Asking[]): Asking => ({
 /** All of them, whom what is done has to be allowed to. */
 export const allOf = ({ by, left }: Asking): readonly string[] => union(by, left)
 
+/** The same as what leaves the turn carries it: who asked, and who only wrote what was read. */
+export const carried = ({ by, left }: Asking) => ({
+  askedBy: by,
+  readFrom: left.filter((id) => !by.includes(id)),
+})
+
 /** What begins with `source`, and who asks for it. */
 const asks = (source: WakeSource | undefined, owner: string): Asking => ({
   by: askersOf(source, owner),
@@ -171,7 +177,7 @@ function follow(items: readonly Item[], owner: string): Asked {
         if (item.kind === 'context' && item.defer) {
           // It starts nothing, and the agent reads it in the turn under way or in the next one.
           const source = wakeSourceOf(item)
-          const read = { by: NOBODY, left: askersOf(source, owner) }
+          const read = { by: NOBODY, left: allOf(asks(source, owner)) }
           if (source?.kind === 'wica' && source.lasting) lasting = union(lasting, read.left)
           left = joined(left, read)
           if (goesOn) turn = joined(turn, read)
@@ -233,8 +239,8 @@ function follow(items: readonly Item[], owner: string): Asked {
 }
 
 /** Who asked for the turn that ends the journal. */
-export const askedAtEnd = (items: readonly Item[], owner: string): readonly string[] =>
-  allOf(follow(items, owner).turn)
+export const askedAtEnd = (items: readonly Item[], owner: string): Asking =>
+  follow(items, owner).turn
 
 /** Who asked for the turn that made the call; `null` when the journal does not hold it. */
 export function askedForCall(
@@ -309,11 +315,7 @@ export function asAsked(agent: Conversation, items: readonly Item[], callId: str
  * Whose words the page the call showed holds: those of whoever had it shown, or gave it other data
  * since; `null` when the journal does not hold the call.
  */
-export function askedForPage(
-  items: readonly Item[],
-  owner: string,
-  callId: string,
-): readonly string[] | null {
+export function askedForPage(items: readonly Item[], owner: string, callId: string): Asking | null {
   const { ofCalls } = follow(items, owner)
   const shown = ofCalls.get(callId)
   if (shown === undefined) return null
@@ -324,7 +326,7 @@ export function askedForPage(
       ? [ofCalls.get(item.callId) ?? { by: [UNKNOWN_ASKER], left: NOBODY }]
       : []
   })
-  return allOf(joined(shown, ...updates))
+  return joined(shown, ...updates)
 }
 
 /** Whether a turn is under way at the end of the journal. */

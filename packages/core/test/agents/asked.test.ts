@@ -114,7 +114,7 @@ test('a page holds the words of whoever had it shown and of whoever had it chang
     display: { type: 'wica_page_data', page: 'c1', data: {} },
   })
   const items = [wrote('ada'), called('c1'), got('c1'), said(), wrote('bob'), called('c2'), update]
-  expect(askedForPage(items, 'ada', 'c1')).toEqual(['bob'])
+  expect(askedForPage(items, 'ada', 'c1')).toMatchObject({ by: ['bob'], left: [] })
 })
 
 test('someone who answers a question of the agent joins those who asked', () => {

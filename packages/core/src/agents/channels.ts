@@ -51,7 +51,7 @@ import {
 import { waitingCalls } from './answer.ts'
 import { GENERAL_NOTE_HEAD } from './rewrite.ts'
 import { choseSilence, turnStart } from './silence.ts'
-import { askedAtEnd, askersOf, cutsTurn, isUnderWay, waitsForCall } from './asked.ts'
+import { askedAtEnd, askersOf, carried, cutsTurn, isUnderWay, waitsForCall } from './asked.ts'
 import { isSent, mayEdit, WAKE_META, wakeSourceOf } from './wakes.ts'
 import { CARD_ASKED, cardRequest, wiconseilWelcome } from './wiconseil.ts'
 
@@ -244,6 +244,8 @@ export type ChannelAuthor =
       readonly trust: Trust
       /** Who asked for what it says, when it was not the owner (ADR 0082). */
       readonly askedBy: readonly string[]
+      /** Who only wrote what it read before, whose access nothing here needs. */
+      readonly readFrom?: readonly string[] | undefined
     }
 
 /** How long what waits in a seat's queue counts as about to be taken: one left there longer failed. */
@@ -641,6 +643,8 @@ export function createChannels(deps: ChannelsDeps) {
       const trust = author.kind === 'agent' ? await trustOf(author, agent, seat) : 'known'
       const askedBy = askersIn(author, agent, channel, owner, rewrites !== undefined)
       const asked = askedBy.length > 0 ? { askedBy } : {}
+      const readFrom = readersIn(author, owner, askedBy)
+      const wrote = readFrom.length > 0 ? { readFrom } : {}
       const rewrite = rewrites?.[agentId]
       const woken = to.wake.includes(agentId)
       const said = message.id
@@ -676,6 +680,7 @@ export function createChannels(deps: ChannelsDeps) {
                 agentId: author.agentId,
                 said,
                 askedBy,
+                ...wrote,
               },
               input: {
                 type: 'agent_message',
@@ -691,6 +696,7 @@ export function createChannels(deps: ChannelsDeps) {
               kind: 'wica',
               said,
               askedBy: askers,
+              ...wrote,
               ...(forCard ? { lasting: true } : {}),
             },
             input: {
@@ -900,7 +906,12 @@ export function createChannels(deps: ChannelsDeps) {
               ...(author.someone ? { someone: author.someone } : {}),
               ...(author.askedBy ? { askedBy: author.askedBy } : {}),
             }
-          : { kind: 'agent', agentId: author.agentId, askedBy: author.askedBy },
+          : {
+              kind: 'agent',
+              agentId: author.agentId,
+              askedBy: author.askedBy,
+              ...(author.readFrom?.length ? { readFrom: author.readFrom } : {}),
+            },
     }
     return author.kind === 'person' && author.someone === undefined
       ? { id: itemId, at, kind: 'message', parts: [...parts], meta }
@@ -927,7 +938,7 @@ export function createChannels(deps: ChannelsDeps) {
       agent.value === null
         ? union(author.askedBy, [UNKNOWN_ASKER])
         : askersIn(author, agent.value, channel, channel.owner, false)
-    return ok({ ...author, askedBy })
+    return ok({ ...author, askedBy, readFrom: readersIn(author, channel.owner, askedBy) })
   }
 
   /**
@@ -996,7 +1007,7 @@ export function createChannels(deps: ChannelsDeps) {
     channel: Conversation,
     said: SaidByAgent,
   ): Promise<Result<void, AgentFailure>> {
-    const { parts, agentId, trust, askedBy } = said
+    const { parts, agentId, trust, askedBy, readFrom } = said
     const wiconseil = channelPlace(channel)?.wiconseil
     const isCard = wiconseil !== undefined && said.answers?.startsWith(CARD_ASKED) === true
     // One asked for the card before another took its turn is late: the card is the other's to write.
@@ -1012,7 +1023,8 @@ export function createChannels(deps: ChannelsDeps) {
     )
       return ok(undefined)
     if (!present.value.some((item) => item.id === id)) {
-      const done = await say(channel, parts, { kind: 'agent', agentId, trust, askedBy }, id)
+      const author = { kind: 'agent', agentId, trust, askedBy, readFrom } as const
+      const done = await say(channel, parts, author, id)
       if (!done.ok) return done
     }
     if (wiconseil === undefined) return ok(undefined)
@@ -1394,7 +1406,7 @@ export function createChannels(deps: ChannelsDeps) {
       agentId,
       parts: [{ type: 'text', text: reply.text }],
       trust: 'known',
-      askedBy: askedAtEnd(items.value, seat.owner),
+      ...carried(askedAtEnd(items.value, seat.owner)),
       ...(answers === undefined ? {} : { answers }),
     }
     const done =
@@ -1528,8 +1540,16 @@ export function createChannels(deps: ChannelsDeps) {
         if (!items.ok) return items
         const message = items.value.find((item) => item.id === held.message)
         if (message === undefined) return changed
-        const askedBy = askersOf(wakeSourceOf(message), channel.owner)
-        const author = { kind: 'agent', agentId: held.from, trust: 'known', askedBy } as const
+        const source = wakeSourceOf(message)
+        const askedBy = askersOf(source, channel.owner)
+        const { readFrom } = source ?? {}
+        const author = {
+          kind: 'agent',
+          agentId: held.from,
+          trust: 'known',
+          askedBy,
+          readFrom,
+        } as const
         await handOn(changed.value, message, author, handing)
         return changed
       })
@@ -1648,6 +1668,16 @@ const askersIn = (
       : [],
   ).filter((id) => id !== owner)
 
+/** The people other than `owner` who only wrote what `author` had read, and ask for nothing. */
+const readersIn = (
+  author: ChannelAuthor,
+  owner: string,
+  askedBy: readonly string[],
+): readonly string[] =>
+  author.kind === 'person'
+    ? []
+    : (author.readFrom ?? []).filter((id) => id !== owner && !askedBy.includes(id))
+
 /**
  * The people other than `owner` whose words an item of the channel's journal holds. The journal keeps
  * whose agent spoke among those who asked, but for whoever has the channel.
@@ -1657,7 +1687,7 @@ const writersOf = (
   author: ChannelAuthor,
   owner: string,
 ): readonly string[] =>
-  union(author.askedBy ?? [], [
+  union(author.askedBy ?? [], author.kind === 'agent' ? (author.readFrom ?? []) : [], [
     author.kind === 'person' && author.someone ? author.someone.personId : channel.owner,
   ]).filter((id) => id !== owner)
 
@@ -1670,6 +1700,7 @@ function authorOf(channel: Conversation, item: Item): ChannelAuthor {
       agentId: source.agentId,
       trust: item.kind === 'agent_message' ? item.trust : 'known',
       askedBy: askersOf(source, channel.owner),
+      readFrom: source.readFrom,
     }
   const { someone, askedBy } = source?.kind === 'person' ? source : {}
   return { kind: 'person', someone, askedBy }

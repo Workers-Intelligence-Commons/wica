@@ -34,8 +34,8 @@ import {
   type Rights,
   rightsOf,
   askersFor,
+  begunIn,
   readIn,
-  askersIn,
   asPerson,
   union,
 } from '../authz/port.ts'
@@ -448,7 +448,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           kind: 'agent',
           agentId: principal.agentId,
           trust: (await trust?.()) === 'untrusted' ? 'untrusted' : 'known',
-          askedBy: askersFor(principal, conversation.owner),
+          askedBy: union(begunIn(principal), [principal.personId]).filter(
+            (id) => id !== conversation.owner,
+          ),
+          readFrom: readIn(principal).filter((id) => id !== conversation.owner),
         },
       }
     // What someone else says is never taken for the words of the conversation's owner.
@@ -1682,7 +1685,8 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             agent.id,
             [{ type: 'text', text: input.text }],
             (await trust?.()) === 'untrusted' ? 'untrusted' : 'known',
-            askersIn(principal),
+            begunIn(principal),
+            readIn(principal),
           ),
           (channel) => ({ conversation: channel.id }),
         )

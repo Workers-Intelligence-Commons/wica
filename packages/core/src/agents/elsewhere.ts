@@ -39,6 +39,8 @@ export type SaidByAgent = {
   readonly parts: readonly Part[]
   readonly trust: Trust
   readonly askedBy: readonly string[]
+  /** Who only wrote what the agent read before it said this. */
+  readonly readFrom?: readonly string[]
   /** What of the channel it answers, by identifier, when its turn began with that. */
   readonly answers?: string
 }

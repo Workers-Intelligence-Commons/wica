@@ -31,6 +31,10 @@ export const isLimitedByReading = (principal: Principal): boolean => {
   return askers.length > 0 && askers.every((id) => readIn(principal).includes(id))
 }
 
+/** Those whose words had `principal` do what it does, without those whose words it only read. */
+export const begunIn = (principal: Principal): readonly string[] =>
+  askersIn(principal).filter((id) => !readIn(principal).includes(id))
+
 /**
  * Whom what `principal` starts in a room of `owner` is asked by: whoever asked it, and itself, but
  * for the owner, who asks nothing of themself.

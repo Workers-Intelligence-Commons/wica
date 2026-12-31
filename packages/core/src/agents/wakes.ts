@@ -23,6 +23,10 @@ const askedBy = (people: readonly (string | null)[] | undefined) => {
   return known.length === 0 ? {} : { askedBy: known }
 }
 
+/** What a source keeps of who only wrote what it was made from. */
+const readFrom = (people: readonly string[] | undefined) =>
+  people?.length ? { readFrom: people } : {}
+
 const text = (value: string): Part[] => [{ type: 'text', text: value }]
 
 /** The trust of what `from` writes: only the person's own words are the owner's. */
@@ -33,7 +37,12 @@ export const trustOf = (from: Sender): Trust =>
 export function sourceOf(from: Sender | undefined): WakeSource {
   switch (from?.kind) {
     case 'agent':
-      return { kind: 'agent', agentId: from.agentId, ...askedBy(from.askedBy) }
+      return {
+        kind: 'agent',
+        agentId: from.agentId,
+        ...askedBy(from.askedBy),
+        ...readFrom(from.readFrom),
+      }
     case 'program':
       return { kind: 'program', name: from.name }
     case 'editor':
@@ -166,6 +175,7 @@ function again(item: Item, options: Omit<SendOptions, 'from'>): Wake | null {
       agentId: item.agent,
       trust: item.trust === 'untrusted' ? 'untrusted' : 'known',
       ...askedBy(source?.askedBy),
+      ...readFrom(source?.readFrom),
     },
   })
 }
@@ -215,7 +225,7 @@ export function checkWake(
   /** Whether it stopped, and the tools whose call was cut short in this run. */
   { stops, unknown }: { readonly stops: boolean; readonly unknown: readonly string[] },
   /** Who wrote what its script read in this run. */
-  readFrom: readonly string[] = [],
+  writers: readonly string[] = [],
 ): Wake {
   const { id, note, script } = check
   const answer = stops ? 'failed' : unknown.length > 0 ? 'unknown' : 'yes'
@@ -230,7 +240,7 @@ export function checkWake(
       checkId: id,
       answer,
       ...askedBy([check.askedBy]),
-      ...(readFrom.length === 0 ? {} : { readFrom }),
+      ...readFrom(writers),
     },
     input: {
       type: 'context',
@@ -295,15 +305,24 @@ export const mcpWake = (server: string, body: string, notificationId: string): W
 /**
  * A message of a page the agent showed (ADR 0059). Wica did not write the page, so its words are
  * not the person's, even though the person acted in it to send them. `kept` is the name of a page
- * kept on a shelf (ADR 0073), and `by` who acted in it, when it was not the owner.
+ * kept on a shelf (ADR 0073), `by` who acted in it or had it shown, when it was not the owner, and
+ * `from` who only wrote what it was made from.
  */
 export const pageWake = (
   callId: string,
   body: string,
   key: string,
-  { kept, by }: { readonly kept?: string | undefined; readonly by?: readonly string[] } = {},
+  {
+    kept,
+    by,
+    from,
+  }: {
+    readonly kept?: string | undefined
+    readonly by?: readonly string[]
+    readonly from?: readonly string[]
+  } = {},
 ): Wake => ({
-  source: { kind: 'page', callId, ...askedBy(by) },
+  source: { kind: 'page', callId, ...askedBy(by), ...readFrom(from) },
   input: {
     type: 'context',
     role: 'user',
