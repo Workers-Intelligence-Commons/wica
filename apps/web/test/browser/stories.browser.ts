@@ -1206,7 +1206,10 @@ describe('what the person has seen, on two devices of one account', () => {
         await answer.waitFor()
         await ready(one)
       }
-      await Promise.all(answers.map(([, answer]) => answer.click()))
+      // Pressed without the checks of a click, during which the answer of the other one could take
+      // the buttons away.
+      const buttons = await Promise.all(answers.map(([, answer]) => answer.elementHandle()))
+      await Promise.all(buttons.map((it) => it?.evaluate((e) => (e as HTMLElement).click())))
       const [first, second] = await Promise.all(told)
       expect(first).toMatch(/^Answered: (Monday|Friday)/u)
       expect(second).toBe(first!)
