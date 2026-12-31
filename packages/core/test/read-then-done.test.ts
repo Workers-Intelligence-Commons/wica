@@ -248,6 +248,20 @@ for (const [composition, compose] of Object.entries(everywhere))
       expect(said).toContain(NOT_SET)
       expect(said).toContain(`You cancelled ${String(timer?.id)} already in this turn`)
       expect(await timers()).toEqual([])
+      // One set before the old one was cancelled may take its place, and the refusal of another one
+      // does not say otherwise.
+      await calls('set_timer', { note: 'Water', in_minutes: 60 })
+      const old = (await timers())[0]?.id
+      const then = await says(
+        chain(['set_timer', later], ['cancel_timer', { id: old }], await reads('Weeds.'), [
+          'set_timer',
+          { note: 'Weed', in_minutes: 180 },
+        ]),
+      )
+      expect(then).toContain(`You cancelled ${String(old)} already in this turn`)
+      expect(then).toContain('Unless another call of this turn did')
+      expect(then).not.toContain('nothing takes its place')
+      expect(await timers()).toHaveLength(1)
     })
 
     test('editing the message that had it read them frees the turn', async () => {

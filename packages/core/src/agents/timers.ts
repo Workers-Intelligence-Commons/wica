@@ -93,7 +93,7 @@ export function cancelledIn(items: readonly Item[]): string {
   })
   return ids.length === 0
     ? ''
-    : ` You cancelled ${ids.join(', ')} already in this turn, and nothing takes its place: say so too, with what it was for and when it was due.`
+    : ` You cancelled ${ids.join(', ')} already in this turn, and this call put nothing in its place. Unless another call of this turn did, say so too, with what it was for and when it was due.`
 }
 
 export type TimerRequest = {
